@@ -7,13 +7,15 @@
 #include "render/renderer.h"
 #include "platform/input.h"
 #include "game/game.h"
+#include "core/settings.h"
 #include <cstring>
+#include <algorithm>
 
 struct Options {
     std::string shotPath;
     int shotFrames = 0;
     int width = 0, height = 0;
-    bool validation = false, vsync = true;
+    bool validation = false, vsync = true, profile = false;
     GameStartOptions start;
 };
 
@@ -27,12 +29,15 @@ static Options parseArgs(int argc, char** argv) {
         else if (a == "--size") { std::string s = next(); sscanf(s.c_str(), "%dx%d", &o.width, &o.height); }
         else if (a == "--validation") o.validation = true;
         else if (a == "--novsync") o.vsync = false;
+        else if (a == "--profile") o.profile = true; // print CPU timing statistics at exit
         else if (a == "--time") o.start.hour = (float)std::atof(next().c_str());
         else if (a == "--pos") { std::string s = next(); o.start.hasPos = sscanf(s.c_str(), "%f,%f", &o.start.x, &o.start.z) == 2; }
         else if (a == "--yaw") o.start.yaw = (float)std::atof(next().c_str()) * PI / 180.f;
         else if (a == "--pitch") o.start.pitch = (float)std::atof(next().c_str()) * PI / 180.f;
         else if (a == "--car") o.start.inCar = true;
         else if (a == "--drive") o.start.autoDrive = true;
+        else if (a == "--vehicle") o.start.vehicleId = next();
+        else if (a == "--steer") o.start.autoSteer = (float)std::atof(next().c_str());
         else if (a == "--camdist") o.start.camDist = (float)std::atof(next().c_str());
         else if (a == "--camheight") o.start.camHeight = (float)std::atof(next().c_str());
         else if (a == "--map") o.start.showMap = true;
@@ -40,6 +45,11 @@ static Options parseArgs(int argc, char** argv) {
         else if (a == "--low") o.start.lowQuality = true;
         else if (a == "--fly") o.start.fly = true;
         else if (a == "--campos") { std::string s = next(); vec3& c = o.start.camPos; o.start.camFixed = sscanf(s.c_str(), "%f,%f,%f", &c.x, &c.y, &c.z) == 3; }
+        else if (a == "--weather") {
+            std::string w = next();
+            o.start.weather = w == "clear" ? WeatherMode::Clear : w == "rain" ? WeatherMode::Rain : w == "storm" ? WeatherMode::Storm : WeatherMode::Dynamic;
+        }
+        else if (a == "--weatherseed") o.start.weatherSeed = (uint32_t)std::atoi(next().c_str());
         else if (a == "--simtime") o.start.simSeconds = (float)std::atof(next().c_str());
     }
     return o;
@@ -79,12 +89,14 @@ int main(int argc, char** argv) {
     SDL_Window* window = SDL_CreateWindow("Breakaway", w, h, flags);
     if (!window) { LOGE("Window: %s", SDL_GetError()); return fatal(nullptr, "Could not create the window."); }
 
+    g_settings.load();
+    if (!opt.vsync) g_settings.vsync = false;
     VkContext vk;
-    vk.vsync = mobile ? true : opt.vsync;
+    vk.vsync = mobile ? true : g_settings.vsync;
     if (!vk.init(window, opt.validation)) return fatal(window, "Could not start Vulkan 1.3. Please update your graphics driver.");
     QualitySettings q;
     if (mobile || opt.start.lowQuality) {
-        q.renderScale = 0.7f; q.shadowSize = 1024; q.viewDistance = 1400.f; q.shadowDistance = 150.f; q.cascade0 = 30.f;
+        q.renderScale = 0.7f; q.shadowSize = 1024; q.viewDistance = 1400.f; q.shadowDistance = 150.f; q.cascade0 = 30.f; q.rainDrops = 3500;
     }
     Renderer renderer;
     if (!renderer.init(&vk, q)) { LOGE("Renderer init failed"); return fatal(window, "The renderer could not start."); }
@@ -97,9 +109,11 @@ int main(int argc, char** argv) {
     if (!game.init(&renderer, &input, window, opt.start)) { LOGE("Game init failed"); return fatal(window, "The game could not start."); }
 
     bool running = true, paused = false;
-    Uint64 last = SDL_GetPerformanceCounter();
+    Uint64 last = SDL_GetPerformanceCounter(), prevFrameStart = last;
+    std::vector<FrameProfile> profLog;
     int frame = 0;
     while (running) {
+        double tev = nowMs();
         input.beginFrame();
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
@@ -124,17 +138,46 @@ int main(int argc, char** argv) {
         if (game.wantsQuit) running = false;
         if (paused || !vk.hasSurface()) { SDL_Delay(50); continue; }
 
+        // Apply settings (cheap; the swapchain is only rebuilt when V-Sync actually changes).
+        if (!mobile) vk.setVsync(g_settings.vsync);
+        vk.pacing = g_settings.pacing;
+        // FPS limiter: sleep until this frame's slot (SDL_DelayPrecise spins for the last bit).
+        if (g_settings.fpsLimit > 0 && opt.shotPath.empty()) {
+            Uint64 freq = SDL_GetPerformanceFrequency();
+            Uint64 target = prevFrameStart + freq / (Uint64)g_settings.fpsLimit;
+            Uint64 t = SDL_GetPerformanceCounter();
+            if (t < target) SDL_DelayPrecise((target - t) * 1000000000ull / freq);
+        }
         Uint64 now = SDL_GetPerformanceCounter();
         float dt = (float)((now - last) / (double)SDL_GetPerformanceFrequency());
         last = now;
         if (!opt.shotPath.empty()) dt = 1.f / 60.f; // deterministic captures
         dt = std::min(dt, 0.1f);
         input.finalize(dt);
+        float realFrame = (float)((now - prevFrameStart) / (double)SDL_GetPerformanceFrequency() * 1000.0);
+        prevFrameStart = now;
+        g_prof.frame = realFrame; g_prof.events = (float)(nowMs() - tev); g_prof.physics = 0; g_prof.stream = 0; g_prof.physSteps = 0;
+        double t0 = nowMs();
         game.update(dt);
+        double t1 = nowMs();
+        g_prof.update = (float)(t1 - t0) - g_prof.physics - g_prof.stream;
         if (!opt.shotPath.empty() && frame == opt.shotFrames) renderer.requestScreenshot(opt.shotPath);
         game.render();
+        g_prof.render = (float)(nowMs() - t1) - g_prof.wait - g_prof.present;
+        if (opt.profile && frame > 30) profLog.push_back(g_prof);
         frame++;
         if (!opt.shotPath.empty() && frame > opt.shotFrames + 1) running = false;
+    }
+    if (!profLog.empty()) {
+        auto stat = [&](const char* name, float FrameProfile::*m) {
+            std::vector<float> v; for (auto& p : profLog) v.push_back(p.*m);
+            std::sort(v.begin(), v.end());
+            double sum = 0; for (float x : v) sum += x;
+            LOGI("%-8s avg %6.2f  p50 %6.2f  p99 %6.2f  max %6.2f ms", name, sum / v.size(), v[v.size() / 2], v[v.size() * 99 / 100], v.back());
+        };
+        LOGI("Profile over %zu frames:", profLog.size());
+        stat("frame", &FrameProfile::frame); stat("update", &FrameProfile::update); stat("physics", &FrameProfile::physics);
+        stat("stream", &FrameProfile::stream); stat("events", &FrameProfile::events); stat("render", &FrameProfile::render); stat("wait", &FrameProfile::wait); stat("present", &FrameProfile::present);
     }
     game.shutdown();
     renderer.shutdown();

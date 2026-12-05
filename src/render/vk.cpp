@@ -76,10 +76,28 @@ bool VkContext::init(SDL_Window* win, bool validation) {
     f2.pNext = &f13;
     f2.features.samplerAnisotropy = supported.samplerAnisotropy;
     f2.features.depthClamp = supported.depthClamp;
-    const char* devExts[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    std::vector<const char*> devExts = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    {
+        uint32_t en = 0; vkEnumerateDeviceExtensionProperties(gpu, nullptr, &en, nullptr);
+        std::vector<VkExtensionProperties> ep(en); vkEnumerateDeviceExtensionProperties(gpu, nullptr, &en, ep.data());
+        auto has = [&](const char* name) { for (auto& e : ep) if (!strcmp(e.extensionName, name)) return true; return false; };
+        if (has(VK_KHR_PRESENT_ID_EXTENSION_NAME) && has(VK_KHR_PRESENT_WAIT_EXTENSION_NAME)) {
+            VkPhysicalDevicePresentWaitFeaturesKHR pw{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR};
+            VkPhysicalDevicePresentIdFeaturesKHR pid{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR};
+            pid.pNext = &pw;
+            VkPhysicalDeviceFeatures2 q2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2}; q2.pNext = &pid;
+            vkGetPhysicalDeviceFeatures2(gpu, &q2);
+            presentWaitSupported = pid.presentId && pw.presentWait;
+        }
+        if (presentWaitSupported) { devExts.push_back(VK_KHR_PRESENT_ID_EXTENSION_NAME); devExts.push_back(VK_KHR_PRESENT_WAIT_EXTENSION_NAME); }
+    }
+    VkPhysicalDevicePresentWaitFeaturesKHR pwOn{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR};
+    VkPhysicalDevicePresentIdFeaturesKHR pidOn{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR};
+    if (presentWaitSupported) { pwOn.presentWait = VK_TRUE; pidOn.presentId = VK_TRUE; pidOn.pNext = &pwOn; f13.pNext = &pidOn; }
+    LOGI("Present-wait frame pacing: %s", presentWaitSupported ? "available" : "not available");
     VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     dci.pNext = &f2; dci.queueCreateInfoCount = 1; dci.pQueueCreateInfos = &qci;
-    dci.enabledExtensionCount = 1; dci.ppEnabledExtensionNames = devExts;
+    dci.enabledExtensionCount = (uint32_t)devExts.size(); dci.ppEnabledExtensionNames = devExts.data();
     if (vkCreateDevice(gpu, &dci, nullptr, &device) != VK_SUCCESS) { LOGE("vkCreateDevice failed"); return false; }
     volkLoadDevice(device);
     vkGetDeviceQueue(device, queueFamily, 0, &queue);
@@ -180,6 +198,7 @@ bool VkContext::createSwapchain() {
         VkSemaphore s; vkCreateSemaphore(device, &semi, nullptr, &s); renderDone.push_back(s);
     }
     swapchainDirty = false;
+    swapFirstId = presentId + 1;
     LOGI("Swapchain %ux%u, %zu images, present mode %d", ext.width, ext.height, swapImages.size(), (int)mode);
     return true;
 }
@@ -217,6 +236,10 @@ bool VkContext::beginFrame(VkCommandBuffer& cmdOut) {
     if (!surface) return false;
     if (!swapchain || swapchainDirty) { if (!recreateSwapchain()) return false; }
     FrameData& f = frames[frameIndex];
+    if (presentWaitSupported && pacing && vsync && presentId >= swapFirstId) {
+        VkResult pr = vkWaitForPresentKHR(device, swapchain, presentId, 100ull * 1000 * 1000); // 100 ms safety timeout
+        if (pr == VK_ERROR_OUT_OF_DATE_KHR || pr == VK_ERROR_SURFACE_LOST_KHR) { swapchainDirty = true; return false; }
+    }
     vkWaitForFences(device, 1, &f.fence, VK_TRUE, UINT64_MAX);
 
     // Free resources whose last use has finished.
@@ -251,12 +274,18 @@ void VkContext::endFrame() {
     si.waitSemaphoreInfoCount = 1; si.pWaitSemaphoreInfos = &wait;
     si.commandBufferInfoCount = 1; si.pCommandBufferInfos = &cbi;
     si.signalSemaphoreInfoCount = 1; si.pSignalSemaphoreInfos = &signal;
+    double tp = nowMs();
     vkQueueSubmit2(queue, 1, &si, f.fence);
 
     VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
     pi.waitSemaphoreCount = 1; pi.pWaitSemaphores = &renderDone[imageIndex];
     pi.swapchainCount = 1; pi.pSwapchains = &swapchain; pi.pImageIndices = &imageIndex;
+    VkPresentIdKHR pidInfo{VK_STRUCTURE_TYPE_PRESENT_ID_KHR};
+    uint64_t thisId = presentId + 1;
+    if (presentWaitSupported) { pidInfo.swapchainCount = 1; pidInfo.pPresentIds = &thisId; pi.pNext = &pidInfo; }
     VkResult r = vkQueuePresentKHR(queue, &pi);
+    g_prof.present = (float)(nowMs() - tp);
+    if (presentWaitSupported && r >= 0) presentId = thisId;
     if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR || r == VK_ERROR_SURFACE_LOST_KHR) swapchainDirty = true;
     frameIndex = (frameIndex + 1) % FRAMES_IN_FLIGHT;
     frameCounter++;

@@ -16,7 +16,7 @@ struct Actions {
     bool jumpPressed = false, enterExitPressed = false, cameraPressed = false, pausePressed = false;
     bool mapPressed = false, fpsTogglePressed = false, timeSkip = false, resetVehiclePressed = false;
     bool anyPressed = false;
-    bool menuUp = false, menuDown = false, confirm = false, back = false;
+    bool menuUp = false, menuDown = false, menuLeft = false, menuRight = false, confirm = false, back = false;
     bool pointerPressed = false; vec2 pointerPos{0};
 };
 

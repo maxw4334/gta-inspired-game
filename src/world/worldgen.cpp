@@ -165,7 +165,7 @@ void addPalm(MeshBuilder& mb, vec3 base, float height, Rng& r) {
     for (int i = 1; i <= segs; i++) {
         float t = (float)i / segs;
         vec3 p = base + vec3(lean.x * t * t, height * t, lean.y * t * t);
-        mb.addTube(prev, p, 0.24f - 0.1f * (t - 1.f / segs), 0.24f - 0.1f * t, 6, trunkCol * (0.85f + 0.15f * (i & 1)), MatParams(MAT_DEFAULT));
+        mb.addTube(prev, p, 0.24f - 0.1f * (t - 1.f / segs), 0.24f - 0.1f * t, 6, trunkCol * (0.85f + 0.15f * (i & 1)), MatParams(MAT_DEFAULT, 0, 7)); // style 7: sways in the wind (mesh.vert)
         prev = p;
     }
     vec3 top = prev;

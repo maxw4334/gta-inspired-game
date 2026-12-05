@@ -49,6 +49,15 @@ void Audio::mix(float* out, unsigned frames) {
     if (imp > 0) impactEnv = std::max(impactEnv, std::min(1.f, imp));
     int fs = params.footstep.load();
     if (fs != lastFootstep) { lastFootstep = fs; stepEnv = 1.f; }
+    float tRain = params.rain.load(), tWind = params.wind.load(), muffle = params.muffle.load();
+    float th = params.thunder.exchange(0.f);
+    if (th > 0) {
+        // take the quietest slot
+        int k = 0;
+        for (int j = 1; j < 4; j++) if (rumbles[j].env < rumbles[k].env) k = j;
+        bool close = params.thunderClose.load();
+        rumbles[k] = {1.f, 0, 0, close ? 1.f : 0.f, 0, std::min(th, 1.f)};
+    }
 
     for (unsigned i = 0; i < frames; i++) {
         float k = 1.f - std::exp(-dt * 8.f);
@@ -115,6 +124,43 @@ void Audio::mix(float* out, unsigned frames) {
             float st = stepLp * stepEnv * 0.15f;
             l += st; r += st;
             stepEnv *= 1.f - dt * 40.f;
+        }
+        // Weather: rain hiss (high-passed noise) with random drop ticks, gusty wind, rolling thunder.
+        rainSmooth += (tRain - rainSmooth) * (1.f - std::exp(-dt * 1.5f));
+        windSmooth += (tWind - windSmooth) * (1.f - std::exp(-dt * 1.0f));
+        float dull = 1.f - muffle * 0.6f;
+        if (rainSmooth > 0.005f) {
+            float nz = noise();
+            rainLp += (nz - rainLp) * (0.35f - muffle * 0.25f);
+            rainHp += (rainLp - rainHp) * 0.03f;   // band-pass: drop the rumble, keep the hiss
+            float hiss = (rainLp - rainHp) * 1.6f;
+            if (noise() > 1.f - 0.0006f * rainSmooth * (1 + muffle * 3)) dropEnv = 1.f; // drops on the roof when in a car
+            dropLp += (noise() - dropLp) * 0.5f;
+            float drop = dropLp * dropEnv;
+            dropEnv *= 1.f - dt * 60.f;
+            float rv = rainSmooth * 0.22f * dull;
+            l += hiss * rv + drop * rainSmooth * 0.15f; r += (hiss * 0.9f + noise() * 0.05f) * rv + drop * rainSmooth * 0.12f;
+        }
+        if (windSmooth > 0.02f) {
+            gustLp += (noise() - gustLp) * 0.00004f; // very slow random gusting
+            weatherWindLp += (noise() - weatherWindLp) * (0.012f + windSmooth * 0.03f);
+            weatherWindLp2 += (weatherWindLp - weatherWindLp2) * 0.2f;
+            float g = saturate(0.6f + gustLp * 40.f);
+            float wv = windSmooth * windSmooth * 0.9f * g * dull;
+            l += weatherWindLp2 * wv; r += weatherWindLp * wv * 0.85f;
+        }
+        for (auto& rb : rumbles) {
+            if (rb.env < 0.0005f) continue;
+            rb.t += dt;
+            // crack: a sharp broadband snap for close strikes, then the low roll
+            float crack = rb.crack > 0 && rb.t < 0.25f ? noise() * std::exp(-rb.t * 18.f) * 0.9f : 0.f;
+            rb.lp += (noise() - rb.lp) * 0.02f;
+            rb.lp2 += (rb.lp - rb.lp2) * 0.08f;
+            float roll = 0.65f + 0.35f * std::sin(rb.t * 5.3f + std::sin(rb.t * 1.7f) * 3.f);
+            float attack = saturate(rb.t / (rb.crack > 0 ? 0.03f : 0.6f));
+            float v = (rb.lp2 * 5.f * roll * attack + crack) * rb.env * rb.gain * (1.f - muffle * 0.4f);
+            l += v; r += v * 0.95f;
+            rb.env *= 1.f - dt * (rb.t < 1.5f ? 0.35f : 0.9f);
         }
         time += dt;
         out[i * 2] = std::tanh(l * master);

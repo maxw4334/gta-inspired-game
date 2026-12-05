@@ -16,6 +16,11 @@ struct AudioParams {
     std::atomic<float> master{0.8f};
     std::atomic<float> impact{0};         // one-shot crash thump, consumed by the mixer
     std::atomic<int> footstep{0};         // incremented per step
+    std::atomic<float> rain{0};           // 0..1 rain intensity at the listener
+    std::atomic<float> wind{0};           // 0..1 weather wind (separate from speed wind)
+    std::atomic<float> muffle{0};         // 0..1 inside a vehicle (rain/wind/thunder dulled)
+    std::atomic<float> thunder{0};        // one-shot thunder volume, consumed by the mixer
+    std::atomic<bool> thunderClose{false};
 };
 
 class Audio {
@@ -34,6 +39,9 @@ private:
     float lp1 = 0, lp2 = 0, windLp = 0, surfLp = 0, surfLp2 = 0, cityLp = 0, squealPhase = 0;
     float impactEnv = 0, impactLp = 0;
     int lastFootstep = 0; float stepEnv = 0, stepLp = 0;
+    float rainSmooth = 0, rainLp = 0, rainHp = 0, dropEnv = 0, dropLp = 0, windSmooth = 0, gustLp = 0, weatherWindLp = 0, weatherWindLp2 = 0;
+    struct Rumble { float env, lp, lp2, crack, t, gain; };
+    Rumble rumbles[4]{};
     uint32_t noiseState = 12345;
     double time = 0;
     float sampleRate = 48000;

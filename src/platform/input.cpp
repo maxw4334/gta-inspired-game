@@ -235,8 +235,13 @@ void Input::finalize(float dt) {
     // menu navigation
     n.menuUp = pressedKey(SDL_SCANCODE_UP) || pressedKey(SDL_SCANCODE_W) || pressedPad(SDL_GAMEPAD_BUTTON_DPAD_UP);
     n.menuDown = pressedKey(SDL_SCANCODE_DOWN) || pressedKey(SDL_SCANCODE_S) || pressedPad(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+    n.menuLeft = pressedKey(SDL_SCANCODE_LEFT) || pressedKey(SDL_SCANCODE_A) || pressedPad(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+    n.menuRight = pressedKey(SDL_SCANCODE_RIGHT) || pressedKey(SDL_SCANCODE_D) || pressedPad(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
     menuStickCooldown -= dt;
     if (pad && menuStickCooldown <= 0) {
+        float lx = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX) / 32767.f;
+        if (lx < -0.6f) { n.menuLeft = true; menuStickCooldown = 0.25f; }
+        if (lx > 0.6f) { n.menuRight = true; menuStickCooldown = 0.25f; }
         float ly = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY) / 32767.f;
         if (ly < -0.6f) { n.menuUp = true; menuStickCooldown = 0.25f; }
         if (ly > 0.6f) { n.menuDown = true; menuStickCooldown = 0.25f; }

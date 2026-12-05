@@ -189,7 +189,8 @@ Vehicle::Vehicle(Physics& p, const VehicleDef& d, vec3 pos, float yaw, vec3 col)
     float Hb = d.size.y - d.clearance;
     bodyHalfH = Hb * 0.5f;
     RefConst<Shape> box = new BoxShape(Vec3(d.size.x * 0.5f, bodyHalfH, d.size.z * 0.5f), 0.05f);
-    RefConst<Shape> shape = OffsetCenterOfMassShapeSettings(Vec3(0, -bodyHalfH * 0.55f, 0.05f), box).Create().Get();
+    // Centre of mass near the axle line (well below the visual body): arcade-stable, resists rolling over in hard turns.
+    RefConst<Shape> shape = OffsetCenterOfMassShapeSettings(Vec3(0, -bodyHalfH - 0.05f, 0.05f), box).Create().Get();
     quat q = glm::angleAxis(yaw, vec3(0, 1, 0));
     vec3 start = pos + vec3(0, d.clearance + bodyHalfH + 0.05f, 0);
     BodyCreationSettings bcs(shape, toJR(start), toJ(q), EMotionType::Dynamic, Layers::MOVING);
@@ -226,8 +227,8 @@ Vehicle::Vehicle(Physics& p, const VehicleDef& d, vec3 pos, float yaw, vec3 col)
     }
     // Note: Jolt treats +X as the wheel's left in this layout; front-left is index 0.
     vs.mAntiRollBars.resize(2);
-    vs.mAntiRollBars[0].mLeftWheel = 0; vs.mAntiRollBars[0].mRightWheel = 1; vs.mAntiRollBars[0].mStiffness = 2500.f;
-    vs.mAntiRollBars[1].mLeftWheel = 2; vs.mAntiRollBars[1].mRightWheel = 3; vs.mAntiRollBars[1].mStiffness = 2000.f;
+    vs.mAntiRollBars[0].mLeftWheel = 0; vs.mAntiRollBars[0].mRightWheel = 1; vs.mAntiRollBars[0].mStiffness = 8000.f;
+    vs.mAntiRollBars[1].mLeftWheel = 2; vs.mAntiRollBars[1].mRightWheel = 3; vs.mAntiRollBars[1].mStiffness = 7000.f;
 
     WheeledVehicleControllerSettings* c = new WheeledVehicleControllerSettings;
     c->mEngine.mMaxTorque = d.torque;
@@ -255,6 +256,12 @@ Vehicle::Vehicle(Physics& p, const VehicleDef& d, vec3 pos, float yaw, vec3 col)
     constraint->SetNumStepsBetweenCollisionTestInactive(8);
     phys.system()->AddConstraint(constraint);
     phys.system()->AddStepListener(constraint);
+    // Wet roads: scale the tyres' friction budget (gripScale is set from the weather each frame).
+    static_cast<WheeledVehicleController*>(constraint->GetController())->SetTireMaxImpulseCallback(
+        [this](uint, float& outLong, float& outLat, float suspImpulse, float longFriction, float latFriction, float, float, float) {
+            outLong = longFriction * suspImpulse * gripScale;
+            outLat = latFriction * suspImpulse * gripScale;
+        });
 
     curPos = prevPos = start;
     curRot = prevRot = q;
@@ -270,6 +277,7 @@ Vehicle::~Vehicle() {
     phys.bodies().DestroyBody(body);
 }
 
+float Vehicle::yawRate() const { return phys.bodies().GetAngularVelocity(body).GetY(); }
 vec3 Vehicle::velocity() const { return fromJ(phys.bodies().GetLinearVelocity(body)); }
 
 float Vehicle::rpm() const {
@@ -285,7 +293,8 @@ void Vehicle::setInput(const VehicleInput& in, float dt) {
     input = in;
     // keyboard-friendly steering: rate-limited, faster return to centre
     float target = clampf(in.steer, -1, 1);
-    float rate = (std::fabs(target) < std::fabs(steerSmoothed) ? 5.f : 3.2f);
+    // Fast enough that a keyboard tap feels immediate (~0.15 s to full lock), with a quicker return to centre.
+    float rate = (std::fabs(target) < std::fabs(steerSmoothed) || target * steerSmoothed < 0) ? 9.f : 6.5f;
     steerSmoothed += clampf(target - steerSmoothed, -rate * dt, rate * dt);
 }
 
@@ -304,11 +313,46 @@ void Vehicle::prePhysics(float dt) {
     braking = brakeIn > 0.05f || (input.brake > 0.05f && fwdSpeed > 0.5f);
     appliedThrottle = std::fabs(forwardIn);
     // speed-sensitive steering keeps highway driving stable
-    float steer = steerSmoothed * lerpf(1.f, 0.38f, saturate(spd / 40.f));
+    float steer = steerSmoothed * lerpf(1.f, 0.55f, saturate((spd - 6.f) / 40.f));
     auto* c = static_cast<WheeledVehicleController*>(constraint->GetController());
     // Jolt: positive "right" input steers to the right
     c->SetDriverInput(forwardIn, steer, brakeIn, input.handbrake ? 1.f : 0.f);
     if (occupied && (forwardIn != 0 || std::fabs(steer) > 0.01f || brakeIn > 0 || input.handbrake)) bi.ActivateBody(body);
+
+    // Arcade yaw assist: pull the body's yaw rate toward what the steering asks for, limited by a
+    // generous lateral-acceleration budget (~2.2 g scaled by grip). Real tyre models understeer a lot at
+    // speed; this is the "GTA" layer on top. Only while the wheels are on the ground.
+    int grounded = 0;
+    for (int i = 0; i < 4; i++) grounded += constraint->GetWheel(i)->HasContact() ? 1 : 0;
+    if (occupied && grounded >= 3 && spd > 2.f) {
+        float L = def.wheelbase;
+        float fwd = std::max(std::fabs(fwdSpeed), 0.1f);
+        float kinematic = fwd * std::tan(def.maxSteer) / L;        // full-lock geometric yaw rate
+        float aLat = 19.f * (def.grip / 1.4f) * gripScale;
+        // proportional to stick/key steering (not the speed-reduced wheel angle), capped by grip
+        float want = std::min(kinematic, aLat / fwd) * std::fabs(steerSmoothed) * (steerSmoothed > 0 ? -1.f : 1.f) * (fwdSpeed < 0 ? -1.f : 1.f);
+        if (std::fabs(steerSmoothed) < 0.02f) want = 0;
+        vec3 w = fromJ(bi.GetAngularVelocity(body));
+        float Iyaw = def.mass * (def.size.z * def.size.z + def.size.x * def.size.x) / 12.f;
+        float gain = std::fabs(steerSmoothed) < 0.02f ? 2.5f : 6.f; // also damps leftover spin when you let go
+        float torque = Iyaw * gain * (want - w.y);
+        if (input.handbrake) torque *= 0.35f; // let handbrake turns slide
+        bi.AddTorque(body, toJ(vec3(0, torque, 0)));
+        // Roll stabiliser: resist body roll beyond a few degrees while grounded.
+        vec3 fwdDir = curRot * vec3(0, 0, 1), upDir = curRot * vec3(0, 1, 0);
+        vec3 flatRight = glm::normalize(glm::cross(vec3(0, 1, 0), fwdDir));
+        float roll = std::asin(clampf(glm::dot(upDir, flatRight), -1.f, 1.f)); // + = leaning toward flatRight
+        float Iroll = def.mass * (def.size.y * def.size.y + def.size.x * def.size.x) / 12.f;
+        float rollRate = glm::dot(w, fwdDir);
+        float excess = std::fabs(roll) > 0.05f ? roll - 0.05f * (roll > 0 ? 1.f : -1.f) : 0.f;
+        // positive torque about +fwd swings +up toward -flatRight, i.e. reduces positive roll
+        float rollTorque = Iroll * (40.f * excess - 6.f * rollRate);
+        bi.AddTorque(body, toJ(fwdDir * rollTorque));
+        // Keep the car going where it points: bleed off a share of sideways velocity (tyres alone are too slidey).
+        vec3 right = curRot * vec3(1, 0, 0);
+        float lat = glm::dot(v, right);
+        if (!input.handbrake) bi.AddForce(body, toJ(-right * lat * def.mass * 1.4f));
+    }
 
     // aerodynamic drag + downforce, applied only while moving
     if (spd > 0.5f && bi.IsActive(body)) {

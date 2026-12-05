@@ -16,10 +16,15 @@ layout(set = 0, binding = 0, std140) uniform Globals {
     vec4 headlightDir;  // xyz, w = cos(cutoff)
     vec4 params;        // x = shadow texel, y = cascade0 radius, z = shadow max dist, w = wetness
     vec4 worldInfo;     // x = heightmap origin, y = heightmap size (m), z = water level, w = city lights (0..1)
+    vec4 wind;          // xy = ground wind (m/s, world xz), z = strength 0..1, w = lightning flash 0..1
+    vec4 cloudInfo;     // xy = cloud drift offset (m), z = rain at camera, w = storm at camera
+    vec4 strike;        // xyz = last lightning strike (camera-relative), w = sea state (wave scale)
+    vec4 weatherInfo;   // x = weather map origin, y = weather map size (m)
 } g;
 
 layout(set = 0, binding = 1) uniform sampler2DShadow shadowMap;
 layout(set = 0, binding = 2) uniform sampler2D heightMap;
+layout(set = 0, binding = 5) uniform sampler2D weatherMap; // r cloud cover, g rain, b ground wetness, a storm
 
 float hash12(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -66,6 +71,29 @@ vec3 skyColor(vec3 dir, bool withSun) {
     return col;
 }
 
+vec4 weatherAt(vec2 worldXZ) {
+    return texture(weatherMap, (worldXZ - g.weatherInfo.xx) / g.weatherInfo.y);
+}
+
+// Cloud layer shared by the sky (what you see) and the ground (cloud shadows), so they line up.
+const float CLOUD_H = 1500.0;
+float cloudNoise(vec2 worldXZ) {
+    vec2 p = (worldXZ - g.cloudInfo.xy) / 1300.0;
+    return noise2(p) * 0.5 + noise2(p * 2.13 + 3.1) * 0.27 + noise2(p * 4.7 + 7.7) * 0.15 + noise2(p * 10.9 + 1.3) * 0.08;
+}
+float cloudDensityN(float n, float cover) {
+    float th = 1.02 - cover * 1.1;
+    return smoothstep(th - 0.12, th + 0.16, n);
+}
+float cloudDensity(vec2 worldXZ, float cover) { return cloudDensityN(cloudNoise(worldXZ), cover); }
+
+// Lightning: brightens everything a little, more toward the strike.
+vec3 lightningLight(vec3 rel) {
+    if (g.wind.w <= 0.001) return vec3(0.0);
+    float d = length(rel - g.strike.xyz);
+    return vec3(0.75, 0.8, 1.0) * g.wind.w * (0.3 + 3.0 * exp(-d / 900.0));
+}
+
 vec3 applyFog(vec3 col, vec3 rel, vec3 viewDir) {
     float dist = length(rel);
     float worldY = rel.y + g.camPos.y;
@@ -73,7 +101,15 @@ vec3 applyFog(vec3 col, vec3 rel, vec3 viewDir) {
     float heightFactor = exp(-max(worldY, 0.0) * g.fogColor.w);
     float fogAmt = 1.0 - exp(-dist * density * heightFactor);
     vec3 fc = skyColor(normalize(vec3(viewDir.x, max(viewDir.y, 0.02), viewDir.z)), false);
-    return mix(col, fc, clamp(fogAmt, 0.0, 1.0));
+    col = mix(col, fc, clamp(fogAmt, 0.0, 1.0));
+    // Rain curtains: grey out distance through wherever it is raining along the view (sampled at two points),
+    // so a downpour over the keys reads as a grey wall from a dry city.
+    vec2 c2 = g.camPos.xz;
+    float r1 = weatherAt(c2 + rel.xz * 0.5).g, r2 = weatherAt(c2 + rel.xz).g;
+    float rainPath = max(r1, r2) * 0.6 + min(r1, r2) * 0.4;
+    float veil = 1.0 - exp(-dist * rainPath * 0.0016);
+    vec3 rainCol = g.ambientSky.rgb * 0.75 + g.fogColor.rgb * 0.25;
+    return mix(col, rainCol, clamp(veil, 0.0, 0.92));
 }
 
 float sampleShadow(vec3 rel, vec3 n) {

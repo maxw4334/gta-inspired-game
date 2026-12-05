@@ -3,6 +3,8 @@
 #include <cstdarg>
 #include <cstdio>
 
+FrameProfile g_prof;
+double nowMs() { return (double)SDL_GetPerformanceCounter() * 1000.0 / (double)SDL_GetPerformanceFrequency(); }
 static std::string g_lastError;
 const std::string& lastErrorMessage() { return g_lastError; }
 

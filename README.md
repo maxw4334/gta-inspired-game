@@ -26,7 +26,12 @@ Working now:
   - A character controller for walking, sprinting and jumping.
 - **Vehicles:** eight data-driven models in `data/vehicles.json`, all procedurally modelled: sedan, sports, muscle, SUV, pickup, van, taxi and police.
 - **Audio:** a procedural synth for engine, tyre squeal, wind, surf, city ambience, horn, impacts and footsteps.
-- **HUD:** minimap, full map, clock, money, speedometer, district names, a pause menu and an FPS counter (F3 / D-pad left).
+- **Weather:** regional and dynamic.
+  - Showers and thunderstorms form offshore upwind or pop up over land on humid afternoons, drift across the islands and the city with the steering wind, then decay. It can pour on the keys while downtown stays dry.
+  - Rain streaks, wet roads with puddles and lamp reflections, cloud shadows, grey rain curtains seen from a distance.
+  - Wind that bends palms, rougher sea with whitecaps, lightning bolts and flashes, thunder delayed by distance, and less grip on wet roads.
+  - A weather radar on the full map.
+- **HUD:** minimap, full map, clock, money, weather, speedometer, district names, a pause menu (V-Sync, frame pacing, FPS limit, weather) and a performance overlay with a frame-time graph (F3 / D-pad left).
 
 ## Controls
 
@@ -90,6 +95,10 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 | `--validation` | Enable the Vulkan validation layers |
 | `--size WxH` | Windowed at W×H |
 | `--shot file.png --frames N` | Capture frame N to a PNG, then exit |
+| `--weather mode` | `dynamic` (default), `clear`, `rain` or `storm` (rain/storm follow the player) |
+| `--weatherseed N` | Fixed weather seed (default: random each launch) |
+| `--vehicle id` | Vehicle for `--car` (sedan, sports, muscle, suv, pickup, van, taxi, police) |
+| `--profile` | Print frame-time statistics at exit |
 
 ## Roadmap
 
@@ -97,10 +106,7 @@ adb install -r app/build/outputs/apk/release/app-release.apk
   - pedestrians with procedural animation and ragdolls, plus traffic AI on the road graph;
   - weapons (pistol, SMG, shotgun, rifle, grenades) and melee;
   - explosions and vehicle damage.
-- **Weather (alongside M2/M3):** the sky model and shaders already take cloud cover and wetness, so this builds on what's there:
-  - wind: gusts that sway palms and lamp cables, rougher sea and whitecaps, wind audio;
-  - rain: streaks around the camera, wet glossy roads with puddles and reflections, drips on the camera in first person, less grip;
-  - storms: dark, low, fast-moving storm clouds, lightning that lights the scene, thunder that lags the flash by distance, heavy rain and fog.
+- **Weather, still to do:** volumetric storm towers, drops on the camera in first person, splashes from tyres, and rain kept out from under bridges and roofs.
 - **M3 – Heat:**
   - a 1–5 star wanted system with line of sight and a last-known-position search;
   - police patrols, roadblocks and pursuit AI;

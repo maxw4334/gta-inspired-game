@@ -49,6 +49,7 @@ public:
     vec3 velocity() const;
     vec3 forward() const { return curRot * vec3(0, 0, 1); }
     float speed() const { return glm::length(velocity()); }
+    float yawRate() const; // rad/s about world up, + = turning left
     float forwardSpeed() const { return glm::dot(velocity(), forward()); }
     float rpm() const;
     int gear() const;
@@ -64,6 +65,7 @@ public:
     bool braking = false;
     bool occupied = false;
     float upsideDownTimer = 0;
+    float gripScale = 1.f;    // < 1 on wet roads
     float lastImpact = 0;     // magnitude of the latest sudden velocity change (for rumble)
 
 private:

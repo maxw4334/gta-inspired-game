@@ -7,6 +7,8 @@
 #include "game/player.h"
 #include "audio/audio.h"
 #include <memory>
+#include "core/settings.h"
+#include "game/weather.h"
 
 struct SDL_Window;
 
@@ -18,7 +20,13 @@ struct GameStartOptions {
     float camDist = 0, camHeight = 0;
     bool camFixed = false; vec3 camPos{0}; // --campos x,y,z: fixed debug camera (uses --yaw/--pitch), spawn unaffected
     float simSeconds = 0;
+    std::string vehicleId = "sports"; // --vehicle id (for --car)
+    float autoSteer = 0; // --steer s: auto-drive steers s (-1..1, + = right) after 3 s (handling tests)
+    WeatherMode weather = WeatherMode::Dynamic; // --weather dynamic|clear|rain|storm
+    uint32_t weatherSeed = 0;                   // --weatherseed n (0 = random)
 };
+
+constexpr int PAUSE_ITEMS = 7;
 
 class Game {
 public:
@@ -39,6 +47,7 @@ private:
     VehicleLibrary vehicleLib;
     Player player;
     Audio audio;
+    Weather weather;
     bool audioOk = false;
     GpuMesh* cube = nullptr;
 
@@ -59,7 +68,11 @@ private:
     float hour = 18.2f;
     float accumulator = 0, alpha = 0;
     double gameTime = 0;
-    bool paused = false, showMap = false, showFps = true;
+    bool paused = false, showMap = false;
+    FrameProfile profHistory[240]; int profHead = 0; // frame-time graph
+    std::string pauseItemText(int i) const;
+    void pauseActivate(int i, int dir);
+    void drawPerfGraph(float x, float y, float w, float h);
     int menuIndex = 0;
     int money = 500;
     float fps = 0, fpsTimer = 0; int fpsFrames = 0;
@@ -79,6 +92,7 @@ private:
     void drawHud(const Lighting& L);
     void drawMinimap(float cx, float cy, float r, float alphaV);
     void drawFullMap();
+    void drawLightning();
     void drawPause();
     void showToast(const std::string& s, float t = 3.f) { toast = s; toastTimer = t; }
     const char* buttonName(const char* action) const;
