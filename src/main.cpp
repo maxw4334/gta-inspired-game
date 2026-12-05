@@ -45,6 +45,14 @@ static Options parseArgs(int argc, char** argv) {
     return o;
 }
 
+// Start-up failed: say why on screen (otherwise Android just sits on the splash screen), then quit.
+static int fatal(SDL_Window* window, const char* what) {
+    std::string msg = std::string(what) + "\n\n" + lastErrorMessage() + "\n\nLog: " + logFilePath();
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Breakaway", msg.c_str(), window);
+    SDL_Quit();
+    return 1;
+}
+
 int main(int argc, char** argv) {
     Options opt = parseArgs(argc, argv);
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
@@ -69,27 +77,24 @@ int main(int argc, char** argv) {
         if (opt.shotPath.empty()) flags |= SDL_WINDOW_FULLSCREEN;
     }
     SDL_Window* window = SDL_CreateWindow("Breakaway", w, h, flags);
-    if (!window) { LOGE("Window: %s", SDL_GetError()); return 1; }
+    if (!window) { LOGE("Window: %s", SDL_GetError()); return fatal(nullptr, "Could not create the window."); }
 
     VkContext vk;
     vk.vsync = mobile ? true : opt.vsync;
-    if (!vk.init(window, opt.validation)) {
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Breakaway", "Could not start Vulkan 1.3. Please update your graphics driver.", window);
-        return 1;
-    }
+    if (!vk.init(window, opt.validation)) return fatal(window, "Could not start Vulkan 1.3. Please update your graphics driver.");
     QualitySettings q;
     if (mobile || opt.start.lowQuality) {
         q.renderScale = 0.7f; q.shadowSize = 1024; q.viewDistance = 1400.f; q.shadowDistance = 150.f; q.cascade0 = 30.f;
     }
     Renderer renderer;
-    if (!renderer.init(&vk, q)) { LOGE("Renderer init failed"); return 1; }
+    if (!renderer.init(&vk, q)) { LOGE("Renderer init failed"); return fatal(window, "The renderer could not start."); }
 
     Input input;
     input.init();
     if (opt.start.forceTouch) { input.touchEnabled = true; input.lastDevice = InputDevice::Touch; }
 
     Game game;
-    if (!game.init(&renderer, &input, window, opt.start)) { LOGE("Game init failed"); return 1; }
+    if (!game.init(&renderer, &input, window, opt.start)) { LOGE("Game init failed"); return fatal(window, "The game could not start."); }
 
     bool running = true, paused = false;
     Uint64 last = SDL_GetPerformanceCounter();

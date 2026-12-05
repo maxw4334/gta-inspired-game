@@ -157,7 +157,11 @@ bool VkContext::createSwapchain() {
     sci.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | (swapSupportsTransferSrc ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0);
     sci.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
     sci.preTransform = (caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) ? VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR : caps.currentTransform;
-    sci.compositeAlpha = (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR) ? VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR : VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
+    // Android drivers often only offer INHERIT; take the first mode the surface supports.
+    sci.compositeAlpha = VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
+    for (VkCompositeAlphaFlagBitsKHR a : {VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR,
+                                          VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR, VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR})
+        if (caps.supportedCompositeAlpha & a) { sci.compositeAlpha = a; break; }
     sci.presentMode = mode; sci.clipped = VK_TRUE;
     sci.oldSwapchain = swapchain;
     VkSwapchainKHR newSwap;

@@ -16,6 +16,8 @@ using glm::ivec2; using glm::dvec3;
 
 void logInfo(const char* fmt, ...);
 void logError(const char* fmt, ...);
+const std::string& lastErrorMessage(); // most recent LOGE text (for error dialogs)
+std::string logFilePath();
 #define LOGI(...) logInfo(__VA_ARGS__)
 #define LOGE(...) logError(__VA_ARGS__)
 
