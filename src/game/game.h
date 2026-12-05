@@ -16,6 +16,7 @@ struct GameStartOptions {
     float yaw = 0, pitch = -0.15f;
     bool inCar = false, autoDrive = false, showMap = false, forceTouch = false, lowQuality = false, fly = false;
     float camDist = 0, camHeight = 0;
+    bool camFixed = false; vec3 camPos{0}; // --campos x,y,z: fixed debug camera (uses --yaw/--pitch), spawn unaffected
     float simSeconds = 0;
 };
 

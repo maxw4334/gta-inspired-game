@@ -97,6 +97,10 @@ adb install -r app/build/outputs/apk/release/app-release.apk
   - pedestrians with procedural animation and ragdolls, plus traffic AI on the road graph;
   - weapons (pistol, SMG, shotgun, rifle, grenades) and melee;
   - explosions and vehicle damage.
+- **Weather (alongside M2/M3):** the sky model and shaders already take cloud cover and wetness, so this builds on what's there:
+  - wind: gusts that sway palms and lamp cables, rougher sea and whitecaps, wind audio;
+  - rain: streaks around the camera, wet glossy roads with puddles and reflections, drips on the camera in first person, less grip;
+  - storms: dark, low, fast-moving storm clouds, lightning that lights the scene, thunder that lags the flash by distance, heavy rain and fog.
 - **M3 – Heat:**
   - a 1–5 star wanted system with line of sight and a last-known-position search;
   - police patrols, roadblocks and pursuit AI;
@@ -106,7 +110,7 @@ adb install -r app/build/outputs/apk/release/app-release.apk
   - JSON save games.
 - **M5 – Story and polish:**
   - a data-driven mission runner with a first story arc;
-  - boats with buoyancy, radio, weather, and quality and graphics settings menus.
+  - boats with buoyancy, radio, and quality and graphics settings menus.
 
 ## Layout
 

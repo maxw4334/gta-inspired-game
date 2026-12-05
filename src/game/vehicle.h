@@ -56,6 +56,8 @@ public:
     float throttleAmount() const { return appliedThrottle; }
     void resetUpright();
     vec3 doorPosition() const;  // where the driver gets in/out (left side)
+    std::string debugWheels() const; // per-wheel contact / suspension info for diagnostics
+    float bodyBottomOffset() const { return bodyHalfH; }
     JPH::BodyID bodyId() const { return body; }
     const VehicleDef& def;
     vec3 paint;

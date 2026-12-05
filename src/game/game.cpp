@@ -276,6 +276,12 @@ void Game::update(float dt) {
         }
     }
     updateCamera(dt);
+    if (opts.autoDrive && current && (int)(gameTime * 2) != (int)((gameTime - dt) * 2)) {
+        vec3 p = current->position();
+        RayHit g = physics.castRay(p + vec3(0, 5, 0), vec3(0, -1, 0), 20, true);
+        LOGI("car pos=(%.1f %.2f %.1f) bodyBottom=%.3f hm=%.3f ray=%.3f%s", p.x, p.y, p.z, p.y - current->bodyBottomOffset(),
+             world.data.heightAt(p.x, p.z), g.hit ? g.point.y : -99.f, current->debugWheels().c_str());
+    }
 
     District d = world.data.districtAt(pp.x, pp.z);
     if (d != lastDistrict && d != District::Ocean) { lastDistrict = d; districtTimer = 4.f; }
@@ -340,6 +346,10 @@ void Game::updateCamera(float dt) {
     if (want.y < WATER_LEVEL + 0.4f) want.y = WATER_LEVEL + 0.4f;
     if (opts.fly) {
         want = vec3(opts.x, opts.camHeight > 0 ? opts.camHeight : 60.f, opts.z);
+        f = vec3(std::sin(opts.yaw) * std::cos(opts.pitch), std::sin(opts.pitch), std::cos(opts.yaw) * std::cos(opts.pitch));
+    }
+    if (opts.camFixed) {
+        want = opts.camPos;
         f = vec3(std::sin(opts.yaw) * std::cos(opts.pitch), std::sin(opts.pitch), std::cos(opts.yaw) * std::cos(opts.pitch));
     }
     cam.pos = dvec3(want);

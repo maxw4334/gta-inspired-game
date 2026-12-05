@@ -39,6 +39,7 @@ static Options parseArgs(int argc, char** argv) {
         else if (a == "--touch") o.start.forceTouch = true;
         else if (a == "--low") o.start.lowQuality = true;
         else if (a == "--fly") o.start.fly = true;
+        else if (a == "--campos") { std::string s = next(); vec3& c = o.start.camPos; o.start.camFixed = sscanf(s.c_str(), "%f,%f,%f", &c.x, &c.y, &c.z) == 3; }
         else if (a == "--simtime") o.start.simSeconds = (float)std::atof(next().c_str());
     }
     return o;

@@ -80,8 +80,10 @@ static void buildCarMeshes(const VehicleDef& d, MeshBuilder& paint, MeshBuilder&
         lights(yBelt - 0.16f, L * 0.5f + 0.0f, -L * 0.5f + 0.0f, W * 0.34f);
     }
     // bumpers, grille, mirrors, undercarriage
-    trim.addBox(vec3(0, y0 + 0.16f, L * 0.5f + 0.04f), vec3(W * 0.48f, 0.12f, 0.07f), dark, MatParams());
-    trim.addBox(vec3(0, y0 + 0.16f, -L * 0.5f - 0.04f), vec3(W * 0.48f, 0.12f, 0.07f), dark, MatParams());
+    // Bumpers sit a little above the sill and are mid-grey, so the black tyres read separately from behind.
+    vec3 bumper = rgb(0x5a5e64);
+    trim.addBox(vec3(0, y0 + 0.2f, L * 0.5f + 0.04f), vec3(W * 0.48f, 0.11f, 0.07f), bumper, MatParams(MAT_PAINT));
+    trim.addBox(vec3(0, y0 + 0.2f, -L * 0.5f - 0.04f), vec3(W * 0.48f, 0.11f, 0.07f), bumper, MatParams(MAT_PAINT));
     trim.addBox(vec3(0, yBelt - 0.3f, L * 0.5f + 0.005f), vec3(W * 0.22f, 0.1f, 0.01f), rgb(0x0c0c0c), MatParams());
     for (float sx : {-1.f, 1.f})
         trim.addBox(vec3(sx * (W * 0.5f + 0.08f), yBelt + 0.08f, L * 0.18f), vec3(0.08f, 0.06f, 0.04f), dark, MatParams(MAT_PAINT));
@@ -91,8 +93,32 @@ static void buildCarMeshes(const VehicleDef& d, MeshBuilder& paint, MeshBuilder&
 static void buildWheelMesh(MeshBuilder& mb) {
     // unit wheel: radius 1, width 1, axle along Y
     mb.addCylinder(vec3(0, -0.5f, 0), 1.f, 1.f, 16, rgb(0x161616), MatParams(), -1, false);
-    mb.addCylinder(vec3(0, 0.5f, 0), 0.62f, 0.02f, 12, rgb(0xb8bcc0), MatParams(MAT_PAINT));
-    mb.addCylinder(vec3(0, -0.52f, 0), 0.62f, 0.02f, 12, rgb(0xb8bcc0), MatParams(MAT_PAINT));
+    // Rims on both faces. Each disc must face outwards (+y / -y): an inward-facing disc gets back-face culled
+    // and leaves a see-through hole in the wheel.
+    auto disc = [&](float y, float side, float r, vec3 col, MatParams m) {
+        uint32_t c = mb.vertex(vec3(0, y, 0), vec3(0, side, 0), col, {0, 0}, m);
+        uint32_t first = (uint32_t)mb.verts.size();
+        for (int i = 0; i < 16; i++) {
+            float a = 2 * PI * i / 16;
+            mb.vertex(vec3(std::cos(a) * r, y, std::sin(a) * r), vec3(0, side, 0), col, {0, 0}, m);
+        }
+        for (int i = 0; i < 16; i++) {
+            uint32_t a = first + i, b = first + (i + 1) % 16;
+            if (side > 0) mb.tri(c, b, a); else mb.tri(c, a, b);
+        }
+    };
+    for (float s : {-1.f, 1.f}) {
+        disc(s * 0.46f, s, 0.62f, rgb(0xb8bcc0), MatParams(MAT_PAINT));   // rim face, slightly recessed
+        disc(s * 0.47f, s, 0.22f, rgb(0x55595e), MatParams(MAT_PAINT));   // hub
+        // spokes
+        for (int k = 0; k < 5; k++) {
+            float a = 2 * PI * k / 5;
+            mb.addOrientedBox(vec3(std::cos(a) * 0.4f, s * 0.47f, std::sin(a) * 0.4f), vec3(0.2f, 0.012f, 0.05f),
+                              glm::mat3_cast(glm::angleAxis(-a, vec3(0, 1, 0))), rgb(0xd0d4d8), MatParams(MAT_PAINT));
+        }
+    }
+    // inner barrel between rim and tyre wall so the recess is not hollow
+    mb.addTube(vec3(0, 0.5f, 0), vec3(0, -0.5f, 0), 0.62f, 0.62f, 16, rgb(0x2a2a2a), MatParams()); // reversed axis → faces inwards
     // tyre side walls
     for (float s : {-1.f, 1.f}) {
         uint32_t first = (uint32_t)mb.verts.size();
@@ -355,4 +381,17 @@ void Vehicle::render(Renderer& r, GpuMesh* wheelMesh, dvec3 cam, float alpha, bo
         wm = wm * glm::scale(mat4(1.f), vec3(def.wheelRadius, def.wheelWidth, def.wheelRadius));
         r.draw(wheelMesh, makeInstance(wm, cam));
     }
+}
+
+std::string Vehicle::debugWheels() const {
+    std::string out;
+    char buf[160];
+    for (int i = 0; i < 4; i++) {
+        const Wheel* w = constraint->GetWheel(i);
+        RMat44 wt = constraint->GetWheelWorldTransform(i, Vec3::sAxisY(), Vec3::sAxisX());
+        snprintf(buf, sizeof(buf), " w%d[c=%d len=%.3f centerY=%.3f contactY=%.3f]", i, (int)w->HasContact(), w->GetSuspensionLength(),
+                 (float)wt.GetTranslation().GetY(), w->HasContact() ? (float)w->GetContactPosition().GetY() : -99.f);
+        out += buf;
+    }
+    return out;
 }
