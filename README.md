@@ -1,0 +1,123 @@
+# Breakaway
+
+A small open-world crime sandbox set in **Port Solace**, a stylised Florida-like city with a beach strip, a harbour, the Glades and a chain of keys joined by an overseas highway. It is written from scratch in C++20 on Vulkan 1.3 and runs on Windows and Android, with keyboard/mouse, controller and touch input.
+
+This is a personal test project and is not distributed.
+
+| | |
+|---|---|
+| ![Aerial](docs/aerial.jpg) | ![Night](docs/night.jpg) |
+| ![Coral Keys](docs/keys.jpg) | ![Touch controls](docs/touchcar.jpg) |
+
+## Status: Milestone 1 (sandbox)
+
+Working now:
+- **World:** a procedural 4×4 km map (seed 1337).
+  - Districts: Downtown, Midtown, Palmetto Heights, the Harbor District, the Sawgrass Glades and Neon Beach.
+  - Islands: Palm Isle and three Coral Keys linked by a causeway.
+  - A road graph with bridges, about 1.5M triangles of buildings, palms, street lamps and parked cars.
+- **Rendering:**
+  - Vulkan 1.3 (dynamic rendering, sync2), volk and VMA, with a reversed-Z infinite projection and camera-relative coordinates.
+  - Two-cascade shadows and an HDR pipeline with ACES tonemapping.
+  - Procedural facade windows that light up at night, and lamp light pools on the streets.
+  - Gerstner-wave ocean with depth colour and foam, and a physically based sky with a 48-minute day/night cycle, moon and stars.
+- **Physics:** Jolt.
+  - Wheeled vehicles with suspension, anti-roll bars, an automatic gearbox and a handbrake.
+  - A character controller for walking, sprinting and jumping.
+- **Vehicles:** eight data-driven models in `data/vehicles.json`, all procedurally modelled: sedan, sports, muscle, SUV, pickup, van, taxi and police.
+- **Audio:** a procedural synth for engine, tyre squeal, wind, surf, city ambience, horn, impacts and footsteps.
+- **HUD:** minimap, full map, clock, money, speedometer, district names, a pause menu and an FPS counter (F3 / D-pad left).
+
+## Controls
+
+| Action | Keyboard / mouse | Xbox (XInput) | DualSense | Touch |
+|---|---|---|---|---|
+| Move / steer | WASD | Left stick | Left stick | Left floating stick |
+| Look | Mouse | Right stick | Right stick | Drag on the right side |
+| Sprint | Shift | X (hold) | Square | Push stick to the rim / SPRINT |
+| Jump | Space | A | Cross | JUMP |
+| Enter / exit vehicle | F or E | Y | Triangle | ENTER / EXIT |
+| Accelerate | W | RT | R2 | GAS |
+| Brake / reverse | S | LT | L2 | BRAKE |
+| Handbrake | Space | A or RB | Cross or R1 | HBRAKE |
+| Horn | H | L3 | L3 | HORN |
+| Camera (1st/3rd person) | V | View / R3 | Create / R3 | CAM |
+| Map | M or Tab | D-pad down | D-pad down | MAP |
+| Pause | Esc or P | Start | Options | PAUSE |
+| Flip car upright | R | D-pad up | D-pad up | — |
+| Fast-forward time | T (hold) | D-pad right (hold) | D-pad right (hold) | — |
+| FPS counter | F3 | D-pad left | D-pad left | — |
+
+Alt+Enter or F11 toggles fullscreen. The game starts in borderless fullscreen.
+
+## Building
+
+Dependencies are fetched by CMake: SDL3, Jolt Physics, volk, Vulkan-Headers, VulkanMemoryAllocator, glm, miniaudio, stb and nlohmann/json. To use local copies instead, pass `-DBREAKAWAY_DEPS_DIR=/path` pointing at a folder that holds each dependency under its repo name. Shaders are compiled at build time with `glslangValidator` or `glslc`, which come with the Vulkan SDK.
+
+**Windows (MSVC or MinGW):**
+```
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+build\breakaway.exe
+```
+
+**Windows, cross-compiled from Linux:**
+```
+cmake -S . -B build-win -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64.cmake
+cmake --build build-win
+```
+
+**Linux:** use the same CMake commands without the toolchain file.
+
+**Android:** needs SDK 35, NDK 29 and CMake 3.22 or newer.
+```
+cd android
+./gradlew assembleRelease          # → app/build/outputs/apk/release/app-release.apk (debug-signed)
+adb install -r app/build/outputs/apk/release/app-release.apk
+```
+
+### Command-line options (desktop)
+
+| Option | Effect |
+|---|---|
+| `--time H` | Start at hour H, e.g. `--time 21.5` |
+| `--car` | Start in a car |
+| `--pos X,Z` | Start at world position X,Z |
+| `--yaw D` | Starting heading in degrees |
+| `--touch` | Show the touch interface on desktop |
+| `--low` | Mobile quality preset |
+| `--novsync` | Disable vsync |
+| `--validation` | Enable the Vulkan validation layers |
+| `--size WxH` | Windowed at W×H |
+| `--shot file.png --frames N` | Capture frame N to a PNG, then exit |
+
+## Roadmap
+
+- **M2 – Life:**
+  - pedestrians with procedural animation and ragdolls, plus traffic AI on the road graph;
+  - weapons (pistol, SMG, shotgun, rifle, grenades) and melee;
+  - explosions and vehicle damage.
+- **M3 – Heat:**
+  - a 1–5 star wanted system with line of sight and a last-known-position search;
+  - police patrols, roadblocks and pursuit AI;
+  - fire and ambulance dispatch.
+- **M4 – Economy:**
+  - enterable shops (guns, ammo, health, clothes, cars), Pay 'n' Spray and safehouse saving;
+  - JSON save games.
+- **M5 – Story and polish:**
+  - a data-driven mission runner with a first story arc;
+  - boats with buoyancy, radio, weather, and quality and graphics settings menus.
+
+## Layout
+
+```
+src/core       logging, file I/O (APK assets on Android), maths helpers, noise
+src/render     Vulkan context, renderer, mesh builder, immediate-mode UI
+src/platform   unified input: keyboard/mouse, gamepads (rumble), touch overlay
+src/world      procedural world generator and the streamed/LOD'd world
+src/game       game loop, player, vehicles, physics wrapper, sky model
+src/audio      procedural audio synth
+shaders/       GLSL (compiled to SPIR-V headers at build time)
+data/          data-driven content (vehicles.json)
+android/       Gradle project (SDL Java glue + BreakawayActivity)
+```

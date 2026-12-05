@@ -1,0 +1,127 @@
+#include "game/physics.h"
+#include "world/worldgen.h"
+#include <Jolt/RegisterTypes.h>
+#include <Jolt/Core/Factory.h>
+#include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
+#include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
+#include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Physics/Collision/RayCast.h>
+#include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Collision/NarrowPhaseQuery.h>
+#include <thread>
+
+using namespace JPH;
+
+namespace {
+namespace BPL { constexpr BroadPhaseLayer NON_MOVING(0); constexpr BroadPhaseLayer MOVING(1); constexpr uint NUM = 2; }
+
+class ObjectLayerPairFilterImpl final : public ObjectLayerPairFilter {
+public:
+    bool ShouldCollide(ObjectLayer a, ObjectLayer b) const override {
+        if (a == Layers::NON_MOVING) return b == Layers::MOVING;
+        return true;
+    }
+};
+class BPLayerInterfaceImpl final : public BroadPhaseLayerInterface {
+public:
+    uint GetNumBroadPhaseLayers() const override { return BPL::NUM; }
+    BroadPhaseLayer GetBroadPhaseLayer(ObjectLayer l) const override { return l == Layers::NON_MOVING ? BPL::NON_MOVING : BPL::MOVING; }
+#if defined(JPH_EXTERNAL_PROFILE) || defined(JPH_PROFILE_ENABLED)
+    const char* GetBroadPhaseLayerName(BroadPhaseLayer l) const override { return l == BPL::NON_MOVING ? "NON_MOVING" : "MOVING"; }
+#endif
+};
+class ObjectVsBroadPhaseLayerFilterImpl final : public ObjectVsBroadPhaseLayerFilter {
+public:
+    bool ShouldCollide(ObjectLayer l, BroadPhaseLayer b) const override {
+        if (l == Layers::NON_MOVING) return b == BPL::MOVING;
+        return true;
+    }
+};
+}
+
+struct Physics::Impl {
+    BPLayerInterfaceImpl bpl;
+    ObjectVsBroadPhaseLayerFilterImpl ovb;
+    ObjectLayerPairFilterImpl olp;
+};
+
+Physics::Physics() = default;
+Physics::~Physics() = default;
+
+bool Physics::init() {
+    RegisterDefaultAllocator();
+    Factory::sInstance = new Factory();
+    RegisterTypes();
+    impl = std::make_unique<Impl>();
+    tempAlloc = std::make_unique<TempAllocatorImpl>(32 * 1024 * 1024);
+    int threads = std::max(1, (int)std::thread::hardware_concurrency() - 2);
+    jobs = std::make_unique<JobSystemThreadPool>(cMaxPhysicsJobs, cMaxPhysicsBarriers, std::min(threads, 6));
+    sys = std::make_unique<PhysicsSystem>();
+    sys->Init(65536, 0, 65536, 16384, impl->bpl, impl->ovb, impl->olp);
+    sys->SetGravity(toJ(gravity));
+    return true;
+}
+
+void Physics::shutdown() {
+    sys.reset(); jobs.reset(); tempAlloc.reset(); impl.reset();
+    UnregisterTypes();
+    delete Factory::sInstance; Factory::sInstance = nullptr;
+}
+
+void Physics::step(float dt) { sys->Update(dt, 1, tempAlloc.get(), jobs.get()); }
+
+void Physics::addHeightfield(const std::vector<float>& h, int n, float origin, float step) {
+    HeightFieldShapeSettings s(h.data(), Vec3(origin, 0, origin), Vec3(step, 1, step), (uint32)n);
+    s.mBlockSize = 4;
+    auto res = s.Create();
+    if (res.HasError()) { LOGE("Heightfield: %s", res.GetError().c_str()); return; }
+    BodyCreationSettings b(res.Get(), RVec3::sZero(), Quat::sIdentity(), EMotionType::Static, Layers::NON_MOVING);
+    b.mFriction = 0.9f;
+    bodies().CreateAndAddBody(b, EActivation::DontActivate);
+}
+
+void Physics::addStaticBoxes(const std::vector<CollisionBox>& boxes) {
+    if (boxes.empty()) return;
+    StaticCompoundShapeSettings cs;
+    for (auto& b : boxes) {
+        vec3 hh = glm::max(b.half, vec3(0.06f));
+        cs.AddShape(toJ(b.center), toJ(b.rot), new BoxShape(toJ(hh), 0.05f));
+    }
+    auto res = cs.Create();
+    if (res.HasError()) { LOGE("Compound: %s", res.GetError().c_str()); return; }
+    BodyCreationSettings bs(res.Get(), RVec3::sZero(), Quat::sIdentity(), EMotionType::Static, Layers::NON_MOVING);
+    bs.mFriction = 0.7f;
+    bodies().CreateAndAddBody(bs, EActivation::DontActivate);
+}
+
+namespace {
+class IgnoreBodyFilter final : public BodyFilter {
+public:
+    BodyID ignore;
+    bool ShouldCollide(const BodyID& id) const override { return id != ignore; }
+};
+}
+
+RayHit Physics::castRay(vec3 from, vec3 dir, float maxDist, bool staticOnly, BodyID ignore) {
+    RayHit out;
+    RRayCast ray(toJR(from), toJ(dir * maxDist));
+    RayCastResult res;
+    SpecifiedBroadPhaseLayerFilter bpStatic(BPL::NON_MOVING);
+    SpecifiedObjectLayerFilter olStatic(Layers::NON_MOVING);
+    BroadPhaseLayerFilter bpAll;
+    ObjectLayerFilter olAll;
+    IgnoreBodyFilter bf; bf.ignore = ignore;
+    bool hit = sys->GetNarrowPhaseQuery().CastRay(ray, res,
+        staticOnly ? (const BroadPhaseLayerFilter&)bpStatic : bpAll,
+        staticOnly ? (const ObjectLayerFilter&)olStatic : olAll, bf);
+    if (hit) {
+        out.hit = true;
+        out.fraction = res.mFraction;
+        out.point = from + dir * (maxDist * res.mFraction);
+        out.body = res.mBodyID;
+        BodyLockRead lock(sys->GetBodyLockInterface(), res.mBodyID);
+        if (lock.Succeeded()) out.normal = fromJ(lock.GetBody().GetWorldSpaceSurfaceNormal(res.mSubShapeID2, ray.GetPointOnRay(res.mFraction)));
+    }
+    return out;
+}

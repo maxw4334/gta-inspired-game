@@ -1,0 +1,51 @@
+#pragma once
+// Thin wrapper around Jolt Physics: world setup, static geometry, queries.
+#include "core/common.h"
+#include <Jolt/Jolt.h>
+#include <Jolt/Core/TempAllocator.h>
+#include <Jolt/Core/JobSystemThreadPool.h>
+#include <Jolt/Physics/PhysicsSystem.h>
+#include <Jolt/Physics/Body/BodyInterface.h>
+#include <memory>
+
+namespace Layers {
+constexpr JPH::ObjectLayer NON_MOVING = 0;
+constexpr JPH::ObjectLayer MOVING = 1;
+constexpr JPH::ObjectLayer NUM = 2;
+}
+
+inline JPH::Vec3 toJ(vec3 v) { return JPH::Vec3(v.x, v.y, v.z); }
+inline JPH::RVec3 toJR(vec3 v) { return JPH::RVec3(v.x, v.y, v.z); }
+inline vec3 fromJ(JPH::Vec3 v) { return vec3(v.GetX(), v.GetY(), v.GetZ()); }
+inline JPH::Quat toJ(quat q) { return JPH::Quat(q.x, q.y, q.z, q.w); }
+inline quat fromJ(JPH::Quat q) { return quat(q.GetW(), q.GetX(), q.GetY(), q.GetZ()); }
+
+struct CollisionBox;
+
+struct RayHit { bool hit = false; float fraction = 1; vec3 point{0}; vec3 normal{0, 1, 0}; JPH::BodyID body; };
+
+class Physics {
+public:
+    Physics();
+    ~Physics();
+    bool init();
+    void shutdown();
+    void step(float dt);
+
+    void addHeightfield(const std::vector<float>& h, int n, float origin, float step);
+    void addStaticBoxes(const std::vector<CollisionBox>& boxes);
+
+    RayHit castRay(vec3 from, vec3 dir, float maxDist, bool staticOnly, JPH::BodyID ignore = JPH::BodyID());
+
+    JPH::PhysicsSystem* system() { return sys.get(); }
+    JPH::BodyInterface& bodies() { return sys->GetBodyInterface(); }
+    JPH::TempAllocator* temp() { return tempAlloc.get(); }
+    vec3 gravity{0, -9.81f, 0};
+
+private:
+    std::unique_ptr<JPH::TempAllocatorImpl> tempAlloc;
+    std::unique_ptr<JPH::JobSystemThreadPool> jobs;
+    std::unique_ptr<JPH::PhysicsSystem> sys;
+    struct Impl;
+    std::unique_ptr<Impl> impl;
+};

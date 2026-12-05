@@ -1,0 +1,123 @@
+#include "audio/audio.h"
+#include "miniaudio.h"
+
+static Audio* g_audio = nullptr;
+
+void Audio::callback(void* dev, void* out, const void*, unsigned frames) {
+    auto* d = (ma_device*)dev;
+    auto* self = (Audio*)d->pUserData;
+    self->mix((float*)out, frames);
+}
+
+bool Audio::init() {
+    auto* dev = new ma_device;
+    ma_device_config cfg = ma_device_config_init(ma_device_type_playback);
+    cfg.playback.format = ma_format_f32;
+    cfg.playback.channels = 2;
+    cfg.sampleRate = 48000;
+    cfg.dataCallback = [](ma_device* d, void* o, const void* i, ma_uint32 n) { Audio::callback(d, o, i, n); };
+    cfg.pUserData = this;
+    cfg.performanceProfile = ma_performance_profile_low_latency;
+    if (ma_device_init(nullptr, &cfg, dev) != MA_SUCCESS) { LOGE("Audio device init failed"); delete dev; return false; }
+    sampleRate = (float)dev->sampleRate;
+    if (ma_device_start(dev) != MA_SUCCESS) { ma_device_uninit(dev); delete dev; return false; }
+    device = dev;
+    g_audio = this;
+    LOGI("Audio: %u Hz", dev->sampleRate);
+    return true;
+}
+
+void Audio::shutdown() {
+    if (!device) return;
+    auto* d = (ma_device*)device;
+    ma_device_uninit(d);
+    delete d;
+    device = nullptr;
+}
+
+void Audio::pause(bool p) {
+    if (!device) return;
+    if (p) ma_device_stop((ma_device*)device); else ma_device_start((ma_device*)device);
+}
+
+void Audio::mix(float* out, unsigned frames) {
+    float dt = 1.f / sampleRate;
+    float tRpm = params.engineRpm.load(), tLoad = params.engineLoad.load(), tSlip = params.tyreSlip.load();
+    float tSpeed = params.speed.load(), surf = params.surf.load(), city = params.city.load(), master = params.master.load();
+    bool horn = params.horn.load();
+    float imp = params.impact.exchange(0.f);
+    if (imp > 0) impactEnv = std::max(impactEnv, std::min(1.f, imp));
+    int fs = params.footstep.load();
+    if (fs != lastFootstep) { lastFootstep = fs; stepEnv = 1.f; }
+
+    for (unsigned i = 0; i < frames; i++) {
+        float k = 1.f - std::exp(-dt * 8.f);
+        rpmSmooth += (tRpm - rpmSmooth) * k;
+        loadSmooth += (tLoad - loadSmooth) * k;
+        slipSmooth += (tSlip - slipSmooth) * (1.f - std::exp(-dt * 12.f));
+        speedSmooth += (tSpeed - speedSmooth) * (1.f - std::exp(-dt * 3.f));
+        float l = 0, r = 0;
+
+        // Engine: firing frequency of a V8-ish (rpm/60 * 4) with sub-harmonics and grit.
+        if (rpmSmooth > 100.f) {
+            float f = rpmSmooth / 60.f * 4.f * 0.5f;
+            enginePhase += f * dt;
+            if (enginePhase > 1e6) enginePhase -= 1e6;
+            double ph = enginePhase - std::floor(enginePhase);
+            float saw = (float)(ph * 2.0 - 1.0);
+            float sub = std::sin((float)(enginePhase * 0.5 * 2 * PI));
+            float pulse = ph < 0.3 ? 1.f : -0.4f;
+            float grit = noise() * (0.15f + loadSmooth * 0.35f);
+            float raw = saw * 0.35f + sub * 0.4f + pulse * 0.25f * (0.5f + loadSmooth) + grit * 0.4f;
+            // low-pass that opens with load
+            float cut = 0.04f + loadSmooth * 0.12f + rpmSmooth / 9000.f * 0.15f;
+            lp1 += (raw - lp1) * cut;
+            lp2 += (lp1 - lp2) * cut;
+            float vol = 0.22f + loadSmooth * 0.25f;
+            l += lp2 * vol; r += lp2 * vol;
+        }
+        // Tyre squeal: band-limited noise around ~900 Hz with wobble
+        if (slipSmooth > 0.15f) {
+            squealPhase += (850.f + 120.f * std::sin((float)time * 13.f)) * dt;
+            float sq = std::sin(squealPhase * 2 * PI) * 0.6f + noise() * 0.25f;
+            float v = saturate((slipSmooth - 0.15f) * 1.5f) * 0.12f;
+            l += sq * v; r += sq * v;
+        }
+        // Wind rises with speed
+        windLp += (noise() - windLp) * (0.02f + saturate(speedSmooth / 60.f) * 0.1f);
+        float wind = windLp * saturate(speedSmooth / 45.f) * 0.5f;
+        l += wind; r += wind * 0.9f;
+        // Surf: slow swelling filtered noise
+        float swell = 0.55f + 0.45f * std::sin((float)time * 0.6f) * std::sin((float)time * 0.23f + 1.f);
+        surfLp += (noise() - surfLp) * 0.06f;
+        surfLp2 += (surfLp - surfLp2) * 0.15f;
+        float sv = surf * swell * 0.35f;
+        l += surfLp2 * sv; r += surfLp * sv * 0.8f;
+        // City bed: very low rumble
+        cityLp += (noise() - cityLp) * 0.008f;
+        l += cityLp * city * 0.25f; r += cityLp * city * 0.25f;
+        // Horn: two detuned square-ish tones
+        if (horn) {
+            hornPhase1 += 415.f * dt; hornPhase2 += 523.f * dt;
+            float h = (std::fmod((float)hornPhase1, 1.f) < 0.5f ? 1.f : -1.f) * 0.5f + (std::fmod((float)hornPhase2, 1.f) < 0.5f ? 1.f : -1.f) * 0.5f;
+            l += h * 0.08f; r += h * 0.08f;
+        }
+        // Impact thump
+        if (impactEnv > 0.001f) {
+            impactLp += (noise() - impactLp) * 0.05f;
+            float th = (impactLp * 2.f + std::sin((float)time * 2 * PI * 55.f) * 0.5f) * impactEnv * 0.6f;
+            l += th; r += th;
+            impactEnv *= 1.f - dt * 9.f;
+        }
+        // Footstep tick
+        if (stepEnv > 0.001f) {
+            stepLp += (noise() - stepLp) * 0.3f;
+            float st = stepLp * stepEnv * 0.15f;
+            l += st; r += st;
+            stepEnv *= 1.f - dt * 40.f;
+        }
+        time += dt;
+        out[i * 2] = std::tanh(l * master);
+        out[i * 2 + 1] = std::tanh(r * master);
+    }
+}

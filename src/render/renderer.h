@@ -1,0 +1,112 @@
+#pragma once
+#include "render/vk.h"
+#include "render/mesh.h"
+
+struct GpuMesh {
+    Buffer vbuf, ibuf;
+    uint32_t indexCount = 0;
+    vec3 center{0};   // bounding sphere in mesh space
+    float radius = 0;
+};
+
+struct Lighting {
+    vec3 sunDir{0, 1, 0};
+    vec3 sunColor{1};
+    float sunVisible = 1;
+    vec3 zenith{0.2f, 0.4f, 0.8f}, horizon{0.6f, 0.7f, 0.9f};
+    vec3 ambientSky{0.3f}, ambientGround{0.2f};
+    float fogDensity = 0.0004f, fogFalloff = 0.01f;
+    vec3 moonDir{0, -1, 0};
+    float moonIntensity = 0;
+    float night = 0;       // 0 day .. 1 full night (stars)
+    float cityLights = 0;  // windows/streetlights on
+    float exposure = 1;
+    float wetness = 0;
+    float clouds = 0;
+};
+
+struct CameraView {
+    dvec3 pos{0};
+    vec3 forward{0, 0, -1}, up{0, 1, 0};
+    float fovY = 1.0f;
+    float nearZ = 0.15f;
+};
+
+struct Headlight { bool on = false; vec3 relPos{0}; vec3 dir{0, 0, -1}; };
+
+// Vertex for the 2D overlay (HUD, touch controls, minimap).
+struct UIVertex { float x, y, u, v, tu, tv; uint8_t col[4]; uint8_t mode[4]; };
+
+struct QualitySettings {
+    float renderScale = 1.0f;
+    uint32_t shadowSize = 2048;   // per cascade
+    float viewDistance = 2600.f;
+    float shadowDistance = 260.f;
+    float cascade0 = 45.f;
+};
+
+class Renderer {
+public:
+    bool init(VkContext* ctx, const QualitySettings& q);
+    void shutdown();
+
+    GpuMesh* createMesh(const MeshBuilder& mb);
+    void destroyMesh(GpuMesh* m);
+
+    void setHeightmap(const std::vector<uint16_t>& halfHeights, uint32_t n, float origin, float size, float waterLevel);
+    void setMapImage(const std::vector<uint32_t>& rgba, uint32_t w, uint32_t h);
+
+    // Per-frame submission. Instances are camera-relative.
+    void draw(GpuMesh* mesh, const InstanceData& inst, bool castShadow = true);
+    std::vector<UIVertex>& ui() { return uiVerts; }
+
+    // Records and presents a frame. Returns false if nothing was drawn.
+    bool renderFrame(const CameraView& cam, const Lighting& light, const Headlight& head, float time);
+
+    // Captures the next presented frame to a PNG (debug / testing).
+    void requestScreenshot(const std::string& path) { screenshotPath = path; }
+
+    VkExtent2D screenSize() const { return ctx->swapExtent; }
+    QualitySettings quality;
+    mat4 lastViewProj{1.f};
+    int drawCalls = 0;
+    uint64_t trianglesDrawn = 0;
+
+private:
+    VkContext* ctx = nullptr;
+    VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;
+    VkDescriptorPool descPool = VK_NULL_HANDLE;
+    VkDescriptorSet sets[FRAMES_IN_FLIGHT]{};
+    VkPipelineLayout meshLayout = VK_NULL_HANDLE, shadowLayout = VK_NULL_HANDLE, waterLayout = VK_NULL_HANDLE,
+                     postLayout = VK_NULL_HANDLE, uiLayout = VK_NULL_HANDLE;
+    VkPipeline meshPipe = VK_NULL_HANDLE, shadowPipe = VK_NULL_HANDLE, skyPipe = VK_NULL_HANDLE,
+               waterPipe = VK_NULL_HANDLE, tonemapPipe = VK_NULL_HANDLE, uiPipe = VK_NULL_HANDLE;
+    VkSampler linearClamp = VK_NULL_HANDLE, shadowSampler = VK_NULL_HANDLE;
+
+    Buffer ubo[FRAMES_IN_FLIGHT];
+    Buffer instanceBuf[FRAMES_IN_FLIGHT];
+    Buffer uiBuf[FRAMES_IN_FLIGHT];
+    size_t instanceCapacity = 0, uiCapacity = 0;
+
+    Image hdr, depth, shadowMap, heightTex, mapTex;
+    bool shadowInitialized = false;
+    GpuMesh* waterGrid = nullptr;
+    float waterLevel = 0, heightOrigin = -2048.f, heightSize = 4096.f;
+
+    struct DrawItem { GpuMesh* mesh; InstanceData inst; bool shadow; };
+    std::vector<DrawItem> items;
+    std::vector<UIVertex> uiVerts;
+    std::string screenshotPath;
+
+    bool createTargets();
+    void destroyTargets();
+    void updateDescriptors();
+    bool createPipelines();
+    void buildWaterGrid();
+    void saveScreenshot(VkCommandBuffer cmd);
+    Buffer shotBuf;
+    bool shotPending = false;
+    std::string shotPendingPath;
+    uint64_t shotFrame = 0;
+    void finishScreenshot();
+};

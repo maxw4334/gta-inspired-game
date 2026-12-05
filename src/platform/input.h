@@ -1,0 +1,72 @@
+#pragma once
+// Unified input: keyboard+mouse, gamepads (XInput / DualSense via SDL) and touch.
+#include "core/common.h"
+#include <SDL3/SDL.h>
+
+enum class InputDevice { KeyboardMouse, Gamepad, Touch };
+enum class TouchContext { OnFoot, Vehicle, Menu };
+
+struct Actions {
+    vec2 move{0};        // x right, y forward (-1..1)
+    vec2 lookDelta{0};   // radians this frame from mouse/touch drag
+    vec2 lookStick{0};   // right stick (-1..1), rate-based
+    float throttle = 0, brake = 0;  // 0..1
+    float steer = 0;     // -1..1
+    bool sprint = false, handbrake = false, horn = false, fire = false, aim = false;
+    bool jumpPressed = false, enterExitPressed = false, cameraPressed = false, pausePressed = false;
+    bool mapPressed = false, fpsTogglePressed = false, timeSkip = false, resetVehiclePressed = false;
+    bool anyPressed = false;
+    bool menuUp = false, menuDown = false, confirm = false, back = false;
+    bool pointerPressed = false; vec2 pointerPos{0};
+};
+
+struct TouchButton {
+    const char* label;
+    vec2 center;  // normalized screen coords (0..1, y down) – x measured from right edge if negative
+    float radius; // fraction of screen height
+    bool held = false, pressed = false;
+    SDL_FingerID finger = 0;
+};
+
+class Input {
+public:
+    void init();
+    void beginFrame();                 // clears per-frame edges
+    void handleEvent(const SDL_Event& e, int screenW, int screenH);
+    void finalize(float dt);           // combine devices into actions
+    void setTouchContext(TouchContext c) { touchCtx = c; }
+    void rumble(float low, float high, int ms);
+    void drawTouchOverlay(float screenW, float screenH);
+    void setRelativeMouse(SDL_Window* w, bool on);
+
+    Actions a;
+    InputDevice lastDevice = InputDevice::KeyboardMouse;
+    bool touchEnabled = false;
+    float mouseSensitivity = 0.0025f;
+    float stickLookSpeed = 2.8f; // rad/s at full deflection
+    bool relativeMouse = false;
+    std::string gamepadName;
+
+private:
+    SDL_Gamepad* pad = nullptr;
+    bool keys[SDL_SCANCODE_COUNT]{};
+    bool keysPrev[SDL_SCANCODE_COUNT]{};
+    bool padBtn[SDL_GAMEPAD_BUTTON_COUNT]{};
+    bool padPrev[SDL_GAMEPAD_BUTTON_COUNT]{};
+    vec2 mouseDelta{0};
+    bool mouseL = false, mouseR = false, mouseClicked = false;
+    vec2 mousePos{0};
+    bool tapped = false; vec2 tapPos{0};
+    float menuStickCooldown = 0;
+    TouchContext touchCtx = TouchContext::OnFoot;
+    // touch state
+    SDL_FingerID stickFinger = 0; bool stickActive = false; vec2 stickOrigin{0}, stickPos{0};
+    SDL_FingerID lookFinger = 0; bool lookActive = false; vec2 lookLast{0};
+    vec2 touchLookDelta{0};
+    std::vector<TouchButton> footButtons, carButtons;
+    std::vector<TouchButton>& buttons() { return touchCtx == TouchContext::Vehicle ? carButtons : footButtons; }
+    vec2 buttonPos(const TouchButton& b, float w, float h) const;
+    bool pressedKey(SDL_Scancode s) const { return keys[s] && !keysPrev[s]; }
+    bool pressedPad(SDL_GamepadButton b) const { return padBtn[b] && !padPrev[b]; }
+    TouchButton* findButton(const char* label);
+};

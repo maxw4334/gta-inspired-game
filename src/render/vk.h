@@ -1,0 +1,104 @@
+#pragma once
+// Vulkan 1.3 context: instance/device/swapchain plus small resource helpers.
+#include <volk.h>
+#include <vk_mem_alloc.h>
+#include "core/common.h"
+#include <functional>
+
+struct SDL_Window;
+
+#define VK_CHECK(x) do { VkResult r_ = (x); if (r_ != VK_SUCCESS) { LOGE("Vulkan error %d at %s:%d", (int)r_, __FILE__, __LINE__); } } while (0)
+
+struct Buffer {
+    VkBuffer buf = VK_NULL_HANDLE;
+    VmaAllocation alloc = nullptr;
+    void* mapped = nullptr;
+    VkDeviceSize size = 0;
+};
+
+struct Image {
+    VkImage img = VK_NULL_HANDLE;
+    VkImageView view = VK_NULL_HANDLE;
+    VmaAllocation alloc = nullptr;
+    VkFormat format = VK_FORMAT_UNDEFINED;
+    uint32_t w = 0, h = 0;
+};
+
+constexpr int FRAMES_IN_FLIGHT = 2;
+
+struct FrameData {
+    VkCommandPool pool = VK_NULL_HANDLE;
+    VkCommandBuffer cmd = VK_NULL_HANDLE;
+    VkFence fence = VK_NULL_HANDLE;
+    VkSemaphore imageAcquired = VK_NULL_HANDLE;
+};
+
+class VkContext {
+public:
+    bool init(SDL_Window* window, bool validation);
+    void shutdown();
+
+    // Android lifecycle: the surface disappears when the app goes to background.
+    void destroySurface();
+    bool recreateSurface();
+    bool recreateSwapchain();
+    bool hasSurface() const { return surface != VK_NULL_HANDLE; }
+
+    // Returns false if the frame should be skipped (minimized / out of date).
+    bool beginFrame(VkCommandBuffer& cmdOut);
+    void endFrame();
+
+    Buffer createBuffer(VkDeviceSize size, VkBufferUsageFlags usage, bool hostVisible);
+    void destroyBuffer(Buffer& b);
+    // Uploads through a staging buffer, blocking. Only for load-time data.
+    Buffer createStaticBuffer(const void* data, VkDeviceSize size, VkBufferUsageFlags usage);
+    Image createImage(uint32_t w, uint32_t h, VkFormat fmt, VkImageUsageFlags usage, VkImageAspectFlags aspect);
+    void destroyImage(Image& i);
+    void uploadImage(Image& img, const void* data, size_t bytes); // whole mip 0, leaves SHADER_READ_ONLY
+    void immediateSubmit(const std::function<void(VkCommandBuffer)>& fn);
+    void deferDestroy(Buffer b); // destroy after frames in flight have finished
+
+    VkShaderModule createShader(const uint32_t* code, size_t bytes);
+
+    static void imageBarrier(VkCommandBuffer cmd, VkImage img, VkImageLayout from, VkImageLayout to,
+                             VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess,
+                             VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess,
+                             VkImageAspectFlags aspect = VK_IMAGE_ASPECT_COLOR_BIT);
+
+    SDL_Window* window = nullptr;
+    VkInstance instance = VK_NULL_HANDLE;
+    VkDebugUtilsMessengerEXT debugMessenger = VK_NULL_HANDLE;
+    VkSurfaceKHR surface = VK_NULL_HANDLE;
+    VkPhysicalDevice gpu = VK_NULL_HANDLE;
+    VkPhysicalDeviceProperties gpuProps{};
+    VkDevice device = VK_NULL_HANDLE;
+    VkQueue queue = VK_NULL_HANDLE;
+    uint32_t queueFamily = 0;
+    VmaAllocator allocator = nullptr;
+
+    VkSwapchainKHR swapchain = VK_NULL_HANDLE;
+    VkFormat swapFormat = VK_FORMAT_B8G8R8A8_UNORM;
+    VkExtent2D swapExtent{};
+    std::vector<VkImage> swapImages;
+    std::vector<VkImageView> swapViews;
+    std::vector<VkSemaphore> renderDone; // one per swapchain image
+    bool swapSupportsTransferSrc = false;
+    bool vsync = true;
+    bool swapchainDirty = false;
+
+    FrameData frames[FRAMES_IN_FLIGHT];
+    uint32_t frameIndex = 0;   // which FrameData
+    uint64_t frameCounter = 0;
+    uint32_t imageIndex = 0;   // current swapchain image
+    VkFormat depthFormat = VK_FORMAT_D32_SFLOAT;
+    VkFormat hdrFormat = VK_FORMAT_B10G11R11_UFLOAT_PACK32;
+
+    VkCommandPool uploadPool = VK_NULL_HANDLE;
+    VkFence uploadFence = VK_NULL_HANDLE;
+
+private:
+    struct Pending { Buffer b; uint64_t frame; };
+    std::vector<Pending> pendingDestroy;
+    bool createSwapchain();
+    void destroySwapchain();
+};

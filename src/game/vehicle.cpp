@@ -1,0 +1,358 @@
+#include "game/vehicle.h"
+#include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.h>
+#include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Physics/Vehicle/WheeledVehicleController.h>
+#include <nlohmann/json.hpp>
+
+using namespace JPH;
+
+static vec3 parseHex(const std::string& s) {
+    unsigned v = 0;
+    sscanf(s.c_str() + (s[0] == '#' ? 1 : 0), "%x", &v);
+    return rgb(v);
+}
+
+// ---------------------------------------------------------------- meshes
+static void buildCarMeshes(const VehicleDef& d, MeshBuilder& paint, MeshBuilder& trim) {
+    float W = d.size.x, L = d.size.z, Hb = d.size.y - d.clearance;
+    float bh = Hb * 0.5f, y0 = -bh;
+    const std::string& s = d.style;
+    float belt = s == "sports" ? 0.55f : (s == "van" ? 0.5f : 0.5f);
+    float yBelt = y0 + Hb * belt;
+    vec3 white(1);
+    MatParams P(MAT_PAINT);
+    vec3 dark = rgb(0x18191b), chrome = rgb(0xb8bcc0), glass = rgb(0x1a2430);
+    MatParams G(MAT_GLASS);
+    auto lights = [&](float yl, float zFront, float zBack, float hw) {
+        trim.addBox(vec3(-hw, yl, zFront), vec3(0.22f, 0.07f, 0.03f), rgb(0xfff4e0), MatParams(MAT_EMISSIVE, 4));
+        trim.addBox(vec3(hw, yl, zFront), vec3(0.22f, 0.07f, 0.03f), rgb(0xfff4e0), MatParams(MAT_EMISSIVE, 4));
+        trim.addBox(vec3(-hw, yl, zBack), vec3(0.2f, 0.07f, 0.03f), rgb(0xff1010), MatParams(MAT_EMISSIVE, 3));
+        trim.addBox(vec3(hw, yl, zBack), vec3(0.2f, 0.07f, 0.03f), rgb(0xff1010), MatParams(MAT_EMISSIVE, 3));
+    };
+    if (s == "van") {
+        paint.addBox(vec3(0, 0, -0.1f), vec3(W * 0.5f, bh, L * 0.5f - 0.1f), white, P);
+        paint.addPrism(vec3(0, yBelt - 0.2f, L * 0.5f - 0.2f), W * 0.5f, 0.1f, 0.01f, W * 0.5f, 0.1f, 0, white, P);
+        trim.addQuad(vec3(-W * 0.48f, yBelt, L * 0.5f - 0.18f), vec3(W * 0.48f, yBelt, L * 0.5f - 0.18f),
+                     vec3(W * 0.46f, bh - 0.15f, L * 0.5f - 0.5f), vec3(-W * 0.46f, bh - 0.15f, L * 0.5f - 0.5f), glass, G);
+        for (float sx : {-1.f, 1.f})
+            trim.addBox(vec3(sx * (W * 0.5f + 0.005f), yBelt + 0.35f, L * 0.5f - 1.0f), vec3(0.01f, 0.32f, 0.5f), glass, G);
+        lights(y0 + 0.55f, L * 0.5f - 0.18f, -L * 0.5f + 0.0f, W * 0.36f);
+    } else {
+        // lower body with a tapered top edge
+        paint.addPrism(vec3(0, y0, 0), W * 0.5f, L * 0.5f, yBelt - y0, W * 0.5f - 0.03f, L * 0.5f - 0.12f, 0, white, P);
+        float cabLen = s == "sports" ? L * 0.36f : (s == "pickup" ? L * 0.3f : L * 0.46f);
+        float cabZ = s == "pickup" ? L * 0.12f : (s == "sports" ? -L * 0.06f : -L * 0.04f);
+        float roofY = bh - (s == "suv" ? 0.02f : 0.04f);
+        float rake = s == "sports" ? 0.55f : (s == "suv" ? 0.25f : 0.4f);
+        // glass greenhouse
+        paint.addBox(vec3(0, roofY, cabZ - rake * 0.15f), vec3(W * 0.5f - 0.2f, 0.035f, cabLen * 0.5f - rake * 0.6f), white, P);
+        trim.addPrism(vec3(0, yBelt, cabZ), W * 0.5f - 0.06f, cabLen * 0.5f, roofY - yBelt - 0.03f, W * 0.5f - 0.2f,
+                      cabLen * 0.5f - rake * 0.6f, -rake * 0.15f, glass, G);
+        // pillars (paint) at the corners of the greenhouse
+        for (float sx : {-1.f, 1.f}) {
+            trim.addBox(vec3(sx * (W * 0.5f - 0.12f), (yBelt + roofY) * 0.5f, cabZ), vec3(0.04f, (roofY - yBelt) * 0.5f, 0.05f), dark, MatParams(MAT_PAINT));
+        }
+        if (s == "pickup") {
+            float bedZ0 = -L * 0.5f + 0.1f, bedZ1 = cabZ - cabLen * 0.5f - 0.1f;
+            float bz = (bedZ0 + bedZ1) * 0.5f, bl = (bedZ1 - bedZ0) * 0.5f;
+            paint.addBox(vec3(-W * 0.5f + 0.06f, yBelt + 0.22f, bz), vec3(0.06f, 0.22f, bl), white, P);
+            paint.addBox(vec3(W * 0.5f - 0.06f, yBelt + 0.22f, bz), vec3(0.06f, 0.22f, bl), white, P);
+            paint.addBox(vec3(0, yBelt + 0.22f, bedZ0 + 0.06f), vec3(W * 0.5f, 0.22f, 0.06f), white, P);
+            trim.addBox(vec3(0, yBelt + 0.01f, bz), vec3(W * 0.5f - 0.1f, 0.01f, bl), dark, MatParams());
+        }
+        if (s == "sports") {
+            trim.addBox(vec3(0, yBelt + 0.22f, -L * 0.5f + 0.25f), vec3(W * 0.45f, 0.03f, 0.16f), dark, MatParams(MAT_PAINT));
+            for (float sx : {-0.6f, 0.6f}) trim.addBox(vec3(sx, yBelt + 0.1f, -L * 0.5f + 0.3f), vec3(0.04f, 0.1f, 0.05f), dark, MatParams());
+        }
+        if (s == "muscle") paint.addBox(vec3(0, yBelt + 0.05f, L * 0.28f), vec3(0.32f, 0.06f, 0.45f), white, P);
+        if (s == "suv") for (float sx : {-1.f, 1.f}) trim.addBox(vec3(sx * (W * 0.5f - 0.35f), roofY + 0.07f, cabZ), vec3(0.03f, 0.03f, cabLen * 0.4f), chrome, MatParams(MAT_PAINT));
+        if (s == "taxi") {
+            trim.addBox(vec3(0, roofY + 0.14f, cabZ), vec3(0.32f, 0.11f, 0.14f), rgb(0xfff4c0), MatParams(MAT_EMISSIVE, 1));
+        }
+        if (s == "police") {
+            trim.addBox(vec3(-0.32f, roofY + 0.1f, cabZ), vec3(0.3f, 0.07f, 0.13f), rgb(0xff1020), MatParams(MAT_EMISSIVE, 1));
+            trim.addBox(vec3(0.32f, roofY + 0.1f, cabZ), vec3(0.3f, 0.07f, 0.13f), rgb(0x1040ff), MatParams(MAT_EMISSIVE, 1));
+            // black doors band
+            for (float sx : {-1.f, 1.f})
+                trim.addBox(vec3(sx * (W * 0.5f + 0.004f), (y0 + yBelt) * 0.5f + 0.05f, cabZ), vec3(0.005f, (yBelt - y0) * 0.35f, cabLen * 0.5f), rgb(0x101418), MatParams(MAT_PAINT));
+        }
+        lights(yBelt - 0.16f, L * 0.5f + 0.0f, -L * 0.5f + 0.0f, W * 0.34f);
+    }
+    // bumpers, grille, mirrors, undercarriage
+    trim.addBox(vec3(0, y0 + 0.16f, L * 0.5f + 0.04f), vec3(W * 0.48f, 0.12f, 0.07f), dark, MatParams());
+    trim.addBox(vec3(0, y0 + 0.16f, -L * 0.5f - 0.04f), vec3(W * 0.48f, 0.12f, 0.07f), dark, MatParams());
+    trim.addBox(vec3(0, yBelt - 0.3f, L * 0.5f + 0.005f), vec3(W * 0.22f, 0.1f, 0.01f), rgb(0x0c0c0c), MatParams());
+    for (float sx : {-1.f, 1.f})
+        trim.addBox(vec3(sx * (W * 0.5f + 0.08f), yBelt + 0.08f, L * 0.18f), vec3(0.08f, 0.06f, 0.04f), dark, MatParams(MAT_PAINT));
+    trim.addBox(vec3(0, y0 + 0.02f, 0), vec3(W * 0.45f, 0.02f, L * 0.45f), rgb(0x101010), MatParams());
+}
+
+static void buildWheelMesh(MeshBuilder& mb) {
+    // unit wheel: radius 1, width 1, axle along Y
+    mb.addCylinder(vec3(0, -0.5f, 0), 1.f, 1.f, 16, rgb(0x161616), MatParams(), -1, false);
+    mb.addCylinder(vec3(0, 0.5f, 0), 0.62f, 0.02f, 12, rgb(0xb8bcc0), MatParams(MAT_PAINT));
+    mb.addCylinder(vec3(0, -0.52f, 0), 0.62f, 0.02f, 12, rgb(0xb8bcc0), MatParams(MAT_PAINT));
+    // tyre side walls
+    for (float s : {-1.f, 1.f}) {
+        uint32_t first = (uint32_t)mb.verts.size();
+        for (int i = 0; i < 16; i++) {
+            float a = 2 * PI * i / 16;
+            vec3 dir(std::cos(a), 0, std::sin(a));
+            mb.vertex(vec3(dir.x, s * 0.5f, dir.z), vec3(0, s, 0), rgb(0x1c1c1c), {0, 0}, MatParams());
+            mb.vertex(vec3(dir.x * 0.62f, s * 0.5f, dir.z * 0.62f), vec3(0, s, 0), rgb(0x1c1c1c), {0, 0}, MatParams());
+        }
+        for (int i = 0; i < 16; i++) {
+            uint32_t a = first + i * 2, b = first + ((i + 1) % 16) * 2;
+            if (s > 0) { mb.tri(a, b + 1, b); mb.tri(a, a + 1, b + 1); }
+            else { mb.tri(a, b, b + 1); mb.tri(a, b + 1, a + 1); }
+        }
+    }
+}
+
+bool VehicleLibrary::load(Renderer& r) {
+    std::string text;
+    if (!loadGameFile("data/vehicles.json", text)) { LOGE("Missing data/vehicles.json"); return false; }
+    auto j = nlohmann::json::parse(text, nullptr, false);
+    if (j.is_discarded()) { LOGE("vehicles.json parse error"); return false; }
+    for (auto& v : j["vehicles"]) {
+        VehicleDef d;
+        d.id = v.value("id", "car"); d.name = v.value("name", d.id); d.style = v.value("style", "sedan");
+        d.mass = v.value("mass", 1400.f);
+        auto sz = v["size"]; d.size = vec3(sz[0], sz[1], sz[2]);
+        d.clearance = v.value("clearance", 0.3f); d.wheelRadius = v.value("wheelRadius", 0.34f); d.wheelWidth = v.value("wheelWidth", 0.24f);
+        d.wheelbase = v.value("wheelbase", 2.75f); d.track = v.value("track", 1.58f);
+        d.torque = v.value("torque", 450.f); d.maxRpm = v.value("maxRpm", 6000.f); d.drive = v.value("drive", "fwd");
+        d.maxSteer = v.value("maxSteer", 0.6f); d.suspFreq = v.value("suspFreq", 1.6f); d.grip = v.value("grip", 1.3f);
+        d.weight = v.value("weight", 1);
+        for (auto& c : v["colors"]) d.colors.push_back(parseHex(c.get<std::string>()));
+        if (d.colors.empty()) d.colors.push_back(vec3(0.8f));
+        MeshBuilder p, t;
+        buildCarMeshes(d, p, t);
+        d.paintMesh = r.createMesh(p);
+        d.trimMesh = r.createMesh(t);
+        defs.push_back(d);
+    }
+    MeshBuilder w; buildWheelMesh(w);
+    wheelMesh = r.createMesh(w);
+    LOGI("Loaded %zu vehicle types", defs.size());
+    return !defs.empty();
+}
+
+void VehicleLibrary::destroy(Renderer& r) {
+    for (auto& d : defs) { r.destroyMesh(d.paintMesh); r.destroyMesh(d.trimMesh); }
+    r.destroyMesh(wheelMesh);
+    defs.clear();
+}
+
+const VehicleDef* VehicleLibrary::get(const std::string& id) const {
+    for (auto& d : defs) if (d.id == id) return &d;
+    return defs.empty() ? nullptr : &defs[0];
+}
+
+const VehicleDef* VehicleLibrary::randomCivilian(Rng& rng) const {
+    int total = 0;
+    for (auto& d : defs) total += d.weight;
+    int pick = rng.irange(0, std::max(0, total - 1));
+    for (auto& d : defs) { if (pick < d.weight) return &d; pick -= d.weight; }
+    return &defs[0];
+}
+
+// ---------------------------------------------------------------- vehicle
+Vehicle::Vehicle(Physics& p, const VehicleDef& d, vec3 pos, float yaw, vec3 col) : def(d), paint(col), phys(p) {
+    float Hb = d.size.y - d.clearance;
+    bodyHalfH = Hb * 0.5f;
+    RefConst<Shape> box = new BoxShape(Vec3(d.size.x * 0.5f, bodyHalfH, d.size.z * 0.5f), 0.05f);
+    RefConst<Shape> shape = OffsetCenterOfMassShapeSettings(Vec3(0, -bodyHalfH * 0.55f, 0.05f), box).Create().Get();
+    quat q = glm::angleAxis(yaw, vec3(0, 1, 0));
+    vec3 start = pos + vec3(0, d.clearance + bodyHalfH + 0.05f, 0);
+    BodyCreationSettings bcs(shape, toJR(start), toJ(q), EMotionType::Dynamic, Layers::MOVING);
+    bcs.mOverrideMassProperties = EOverrideMassProperties::CalculateInertia;
+    bcs.mMassPropertiesOverride.mMass = d.mass;
+    bcs.mFriction = 0.5f;
+    bcs.mLinearDamping = 0.05f;
+    bcs.mAngularDamping = 0.3f;
+    body = phys.bodies().CreateAndAddBody(bcs, EActivation::DontActivate);
+
+    VehicleConstraintSettings vs;
+    vs.mMaxPitchRollAngle = DegreesToRadians(80.f);
+    float attachY = -bodyHalfH + d.wheelRadius + 0.1f;
+    float restLen = d.clearance + 0.1f;
+    float fz = d.wheelbase * 0.5f, hx = d.track * 0.5f;
+    vec3 wp[4] = {{hx, attachY, fz}, {-hx, attachY, fz}, {hx, attachY, -fz}, {-hx, attachY, -fz}};
+    for (int i = 0; i < 4; i++) {
+        WheelSettingsWV* w = new WheelSettingsWV;
+        w->mPosition = toJ(wp[i]);
+        w->mRadius = d.wheelRadius; w->mWidth = d.wheelWidth;
+        w->mSuspensionMinLength = std::max(0.05f, restLen - 0.22f);
+        w->mSuspensionMaxLength = restLen + 0.18f;
+        w->mSuspensionSpring.mFrequency = d.suspFreq;
+        w->mSuspensionSpring.mDamping = 0.6f;
+        w->mMaxSteerAngle = i < 2 ? d.maxSteer : 0.f;
+        w->mMaxHandBrakeTorque = i < 2 ? 0.f : 5000.f;
+        w->mMaxBrakeTorque = 2200.f;
+        // Arcade grip: scale the friction curves
+        w->mLateralFriction.Clear();
+        w->mLateralFriction.AddPoint(0, 0); w->mLateralFriction.AddPoint(3, 1.2f * d.grip); w->mLateralFriction.AddPoint(20, d.grip); w->mLateralFriction.AddPoint(90, d.grip * 0.85f);
+        w->mLongitudinalFriction.Clear();
+        w->mLongitudinalFriction.AddPoint(0, 0); w->mLongitudinalFriction.AddPoint(0.06f, 1.25f * d.grip); w->mLongitudinalFriction.AddPoint(1, d.grip);
+        vs.mWheels.push_back(w);
+    }
+    // Note: Jolt treats +X as the wheel's left in this layout; front-left is index 0.
+    vs.mAntiRollBars.resize(2);
+    vs.mAntiRollBars[0].mLeftWheel = 0; vs.mAntiRollBars[0].mRightWheel = 1; vs.mAntiRollBars[0].mStiffness = 2500.f;
+    vs.mAntiRollBars[1].mLeftWheel = 2; vs.mAntiRollBars[1].mRightWheel = 3; vs.mAntiRollBars[1].mStiffness = 2000.f;
+
+    WheeledVehicleControllerSettings* c = new WheeledVehicleControllerSettings;
+    c->mEngine.mMaxTorque = d.torque;
+    c->mEngine.mMaxRPM = d.maxRpm;
+    c->mEngine.mMinRPM = 900.f;
+    c->mTransmission.mMode = ETransmissionMode::Auto;
+    c->mTransmission.mShiftUpRPM = d.maxRpm * 0.82f;
+    c->mTransmission.mShiftDownRPM = d.maxRpm * 0.35f;
+    c->mTransmission.mClutchStrength = 10.f;
+    if (d.drive == "awd") {
+        c->mDifferentials.resize(2);
+        c->mDifferentials[0].mLeftWheel = 0; c->mDifferentials[0].mRightWheel = 1; c->mDifferentials[0].mEngineTorqueRatio = 0.45f;
+        c->mDifferentials[1].mLeftWheel = 2; c->mDifferentials[1].mRightWheel = 3; c->mDifferentials[1].mEngineTorqueRatio = 0.55f;
+    } else {
+        c->mDifferentials.resize(1);
+        bool front = d.drive == "fwd";
+        c->mDifferentials[0].mLeftWheel = front ? 0 : 2; c->mDifferentials[0].mRightWheel = front ? 1 : 3;
+    }
+    c->mDifferentialLimitedSlipRatio = 1.6f;
+    vs.mController = c;
+
+    Body* b = phys.system()->GetBodyLockInterfaceNoLock().TryGetBody(body);
+    constraint = new VehicleConstraint(*b, vs);
+    constraint->SetVehicleCollisionTester(new VehicleCollisionTesterCastCylinder(Layers::MOVING, 0.05f));
+    constraint->SetNumStepsBetweenCollisionTestInactive(8);
+    phys.system()->AddConstraint(constraint);
+    phys.system()->AddStepListener(constraint);
+
+    curPos = prevPos = start;
+    curRot = prevRot = q;
+    for (auto& m : wheelLocal) m = mat4(1.f);
+    postPhysics();
+    prevPos = curPos; prevRot = curRot;
+}
+
+Vehicle::~Vehicle() {
+    phys.system()->RemoveStepListener(constraint);
+    phys.system()->RemoveConstraint(constraint);
+    phys.bodies().RemoveBody(body);
+    phys.bodies().DestroyBody(body);
+}
+
+vec3 Vehicle::velocity() const { return fromJ(phys.bodies().GetLinearVelocity(body)); }
+
+float Vehicle::rpm() const {
+    auto* c = static_cast<const WheeledVehicleController*>(constraint->GetController());
+    return c->GetEngine().GetCurrentRPM();
+}
+int Vehicle::gear() const {
+    auto* c = static_cast<const WheeledVehicleController*>(constraint->GetController());
+    return c->GetTransmission().GetCurrentGear();
+}
+
+void Vehicle::setInput(const VehicleInput& in, float dt) {
+    input = in;
+    // keyboard-friendly steering: rate-limited, faster return to centre
+    float target = clampf(in.steer, -1, 1);
+    float rate = (std::fabs(target) < std::fabs(steerSmoothed) ? 5.f : 3.2f);
+    steerSmoothed += clampf(target - steerSmoothed, -rate * dt, rate * dt);
+}
+
+void Vehicle::prePhysics(float dt) {
+    auto& bi = phys.bodies();
+    vec3 v = velocity();
+    float fwdSpeed = forwardSpeed();
+    float spd = glm::length(v);
+    float forwardIn = 0, brakeIn = 0;
+    if (input.throttle > 0.02f) {
+        if (fwdSpeed < -1.f) brakeIn = input.throttle; else forwardIn = input.throttle;
+    }
+    if (input.brake > 0.02f) {
+        if (fwdSpeed > 1.f) brakeIn = std::max(brakeIn, input.brake); else forwardIn = -input.brake;
+    }
+    braking = brakeIn > 0.05f || (input.brake > 0.05f && fwdSpeed > 0.5f);
+    appliedThrottle = std::fabs(forwardIn);
+    // speed-sensitive steering keeps highway driving stable
+    float steer = steerSmoothed * lerpf(1.f, 0.38f, saturate(spd / 40.f));
+    auto* c = static_cast<WheeledVehicleController*>(constraint->GetController());
+    // Jolt: positive "right" input steers to the right
+    c->SetDriverInput(forwardIn, steer, brakeIn, input.handbrake ? 1.f : 0.f);
+    if (occupied && (forwardIn != 0 || std::fabs(steer) > 0.01f || brakeIn > 0 || input.handbrake)) bi.ActivateBody(body);
+
+    // aerodynamic drag + downforce, applied only while moving
+    if (spd > 0.5f && bi.IsActive(body)) {
+        vec3 drag = -v * spd * 0.38f;
+        vec3 down = vec3(0, -1, 0) * spd * spd * 0.9f;
+        bi.AddForce(body, toJ(drag + down));
+    }
+    // upside-down recovery
+    vec3 up = curRot * vec3(0, 1, 0);
+    if (up.y < 0.3f && spd < 2.f) upsideDownTimer += dt; else upsideDownTimer = 0;
+    if (upsideDownTimer > 2.5f) resetUpright();
+}
+
+void Vehicle::postPhysics() {
+    prevPos = curPos; prevRot = curRot;
+    RVec3 p; Quat q;
+    phys.bodies().GetPositionAndRotation(body, p, q);
+    curPos = vec3(p.GetX(), p.GetY(), p.GetZ());
+    curRot = fromJ(q);
+    vec3 v = velocity();
+    lastImpact = glm::length(v - lastVel) * 60.f / 9.81f; // in g
+    lastVel = v;
+    mat4 bodyInv = glm::inverse(glm::translate(mat4(1.f), curPos) * glm::mat4_cast(curRot));
+    float maxSlip = 0;
+    for (int i = 0; i < 4; i++) {
+        RMat44 wt = constraint->GetWheelWorldTransform(i, Vec3::sAxisY(), Vec3::sAxisX());
+        mat4 m;
+        for (int c = 0; c < 4; c++) {
+            Vec4 col = wt.GetColumn4(c);
+            m[c] = vec4(col.GetX(), col.GetY(), col.GetZ(), col.GetW());
+        }
+        wheelLocal[i] = bodyInv * m;
+        auto* w = static_cast<const WheelWV*>(constraint->GetWheel(i));
+        if (w->HasContact()) maxSlip = std::max({maxSlip, std::fabs(w->mLateralSlip) * 1.2f, std::fabs(w->mLongitudinalSlip) * 0.6f});
+    }
+    slip = maxSlip;
+}
+
+void Vehicle::resetUpright() {
+    float yaw = std::atan2(forward().x, forward().z);
+    quat q = glm::angleAxis(yaw, vec3(0, 1, 0));
+    phys.bodies().SetPositionAndRotation(body, toJR(curPos + vec3(0, 1.2f, 0)), toJ(q), EActivation::Activate);
+    phys.bodies().SetLinearAndAngularVelocity(body, Vec3::sZero(), Vec3::sZero());
+    upsideDownTimer = 0;
+}
+
+vec3 Vehicle::doorPosition() const { return curPos + curRot * vec3(def.size.x * 0.5f + 0.9f, -bodyHalfH, 0.2f); }
+
+InstanceData makeInstance(const mat4& m, dvec3 cam) {
+    InstanceData d;
+    vec3 t = vec3(dvec3(vec3(m[3])) - cam);
+    d.row0 = vec4(m[0][0], m[1][0], m[2][0], t.x);
+    d.row1 = vec4(m[0][1], m[1][1], m[2][1], t.y);
+    d.row2 = vec4(m[0][2], m[1][2], m[2][2], t.z);
+    return d;
+}
+
+void Vehicle::render(Renderer& r, GpuMesh* wheelMesh, dvec3 cam, float alpha, bool headlights) const {
+    vec3 p = interpPosition(alpha);
+    quat q = interpRotation(alpha);
+    mat4 bodyM = glm::translate(mat4(1.f), p) * glm::mat4_cast(q);
+    InstanceData paintI = makeInstance(bodyM, cam);
+    paintI.color = vec4(glm::pow(paint, vec3(2.2f)), 1);
+    r.draw(def.paintMesh, paintI);
+    InstanceData trimI = makeInstance(bodyM, cam);
+    trimI.params = vec4(braking ? 1.f : 0.25f, 0, headlights ? 1.f : 0.f, 0);
+    r.draw(def.trimMesh, trimI);
+    for (int i = 0; i < 4; i++) {
+        mat4 wm = bodyM * wheelLocal[i];
+        wm = wm * glm::scale(mat4(1.f), vec3(def.wheelRadius, def.wheelWidth, def.wheelRadius));
+        r.draw(wheelMesh, makeInstance(wm, cam));
+    }
+}
