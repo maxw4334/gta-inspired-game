@@ -178,12 +178,14 @@ bool Game::updateShop() {
 // Drive slowly into the Pay 'n' Spray forecourt: repaired, resprayed, $150.
 void Game::updateGarage(float dt) {
     garageCooldown -= dt;
-    if (!current || garageCooldown > 0) return;
+    if (!current) return;
     for (auto& l : world.data.landmarks) {
         if (l.type != LandmarkType::Garage) continue;
         vec3 d = current->position() - l.pos;
-        if (d.x * d.x + d.z * d.z > 9.f * 9.f || current->speed() > 3.f) continue;
-        garageCooldown = 8.f;
+        float d2 = d.x * d.x + d.z * d.z;
+        if (d2 > 20.f * 20.f) garageCooldown = std::min(garageCooldown, 0.f); // drove away: ready for the next visit
+        if (d2 > 9.f * 9.f || current->speed() > 3.f || garageCooldown > 0) continue;
+        garageCooldown = 1e9f; // once per visit
         if (money < 150) { showToast("Pay 'n' Spray: $150. Come back with cash.", 2.5f); return; }
         money -= 150;
         current->health = 1000.f;
