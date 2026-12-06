@@ -22,7 +22,15 @@ struct RoadEdge { int a, b; float width; RoadType type; bool bridge; bool boulev
 struct CollisionBox { vec3 center; vec3 half; quat rot{1, 0, 0, 0}; };
 
 enum class LandmarkType : uint8_t { Safehouse, Police, Fire, Hospital, GunShop, Clothes, CarDealer, Garage, Bar };
-struct Landmark { LandmarkType type; std::string name; vec3 pos; vec3 color; };
+struct Landmark {
+    LandmarkType type; std::string name; vec3 pos; vec3 color;
+    // walk-in interior (shops, hospital, bar): a hollow ground floor with a counter
+    bool enterable = false;
+    vec3 counter{0};        // where the player stands to shop
+    vec3 clerk{0};          // clerk behind the counter (faces +z)
+    vec2 inMn{0}, inMx{0};  // interior floor rectangle
+    float floorY = 0, ceilY = 0;
+};
 
 struct ParkingSpot { vec3 pos; float yaw; District district; };
 

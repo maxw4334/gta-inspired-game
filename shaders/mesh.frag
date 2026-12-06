@@ -36,7 +36,8 @@ void main() {
     float night = g.worldInfo.w; // city lights factor
     vec4 wx = weatherAt(world.xz);
     float up = smoothstep(0.35, 0.9, n.y);
-    float wet = wx.b * mix(0.45, 1.0, up); // walls catch less than the ground
+    bool indoor = vParams.z == 9u || inInterior(vRel); // walk-in interiors (worldgen style 9 / active box): ceiling lamps, dry
+    float wet = indoor ? 0.0 : wx.b * mix(0.45, 1.0, up); // walls catch less than the ground
     float rainHere = wx.g;
 
     if (mat == MAT_FACADE) {
@@ -153,6 +154,8 @@ void main() {
     // Hemisphere ambient
     vec3 amb = mix(g.ambientGround.rgb, g.ambientSky.rgb, n.y * 0.5 + 0.5) * ao;
     amb += lightningLight(vRel) * (n.y * 0.4 + 0.6) * ao;
+    // ceiling lamps: constant after tone mapping (divide out the sky-driven auto exposure) so a shop looks the same day or night
+    if (indoor) amb = amb * 0.15 + vec3(1.0, 0.94, 0.84) * (0.78 + 0.18 * max(-n.y, 0.0) + 0.12 * n.y) * ao * 0.4 / max(g.ambientSky.w, 0.2);
     // Sky reflection for glossy surfaces
     vec3 R = reflect(-V, n);
     float fres = pow(1.0 - max(dot(n, V), 0.0), 5.0);

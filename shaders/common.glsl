@@ -22,7 +22,13 @@ layout(set = 0, binding = 0, std140) uniform Globals {
     vec4 weatherInfo;   // x = weather map origin, y = weather map size (m)
     vec4 pointLight;    // xyz camera-relative position, w = radius (0 = off): explosions, muzzle flashes, fires
     vec4 pointColor;    // rgb radiance
+    vec4 interiorMin;   // camera-relative box of the active walk-in interior, w = on
+    vec4 interiorMax;
 } g;
+
+bool inInterior(vec3 rel) {
+    return g.interiorMin.w > 0.5 && all(greaterThan(rel, g.interiorMin.xyz)) && all(lessThan(rel, g.interiorMax.xyz));
+}
 
 layout(set = 0, binding = 1) uniform sampler2DShadow shadowMap;
 layout(set = 0, binding = 2) uniform sampler2D heightMap;

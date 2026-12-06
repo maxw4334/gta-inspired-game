@@ -21,6 +21,7 @@ struct GlobalsUBO {
     vec4 camPos, sunDir, sunColor, ambientSky, ambientGround, fogColor, skyZenith, moonDir, headlightPos, headlightDir, params, worldInfo;
     vec4 wind, cloudInfo, strike, weatherInfo;
     vec4 pointLight, pointColor;
+    vec4 interiorMin, interiorMax;
 };
 
 static uint16_t floatToHalf(float f) {
@@ -437,6 +438,8 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
     u.weatherInfo = vec4(weatherOrigin, weatherSize, 0, 0);
     u.pointLight = vec4(vec3(dvec3(L.pointPos) - cam.pos), L.pointRadius);
     u.pointColor = vec4(L.pointColor, 0);
+    u.interiorMin = vec4(vec3(dvec3(L.interiorMin) - cam.pos), L.hasInterior ? 1.f : 0.f);
+    u.interiorMax = vec4(vec3(dvec3(L.interiorMax) - cam.pos), 0);
     memcpy(ubo[fi].mapped, &u, sizeof(u));
     vmaFlushAllocation(ctx->allocator, ubo[fi].alloc, 0, VK_WHOLE_SIZE);
 
@@ -571,7 +574,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         vkCmdDraw(cmd, 3, 1, 0, 0);
 
         // Rain streaks in a box that wraps around the camera.
-        uint32_t drops = (uint32_t)(saturate(L.rain) * quality.rainDrops);
+        uint32_t drops = (uint32_t)(saturate(L.rain) * L.rainVisible * quality.rainDrops);
         if (drops > 50) {
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, rainPipe);
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, rainLayout, 0, 1, &sets[fi], 0, nullptr);

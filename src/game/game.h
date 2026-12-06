@@ -29,6 +29,7 @@ struct GameStartOptions {
     WeatherMode weather = WeatherMode::Dynamic; // --weather dynamic|clear|rain|storm
     uint32_t weatherSeed = 0;                   // --weatherseed n (0 = random)
     bool crowdTest = false;
+    bool openShop = false;                      // --shop: open the shop menu if spawned at a counter (testing)
     int testWeapon = -1;                        // --weapon n: give everything, hold weapon n, aim and fire after 2 s (testing)                     // --crowd: spawn pedestrians close by (testing)
 };
 
@@ -80,6 +81,23 @@ private:
     void drawCombatHud(float W, float H, float s);
     bool audioOk = false;
     GpuMesh* cube = nullptr;
+
+    // shops (game_shops.cpp): walk-in landmarks with a counter, plus the drive-in Pay 'n' Spray
+    struct ShopItem { std::string label, note; int price; int kind; int arg; };
+    std::vector<ShopItem> shopItems;
+    int shopOpen = -1, shopSel = 0;   // landmark index of the open shop menu
+    float garageCooldown = 0;
+    bool indoors = false;             // camera inside a walk-in interior (no rain)
+    int interiorAt(vec3 p) const;
+    int counterNear(vec3 p) const;
+    void openShop(int lm);
+    void buildShopItems();
+    void shopBuy(int i);
+    bool updateShop();                // true while the shop menu has the controls
+    void updateGarage(float dt);
+    void renderClerks();
+    void drawShop(float W, float H, float s);
+    void drawShopPrompt(float W, float H, float s);
 
     struct ParkedSlot { bool spawned = false; };
     std::vector<ParkedSlot> slots;

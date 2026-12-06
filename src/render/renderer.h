@@ -29,12 +29,15 @@ struct Lighting {
     float flash = 0;         // lightning brightening 0..1
     vec2 cloudOffset{0};     // integrated cloud drift (m)
     float rain = 0;          // rain at the camera 0..1 (streak density)
+    float rainVisible = 1;   // 0 indoors: no streaks
     float storm = 0;         // storminess at the camera 0..1
     vec3 strikePos{0};       // world position of the latest lightning strike
     float waveScale = 1;     // sea state
     vec3 pointPos{0};        // one dynamic point light (explosion / muzzle flash / fire)
     vec3 pointColor{0};
     float pointRadius = 0;   // 0 = off
+    // walk-in interior near the player: everything inside this box gets indoor light (no sun/sky, no rain)
+    bool hasInterior = false; vec3 interiorMin{0}, interiorMax{0};
 };
 
 struct CameraView {

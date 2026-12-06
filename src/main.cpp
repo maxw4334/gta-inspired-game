@@ -31,6 +31,7 @@ static Options parseArgs(int argc, char** argv) {
         else if (a == "--novsync") o.vsync = false;
         else if (a == "--profile") o.profile = true; // print CPU timing statistics at exit
         else if (a == "--time") o.start.hour = (float)std::atof(next().c_str());
+        else if (a == "--shop") o.start.openShop = true;
         else if (a == "--pos") { std::string s = next(); o.start.hasPos = sscanf(s.c_str(), "%f,%f", &o.start.x, &o.start.z) == 2; }
         else if (a == "--yaw") o.start.yaw = (float)std::atof(next().c_str()) * PI / 180.f;
         else if (a == "--pitch") o.start.pitch = (float)std::atof(next().c_str()) * PI / 180.f;

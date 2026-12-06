@@ -64,7 +64,11 @@ bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& o
     // stand on whatever is there (sidewalk slab, bridge)
     RayHit h = physics.castRay(spawn + vec3(0, 60, 0), vec3(0, -1, 0), 120, true);
     if (h.hit) spawn.y = h.point.y + 0.05f;
+    for (auto& l : world.data.landmarks) // inside a shop: stand on its floor, not its roof
+        if (l.enterable && spawn.x > l.inMn.x && spawn.x < l.inMx.x && spawn.z > l.inMn.y && spawn.z < l.inMx.y)
+            spawn.y = l.floorY + 0.05f;
     player.init(physics, spawn, yaw);
+    if (opt.openShop && counterNear(spawn) >= 0) openShop(counterNear(spawn));
     camYaw = yaw; camPitch = opt.pitch;
 
     if (opt.inCar) {
@@ -77,7 +81,7 @@ bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& o
         Vehicle* v = spawnVehicle(*d, p + vec3(0, 0.1f, 0), cy, d->colors[0], -1);
         camYaw = cy;
         enterVehicle(v);
-    } else {
+    } else if (interiorAt(spawn) < 0) {
         // a car waiting at the curb next to the safehouse
         const VehicleDef* d = vehicleLib.get("sports");
         vec3 p = spawn + glm::angleAxis(yaw, vec3(0, 1, 0)) * vec3(-4.5f, 0, 3.f); // parked at the kerb
@@ -248,8 +252,9 @@ void Game::update(float dt) {
     if (fpsTimer > 0.5f) { fps = fpsFrames / fpsTimer; fpsFrames = 0; fpsTimer = 0; }
     if (a.fpsTogglePressed) { g_settings.perfOverlay = (g_settings.perfOverlay + 1) % 3; g_settings.save(); }
     profHistory[profHead] = g_prof; profHead = (profHead + 1) % 240;
-    input->setTouchContext(paused || showMap ? TouchContext::Menu : (current ? TouchContext::Vehicle : TouchContext::OnFoot));
+    input->setTouchContext(paused || showMap || shopOpen >= 0 ? TouchContext::Menu : (current ? TouchContext::Vehicle : TouchContext::OnFoot));
 
+    if (a.pausePressed && shopOpen >= 0) { shopOpen = -1; input->a.pausePressed = false; }
     if (a.pausePressed) {
         if (showMap) showMap = false;
         else { paused = !paused; menuIndex = 0; }
@@ -282,9 +287,12 @@ void Game::update(float dt) {
     hour = std::fmod(hour + dt * HOURS_PER_SECOND, 24.f);
     gameTime += dt;
 
+    updateShop(); // strips movement / combat input while the shop menu is open
     if (a.jumpPressed) jumpQueued = true;
     if (a.enterExitPressed && wastedTimer < 0) {
+        int shop = current ? -1 : counterNear(player.position());
         if (current) exitVehicle();
+        else if (shop >= 0) openShop(shop);
         else if (Vehicle* v = nearestEnterable(4.5f)) enterVehicle(v);
     }
     if (a.cameraPressed) firstPerson = !firstPerson;
@@ -296,6 +304,8 @@ void Game::update(float dt) {
     if (steps == 5) accumulator = 0;
     alpha = accumulator / FIXED_DT;
     updateCombat(dt);
+    updateGarage(dt);
+    indoors = interiorAt(vec3(cam.pos)) >= 0;
 
     // fell in the sea → wash ashore
     vec3 pp = current ? current->position() : player.position();
@@ -372,7 +382,7 @@ void Game::update(float dt) {
         ap.tyreSlip = current ? saturate(current->tireSlip() * (current->speed() > 3 ? 1.f : 0.f)) : 0.f;
         ap.speed = current ? current->speed() : glm::length(player.velocity);
         ap.horn = current && a.horn;
-        ap.rain = weather.localRain;
+        ap.rain = weather.localRain * (indoors ? 0.3f : 1.f); // drumming on the roof
         ap.wind = weather.windStrength;
         ap.muffle = current ? 1.f : 0.f;
         float shoreDist = 1e9f;
@@ -488,11 +498,23 @@ void Game::render() {
     L.cloudOffset = weather.cloudOffset;
     L.strikePos = weather.strikePos;
     L.waveScale = 0.7f + 1.5f * weather.windStrength;
+    L.rainVisible = indoors ? 0.f : 1.f;
+    {
+        int in = interiorAt(player.interpPosition(alpha));
+        if (in < 0) in = interiorAt(vec3(cam.pos));
+        if (in >= 0 && !current) {
+            const Landmark& l = world.data.landmarks[in];
+            L.hasInterior = true;
+            L.interiorMin = vec3(l.inMn.x, l.floorY - 0.5f, l.inMn.y);
+            L.interiorMax = vec3(l.inMx.x, l.ceilY, l.inMx.y);
+        }
+    }
     renderer->quality.viewDistance = renderer->quality.viewDistance; // (quality presets live in the renderer)
     world.submit(*renderer, cam.pos, renderer->quality);
     bool lights = L.cityLights > 0.3f;
     for (auto& v : vehicles) v.v->render(*renderer, vehicleLib.wheelMesh, cam.pos, alpha, v.v.get() == current ? lights : (lights && v.v->occupied));
     peds.render(*renderer, cube, cam.pos);
+    renderClerks();
     effects.render(*renderer, cube, cam.pos);
     for (auto& g : grenades) {
         mat4 m = glm::translate(mat4(1.f), g.pos) * glm::rotate(mat4(1.f), g.spin, glm::normalize(vec3(1, 0.3f, 0.2f))) * glm::scale(mat4(1.f), vec3(0.09f, 0.12f, 0.09f));
@@ -545,7 +567,7 @@ void Game::drawHud(const Lighting& L) {
         float r = 150 * s;
         float mx = 40 * s + r, my = H - 40 * s - r;
         if (input->lastDevice == InputDevice::Touch) { r = 115 * s; mx = W * 0.5f; my = 30 * s + r; }
-        drawMinimap(mx, my, r, 0.92f);
+        if (shopOpen < 0) drawMinimap(mx, my, r, 0.92f);
         // clock & money
         int hh = (int)hour, mm = (int)((hour - hh) * 60);
         char buf[64];
@@ -576,6 +598,8 @@ void Game::drawHud(const Lighting& L) {
             float rf = saturate(current->rpm() / current->def.maxRpm);
             ui::rect(bx - 220 * s, by + 104 * s, 220 * s, 8 * s, vec4(0, 0, 0, 0.4f));
             ui::rect(bx - 220 * s, by + 104 * s, 220 * s * rf, 8 * s, rf > 0.85f ? vec4(1, 0.3f, 0.3f, 0.9f) : vec4(1, 0.4f, 0.75f, 0.9f));
+        } else if (counterNear(player.position()) >= 0 || shopOpen >= 0) {
+            drawShopPrompt(W, H, s);
         } else if (Vehicle* v = nearestEnterable(4.5f)) {
             std::string msg = std::string("Press ") + buttonName("enter") + " to drive the " + v->def.name;
             if (input->lastDevice == InputDevice::Touch) msg = "Tap ENTER to drive the " + v->def.name;
@@ -594,6 +618,7 @@ void Game::drawHud(const Lighting& L) {
         }
     }
     if (!showMap) drawCombatHud(W, H, s);
+    if (!showMap) drawShop(W, H, s);
     input->drawTouchOverlay(W, H);
     if (paused) drawPause();
 }

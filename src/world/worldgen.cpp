@@ -386,6 +386,152 @@ void buildParkingLot(BuildCtx& b, vec2 mn, vec2 mx) {
 const char* LANDMARK_NAMES[] = {"Safehouse", "Police HQ", "Fire Station", "Mercy General Hospital", "Gulf Coast Arms",
                                  "Threadline Clothing", "Sunset Motors", "Pay 'n' Spray Garage", "The Rusty Pelican"};
 
+// Hollow ground floor with a doorway in the +z face: exterior facade with a hole, inward-facing interior
+// (lit by the shader's interior light, material style 9), walls and ceiling as collision. Returns the roof height.
+struct Interior { vec2 ia, iz; float floorY, ceilY; float doorL, doorR; };
+Interior hollowShell(BuildCtx& b, vec2 a, vec2 z, float y0, float hgt, vec3 col, uint8_t style, uint8_t seed,
+                     float doorW, float doorH, float ceilH, vec3 inCol, vec3 floorCol, float maxDepth) {
+    MeshBuilder& m = b.c.main;
+    const float t = 0.3f;
+    float y1 = y0 + hgt, cx = (a.x + z.x) * 0.5f;
+    float W = z.x - a.x, D = z.y - a.y;
+    MatParams fm(MAT_FACADE, 0, style, seed);
+    m.addQuad({z.x, y0, a.y}, {a.x, y0, a.y}, {a.x, y1, a.y}, {z.x, y1, a.y}, col, fm, {0, 0}, {W, 0}, {W, hgt}, {0, hgt}, 0.75f);
+    m.addQuad({z.x, y0, z.y}, {z.x, y0, a.y}, {z.x, y1, a.y}, {z.x, y1, z.y}, col, fm, {0, 0}, {D, 0}, {D, hgt}, {0, hgt}, 0.75f);
+    m.addQuad({a.x, y0, a.y}, {a.x, y0, z.y}, {a.x, y1, z.y}, {a.x, y1, a.y}, col, fm, {0, 0}, {D, 0}, {D, hgt}, {0, hgt}, 0.75f);
+    float d0 = cx - doorW * 0.5f, d1 = cx + doorW * 0.5f, yd = y0 + doorH;
+    auto front = [&](float x0, float x1, float ya, float yb) {
+        m.addQuad({x0, ya, z.y}, {x1, ya, z.y}, {x1, yb, z.y}, {x0, yb, z.y}, col, fm, {x0 - a.x, ya - y0}, {x1 - a.x, ya - y0}, {x1 - a.x, yb - y0}, {x0 - a.x, yb - y0}, ya == y0 ? 0.75f : 1.f);
+    };
+    front(a.x, d0, y0, y1); front(d1, z.x, y0, y1); front(d0, d1, yd, y1);
+    m.addQuad({a.x, y1, z.y}, {z.x, y1, z.y}, {z.x, y1, a.y}, {a.x, y1, a.y}, rgb(0x9a9a98), MatParams(MAT_ROOF));
+    b.c.farMesh.addBoxSides(vec3(cx, y0 + hgt * 0.5f, (a.y + z.y) * 0.5f), vec3(W * 0.5f, hgt * 0.5f, D * 0.5f), col, fm, rgb(0x9a9a98), MatParams(MAT_ROOF), 0, 0.75f);
+    b.g.footprints.push_back({(a + z) * 0.5f, (z - a) * 0.5f, col});
+
+    // interior surfaces (facing inward)
+    MatParams im(MAT_DEFAULT, 0, 9);
+    vec2 ia = a + vec2(t), iz = z - vec2(t);
+    ia.y = std::max(ia.y, iz.y - maxDepth); // a solid back room behind a partition keeps the counter near the door
+    float yc = std::min(y0 + ceilH, y1 - 0.3f), yf = y0 + 0.02f;
+    m.addQuad({ia.x, yf, iz.y}, {iz.x, yf, iz.y}, {iz.x, yf, ia.y}, {ia.x, yf, ia.y}, floorCol, MatParams(MAT_SIDEWALK, 0, 9));
+    m.addQuad({ia.x, yc, ia.y}, {iz.x, yc, ia.y}, {iz.x, yc, iz.y}, {ia.x, yc, iz.y}, inCol * 1.05f, im);
+    m.addQuad({ia.x, y0, ia.y}, {iz.x, y0, ia.y}, {iz.x, yc, ia.y}, {ia.x, yc, ia.y}, inCol, im, {}, {}, {}, {}, 0.8f);          // back, faces +z
+    m.addQuad({ia.x, y0, iz.y}, {ia.x, y0, ia.y}, {ia.x, yc, ia.y}, {ia.x, yc, iz.y}, inCol, im, {}, {}, {}, {}, 0.8f);          // left, faces +x
+    m.addQuad({iz.x, y0, ia.y}, {iz.x, y0, iz.y}, {iz.x, yc, iz.y}, {iz.x, yc, ia.y}, inCol, im, {}, {}, {}, {}, 0.8f);          // right, faces -x
+    auto inFront = [&](float x0, float x1, float ya, float yb) { // faces -z
+        m.addQuad({x1, ya, iz.y}, {x0, ya, iz.y}, {x0, yb, iz.y}, {x1, yb, iz.y}, inCol, im, {}, {}, {}, {}, ya == y0 ? 0.8f : 1.f);
+    };
+    inFront(ia.x, d0, y0, yc); inFront(d1, iz.x, y0, yc); if (yd < yc) inFront(d0, d1, yd, yc);
+    // door jambs and lintel underside
+    vec3 jc = col * 0.85f;
+    m.addQuad({d0, y0, iz.y}, {d0, y0, z.y}, {d0, yd, z.y}, {d0, yd, iz.y}, jc, MatParams());      // faces +x
+    m.addQuad({d1, y0, z.y}, {d1, y0, iz.y}, {d1, yd, iz.y}, {d1, yd, z.y}, jc, MatParams());      // faces -x
+    m.addQuad({d0, yd, iz.y}, {d1, yd, iz.y}, {d1, yd, z.y}, {d0, yd, z.y}, jc, MatParams());      // faces down
+    // ceiling light panels
+    for (float x = ia.x + 3.f; x < iz.x - 2.f; x += 5.f)
+        for (float zz = ia.y + 3.f; zz < iz.y - 2.f; zz += 5.f)
+            m.addBox(vec3(x, yc - 0.03f, zz), vec3(0.6f, 0.03f, 0.6f), rgb(0xfff4e0), MatParams(MAT_EMISSIVE, 1));
+    // collision: walls, door gap, and everything above the ceiling
+    float hm = hgt * 0.5f, ym = y0 + hm;
+    addCollisionBox(b.c, vec3(cx, ym, (a.y + ia.y) * 0.5f), vec3(W * 0.5f, hm, (ia.y - a.y) * 0.5f));
+    addCollisionBox(b.c, vec3(a.x + t * 0.5f, ym, (a.y + z.y) * 0.5f), vec3(t * 0.5f, hm, D * 0.5f));
+    addCollisionBox(b.c, vec3(z.x - t * 0.5f, ym, (a.y + z.y) * 0.5f), vec3(t * 0.5f, hm, D * 0.5f));
+    addCollisionBox(b.c, vec3((a.x + d0) * 0.5f, ym, z.y - t * 0.5f), vec3((d0 - a.x) * 0.5f, hm, t * 0.5f));
+    addCollisionBox(b.c, vec3((d1 + z.x) * 0.5f, ym, z.y - t * 0.5f), vec3((z.x - d1) * 0.5f, hm, t * 0.5f));
+    addCollisionBox(b.c, vec3(cx, (yd + y1) * 0.5f, z.y - t * 0.5f), vec3(doorW * 0.5f, (y1 - yd) * 0.5f, t * 0.5f));
+    addCollisionBox(b.c, vec3(cx, (yc + y1) * 0.5f, (a.y + z.y) * 0.5f), vec3(W * 0.5f, (y1 - yc) * 0.5f, D * 0.5f));
+    return {ia, iz, yf, yc, d0, d1};
+}
+
+// Furniture for walk-in landmarks. Front (door) is +z; the counter stands near the back wall.
+void furnish(BuildCtx& b, const Interior& in, LandmarkType t, Landmark& lm) {
+    MeshBuilder& m = b.c.main;
+    MatParams im(MAT_DEFAULT, 0, 9), ip(MAT_PAINT, 0, 9), ig(MAT_GLASS, 0, 9);
+    float y = in.floorY;
+    float cx = (in.ia.x + in.iz.x) * 0.5f;
+    float cw = std::min((in.iz.x - in.ia.x) * 0.35f, 5.f);
+    float cz = in.ia.y + 2.6f; // counter line
+    auto box = [&](vec3 c, vec3 h, vec3 col, MatParams mp, bool solid = true) {
+        m.addBox(c, h, col, mp);
+        if (solid) addCollisionBox(b.c, c, h);
+    };
+    vec3 counterCol = rgb(0x6a4a30);
+    switch (t) {
+    case LandmarkType::GunShop:
+        counterCol = rgb(0x30343a);
+        // pegboard wall with rifles and pistols
+        box(vec3(cx, y + 2.0f, in.ia.y + 0.05f), vec3(cw + 1.f, 1.2f, 0.04f), rgb(0xb89a70), im, false);
+        for (int i = 0; i < 7; i++) {
+            float x = cx - cw + i * (2.f * cw / 6.f);
+            box(vec3(x, y + 2.6f, in.ia.y + 0.12f), vec3(0.45f, 0.06f, 0.04f), rgb(0x22242a), ip, false);
+            box(vec3(x, y + 1.6f, in.ia.y + 0.12f), vec3(0.18f, 0.08f, 0.04f), rgb(0x22242a), ip, false);
+        }
+        // ammo shelves along the sides
+        for (float zz = cz + 2.f; zz < in.iz.y - 3.f; zz += 2.2f)
+            for (float sx : {in.ia.x + 0.5f, in.iz.x - 0.5f}) {
+                box(vec3(sx, y + 1.0f, zz), vec3(0.4f, 1.0f, 0.9f), rgb(0x4a4f55), ip);
+                for (int k = 0; k < 3; k++) box(vec3(sx, y + 0.5f + k * 0.6f, zz), vec3(0.42f, 0.12f, 0.8f), rgb(k == 1 ? 0xc8a040 : 0x5a7a3a), im, false);
+            }
+        // US-style shooting range sign
+        box(vec3(cx, in.ceilY - 0.6f, in.ia.y + 0.08f), vec3(2.f, 0.3f, 0.04f), rgb(0xff8a10), MatParams(MAT_NEON, 0, 0, 3), false);
+        break;
+    case LandmarkType::Clothes:
+        counterCol = rgb(0xf0e0ea);
+        for (float zz = cz + 2.5f; zz < in.iz.y - 3.f; zz += 3.f)
+            for (float x = in.ia.x + 2.5f; x < in.iz.x - 2.f; x += 4.5f) {
+                if (std::fabs(x - cx) < 2.f) continue; // keep an aisle to the counter
+                box(vec3(x, y + 1.5f, zz), vec3(1.4f, 0.03f, 0.03f), rgb(0xc0c0c8), ip, false);
+                box(vec3(x - 1.4f, y + 0.75f, zz), vec3(0.03f, 0.75f, 0.03f), rgb(0xc0c0c8), ip, false);
+                box(vec3(x + 1.4f, y + 0.75f, zz), vec3(0.03f, 0.75f, 0.03f), rgb(0xc0c0c8), ip, false);
+                Rng r(hash2i((int)(x * 3), (int)(zz * 3), 5));
+                for (float k = -1.2f; k <= 1.2f; k += 0.3f)
+                    box(vec3(x + k, y + 1.1f, zz), vec3(0.12f, 0.38f, 0.25f), pick(r, PAL_PASTEL), im, false);
+                addCollisionBox(b.c, vec3(x, y + 0.8f, zz), vec3(1.45f, 0.8f, 0.3f));
+            }
+        break;
+    case LandmarkType::Hospital:
+        counterCol = rgb(0xdfe6ea);
+        for (float zz = cz + 3.f; zz < in.iz.y - 3.f; zz += 2.5f)
+            for (float sx : {-1.f, 1.f}) {
+                float x = cx + sx * 4.f;
+                box(vec3(x, y + 0.45f, zz), vec3(2.f, 0.05f, 0.3f), rgb(0x4a7ab0), ip);
+                box(vec3(x, y + 0.2f, zz), vec3(1.9f, 0.2f, 0.05f), rgb(0x8a8f94), ip, false);
+            }
+        box(vec3(cx, in.ceilY - 0.6f, in.ia.y + 0.08f), vec3(1.5f, 0.3f, 0.04f), rgb(0xff2020), MatParams(MAT_NEON, 0, 0, 2), false);
+        break;
+    case LandmarkType::Bar:
+        counterCol = rgb(0x5a3a20);
+        // bottle shelf
+        box(vec3(cx, y + 1.8f, in.ia.y + 0.25f), vec3(cw, 0.04f, 0.2f), rgb(0x5a3a20), im, false);
+        for (float x = cx - cw + 0.2f; x < cx + cw; x += 0.35f) {
+            Rng r(hash2i((int)(x * 10), 3, 9));
+            box(vec3(x, y + 2.0f, in.ia.y + 0.25f), vec3(0.06f, 0.16f, 0.06f), pick(r, PAL_NEON) * 0.6f, ig, false);
+        }
+        for (float x = cx - cw + 0.6f; x < cx + cw; x += 1.3f) { // stools
+            box(vec3(x, y + 0.75f, cz + 0.9f), vec3(0.22f, 0.04f, 0.22f), rgb(0xb03030), ip, false);
+            box(vec3(x, y + 0.37f, cz + 0.9f), vec3(0.04f, 0.37f, 0.04f), rgb(0x404448), ip, false);
+        }
+        break;
+    case LandmarkType::CarDealer:
+        counterCol = rgb(0xe8eef2);
+        // showroom: two display spots on the floor (cars are streamed in as parked vehicles)
+        for (float sx : {-1.f, 1.f}) {
+            vec2 p(cx + sx * std::min(5.5f, (in.iz.x - in.ia.x) * 0.25f), (in.ia.y + in.iz.y) * 0.5f + 2.f);
+            if (p.y > cz + 4.f) b.g.w.parking.push_back({vec3(p.x, y, p.y), PI * 0.5f * sx, District::Midtown});
+        }
+        break;
+    default: break;
+    }
+    // counter + clerk spot
+    box(vec3(cx, y + 0.55f, cz), vec3(cw, 0.55f, 0.45f), counterCol, ip);
+    box(vec3(cx, y + 1.12f, cz), vec3(cw + 0.05f, 0.03f, 0.5f), counterCol * 1.2f, ip, false);
+    lm.enterable = true;
+    lm.counter = vec3(cx, y, cz + 1.4f);
+    lm.clerk = vec3(cx, y, cz - 1.1f);
+    lm.inMn = in.ia; lm.inMx = in.iz;
+    lm.floorY = y; lm.ceilY = in.ceilY;
+}
+
 void buildLandmark(BuildCtx& b, vec2 mn, vec2 mx, LandmarkType t, vec2& outMn, vec2& outMx) {
     vec3 sign;
     float hgt = 9;
@@ -406,7 +552,23 @@ void buildLandmark(BuildCtx& b, vec2 mn, vec2 mx, LandmarkType t, vec2& outMn, v
     vec2 c((mn.x + mx.x) * 0.5f, std::max((mn.y + mx.y) * 0.5f, mx.y - h.y - 3.f));
     vec2 a = c - h, z = c + h;
     outMn = a; outMx = z;
-    float top = facadeBox(b, a, z, b.y + 0.15f, hgt, col, t == LandmarkType::Hospital ? 1 : 0, (uint8_t)b.r.next());
+    bool walkIn = t == LandmarkType::GunShop || t == LandmarkType::Clothes || t == LandmarkType::Hospital ||
+                  t == LandmarkType::Bar || t == LandmarkType::CarDealer;
+    float top;
+    Interior interior{};
+    if (walkIn) {
+        if (hgt < 6.5f) hgt = 6.5f;
+        float doorW = t == LandmarkType::CarDealer ? 6.5f : 2.6f;
+        float ceil = t == LandmarkType::Hospital ? 5.f : std::min(hgt - 0.3f, 5.f);
+        vec3 inCol = t == LandmarkType::Hospital ? rgb(0xeef2f2) : (t == LandmarkType::Bar ? rgb(0x8a6a4a) : (t == LandmarkType::GunShop ? rgb(0xc8c0b0) : rgb(0xf2ece4)));
+        vec3 floorCol = t == LandmarkType::Bar ? rgb(0x6a4a30) : (t == LandmarkType::GunShop ? rgb(0x7a7a78) : rgb(0xd8d4cc));
+        interior = hollowShell(b, a, z, b.y + 0.15f, hgt, col, t == LandmarkType::Hospital ? 1 : 0, (uint8_t)b.r.next(), doorW,
+                               t == LandmarkType::CarDealer ? 3.6f : 2.8f, ceil, inCol, floorCol,
+                               t == LandmarkType::CarDealer ? 20.f : (t == LandmarkType::Hospital ? 18.f : 14.f));
+        top = b.y + 0.15f + hgt;
+    } else {
+        top = facadeBox(b, a, z, b.y + 0.15f, hgt, col, t == LandmarkType::Hospital ? 1 : 0, (uint8_t)b.r.next());
+    }
     // big emissive sign bars on all four faces near the top
     b.c.main.addBox(vec3(c.x, top - 1.2f, a.y - 0.15f), vec3(h.x * 0.6f, 0.6f, 0.12f), sign, MatParams(MAT_NEON, 0, 0, 7));
     b.c.main.addBox(vec3(c.x, top - 1.2f, z.y + 0.15f), vec3(h.x * 0.6f, 0.6f, 0.12f), sign, MatParams(MAT_NEON, 0, 0, 7));
@@ -418,7 +580,14 @@ void buildLandmark(BuildCtx& b, vec2 mn, vec2 mx, LandmarkType t, vec2& outMn, v
     }
     // door position: middle of the face nearest the block's south edge
     vec3 door(c.x, b.y + 0.2f, z.y + 1.5f);
-    b.g.w.landmarks.push_back({t, LANDMARK_NAMES[(int)t], door, sign});
+    Landmark lm{t, LANDMARK_NAMES[(int)t], door, sign};
+    if (walkIn) {
+        furnish(b, interior, t, lm);
+        // awning over the entrance
+        b.c.detail.addBox(vec3(c.x, b.y + 0.15f + (t == LandmarkType::CarDealer ? 4.0f : 3.2f), z.y + 1.0f),
+                          vec3(t == LandmarkType::CarDealer ? 4.f : 2.f, 0.08f, 1.0f), sign * 0.7f + col * 0.3f, MatParams());
+    }
+    b.g.w.landmarks.push_back(lm);
 }
 
 // ------------------------------------------------------------------ blocks
@@ -1245,6 +1414,7 @@ void generateWorld(WorldData& w, uint32_t seed) {
     // ---- keys: scattered stilt houses, palms, a bar ----
     {
         Rng r(seed + 9);
+        vec2 bp = glm::mix(K2a, K2b, 0.5f) + vec2(-20, 40); // the bar's lot stays clear
         vec2 keySegs[3][2] = {{K1a, K1b}, {K2a, K2b}, {K3a, K3b}};
         for (int k = 0; k < 3; k++) {
             vec2 a = keySegs[k][0], b = keySegs[k][1];
@@ -1255,6 +1425,7 @@ void generateWorld(WorldData& w, uint32_t seed) {
                     vec2 p = a + d * t + s * (sd * r.range(14, 60));
                     float y = w.heightAt(p.x, p.y);
                     if (y < 0.5f) continue;
+                    if (std::fabs(p.x - bp.x) < 24.f && std::fabs(p.y - bp.y) < 22.f) continue;
                     ChunkData& ch = w.chunkAt(p.x, p.y);
                     if (r.chance(0.12f) && y > 1.0f) {
                         BuildCtx bc{g, ch, y - 0.15f, District::Keys, r};
@@ -1267,7 +1438,6 @@ void generateWorld(WorldData& w, uint32_t seed) {
             }
         }
         // The bar on K2
-        vec2 bp = glm::mix(K2a, K2b, 0.5f) + vec2(-20, 40);
         float by = w.heightAt(bp.x, bp.y);
         ChunkData& ch = w.chunkAt(bp.x, bp.y);
         BuildCtx bc{g, ch, by - 0.15f, District::Keys, r};
@@ -1307,4 +1477,6 @@ void generateWorld(WorldData& w, uint32_t seed) {
     if (w.spawnPos == vec3(0)) w.spawnPos = vec3(1230, 3, -800);
     LOGI("World: %zu road nodes, %zu edges, %zu blocks, %zu landmarks, %zu parking spots",
          w.nodes.size(), w.edges.size(), g.blocks.size(), w.landmarks.size(), w.parking.size());
+    for (auto& l : w.landmarks)
+        LOGI("  %-26s door %.0f,%.0f%s counter %.1f,%.1f", l.name.c_str(), l.pos.x, l.pos.z, l.enterable ? " (walk-in)" : "", l.counter.x, l.counter.z);
 }
