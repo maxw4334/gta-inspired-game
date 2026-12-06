@@ -214,6 +214,20 @@ void Game::fireWeapon() {
 void Game::updateCombat(float dt) {
     if (opts.testWeapon >= 0 && gameTime > 2.0) {
         input->a.aim = true;
+        if (gameTime - dt <= 2.0) { // a few targets in front
+            vec3 pp = player.position(), f(std::sin(player.yaw), 0, std::cos(player.yaw));
+            for (int i = 0; i < 4; i++) peds.spawnFleeing(pp + f * (9.f + i * 1.5f) + vec3(f.z, 0, -f.x) * (i - 1.5f) * 1.2f, pp - f * 20.f);
+        }
+        // turn toward the nearest standing pedestrian (tests hits, blood and knock-downs)
+        vec3 pp = player.position(); float best = 30.f; vec3 tgt(0); bool have = false;
+        for (auto& p : peds.peds)
+            if (p.state != Ped::Dead && p.state != Ped::Down && glm::length(p.pos - pp) < best) { best = glm::length(p.pos - pp); tgt = p.pos; have = true; }
+        if (opts.testWeapon == W_RIFLE) { // rifle test: shoot the nearest car until it burns and blows up
+            best = 40.f; have = false;
+            for (auto& e : vehicles)
+                if (!e.v->wrecked && glm::length(e.v->position() - pp) > 12.f && glm::length(e.v->position() - pp) < best) { best = glm::length(e.v->position() - pp); tgt = e.v->position(); have = true; }
+        }
+        if (have) { camYaw = std::atan2(tgt.x - pp.x, tgt.z - pp.z); camPitch = -0.05f; }
         input->a.fire = (int)(gameTime * 4) % 2 == 0;
         input->a.firePressed = input->a.fire && (int)((gameTime - dt) * 4) % 2 != 0;
     }

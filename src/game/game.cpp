@@ -345,7 +345,8 @@ void Game::update(float dt) {
     if ((int)(gameTime / 5.0) != (int)((gameTime - dt) / 5.0)) {
         int ai = 0, off = 0; float sp = 0;
         for (auto& e : vehicles) if (e.ai) { if (e.ai->enabled) { ai++; sp += e.v->speed(); } else off++; }
-        LOGI("t=%.0f peds=%zu traffic=%d (avg %.1f m/s, %d gave up) vehicles=%zu", gameTime, peds.peds.size(), ai, ai ? sp / ai : 0.f, off, vehicles.size());
+        int down = 0; for (auto& p : peds.peds) if (p.state == Ped::Dead || p.state == Ped::Down) down++;
+        LOGI("t=%.0f peds=%zu (%d down) traffic=%d (avg %.1f m/s, %d gave up) vehicles=%zu money=%d", gameTime, peds.peds.size(), down, ai, ai ? sp / ai : 0.f, off, vehicles.size(), money);
     }
     // weather
     weather.update(dt, hour, pp);

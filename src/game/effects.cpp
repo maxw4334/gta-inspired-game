@@ -40,8 +40,8 @@ void Effects::blood(vec3 pos, vec3 dir) {
 
 void Effects::smoke(vec3 pos, float size) {
     vec3 v(rng.range(-0.5f, 0.5f), rng.range(1.0f, 2.2f), rng.range(-0.5f, 0.5f));
-    float g = rng.range(0.12f, 0.25f);
-    add({pos, v, vec3(g), 3.f, 3.f, 0.5f * size, 0.9f * size, 0, -0.3f, 0.6f, true});
+    float g = rng.range(0.28f, 0.42f); // sRGB grey: ~0.06-0.15 linear, sooty but not a black hole
+    add({pos, v, vec3(g), 3.f, 3.f, 0.5f * size, 0.7f * size, 0, -0.3f, 0.6f, true});
 }
 
 void Effects::explosion(vec3 pos, float s) {
@@ -55,8 +55,8 @@ void Effects::explosion(vec3 pos, float s) {
     for (int i = 0; i < 14; i++) {
         vec3 v(rng.range(-1, 1), rng.range(0.4f, 1.5f), rng.range(-1, 1));
         v = glm::normalize(v) * rng.range(2.f, 6.f) * s;
-        float g = rng.range(0.08f, 0.2f);
-        add({pos + v * 0.2f, v, vec3(g), rng.range(2.5f, 4.5f), 4.5f, rng.range(1.f, 2.f) * s, 2.2f * s, 0, -0.5f, 1.2f, true});
+        float g = rng.range(0.24f, 0.38f);
+        add({pos + v * 0.2f, v, vec3(g), rng.range(2.f, 3.5f), 3.5f, rng.range(0.8f, 1.6f) * s, 1.3f * s, 0, -0.5f, 1.2f, true});
     }
     for (int i = 0; i < 24; i++) {
         vec3 v(rng.range(-1, 1), rng.range(0.3f, 1.6f), rng.range(-1, 1));
@@ -123,7 +123,7 @@ void Effects::render(Renderer& r, GpuMesh* cube, dvec3 cam) const {
     for (auto& p : parts) {
         if (glm::length(p.pos - c) > 300.f) continue;
         float k = saturate(p.life / p.maxLife);
-        float sz = std::max(0.01f, p.size);
+        float sz = std::max(0.01f, p.size * (p.emissive <= 0 && p.grow > 0 ? std::min(1.f, k * 3.f) : 1.f)); // smoke thins out instead of popping
         mat4 m = glm::translate(mat4(1.f), p.pos) * glm::scale(mat4(1.f), vec3(sz));
         InstanceData inst = makeInstance(m, cam);
         float fade = p.emissive > 0 ? k : 1.f;
