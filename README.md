@@ -9,7 +9,7 @@ This is a personal test project and is not distributed.
 | ![Aerial](docs/aerial.jpg) | ![Night](docs/night.jpg) |
 | ![Coral Keys](docs/keys.jpg) | ![Touch controls](docs/touchcar.jpg) |
 
-## Status: Milestone 1 (sandbox)
+## Status: Milestone 2 (living city)
 
 Working now:
 - **World:** a procedural 4×4 km map (seed 1337).
@@ -31,6 +31,17 @@ Working now:
   - Rain streaks, wet roads with puddles and lamp reflections, cloud shadows, grey rain curtains seen from a distance.
   - Wind that bends palms, rougher sea with whitecaps, lightning bolts and flashes, thunder delayed by distance, and less grip on wet roads.
   - A weather radar on the full map.
+- **City layout:** irregular block sizes, merged superblocks and Coral Way, a diagonal boulevard with a planted median that cuts across the grid. Bridges ramp smoothly onto the deck.
+- **Pedestrians:** up to 48 people walk the sidewalks in both directions, cross at corners, flee from gunfire, speeding cars and explosions, and can be knocked down or killed. Dropped cash can be picked up.
+- **Traffic:** up to 20 AI cars follow the road graph in the right-hand lane, keep their distance, give way at junctions, panic and speed off when shot at, and can be carjacked.
+- **Weapons:** fists, pistol, SMG, shotgun, assault rifle and grenades, with aiming, reloads, recoil, tracers, muzzle flashes that light the scene, headshots and ragdoll-style knock-downs. Cars take damage, catch fire and explode. Health, body armor, a WASTED screen and a hospital respawn.
+- **Shops:** walk-in interiors with a clerk and a counter.
+  - Gulf Coast Arms: weapons, ammo and body armor.
+  - Threadline Clothing: outfits.
+  - Mercy General Hospital: treatment.
+  - The Rusty Pelican on the keys: food and drink.
+  - Sunset Motors: cars delivered to the curb.
+  - Pay 'n' Spray: drive up slowly to be repaired and resprayed for $150.
 - **HUD:** minimap, full map, clock, money, weather, speedometer, district names, a pause menu (V-Sync, frame pacing, FPS limit, weather) and a performance overlay with a frame-time graph (F3 / D-pad left).
 
 ## Controls
@@ -49,7 +60,13 @@ Working now:
 | Camera (1st/3rd person) | V | View / R3 | Create / R3 | CAM |
 | Map | M or Tab | D-pad down | D-pad down | MAP |
 | Pause | Esc or P | Start | Options | PAUSE |
-| Flip car upright | R | D-pad up | D-pad up | — |
+| Aim (on foot) | Right mouse | LT | L2 | AIM (toggle) |
+| Fire / punch | Left mouse | RT | R2 | FIRE |
+| Next / previous weapon | Mouse wheel, 1–6 | RB / LB | R1 / L1 | GUN |
+| Reload | R | B | Circle | — |
+| Shop at a counter | F or E | Y | Triangle | ENTER |
+| Buy / leave (shop menu) | Enter / Esc | A / B | Cross / Circle | Tap an item / Leave |
+| Flip car upright | R (in a car) | D-pad up | D-pad up | — |
 | Fast-forward time | T (hold) | D-pad right (hold) | D-pad right (hold) | — |
 | FPS counter | F3 | D-pad left | D-pad left | — |
 
