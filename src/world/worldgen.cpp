@@ -516,7 +516,9 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
     if (A.degree == 1) ta = 0; if (B.degree == 1) tb = 0;
     if (ta + tb > len - 0.5f) return;
     vec2 pa = A.pos + dir * ta, pb = B.pos - dir * tb;
-    float ya = lerpf(A.y, B.y, ta / len), yb = lerpf(A.y, B.y, 1 - tb / len);
+    // Trimmed ends meet the (flat) intersection at the node's own height, so there is no step onto the road;
+    // for bridge ramps this is what lets cars drive up from street level.
+    float ya = A.y, yb = B.y;
     float hw = e.width * 0.5f;
     uint8_t style = e.type == RoadType::Street ? 0 : (e.type == RoadType::Dirt ? 3 : 1);
     vec3 col = e.type == RoadType::Dirt ? rgb(0x8a7a5a) : rgb(0xffffff);
@@ -614,9 +616,18 @@ void buildIntersection(Gen& g, const RoadNode& n) {
 // Flatten terrain under roads (not bridges) so wheels and visuals agree.
 void flattenRoads(Gen& g) {
     for (auto& e : g.w.edges) {
-        if (e.bridge) continue;
-        const RoadNode& A = g.w.nodes[e.a];
-        const RoadNode& B = g.w.nodes[e.b];
+        const RoadNode* pA = &g.w.nodes[e.a];
+        const RoadNode* pB = &g.w.nodes[e.b];
+        bool ramp = false;
+        if (e.bridge) {
+            // Bridge ramps leaving land: shape an embankment under the low end so the ramp blends into the ground
+            // instead of starting as a slab beside a terrain step. Deck edges (both ends raised) are left alone.
+            if (pA->bridge == pB->bridge) continue;
+            if (pA->bridge) std::swap(pA, pB); // A = land end
+            ramp = true;
+        }
+        const RoadNode& A = *pA;
+        const RoadNode& B = *pB;
         vec2 mn = glm::min(A.pos, B.pos) - vec2(e.width + 12), mx = glm::max(A.pos, B.pos) + vec2(e.width + 12);
         int i0 = std::max(0, (int)((mn.x - HM_ORIGIN) / HM_STEP)), i1 = std::min(HM_N - 1, (int)((mx.x - HM_ORIGIN) / HM_STEP) + 1);
         int j0 = std::max(0, (int)((mn.y - HM_ORIGIN) / HM_STEP)), j1 = std::min(HM_N - 1, (int)((mx.y - HM_ORIGIN) / HM_STEP) + 1);
@@ -633,6 +644,11 @@ void flattenRoads(Gen& g) {
                 if (dist > outer) continue;
                 float& h = g.H(i, j);
                 float k = 1.f - smoothstepf(inner, outer, dist);
+                if (ramp) {
+                    // full blend near the land end, fading out as the ramp climbs
+                    k *= 1.f - smoothstepf(1.5f, 4.0f, y - A.y);
+                    y -= 0.12f;
+                }
                 // embankments: raise low ground, cut high ground
                 h = lerpf(h, y, k);
             }
@@ -841,7 +857,7 @@ void generateWorld(WorldData& w, uint32_t seed) {
         vec2 pa = w.nodes[a].pos, pb = w.nodes[b].pos;
         vec2 d = glm::normalize(pb - pa);
         float len = glm::length(pb - pa);
-        float ramp = 55.f;
+        float ramp = 75.f;
         int prev = a;
         std::vector<float> stops = {ramp};
         for (float s = ramp + 40.f; s < len - ramp - 20.f; s += 40.f) stops.push_back(s);
