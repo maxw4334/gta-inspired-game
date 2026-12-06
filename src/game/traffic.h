@@ -1,0 +1,40 @@
+#pragma once
+// AI drivers for traffic cars: follow lanes along the road graph (drive on the right), pick a new road at each
+// intersection, keep their distance to whatever is ahead and give way inside intersections.
+#include "world/worldgen.h"
+#include "core/common.h"
+
+class Vehicle;
+
+struct DriverAI {
+    int from = -1, to = -1;   // current edge, travelling from node `from` to node `to`
+    int edge = -1;
+    int nextEdge = -1, nextTo = -1;
+    float cruise = 12.f;      // personal speed preference multiplier applied to the road limit
+    float stuck = 0, wait = 0;
+    bool panic = false;       // floor it (after being shot at / crashed into)
+    float panicTimer = 0;
+    bool enabled = true;
+};
+
+// Something the AI must not drive into.
+struct TrafficBody { vec3 pos; vec3 vel; float radius; const void* id; };
+
+struct TrafficLane { vec2 a, b; float y0, y1; };
+
+class TrafficSystem {
+public:
+    void init(const WorldData* w, bool lowEnd) { world = w; maxCars = lowEnd ? 10 : 20; }
+    // Lane geometry of edge e travelled from node `from`.
+    TrafficLane lane(int e, int from) const;
+    // Choose a spawn spot: an edge + direction on a lane between rMin..rMax from p and out of view. Returns false if none.
+    bool pickSpawn(vec3 p, vec3 camPos, vec3 camFwd, float rMin, float rMax, Rng& rng, vec3& pos, float& yaw, DriverAI& ai) const;
+    // One fixed step of driving; writes throttle/brake/steer.
+    void drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBody>& bodies, float dt, Rng& rng, float& throttle, float& brake, float& steer) const;
+    int maxCars = 20;
+
+private:
+    const WorldData* world = nullptr;
+    int chooseNext(int edge, int atNode, Rng& rng) const;
+    float roadSpeed(const RoadEdge& e) const;
+};

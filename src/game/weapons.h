@@ -1,0 +1,42 @@
+#pragma once
+// Weapon definitions and the player's inventory.
+#include "core/common.h"
+
+enum WeaponId : int { W_FIST = 0, W_PISTOL, W_SMG, W_SHOTGUN, W_RIFLE, W_GRENADE, W_COUNT };
+
+struct WeaponDef {
+    const char* name;
+    float damage;     // per pellet
+    float interval;   // seconds between shots
+    float spread;     // radians (aimed); hip fire is wider
+    int pellets;
+    float range;
+    int mag;          // rounds per magazine (grenades: 1)
+    float reload;     // seconds
+    bool automatic;
+    int price;        // to unlock (includes a starting supply)
+    int ammoPrice;    // per pack
+    int ammoPack;     // rounds per pack
+    float impulse;    // knock-back on peds
+    int sound;        // audio shot kind
+    bool twoHanded;
+};
+
+extern const WeaponDef WEAPONS[W_COUNT];
+
+struct Arsenal {
+    bool owned[W_COUNT] = {true, false, false, false, false, false};
+    int clip[W_COUNT] = {};
+    int reserve[W_COUNT] = {};
+    int current = W_FIST;
+    float cooldown = 0, reloadTimer = 0;
+
+    const WeaponDef& def() const { return WEAPONS[current]; }
+    bool reloading() const { return reloadTimer > 0; }
+    int total(int w) const { return clip[w] + reserve[w]; }
+    void give(int w, int rounds);
+    void select(int w);
+    void cycle(int dir);
+    void startReload();
+    void update(float dt);  // finishes reloads
+};

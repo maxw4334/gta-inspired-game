@@ -29,6 +29,21 @@ void main() {
     // lighting of the water body
     float daylight = g.sunDir.w * max(g.sunDir.y, 0.0);
     vec3 bodyLight = g.ambientSky.rgb * 0.9 + g.sunColor.rgb * daylight * 0.25 + vec3(0.02, 0.03, 0.05) * g.moonDir.w;
+    // weather: cloud shadows on the water, rain dimpling the surface, lightning
+    vec4 wx = weatherAt(p);
+    float sunVis = 1.0;
+    if (g.sunDir.y > 0.02) {
+        vec2 cp = p + g.sunDir.xz / g.sunDir.y * CLOUD_H;
+        float cover = weatherAt(cp).r;
+        sunVis = 1.0 - cloudDensity(cp, cover) * mix(0.7, 0.97, cover);
+    }
+    daylight *= sunVis;
+    bodyLight = g.ambientSky.rgb * 0.9 + g.sunColor.rgb * daylight * 0.25 + vec3(0.02, 0.03, 0.05) * g.moonDir.w;
+    if (wx.g > 0.02) {
+        vec2 rr = vec2(noise2(p * 5.0 + t * 4.0), noise2(p * 5.0 - t * 3.3 + 9.0)) - 0.5;
+        n = normalize(n + vec3(rr.x, 0.0, rr.y) * wx.g * 0.35 * rf);
+    }
+    bodyLight += lightningLight(vRel) * 0.5 + pointLightAt(vRel, vec3(0, 1, 0)) * 0.3;
     vec3 col = water * bodyLight;
 
     vec3 R = reflect(-V, n);
@@ -39,7 +54,7 @@ void main() {
     // sun glitter
     vec3 H = normalize(g.sunDir.xyz + V);
     float sp = pow(max(dot(n, H), 0.0), 600.0) * 60.0 + pow(max(dot(n, H), 0.0), 80.0) * 0.6;
-    col += g.sunColor.rgb * sp * g.sunDir.w;
+    col += g.sunColor.rgb * sp * g.sunDir.w * sunVis;
     // moon glitter
     vec3 Hm = normalize(g.moonDir.xyz + V);
     col += vec3(0.6, 0.7, 1.0) * pow(max(dot(n, Hm), 0.0), 400.0) * 8.0 * g.moonDir.w;
@@ -47,6 +62,13 @@ void main() {
     float foamN = noise2(p * 1.5 + vec2(t * 0.4, 0.0)) * 0.6 + noise2(p * 4.0 - vec2(0.0, t * 0.5)) * 0.4;
     float foam = (1.0 - smoothstep(0.0, 0.9, depth)) * smoothstep(0.35, 0.65, foamN + sin(depth * 6.0 - t * 2.0) * 0.2);
     vec3 foamCol = (g.ambientSky.rgb * 1.5 + g.sunColor.rgb * daylight * 0.8);
+    // whitecaps once the wind picks up
+    float ws = g.wind.z;
+    if (ws > 0.3) {
+        float cap = noise2(p * 0.11 + vec2(t * 0.05, -t * 0.03)) * 0.6 + noise2(p * 0.6 - t * 0.2) * 0.4;
+        float crest = clamp((1.0 - n.y) * 6.0, 0.0, 1.0);
+        foam = max(foam, smoothstep(1.0 - (ws - 0.3) * 0.45, 1.0, cap) * (0.4 + 0.6 * crest) * (1.0 - smoothstep(200.0, 900.0, dist)));
+    }
     col = mix(col, foamCol, clamp(foam, 0.0, 1.0) * 0.85);
     col = applyFog(col, vRel, -V);
     outColor = vec4(col, 1.0);

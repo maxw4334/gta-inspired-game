@@ -12,12 +12,14 @@ void main() {
     // cheap glare: lift very bright pixels' neighbourhood
     vec2 px = 1.0 / vec2(textureSize(hdrImage, 0));
     vec3 glow = vec3(0.0);
+    // (each tap clamped: otherwise extremely bright pixels such as lightning leave ghost copies at the tap offsets)
     for (int i = 1; i <= 3; i++) {
         float o = float(i * i) * 2.0;
-        glow += max(texture(hdrImage, vUV + vec2(o, 0) * px).rgb - 1.5, 0.0);
-        glow += max(texture(hdrImage, vUV - vec2(o, 0) * px).rgb - 1.5, 0.0);
-        glow += max(texture(hdrImage, vUV + vec2(0, o) * px).rgb - 1.5, 0.0);
-        glow += max(texture(hdrImage, vUV - vec2(0, o) * px).rgb - 1.5, 0.0);
+        float w = 1.0 / float(i * i); // far taps contribute little, so no visible copies
+        glow += clamp(texture(hdrImage, vUV + vec2(o, 0) * px).rgb - 1.5, 0.0, 2.0) * w;
+        glow += clamp(texture(hdrImage, vUV - vec2(o, 0) * px).rgb - 1.5, 0.0, 2.0) * w;
+        glow += clamp(texture(hdrImage, vUV + vec2(0, o) * px).rgb - 1.5, 0.0, 2.0) * w;
+        glow += clamp(texture(hdrImage, vUV - vec2(0, o) * px).rgb - 1.5, 0.0, 2.0) * w;
     }
     hdr += glow * 0.03 * pc.params.x;
     vec3 c = aces(hdr);

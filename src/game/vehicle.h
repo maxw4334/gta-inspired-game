@@ -49,6 +49,7 @@ public:
     vec3 velocity() const;
     vec3 forward() const { return curRot * vec3(0, 0, 1); }
     float speed() const { return glm::length(velocity()); }
+    float yawRate() const; // rad/s about world up, + = turning left
     float forwardSpeed() const { return glm::dot(velocity(), forward()); }
     float rpm() const;
     int gear() const;
@@ -56,13 +57,21 @@ public:
     float throttleAmount() const { return appliedThrottle; }
     void resetUpright();
     vec3 doorPosition() const;  // where the driver gets in/out (left side)
+    std::string debugWheels() const; // per-wheel contact / suspension info for diagnostics
+    float bodyBottomOffset() const { return bodyHalfH; }
     JPH::BodyID bodyId() const { return body; }
     const VehicleDef& def;
     vec3 paint;
     bool braking = false;
     bool occupied = false;
     float upsideDownTimer = 0;
+    float gripScale = 1.f;    // < 1 on wet roads
     float lastImpact = 0;     // magnitude of the latest sudden velocity change (for rumble)
+    // damage: bullets / crashes / blasts lower health; below 25% the engine burns and the car explodes
+    float health = 1000.f;
+    bool wrecked = false;
+    float burnTimer = -1.f;
+    void applyImpulse(vec3 impulse, vec3 at);
 
 private:
     Physics& phys;
