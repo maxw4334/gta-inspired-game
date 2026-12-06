@@ -20,6 +20,8 @@ layout(set = 0, binding = 0, std140) uniform Globals {
     vec4 cloudInfo;     // xy = cloud drift offset (m), z = rain at camera, w = storm at camera
     vec4 strike;        // xyz = last lightning strike (camera-relative), w = sea state (wave scale)
     vec4 weatherInfo;   // x = weather map origin, y = weather map size (m)
+    vec4 pointLight;    // xyz camera-relative position, w = radius (0 = off): explosions, muzzle flashes, fires
+    vec4 pointColor;    // rgb radiance
 } g;
 
 layout(set = 0, binding = 1) uniform sampler2DShadow shadowMap;
@@ -88,6 +90,14 @@ float cloudDensityN(float n, float cover) {
 float cloudDensity(vec2 worldXZ, float cover) { return cloudDensityN(cloudNoise(worldXZ), cover); }
 
 // Lightning: brightens everything a little, more toward the strike.
+vec3 pointLightAt(vec3 rel, vec3 n) {
+    if (g.pointLight.w <= 0.0) return vec3(0.0);
+    vec3 d = g.pointLight.xyz - rel;
+    float dist = length(d);
+    float att = clamp(1.0 - dist / g.pointLight.w, 0.0, 1.0);
+    return g.pointColor.rgb * att * att * (max(dot(n, d / max(dist, 0.01)), 0.0) * 0.8 + 0.2);
+}
+
 vec3 lightningLight(vec3 rel) {
     if (g.wind.w <= 0.001) return vec3(0.0);
     float d = length(rel - g.strike.xyz);

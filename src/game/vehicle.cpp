@@ -298,8 +298,13 @@ void Vehicle::setInput(const VehicleInput& in, float dt) {
     steerSmoothed += clampf(target - steerSmoothed, -rate * dt, rate * dt);
 }
 
+void Vehicle::applyImpulse(vec3 impulse, vec3 at) {
+    phys.bodies().AddImpulse(body, toJ(impulse), toJR(at));
+}
+
 void Vehicle::prePhysics(float dt) {
     auto& bi = phys.bodies();
+    if (wrecked) { input = {}; input.handbrake = true; steerSmoothed = 0; }
     vec3 v = velocity();
     float fwdSpeed = forwardSpeed();
     float spd = glm::length(v);

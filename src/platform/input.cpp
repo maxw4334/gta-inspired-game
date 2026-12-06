@@ -20,6 +20,8 @@ void Input::init() {
         {"JUMP",   {-0.09f, 0.78f}, 0.085f}, {"SPRINT", {-0.22f, 0.86f}, 0.075f},
         {"ENTER",  {-0.09f, 0.55f}, 0.07f},  {"CAM",    {-0.06f, 0.10f}, 0.05f},
         {"MAP",    {-0.15f, 0.10f}, 0.05f},  {"PAUSE",  {0.05f, 0.08f}, 0.045f},
+        {"FIRE",   {-0.24f, 0.62f}, 0.085f}, {"AIM",    {-0.19f, 0.40f}, 0.06f},
+        {"GUN",    {-0.33f, 0.88f}, 0.055f},
     };
     carButtons = {
         {"GAS",    {-0.08f, 0.78f}, 0.10f},  {"BRAKE",  {-0.23f, 0.84f}, 0.08f},
@@ -55,7 +57,7 @@ void Input::beginFrame() {
     memcpy(padPrev, padBtn, sizeof(padBtn));
     mouseDelta = vec2(0);
     touchLookDelta = vec2(0);
-    mouseClicked = false; tapped = false;
+    mouseClicked = false; tapped = false; wheel = 0;
     for (auto* list : {&footButtons, &carButtons}) for (auto& b : *list) b.pressed = false;
 }
 
@@ -83,6 +85,10 @@ void Input::handleEvent(const SDL_Event& e, int sw, int sh) {
             mousePos = vec2(e.button.x * sx, e.button.y * sy);
         }
         if (e.button.button == SDL_BUTTON_RIGHT) mouseR = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+        lastDevice = InputDevice::KeyboardMouse;
+        break;
+    case SDL_EVENT_MOUSE_WHEEL:
+        wheel += e.wheel.y;
         lastDevice = InputDevice::KeyboardMouse;
         break;
     case SDL_EVENT_GAMEPAD_ADDED:
@@ -171,6 +177,10 @@ void Input::finalize(float dt) {
     n.timeSkip = keys[SDL_SCANCODE_T];
     n.resetVehiclePressed = pressedKey(SDL_SCANCODE_R);
     n.lookDelta = mouseDelta * mouseSensitivity;
+    n.weaponNext = wheel < -0.1f;
+    n.weaponPrev = wheel > 0.1f;
+    n.reloadPressed = pressedKey(SDL_SCANCODE_R);
+    for (int i = 0; i < 6; i++) if (pressedKey((SDL_Scancode)(SDL_SCANCODE_1 + i))) n.weaponSlot = i;
 
     // Gamepad (XInput layout: A jump/handbrake, X sprint, Y enter/exit, View camera, Start pause)
     if (pad) {
@@ -196,6 +206,9 @@ void Input::finalize(float dt) {
         n.timeSkip = n.timeSkip || padBtn[SDL_GAMEPAD_BUTTON_DPAD_RIGHT];
         n.resetVehiclePressed = n.resetVehiclePressed || pressedPad(SDL_GAMEPAD_BUTTON_DPAD_UP);
         n.fpsTogglePressed = n.fpsTogglePressed || pressedPad(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+        n.weaponNext = n.weaponNext || pressedPad(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
+        n.weaponPrev = n.weaponPrev || pressedPad(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
+        n.reloadPressed = n.reloadPressed || pressedPad(SDL_GAMEPAD_BUTTON_EAST);
     }
 
     // Touch
@@ -220,6 +233,10 @@ void Input::finalize(float dt) {
             n.jumpPressed |= pr("JUMP");
             n.sprint |= held("SPRINT");
             n.enterExitPressed |= pr("ENTER");
+            n.fire |= held("FIRE");
+            if (pr("AIM")) touchAim = !touchAim;
+            n.aim |= touchAim;
+            n.weaponNext |= pr("GUN");
         } else if (touchCtx == TouchContext::Vehicle) {
             if (held("GAS")) n.throttle = 1;
             if (held("BRAKE")) n.brake = 1;
@@ -254,6 +271,8 @@ void Input::finalize(float dt) {
         for (auto& b : footButtons) if (!strcmp(b.label, "PAUSE") && b.pressed) n.pausePressed = true;
     }
     n.anyPressed = n.jumpPressed || n.enterExitPressed || n.pausePressed || pressedKey(SDL_SCANCODE_RETURN) || pressedPad(SDL_GAMEPAD_BUTTON_SOUTH) || pressedPad(SDL_GAMEPAD_BUTTON_START);
+    n.firePressed = n.fire && !prevFire;
+    prevFire = n.fire;
     (void)dt;
     a = n;
 }

@@ -32,6 +32,9 @@ struct Lighting {
     float storm = 0;         // storminess at the camera 0..1
     vec3 strikePos{0};       // world position of the latest lightning strike
     float waveScale = 1;     // sea state
+    vec3 pointPos{0};        // one dynamic point light (explosion / muzzle flash / fire)
+    vec3 pointColor{0};
+    float pointRadius = 0;   // 0 = off
 };
 
 struct CameraView {

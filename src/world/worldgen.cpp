@@ -525,6 +525,7 @@ void buildBlock(Gen& g, Gen::Block& blk, int landmark) {
         ch.main.addBoxSides(vec3(c.x, y + 0.075f, c.y), vec3(h.x, 0.075f, h.y), rgb(0xb0aca4), MatParams(MAT_DEFAULT), rgb(0xc8c4bc), MatParams(MAT_SIDEWALK));
         ch.farMesh.addQuad(vec3(mn.x, y + 0.15f, mx.y), vec3(mx.x, y + 0.15f, mx.y), vec3(mx.x, y + 0.15f, mn.y), vec3(mn.x, y + 0.15f, mn.y), rgb(0xc8c4bc), MatParams(MAT_SIDEWALK));
         ch.boxes.push_back({vec3(c.x, y + 0.075f, c.y), vec3(h.x, 0.075f, h.y)});
+        g.w.sidewalks.push_back({mn + vec2(2.f), mx - vec2(2.f), y + 0.15f, blk.d});
     } else {
         buildClippedSlab(g, ch, mn, mx, y);
     }
@@ -573,7 +574,25 @@ void buildBlock(Gen& g, Gen::Block& blk, int landmark) {
                 else { if (push.y > 0) a.y += (z.y - a.y) * 0.2f; else z.y -= (z.y - a.y) * 0.2f; }
                 ok = !g.rectHitsCorridor(a, z, 2.5f);
             }
-            if (!ok || z.x - a.x < 7 || z.y - a.y < 7) continue;
+            if (!ok || z.x - a.x < 7 || z.y - a.y < 7) {
+                // too little left for a building: a small plaza garden with palms and planters instead
+                vec2 la = lmn + inset, lz = lmx - inset;
+                for (float px = la.x + 3.f; px < lz.x - 2.f; px += 8.f)
+                    for (float pz = la.y + 3.f; pz < lz.y - 2.f; pz += 8.f) {
+                        vec2 q(px + r.range(-1.5f, 1.5f), pz + r.range(-1.5f, 1.5f));
+                        if (std::fabs(g.corridorDist(q, g.corridors[0])) < g.corridors[0].roadHw + 4.f) continue;
+                        if (r.chance(0.55f)) {
+                            ch.main.addBoxSides(vec3(q.x, y + 0.45f, q.y), vec3(1.4f, 0.3f, 1.4f), rgb(0xa8a296), MatParams(), rgb(0x4f8f35), MatParams(MAT_TERRAIN));
+                            ch.boxes.push_back({vec3(q.x, y + 0.45f, q.y), vec3(1.4f, 0.3f, 1.4f)});
+                            addPalm(ch.detail, vec3(q.x, y + 0.75f, q.y), r.range(6, 10), r);
+                        } else if (r.chance(0.4f)) {
+                            float yaw = r.chance(0.5f) ? 0.f : PI * 0.5f;
+                            ch.detail.addBox(vec3(q.x, y + 0.55f, q.y), vec3(0.9f, 0.05f, 0.25f), rgb(0x8a6a4a), MatParams(), yaw);
+                            ch.detail.addBox(vec3(q.x, y + 0.35f, q.y), vec3(0.8f, 0.2f, 0.06f), rgb(0x404448), MatParams(MAT_PAINT), yaw);
+                        }
+                    }
+                continue;
+            }
         }
         if (a.x < exMx.x && z.x > exMn.x && a.y < exMx.y && z.y > exMn.y) {
             // overlaps the landmark: shrink the lot away from it along the axis with the most room left, or skip it
@@ -1279,6 +1298,8 @@ void generateWorld(WorldData& w, uint32_t seed) {
 
     buildTerrain(g);
     buildMinimap(g);
+    w.nodeEdges.assign(w.nodes.size(), {});
+    for (size_t i = 0; i < w.edges.size(); i++) { w.nodeEdges[w.edges[i].a].push_back((int)i); w.nodeEdges[w.edges[i].b].push_back((int)i); }
 
     // Spawn on Ocean Drive in front of the safehouse.
     for (auto& l : w.landmarks)

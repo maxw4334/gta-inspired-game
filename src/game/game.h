@@ -9,6 +9,10 @@
 #include <memory>
 #include "core/settings.h"
 #include "game/weather.h"
+#include "game/peds.h"
+#include "game/traffic.h"
+#include "game/weapons.h"
+#include "game/effects.h"
 
 struct SDL_Window;
 
@@ -24,6 +28,8 @@ struct GameStartOptions {
     float autoSteer = 0; // --steer s: auto-drive steers s (-1..1, + = right) after 3 s (handling tests)
     WeatherMode weather = WeatherMode::Dynamic; // --weather dynamic|clear|rain|storm
     uint32_t weatherSeed = 0;                   // --weatherseed n (0 = random)
+    bool crowdTest = false;
+    int testWeapon = -1;                        // --weapon n: give everything, hold weapon n, aim and fire after 2 s (testing)                     // --crowd: spawn pedestrians close by (testing)
 };
 
 constexpr int PAUSE_ITEMS = 7;
@@ -48,12 +54,36 @@ private:
     Player player;
     Audio audio;
     Weather weather;
+    PedSystem peds;
+    TrafficSystem traffic;
+    Rng aiRng{2024};
+    std::vector<TrafficBody> trafficBodies;
+    std::vector<PedObstacle> pedObstacles;
+    // combat
+    Effects effects;
+    Arsenal arsenal;
+    float playerHealth = 100, playerArmor = 0;
+    float aimBlend = 0, fireHold = 0, shake = 0, hitMarker = 0, hurtFlash = 0, playerHitCooldown = 0;
+    float wastedTimer = -1;
+    struct Grenade { vec3 pos, vel; float fuse, spin; };
+    std::vector<Grenade> grenades;
+    bool aimingNow() const;
+    void updateCombat(float dt);
+    void fireWeapon();
+    vec3 muzzlePos() const;
+    void explode(vec3 pos, float power, Vehicle* source);
+    void damageVehicle(Vehicle* v, float dmg, vec3 at, vec3 dir);
+    void explodeVehicle(Vehicle* v);
+    void hurtPlayer(float dmg);
+    void respawnAtHospital();
+    Vehicle* vehicleForBody(JPH::BodyID id);
+    void drawCombatHud(float W, float H, float s);
     bool audioOk = false;
     GpuMesh* cube = nullptr;
 
     struct ParkedSlot { bool spawned = false; };
     std::vector<ParkedSlot> slots;
-    struct VehicleEntry { std::unique_ptr<Vehicle> v; int slot = -1; };
+    struct VehicleEntry { std::unique_ptr<Vehicle> v; int slot = -1; std::unique_ptr<DriverAI> ai; };
     std::vector<VehicleEntry> vehicles;
     Vehicle* current = nullptr;     // vehicle the player is driving
     float streamTimer = 0;
@@ -74,7 +104,7 @@ private:
     void pauseActivate(int i, int dir);
     void drawPerfGraph(float x, float y, float w, float h);
     int menuIndex = 0;
-    int money = 500;
+    int money = 2500;
     float fps = 0, fpsTimer = 0; int fpsFrames = 0;
     District lastDistrict = District::Ocean; float districtTimer = 0;
     std::string toast; float toastTimer = 0;
@@ -84,6 +114,7 @@ private:
 
     void fixedStep(float dt);
     void streamVehicles();
+    void spawnTraffic(vec3 pp);
     Vehicle* spawnVehicle(const VehicleDef& d, vec3 pos, float yaw, vec3 color, int slot);
     Vehicle* nearestEnterable(float maxDist);
     void enterVehicle(Vehicle* v);

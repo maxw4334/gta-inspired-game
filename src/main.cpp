@@ -50,6 +50,8 @@ static Options parseArgs(int argc, char** argv) {
             o.start.weather = w == "clear" ? WeatherMode::Clear : w == "rain" ? WeatherMode::Rain : w == "storm" ? WeatherMode::Storm : WeatherMode::Dynamic;
         }
         else if (a == "--weatherseed") o.start.weatherSeed = (uint32_t)std::atoi(next().c_str());
+        else if (a == "--weapon") o.start.testWeapon = std::atoi(next().c_str());
+        else if (a == "--crowd") o.start.crowdTest = true;
         else if (a == "--simtime") o.start.simSeconds = (float)std::atof(next().c_str());
     }
     return o;
@@ -105,6 +107,7 @@ int main(int argc, char** argv) {
     input.init();
     if (opt.start.forceTouch) { input.touchEnabled = true; input.lastDevice = InputDevice::Touch; }
 
+    if (mobile) opt.start.lowQuality = true; // fewer pedestrians / traffic cars
     Game game;
     if (!game.init(&renderer, &input, window, opt.start)) { LOGE("Game init failed"); return fatal(window, "The game could not start."); }
 

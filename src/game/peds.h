@@ -1,0 +1,61 @@
+#pragma once
+// Pedestrians: walk the sidewalk loops around blocks, cross at corners, flee from danger,
+// get knocked down by cars and can be killed (dropping cash). Kinematic (no physics bodies).
+#include "game/player.h"
+#include "world/worldgen.h"
+
+// Something that can hit a pedestrian (vehicles), sampled once per frame by the game.
+struct PedObstacle { vec3 pos; quat rot; vec3 half; vec3 vel; bool driven; };
+
+struct Pickup { vec3 pos; int amount; float age = 0; };
+
+struct Ped {
+    enum State : uint8_t { Walk, Cross, Flee, Down, Dead };
+    vec3 pos{0}, vel{0};
+    float yaw = 0, scale = 1, speed = 1.3f;
+    HumanPose pose;
+    Outfit outfit;
+    State state = Walk;
+    int loop = -1, corner = 0, dir = 1;
+    vec2 target{0};
+    float laneOff = 0; // lateral offset from the loop line, so walkers spread across the sidewalk
+    float health = 100, timer = 0, fall = 0, fallYaw = 0, panic = 0, probe = 0;
+    vec3 threat{0};
+    bool hasCash = true;
+    bool alive() const { return state != Dead; }
+};
+
+class PedSystem {
+public:
+    void init(const WorldData* w, Physics* p, bool lowEnd);
+    void update(float dt, vec3 playerPos, vec3 camPos, vec3 camFwd, bool playerOnFoot, const std::vector<PedObstacle>& obstacles);
+    void render(Renderer& r, GpuMesh* cube, dvec3 cam) const;
+    // Something scary happened (gunshot, explosion, crash): nearby peds flee.
+    void alarm(vec3 at, float radius);
+    // Hitscan: nearest ped hit by the ray within maxDist; returns index or -1 and the distance.
+    int raycast(vec3 from, vec3 dir, float maxDist, float& dist) const;
+    void damage(int idx, float amount, vec3 impulse);
+    // Blast damage falling off with distance.
+    void explosion(vec3 at, float radius, float dmg);
+    // Spawn a specific ped (e.g. a driver thrown out of a car) who runs away from `from`.
+    void spawnFleeing(vec3 pos, vec3 from);
+    int collectPickups(vec3 playerPos); // returns money collected this frame
+    int killedThisFrame = 0;
+    float spawnMin = 45.f;              // closest spawn distance (debug: --crowd brings it in)
+    std::vector<Ped> peds;
+    std::vector<Pickup> pickups;
+
+private:
+    const WorldData* world = nullptr;
+    Physics* phys = nullptr;
+    Rng rng{4711};
+    int maxPeds = 40;
+    float spawnTimer = 0;
+    vec2 cornerPos(const SidewalkLoop& l, int k, float off = 0) const;
+    int loopAt(vec2 p, float pad) const;
+    float groundAt(const Ped& p) const;
+    void spawnAround(vec3 playerPos, vec3 camPos, vec3 camFwd);
+    Outfit randomOutfit();
+    void startFlee(Ped& p, vec3 from);
+    void nextTarget(Ped& p);
+};

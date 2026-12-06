@@ -18,6 +18,9 @@ struct Actions {
     bool anyPressed = false;
     bool menuUp = false, menuDown = false, menuLeft = false, menuRight = false, confirm = false, back = false;
     bool pointerPressed = false; vec2 pointerPos{0};
+    // weapons (on foot)
+    bool firePressed = false, weaponNext = false, weaponPrev = false, reloadPressed = false;
+    int weaponSlot = -1; // number keys 1..6 -> 0..5
 };
 
 struct TouchButton {
@@ -54,7 +57,9 @@ private:
     bool padBtn[SDL_GAMEPAD_BUTTON_COUNT]{};
     bool padPrev[SDL_GAMEPAD_BUTTON_COUNT]{};
     vec2 mouseDelta{0};
-    bool mouseL = false, mouseR = false, mouseClicked = false;
+    bool mouseL = false, mouseR = false, mouseClicked = false, prevFire = false;
+    float wheel = 0;
+    bool touchAim = false;
     vec2 mousePos{0};
     bool tapped = false; vec2 tapPos{0};
     float menuStickCooldown = 0;

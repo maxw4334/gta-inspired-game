@@ -48,6 +48,15 @@ bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& o
         cube = renderer->createMesh(mb);
     }
     slots.resize(world.data.parking.size());
+    effects.init(*renderer);
+    arsenal.give(W_PISTOL, 48);
+    if (opt.testWeapon >= 0) {
+        for (int w = 1; w < W_COUNT; w++) arsenal.give(w, 300);
+        arsenal.select(opt.testWeapon);
+    }
+    peds.init(&world.data, &physics, opt.lowQuality);
+    if (opt.crowdTest) peds.spawnMin = 0.f;
+    traffic.init(&world.data, opt.lowQuality);
 
     vec3 spawn = world.data.spawnPos;
     float yaw = world.data.spawnYaw;
@@ -110,6 +119,7 @@ void Game::streamVehicles() {
             vehicles.erase(vehicles.begin() + i);
         } else i++;
     }
+    spawnTraffic(pp);
     int budget = 6; // spread spawning over frames
     for (size_t s = 0; s < world.data.parking.size() && budget > 0; s++) {
         if (slots[s].spawned) continue;
@@ -126,9 +136,27 @@ void Game::streamVehicles() {
     }
 }
 
+void Game::spawnTraffic(vec3 pp) {
+    int n = 0;
+    for (auto& e : vehicles) if (e.ai && e.ai->enabled) n++;
+    if (n >= traffic.maxCars) return;
+    vec3 pos; float yaw; DriverAI ai;
+    if (!traffic.pickSpawn(pp, vec3(cam.pos), cam.forward, 80.f, 230.f, aiRng, pos, yaw, ai)) return;
+    for (auto& e : vehicles) if (glm::length(e.v->position() - pos) < 14.f) return;
+    RayHit g = physics.castRay(pos + vec3(0, 6, 0), vec3(0, -1, 0), 12, true);
+    if (g.hit) pos.y = g.point.y;
+    const VehicleDef* d = vehicleLib.randomCivilian(aiRng);
+    if (world.data.districtAt(pos.x, pos.z) == District::Downtown && aiRng.chance(0.3f)) d = vehicleLib.get("taxi");
+    vec3 col = d->colors[aiRng.next() % d->colors.size()];
+    Vehicle* v = spawnVehicle(*d, pos + vec3(0, 0.15f, 0), yaw, col, -1);
+    v->occupied = true; // someone is driving it (headlights at night, steering assist)
+    vehicles.back().ai = std::make_unique<DriverAI>(ai);
+}
+
 Vehicle* Game::nearestEnterable(float maxDist) {
     Vehicle* best = nullptr; float bd = maxDist;
     for (auto& e : vehicles) {
+        if (e.v->speed() > 5.f) continue;
         float d = glm::length(e.v->position() - player.position());
         if (d < bd) { bd = d; best = e.v.get(); }
     }
@@ -136,6 +164,12 @@ Vehicle* Game::nearestEnterable(float maxDist) {
 }
 
 void Game::enterVehicle(Vehicle* v) {
+    for (auto& e : vehicles)
+        if (e.v.get() == v && e.ai) {
+            // carjacking: the driver bails out and runs
+            if (e.ai->enabled) peds.spawnFleeing(v->doorPosition() + v->rotation() * vec3(-0.8f, 0, 0), player.position());
+            e.ai.reset();
+        }
     current = v;
     v->occupied = true;
     player.setEnabled(false);
@@ -173,16 +207,33 @@ void Game::fixedStep(float dt) {
         if (opts.autoDrive) { vi.throttle = 0.75f; vi.steer = gameTime > 3.0 ? opts.autoSteer : 0.f; vi.brake = 0; }
         current->setInput(vi, dt);
     }
+    // what AI drivers must avoid: every vehicle, the player and pedestrians on foot
+    trafficBodies.clear();
+    for (auto& e : vehicles) trafficBodies.push_back({e.v->position(), e.v->velocity(), e.v->def.size.z * 0.45f, e.v.get()});
+    if (!current) trafficBodies.push_back({player.position(), player.velocity, 0.5f, &player});
+    for (auto& p : peds.peds) if (p.state != Ped::Dead) trafficBodies.push_back({p.pos, p.vel, 0.45f, &p});
     for (auto& e : vehicles) {
-        if (e.v.get() != current) e.v->setInput({0, 0, 0, true}, dt);
-        e.v->prePhysics(dt);
+        Vehicle* v = e.v.get();
+        if (v != current) {
+            if (e.ai && e.ai->enabled) {
+                if (v->lastImpact > 4.f && !e.ai->panic) { e.ai->panic = true; e.ai->panicTimer = 8.f; }
+                VehicleInput vi;
+                traffic.drive(*e.ai, *v, trafficBodies, dt, aiRng, vi.throttle, vi.brake, vi.steer);
+                v->setInput(vi, dt);
+            } else {
+                if (e.ai) v->occupied = false;
+                v->setInput({0, 0, 0, true}, dt);
+            }
+        }
+        v->prePhysics(dt);
     }
     // player movement relative to the camera
     vec2 mv(0);
     if (!current) {
         float sx = std::sin(camYaw), cz = std::cos(camYaw);
         mv = vec2(sx * a.move.y - cz * a.move.x, cz * a.move.y + sx * a.move.x);
-        player.fixedUpdate(dt, mv, a.sprint, jumpQueued);
+        if (wastedTimer >= 0) mv = vec2(0);
+        player.fixedUpdate(dt, mv, a.sprint, jumpQueued && wastedTimer < 0, aimingNow(), camYaw);
         jumpQueued = false;
     }
     double tp = nowMs();
@@ -232,7 +283,7 @@ void Game::update(float dt) {
     gameTime += dt;
 
     if (a.jumpPressed) jumpQueued = true;
-    if (a.enterExitPressed) {
+    if (a.enterExitPressed && wastedTimer < 0) {
         if (current) exitVehicle();
         else if (Vehicle* v = nearestEnterable(4.5f)) enterVehicle(v);
     }
@@ -244,6 +295,7 @@ void Game::update(float dt) {
     while (accumulator >= FIXED_DT && steps < 5) { fixedStep(FIXED_DT); accumulator -= FIXED_DT; steps++; }
     if (steps == 5) accumulator = 0;
     alpha = accumulator / FIXED_DT;
+    updateCombat(dt);
 
     // fell in the sea → wash ashore
     vec3 pp = current ? current->position() : player.position();
@@ -257,6 +309,34 @@ void Game::update(float dt) {
     streamTimer -= dt;
     if (streamTimer <= 0) { double ts = nowMs(); streamVehicles(); streamTimer = 0.25f; g_prof.stream = (float)(nowMs() - ts); }
 
+    // pedestrians
+    {
+        pedObstacles.clear();
+        for (auto& e : vehicles) {
+            Vehicle* v = e.v.get();
+            vec3 vel = v->velocity();
+            if (glm::length(vel) < 2.5f || glm::length(v->position() - pp) > 180.f) continue;
+            pedObstacles.push_back({v->position(), v->rotation(), v->def.size * 0.5f, vel, v == current});
+        }
+        peds.update(dt, current ? current->position() : player.position(), vec3(cam.pos), cam.forward, !current, pedObstacles);
+        // a car tearing along the sidewalk scatters people
+        if (current && current->speed() > 12.f) {
+            vec3 ahead = current->position() + current->velocity() * 0.6f;
+            for (auto& p : peds.peds)
+                if (p.state == Ped::Walk || p.state == Ped::Cross)
+                    if (glm::length(p.pos - ahead) < 6.f) peds.alarm(p.pos, 4.f);
+        }
+        if (!current) {
+            int cash = peds.collectPickups(player.position());
+            if (cash > 0) { money += cash; showToast("+$" + std::to_string(cash), 1.5f); }
+        }
+    }
+
+    if ((int)(gameTime / 5.0) != (int)((gameTime - dt) / 5.0)) {
+        int ai = 0, off = 0; float sp = 0;
+        for (auto& e : vehicles) if (e.ai) { if (e.ai->enabled) { ai++; sp += e.v->speed(); } else off++; }
+        LOGI("t=%.0f peds=%zu traffic=%d (avg %.1f m/s, %d gave up) vehicles=%zu", gameTime, peds.peds.size(), ai, ai ? sp / ai : 0.f, off, vehicles.size());
+    }
     // weather
     weather.update(dt, hour, pp);
     if (weather.mapDirty) {
@@ -360,8 +440,8 @@ void Game::updateCamera(float dt) {
         }
     } else {
         vec3 p = player.interpPosition(alpha);
-        pivot = p + vec3(0, 1.55f, 0);
-        dist = camDist;
+        pivot = p + vec3(0, 1.55f + 0.08f * aimBlend, 0);
+        dist = lerpf(camDist, 2.5f, aimBlend);
         fovBoost += (0.f - fovBoost) * expDecay(2.f, dt);
         if (firstPerson) {
             cam.pos = dvec3(p + vec3(0, 1.68f, 0) + vec3(std::sin(player.yaw), 0, std::cos(player.yaw)) * 0.12f);
@@ -373,7 +453,7 @@ void Game::updateCamera(float dt) {
     if (opts.camDist > 0) dist = opts.camDist;
     vec3 f(std::sin(camYaw) * std::cos(camPitch), std::sin(camPitch), std::cos(camYaw) * std::cos(camPitch));
     vec3 right = glm::normalize(glm::cross(f, vec3(0, 1, 0)));
-    if (!current) pivot += right * 0.35f; // over-the-shoulder
+    if (!current) pivot += right * lerpf(0.35f, 0.62f, aimBlend); // over-the-shoulder
     vec3 want = pivot - f * dist;
     RayHit h = physics.castRay(pivot, -f, dist + 0.3f, true);
     if (h.hit) want = pivot - f * std::max(0.4f, h.fraction * (dist + 0.3f) - 0.3f);
@@ -388,9 +468,13 @@ void Game::updateCamera(float dt) {
         want = opts.camPos;
         f = vec3(std::sin(opts.yaw) * std::cos(opts.pitch), std::sin(opts.pitch), std::cos(opts.yaw) * std::cos(opts.pitch));
     }
+    if (shake > 0.001f) {
+        float t = (float)gameTime;
+        f += right * (std::sin(t * 61.f) * 0.02f * shake) + vec3(0, std::sin(t * 47.f + 1.f) * 0.02f * shake, 0);
+    }
     cam.pos = dvec3(want);
     cam.forward = glm::normalize(f);
-    cam.fovY = 0.96f + fovBoost;
+    cam.fovY = 0.96f + fovBoost - 0.22f * aimBlend;
     cam.nearZ = 0.15f;
 }
 
@@ -408,9 +492,22 @@ void Game::render() {
     world.submit(*renderer, cam.pos, renderer->quality);
     bool lights = L.cityLights > 0.3f;
     for (auto& v : vehicles) v.v->render(*renderer, vehicleLib.wheelMesh, cam.pos, alpha, v.v.get() == current ? lights : (lights && v.v->occupied));
-    if (!current && !(firstPerson)) {
+    peds.render(*renderer, cube, cam.pos);
+    effects.render(*renderer, cube, cam.pos);
+    for (auto& g : grenades) {
+        mat4 m = glm::translate(mat4(1.f), g.pos) * glm::rotate(mat4(1.f), g.spin, glm::normalize(vec3(1, 0.3f, 0.2f))) * glm::scale(mat4(1.f), vec3(0.09f, 0.12f, 0.09f));
+        InstanceData inst = makeInstance(m, cam.pos);
+        inst.color = vec4(glm::pow(rgb(0x3a5a2a), vec3(2.2f)), 1);
+        renderer->draw(cube, inst);
+    }
+    {
+        vec3 lp, lc; float lr;
+        if (effects.light(lp, lc, lr)) { L.pointPos = lp; L.pointColor = lc; L.pointRadius = lr; }
+    }
+    if (!current && (!firstPerson || wastedTimer >= 0)) {
         vec3 p = player.interpPosition(alpha);
         mat4 root = glm::translate(mat4(1.f), p) * glm::rotate(mat4(1.f), player.interpYaw(alpha), vec3(0, 1, 0));
+        if (wastedTimer >= 0) root = glm::translate(mat4(1.f), p + vec3(0, 0.14f, 0)) * glm::rotate(mat4(1.f), player.yaw, vec3(0, 1, 0)) * glm::rotate(mat4(1.f), -PI * 0.5f * saturate((5.f - wastedTimer) * 3.f), vec3(1, 0, 0));
         drawHuman(*renderer, cube, root, player.pose, player.outfit, cam.pos);
     }
     drawLightning();
@@ -496,6 +593,7 @@ void Game::drawHud(const Lighting& L) {
             ui::text(W * 0.5f, toastY, toast.c_str(), 30 * s, vec4(1, 1, 1, saturate(toastTimer)), 1);
         }
     }
+    if (!showMap) drawCombatHud(W, H, s);
     input->drawTouchOverlay(W, H);
     if (paused) drawPause();
 }

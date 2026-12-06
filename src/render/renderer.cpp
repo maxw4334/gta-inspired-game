@@ -20,6 +20,7 @@ struct GlobalsUBO {
     mat4 viewProj, invViewProj, shadowMat[2];
     vec4 camPos, sunDir, sunColor, ambientSky, ambientGround, fogColor, skyZenith, moonDir, headlightPos, headlightDir, params, worldInfo;
     vec4 wind, cloudInfo, strike, weatherInfo;
+    vec4 pointLight, pointColor;
 };
 
 static uint16_t floatToHalf(float f) {
@@ -434,6 +435,8 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
     u.cloudInfo = vec4(L.cloudOffset, L.rain, L.storm);
     u.strike = vec4(vec3(dvec3(L.strikePos) - cam.pos), L.waveScale);
     u.weatherInfo = vec4(weatherOrigin, weatherSize, 0, 0);
+    u.pointLight = vec4(vec3(dvec3(L.pointPos) - cam.pos), L.pointRadius);
+    u.pointColor = vec4(L.pointColor, 0);
     memcpy(ubo[fi].mapped, &u, sizeof(u));
     vmaFlushAllocation(ctx->allocator, ubo[fi].alloc, 0, VK_WHOLE_SIZE);
 

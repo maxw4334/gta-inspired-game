@@ -43,7 +43,7 @@ void main() {
         vec2 rr = vec2(noise2(p * 5.0 + t * 4.0), noise2(p * 5.0 - t * 3.3 + 9.0)) - 0.5;
         n = normalize(n + vec3(rr.x, 0.0, rr.y) * wx.g * 0.35 * rf);
     }
-    bodyLight += lightningLight(vRel) * 0.5;
+    bodyLight += lightningLight(vRel) * 0.5 + pointLightAt(vRel, vec3(0, 1, 0)) * 0.3;
     vec3 col = water * bodyLight;
 
     vec3 R = reflect(-V, n);

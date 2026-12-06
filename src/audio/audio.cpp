@@ -59,6 +59,23 @@ void Audio::mix(float* out, unsigned frames) {
         rumbles[k] = {1.f, 0, 0, close ? 1.f : 0.f, 0, std::min(th, 1.f)};
     }
 
+    uint32_t seq = params.shotSeq.load();
+    if (seq != lastShotSeq) {
+        lastShotSeq = seq;
+        int k = 0;
+        for (int j = 1; j < 6; j++) if (shots[j].t > shots[k].t) k = j;
+        shots[k] = Shot{0.f, std::min(params.shotVol.load(), 1.5f), 0, 0, 0, params.shotKind.load()};
+    }
+    float ex = params.explosion.exchange(0.f);
+    if (ex > 0) {
+        int k = 0;
+        for (int j = 1; j < 4; j++) if (rumbles[j].env < rumbles[k].env) k = j;
+        rumbles[k] = {1.f, 0, 0, 1.f, 0, std::min(ex, 1.f) * 1.6f};
+        impactEnv = std::max(impactEnv, std::min(1.f, ex));
+    }
+    int cs = params.cash.load();
+    if (cs != lastCash) { lastCash = cs; cashT = 0; }
+
     for (unsigned i = 0; i < frames; i++) {
         float k = 1.f - std::exp(-dt * 8.f);
         rpmSmooth += (tRpm - rpmSmooth) * k;
@@ -161,6 +178,37 @@ void Audio::mix(float* out, unsigned frames) {
             float v = (rb.lp2 * 5.f * roll * attack + crack) * rb.env * rb.gain * (1.f - muffle * 0.4f);
             l += v; r += v * 0.95f;
             rb.env *= 1.f - dt * (rb.t < 1.5f ? 0.35f : 0.9f);
+        }
+        // Gunshots: a broadband crack, a low body thump and a short filtered tail (street echo)
+        for (auto& sh : shots) {
+            if (sh.t > 1.5f) continue;
+            float t = sh.t;
+            float n = noise();
+            float crackDecay = 70.f, bodyHz = 110.f, bodyDecay = 30.f, tail = 7.f, crackGain = 0.9f, bodyGain = 0.6f;
+            switch (sh.kind) {
+            case 0: crackDecay = 200.f; crackGain = 0.15f; bodyHz = 70.f; bodyDecay = 25.f; bodyGain = 0.7f; tail = 30.f; break; // punch
+            case 2: crackDecay = 90.f; crackGain = 0.7f; bodyHz = 140.f; bodyGain = 0.4f; tail = 10.f; break;
+            case 3: crackDecay = 40.f; crackGain = 1.0f; bodyHz = 70.f; bodyDecay = 14.f; bodyGain = 1.0f; tail = 4.f; break;
+            case 4: crackDecay = 80.f; crackGain = 1.0f; bodyHz = 95.f; bodyGain = 0.6f; tail = 5.f; break;
+            case 5: crackDecay = 400.f; crackGain = 0.25f; bodyGain = 0.f; tail = 200.f; break; // dry click
+            default: break;
+            }
+            sh.hp += (n - sh.hp) * 0.6f;
+            float crack = (n - sh.hp) * std::exp(-t * crackDecay) * crackGain;
+            float body = std::sin(t * 2 * PI * bodyHz * (1.f - t * 2.f)) * std::exp(-t * bodyDecay) * bodyGain;
+            sh.lp += (n - sh.lp) * 0.08f;
+            sh.lp2 += (sh.lp - sh.lp2) * 0.15f;
+            float echo = sh.lp2 * std::exp(-t * tail) * (t > 0.02f ? 1.2f : 0.f);
+            float v = (crack + body + echo) * sh.gain * 0.8f * (1.f - muffle * 0.3f);
+            l += v; r += v * 0.97f;
+            sh.t += dt;
+        }
+        // Cash pickup: two quick bright tones
+        if (cashT < 0.3f) {
+            float f = cashT < 0.08f ? 1318.f : 1760.f;
+            float v = std::sin(cashT * 2 * PI * f) * std::exp(-(cashT < 0.08f ? cashT : cashT - 0.08f) * 18.f) * 0.12f;
+            l += v; r += v;
+            cashT += dt;
         }
         time += dt;
         out[i * 2] = std::tanh(l * master);

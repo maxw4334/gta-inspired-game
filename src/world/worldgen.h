@@ -26,6 +26,9 @@ struct Landmark { LandmarkType type; std::string name; vec3 pos; vec3 color; };
 
 struct ParkingSpot { vec3 pos; float yaw; District district; };
 
+// Pedestrian walking loop around a block: a rectangle down the middle of its sidewalk band.
+struct SidewalkLoop { vec2 mn, mx; float y; District district; };
+
 struct ChunkData {
     MeshBuilder terrain[2];  // LOD0 / LOD1
     MeshBuilder main;        // roads, sidewalks, buildings
@@ -41,6 +44,8 @@ struct WorldData {
     std::vector<RoadEdge> edges;
     std::vector<Landmark> landmarks;
     std::vector<ParkingSpot> parking;
+    std::vector<SidewalkLoop> sidewalks;
+    std::vector<std::vector<int>> nodeEdges; // edges touching each node (filled after generation)
     ChunkData chunks[CHUNKS][CHUNKS];
     std::vector<uint32_t> mapImage;  // minimap RGBA, MAP_RES^2
     static constexpr int MAP_RES = 1024;

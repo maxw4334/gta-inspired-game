@@ -207,7 +207,7 @@ void main() {
         street *= 1.0 - 0.35 * wet; // the water film turns diffuse light into reflections
     }
 
-    vec3 col = albedo * (sunLight + moonLight + amb + head + street) + specular + refl + emissive;
+    vec3 col = albedo * (sunLight + moonLight + amb + head + street + pointLightAt(vRel, n)) + specular + refl + emissive;
     col = applyFog(col, vRel, -V);
     outColor = vec4(col, 1.0);
 }
