@@ -25,20 +25,24 @@ void main() {
     vec3 rel = vec3(dot(iRow0, p), dot(iRow1, p), dot(iRow2, p));
     mat3 rot = mat3(iRow0.x, iRow1.x, iRow2.x, iRow0.y, iRow1.y, iRow2.y, iRow0.z, iRow1.z, iRow2.z);
     vNormal = normalize(rot * inNormal.xyz);
+    // Material tag from the vertex (or the instance override). Read from the inputs: the vParams output is
+    // only written further down, and reading an output before writing it is undefined (on NVIDIA it wiped out
+    // every mesh in 0.2.0).
+    uint mat = iParams.y > 0.5 ? uint(iParams.y - 1.0) : inParams.x;
     // Wind: palms (trunk vertices tagged style 7) and foliage lean and sway, more with height above the ground.
-    if (vParams.x == 7u || (vParams.x == 0u && vParams.z == 7u)) {
+    if (mat == 7u || (mat == 0u && inParams.z == 7u)) {
         vec3 w = rel + g.camPos.xyz;
         float h = max(w.y - max(terrainHeightAt(w.xz), g.worldInfo.z), 0.0);
         float ws = length(g.wind.xy);
         if (ws > 0.1 && h > 0.5) {
             vec2 wd = g.wind.xy / ws;
-            float phase = dot(w.xz, vec2(0.031, 0.047)) + iRow0.w * 0.01;
+            float phase = dot(w.xz, vec2(0.031, 0.047));
             float t = g.camPos.w;
             float bend = h * h * 0.0032 * min(ws / 10.0, 2.0);
             float sway = 0.75 + 0.25 * sin(t * (1.1 + ws * 0.05) + phase) + 0.1 * sin(t * 2.9 + phase * 3.0);
             rel.xz += wd * bend * sway;
             rel.y -= bend * bend * 0.08;
-            if (vParams.x == 7u) { // fronds flutter
+            if (mat == 7u) { // fronds flutter
                 float f = sin(t * (5.0 + ws * 0.3) + dot(inPos, vec3(1.7, 2.3, 1.1))) * 0.025 * ws * min(h * 0.1, 1.0);
                 rel += vec3(-wd.y, 0.6, wd.x) * f;
             }
@@ -47,8 +51,7 @@ void main() {
     vRel = rel;
     vColor = vec4(pow(inColor.rgb, vec3(2.2)) * iColor.rgb, inColor.a * iColor.a);
     vUV = inUV;
-    vParams = inParams;
-    if (iParams.y > 0.5) vParams.x = uint(iParams.y - 1.0);
+    vParams = uvec4(mat, inParams.yzw);
     vLocal = inPos;
     vInst = iParams;
     gl_Position = g.viewProj * vec4(rel, 1.0);
