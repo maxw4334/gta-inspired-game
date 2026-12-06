@@ -116,8 +116,26 @@ struct Gen {
     std::map<std::pair<int, int>, int> nodeLookup;
     struct Footprint { vec2 c, half; vec3 col; };
     std::vector<Footprint> footprints;
-    struct Block { vec2 mn, mx; float y; District d; bool used = false; };
+    struct Block { vec2 mn, mx; float y; District d; bool used = false; bool crossed = false; };
     std::vector<Block> blocks;
+    // Boulevards cut across the grid; blocks they cross are clipped (sidewalk polygon, no lots in the band).
+    struct Corridor { vec2 a, b, n; float hw, roadHw; };
+    std::vector<Corridor> corridors;
+    float corridorDist(vec2 p, const Corridor& c) const { return glm::dot(p - c.a, c.n); }
+    bool rectHitsCorridor(vec2 mn, vec2 mx, float pad) const {
+        for (auto& c : corridors) {
+            vec2 pts[4] = {mn, {mx.x, mn.y}, mx, {mn.x, mx.y}};
+            float lo = 1e9f, hi = -1e9f;
+            for (auto& q : pts) { float d = corridorDist(q, c); lo = std::min(lo, d); hi = std::max(hi, d); }
+            // along-axis extent check
+            vec2 dir = glm::normalize(c.b - c.a); float L = glm::length(c.b - c.a);
+            float alo = 1e9f, ahi = -1e9f;
+            for (auto& q : pts) { float t = glm::dot(q - c.a, dir); alo = std::min(alo, t); ahi = std::max(ahi, t); }
+            if (ahi < -pad || alo > L + pad) continue;
+            if (hi > -(c.hw + pad) && lo < c.hw + pad) return true;
+        }
+        return false;
+    }
 
     explicit Gen(WorldData& wd, uint32_t seed) : w(wd), rng(seed) {}
 
@@ -419,6 +437,82 @@ void subdivide(Rng& r, vec2 mn, vec2 mx, float target, std::vector<std::pair<vec
     }
 }
 
+// Sidewalk for a block a boulevard crosses: the rectangle minus the corridor band, as up to two convex polygons.
+// Visual geometry is exact; collision uses 2 m strips (the curb step is too small to notice the stair).
+void buildClippedSlab(Gen& g, ChunkData& ch, vec2 mn, vec2 mx, float y) {
+    const Gen::Corridor& co = g.corridors[0];
+    auto clip = [&](std::vector<vec2> poly, float sign) {
+        // keep points with sign*dist >= roadHw (sidewalk starts at the boulevard's kerb)
+        std::vector<vec2> out;
+        auto f = [&](vec2 p) { return sign * g.corridorDist(p, co) - co.roadHw; };
+        for (size_t i = 0; i < poly.size(); i++) {
+            vec2 p = poly[i], q = poly[(i + 1) % poly.size()];
+            float fp = f(p), fq = f(q);
+            if (fp >= 0) out.push_back(p);
+            if ((fp >= 0) != (fq >= 0)) out.push_back(p + (q - p) * (fp / (fp - fq)));
+        }
+        return out;
+    };
+    std::vector<vec2> rect = {mn, {mx.x, mn.y}, mx, {mn.x, mx.y}};
+    vec3 top = rgb(0xc8c4bc), side = rgb(0xb0aca4);
+    for (float sgn : {-1.f, 1.f}) {
+        std::vector<vec2> poly = clip(rect, sgn);
+        if (poly.size() < 3) continue;
+        // top (fan); rect corners are CCW in x/z seen from below, so flip for an upward face
+        MatParams sw(MAT_SIDEWALK);
+        uint32_t c0 = ch.main.vertex(vec3(poly[0].x, y + 0.15f, poly[0].y), vec3(0, 1, 0), top, poly[0], sw);
+        std::vector<uint32_t> ids{c0};
+        for (size_t i = 1; i < poly.size(); i++) ids.push_back(ch.main.vertex(vec3(poly[i].x, y + 0.15f, poly[i].y), vec3(0, 1, 0), top, poly[i], sw));
+        for (size_t i = 1; i + 1 < ids.size(); i++) ch.main.tri(ids[0], ids[i + 1], ids[i]);
+        // curb faces
+        for (size_t i = 0; i < poly.size(); i++) {
+            vec2 p = poly[i], q = poly[(i + 1) % poly.size()];
+            vec2 d = q - p; if (glm::length(d) < 0.01f) continue;
+            vec2 nrm = glm::normalize(vec2(d.y, -d.x)); // outward for this winding
+            vec3 n3(nrm.x, 0, nrm.y);
+            uint32_t a0 = ch.main.vertex(vec3(p.x, y, p.y), n3, side, {0, 0}, MatParams(), 0.8f);
+            uint32_t a1 = ch.main.vertex(vec3(q.x, y, q.y), n3, side, {1, 0}, MatParams(), 0.8f);
+            uint32_t b1 = ch.main.vertex(vec3(q.x, y + 0.15f, q.y), n3, side, {1, 1}, MatParams());
+            uint32_t b0 = ch.main.vertex(vec3(p.x, y + 0.15f, p.y), n3, side, {0, 1}, MatParams());
+            ch.main.tri(a0, b1, a1); ch.main.tri(a0, b0, b1);
+        }
+        for (size_t i = 1; i + 1 < poly.size(); i++)
+            ch.farMesh.tri(ch.farMesh.vertex(vec3(poly[0].x, y + 0.15f, poly[0].y), vec3(0, 1, 0), top, {}, sw),
+                           ch.farMesh.vertex(vec3(poly[i + 1].x, y + 0.15f, poly[i + 1].y), vec3(0, 1, 0), top, {}, sw),
+                           ch.farMesh.vertex(vec3(poly[i].x, y + 0.15f, poly[i].y), vec3(0, 1, 0), top, {}, sw));
+    }
+    // palms along the boulevard kerb
+    {
+        vec2 dir = glm::normalize(co.b - co.a);
+        float t0 = std::ceil(glm::dot(mn - co.a, dir) / 16.f) * 16.f - 64.f;
+        for (float t = t0; t < t0 + 400.f; t += 16.f)
+            for (float sg : {-1.f, 1.f}) {
+                vec2 p = co.a + dir * t + co.n * (sg * (co.roadHw + 1.6f));
+                if (p.x < mn.x + 1.5f || p.x > mx.x - 1.5f || p.y < mn.y + 1.5f || p.y > mx.y - 1.5f) continue;
+                Rng pr(hash2i((int)p.x, (int)p.y, 31));
+                addPalm(ch.detail, vec3(p.x, y + 0.15f, p.y), pr.range(8, 12), pr);
+                ch.boxes.push_back({vec3(p.x, y + 2.15f, p.y), vec3(0.3f, 2, 0.3f)});
+            }
+    }
+    // collision strips
+    for (float x = mn.x; x < mx.x - 0.01f; x += 2.f) {
+        float x1 = std::min(mx.x, x + 2.f), xc = (x + x1) * 0.5f;
+        // z range of the band at this x (corridor normal must have a z component, i.e. the boulevard is not N–S)
+        float lo = 1e9f, hi = -1e9f;
+        for (float xs : {x, x1})
+            for (float sg : {-1.f, 1.f}) {
+                float zz = co.a.y + (sg * co.roadHw - (xs - co.a.x) * co.n.x) / co.n.y;
+                lo = std::min(lo, zz); hi = std::max(hi, zz);
+            }
+        auto strip = [&](float z0, float z1) {
+            if (z1 - z0 < 0.3f) return;
+            ch.boxes.push_back({vec3(xc, y + 0.075f, (z0 + z1) * 0.5f), vec3((x1 - x) * 0.5f, 0.075f, (z1 - z0) * 0.5f)});
+        };
+        strip(mn.y, std::min(mx.y, lo));
+        strip(std::max(mn.y, hi), mx.y);
+    }
+}
+
 void buildBlock(Gen& g, Gen::Block& blk, int landmark) {
     vec2 mn = blk.mn, mx = blk.mx;
     vec2 c = (mn + mx) * 0.5f;
@@ -427,9 +521,13 @@ void buildBlock(Gen& g, Gen::Block& blk, int landmark) {
     Rng r(hash2i((int)c.x, (int)c.y, 991));
     // Sidewalk slab with curb
     vec2 h = (mx - mn) * 0.5f;
-    ch.main.addBoxSides(vec3(c.x, y + 0.075f, c.y), vec3(h.x, 0.075f, h.y), rgb(0xb0aca4), MatParams(MAT_DEFAULT), rgb(0xc8c4bc), MatParams(MAT_SIDEWALK));
-    ch.farMesh.addQuad(vec3(mn.x, y + 0.15f, mx.y), vec3(mx.x, y + 0.15f, mx.y), vec3(mx.x, y + 0.15f, mn.y), vec3(mn.x, y + 0.15f, mn.y), rgb(0xc8c4bc), MatParams(MAT_SIDEWALK));
-    ch.boxes.push_back({vec3(c.x, y + 0.075f, c.y), vec3(h.x, 0.075f, h.y)});
+    if (!blk.crossed) {
+        ch.main.addBoxSides(vec3(c.x, y + 0.075f, c.y), vec3(h.x, 0.075f, h.y), rgb(0xb0aca4), MatParams(MAT_DEFAULT), rgb(0xc8c4bc), MatParams(MAT_SIDEWALK));
+        ch.farMesh.addQuad(vec3(mn.x, y + 0.15f, mx.y), vec3(mx.x, y + 0.15f, mx.y), vec3(mx.x, y + 0.15f, mn.y), vec3(mn.x, y + 0.15f, mn.y), rgb(0xc8c4bc), MatParams(MAT_SIDEWALK));
+        ch.boxes.push_back({vec3(c.x, y + 0.075f, c.y), vec3(h.x, 0.075f, h.y)});
+    } else {
+        buildClippedSlab(g, ch, mn, mx, y);
+    }
 
     BuildCtx b{g, ch, y, blk.d, r};
     vec2 imn = mn + vec2(4.f), imx = mx - vec2(4.f);
@@ -454,7 +552,7 @@ void buildBlock(Gen& g, Gen::Block& blk, int landmark) {
     default: break;
     }
     // whole-block parks now and then
-    if (landmark < 0 && blk.d != District::Industrial && r.chance(blk.d == District::Downtown ? 0.06f : 0.08f)) { buildPark(b, imn, imx); return; }
+    if (landmark < 0 && !blk.crossed && blk.d != District::Industrial && r.chance(blk.d == District::Downtown ? 0.06f : 0.08f)) { buildPark(b, imn, imx); return; }
     std::vector<std::pair<vec2, vec2>> lots;
     subdivide(r, imn, imx, target, lots);
     float dtDist = glm::length(c - DT_CENTER);
@@ -462,6 +560,21 @@ void buildBlock(Gen& g, Gen::Block& blk, int landmark) {
         vec2 inset(1.5f);
         vec2 a = lmn + inset, z = lmx - inset;
         if (z.x - a.x < 6 || z.y - a.y < 6) continue;
+        if (blk.crossed && g.rectHitsCorridor(a, z, 2.5f)) {
+            // shrink toward the side away from the boulevard; give up if too little is left
+            bool ok = false;
+            for (int it = 0; it < 6 && !ok; it++) {
+                vec2 cc = (a + z) * 0.5f;
+                const Gen::Corridor& co = g.corridors[0];
+                float dsg = g.corridorDist(cc, co) >= 0 ? 1.f : -1.f;
+                vec2 push = co.n * dsg;
+                // trim the lot edge facing the corridor by 20%
+                if (std::fabs(push.x) > std::fabs(push.y)) { if (push.x > 0) a.x += (z.x - a.x) * 0.2f; else z.x -= (z.x - a.x) * 0.2f; }
+                else { if (push.y > 0) a.y += (z.y - a.y) * 0.2f; else z.y -= (z.y - a.y) * 0.2f; }
+                ok = !g.rectHitsCorridor(a, z, 2.5f);
+            }
+            if (!ok || z.x - a.x < 7 || z.y - a.y < 7) continue;
+        }
         if (a.x < exMx.x && z.x > exMn.x && a.y < exMx.y && z.y > exMn.y) {
             // overlaps the landmark: shrink the lot away from it along the axis with the most room left, or skip it
             vec2 na = a, nz = z;
@@ -514,6 +627,18 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
     float ta = (A.degree >= 3 || A.degree == 1) && !A.bridge ? A.size * 0.5f : 0.f;
     float tb = (B.degree >= 3 || B.degree == 1) && !B.bridge ? B.size * 0.5f : 0.f;
     if (A.degree == 1) ta = 0; if (B.degree == 1) tb = 0;
+    // Where a boulevard runs straight through, it is not trimmed; side streets stop just under its edge.
+    auto throughTrim = [&](const RoadNode& n) {
+        if (e.boulevard || g.corridors.empty()) return 0.f;
+        const Gen::Corridor* best = &g.corridors[0];
+        for (auto& c : g.corridors) if (std::fabs(g.corridorDist(n.pos, c)) < std::fabs(g.corridorDist(n.pos, *best))) best = &c;
+        // stop where both of this street's corners are under the boulevard (no uncovered wedge either side)
+        float sn = std::max(0.3f, std::fabs(glm::dot(dir, best->n)));
+        float cs = std::fabs(glm::dot(side, best->n));
+        return std::max(0.f, (best->roadHw - e.width * 0.5f * cs) / sn - 0.3f);
+    };
+    if (A.through) ta = throughTrim(A);
+    if (B.through) tb = throughTrim(B);
     if (ta + tb > len - 0.5f) return;
     vec2 pa = A.pos + dir * ta, pb = B.pos - dir * tb;
     // Trimmed ends meet the (flat) intersection at the node's own height, so there is no step onto the road;
@@ -524,7 +649,7 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
     vec3 col = e.type == RoadType::Dirt ? rgb(0x8a7a5a) : rgb(0xffffff);
     // params.y = 1 marks roads without street lamps (bridges); the shader places lamp light pools from uv.
     MatParams m(e.type == RoadType::Dirt ? MAT_TERRAIN : MAT_ROAD, e.bridge ? 1 : 0, style, (uint8_t)std::min(255.f, e.width));
-    float lift = e.bridge ? 0.f : 0.04f;
+    float lift = e.bridge ? 0.f : (e.boulevard ? 0.07f : 0.04f);
     // split long edges into pieces per chunk so culling works
     float segLen = glm::length(pb - pa);
     int pieces = std::max(1, (int)std::ceil(segLen / 60.f));
@@ -604,7 +729,7 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
 }
 
 void buildIntersection(Gen& g, const RoadNode& n) {
-    if (n.bridge || n.degree < 3) return;
+    if (n.bridge || n.through || n.degree < 3) return;
     float hs = n.size * 0.5f;
     ChunkData& ch = g.chunk(n.pos);
     float y = n.y + 0.04f;
@@ -804,53 +929,161 @@ void generateWorld(WorldData& w, uint32_t seed) {
         District d = districtFor(p.x, p.y, landSD(p.x, p.y).lm);
         return d == District::Glades ? 1.3f : baseHeight(d);
     };
-    struct GridSpec { std::vector<float> xs, zs; std::vector<int> avenueX, avenueZ; float margin; };
+    struct GridSpec { std::vector<float> xs, zs; std::vector<int> avenueX, avenueZ; float margin; float mergeChance = 0; };
     auto makeGrid = [&](const GridSpec& gs, std::vector<std::vector<int>>& ids) {
-        ids.assign(gs.xs.size(), std::vector<int>(gs.zs.size(), -1));
-        for (size_t i = 0; i < gs.xs.size(); i++)
-            for (size_t j = 0; j < gs.zs.size(); j++) {
+        const size_t NX = gs.xs.size(), NZ = gs.zs.size();
+        ids.assign(NX, std::vector<int>(NZ, -1));
+        for (size_t i = 0; i < NX; i++)
+            for (size_t j = 0; j < NZ; j++) {
                 vec2 p(gs.xs[i], gs.zs[j]);
                 District d = districtFor(p.x, p.y, landSD(p.x, p.y).lm);
                 if (g.roadable(p, gs.margin) && d != District::Glades) ids[i][j] = g.node(p, nodeY(p));
             }
         auto widthX = [&](size_t i) { return gs.avenueX[i] ? 18.f : 12.f; };
         auto widthZ = [&](size_t j) { return gs.avenueZ[j] ? 18.f : 12.f; };
-        for (size_t i = 0; i < gs.xs.size(); i++)
-            for (size_t j = 0; j < gs.zs.size(); j++) {
+        // Superblocks: drop some interior street segments so pairs of cells merge (T-junctions, bigger lots).
+        // removedX[i][j]: the segment of x-line i between z-lines j and j+1; removedZ[i][j]: z-line j between x-lines i and i+1.
+        std::vector<std::vector<char>> removedX(NX, std::vector<char>(NZ, 0)), removedZ(NX, std::vector<char>(NZ, 0));
+        std::vector<std::vector<char>> cellMerged(NX, std::vector<char>(NZ, 0)), nodeTouched(NX, std::vector<char>(NZ, 0));
+        Rng mr(hash2i((int)gs.xs[0], (int)gs.zs[0], 4242));
+        for (size_t i = 1; i + 1 < NX; i++)
+            for (size_t j = 1; j + 1 < NZ; j++) {
+                if (gs.mergeChance <= 0) break;
+                // x-line segment i, (j..j+1): merges cells (i-1,j) and (i,j)
+                if (!gs.avenueX[i] && j + 1 < NZ - 1 && mr.chance(gs.mergeChance) && !cellMerged[i - 1][j] && !cellMerged[i][j] &&
+                    !nodeTouched[i][j] && !nodeTouched[i][j + 1]) {
+                    removedX[i][j] = 1; cellMerged[i - 1][j] = cellMerged[i][j] = 1; nodeTouched[i][j] = nodeTouched[i][j + 1] = 1;
+                    continue;
+                }
+                // z-line segment j, (i..i+1): merges cells (i,j-1) and (i,j)
+                if (!gs.avenueZ[j] && i + 1 < NX - 1 && mr.chance(gs.mergeChance) && !cellMerged[i][j - 1] && !cellMerged[i][j] &&
+                    !nodeTouched[i][j] && !nodeTouched[i + 1][j]) {
+                    removedZ[i][j] = 1; cellMerged[i][j - 1] = cellMerged[i][j] = 1; nodeTouched[i][j] = nodeTouched[i + 1][j] = 1;
+                }
+            }
+        for (size_t i = 0; i < NX; i++)
+            for (size_t j = 0; j < NZ; j++) {
                 if (ids[i][j] < 0) continue;
-                if (i + 1 < gs.xs.size() && ids[i + 1][j] >= 0 && g.roadable(vec2((gs.xs[i] + gs.xs[i + 1]) * 0.5f, gs.zs[j]), 12))
+                if (i + 1 < NX && ids[i + 1][j] >= 0 && !removedZ[i][j] && g.roadable(vec2((gs.xs[i] + gs.xs[i + 1]) * 0.5f, gs.zs[j]), 12))
                     g.edge(ids[i][j], ids[i + 1][j], widthZ(j), gs.avenueZ[j] ? RoadType::Avenue : RoadType::Street, false);
-                if (j + 1 < gs.zs.size() && ids[i][j + 1] >= 0 && g.roadable(vec2(gs.xs[i], (gs.zs[j] + gs.zs[j + 1]) * 0.5f), 12))
+                if (j + 1 < NZ && ids[i][j + 1] >= 0 && !removedX[i][j] && g.roadable(vec2(gs.xs[i], (gs.zs[j] + gs.zs[j + 1]) * 0.5f), 12))
                     g.edge(ids[i][j], ids[i][j + 1], widthX(i), gs.avenueX[i] ? RoadType::Avenue : RoadType::Street, false);
             }
-        // blocks: cells with all four sides present
-        for (size_t i = 0; i + 1 < gs.xs.size(); i++)
-            for (size_t j = 0; j + 1 < gs.zs.size(); j++) {
-                int a = ids[i][j], b = ids[i + 1][j], c = ids[i][j + 1], d = ids[i + 1][j + 1];
-                if (a < 0 || b < 0 || c < 0 || d < 0) continue;
-                auto has = [&](int u, int v) { for (auto& e : w.edges) if ((e.a == u && e.b == v) || (e.a == v && e.b == u)) return true; return false; };
-                if (!has(a, b) || !has(a, c) || !has(b, d) || !has(c, d)) continue;
+        auto has = [&](int u, int v) { for (auto& e : w.edges) if ((e.a == u && e.b == v) || (e.a == v && e.b == u)) return true; return false; };
+        // a cell is complete if its corners exist and each side is a road or a deliberately removed segment
+        auto cellOk = [&](size_t i, size_t j) {
+            int a = ids[i][j], b = ids[i + 1][j], c = ids[i][j + 1], d = ids[i + 1][j + 1];
+            if (a < 0 || b < 0 || c < 0 || d < 0) return false;
+            return (removedZ[i][j] || has(a, b)) && (removedX[i][j] || has(a, c)) && (removedX[i + 1][j] || has(b, d)) && (removedZ[i][j + 1] || has(c, d));
+        };
+        std::vector<std::vector<char>> done(NX, std::vector<char>(NZ, 0));
+        for (size_t i = 0; i + 1 < NX; i++)
+            for (size_t j = 0; j + 1 < NZ; j++) {
+                if (done[i][j]) continue;
+                size_t i1 = i + 1, j1 = j + 1; // far corner indices
+                if (i + 2 < NX && removedX[i + 1][j]) i1 = i + 2;
+                else if (j + 2 < NZ && removedZ[i][j + 1]) j1 = j + 2;
+                bool ok = true;
+                for (size_t ci = i; ci < i1; ci++) for (size_t cj = j; cj < j1; cj++) ok = ok && cellOk(ci, cj);
+                for (size_t ci = i; ci < i1; ci++) for (size_t cj = j; cj < j1; cj++) done[ci][cj] = 1;
+                if (!ok) continue;
                 vec2 mn(gs.xs[i] + widthX(i) * 0.5f, gs.zs[j] + widthZ(j) * 0.5f);
-                vec2 mx(gs.xs[i + 1] - widthX(i + 1) * 0.5f, gs.zs[j + 1] - widthZ(j + 1) * 0.5f);
+                vec2 mx(gs.xs[i1] - widthX(i1) * 0.5f, gs.zs[j1] - widthZ(j1) * 0.5f);
                 vec2 c2 = (mn + mx) * 0.5f;
-                float y = (w.nodes[a].y + w.nodes[b].y + w.nodes[c].y + w.nodes[d].y) * 0.25f;
+                float y = (w.nodes[ids[i][j]].y + w.nodes[ids[i1][j]].y + w.nodes[ids[i][j1]].y + w.nodes[ids[i1][j1]].y) * 0.25f;
                 g.blocks.push_back({mn, mx, y, districtFor(c2.x, c2.y, landSD(c2.x, c2.y).lm)});
             }
     };
+    // Irregular spacing: random steps, rescaled so the grid keeps its overall extent.
+    Rng lay(seed + 101);
+    auto spacing = [&](float start, float total, int count) {
+        std::vector<float> steps(count), out{start};
+        float sum = 0;
+        for (auto& st : steps) { st = lay.range(0.78f, 1.28f); sum += st; }
+        float acc = start;
+        for (auto st : steps) { acc += st / sum * total; out.push_back(std::round(acc)); }
+        return out;
+    };
     GridSpec mainGrid;
-    for (int i = 0; i <= 12; i++) { mainGrid.xs.push_back(-840.f + 120.f * i); mainGrid.avenueX.push_back(i % 3 == 0); }
-    for (int j = 0; j <= 23; j++) { mainGrid.zs.push_back(-1860.f + 120.f * j); mainGrid.avenueZ.push_back(j % 3 == 0); }
+    mainGrid.xs = spacing(-840.f, 1440.f, 12);
+    mainGrid.zs = spacing(-1860.f, 2760.f, 23);
+    for (size_t i = 0; i < mainGrid.xs.size(); i++) mainGrid.avenueX.push_back(i % 3 == 0);
+    for (size_t j = 0; j < mainGrid.zs.size(); j++) mainGrid.avenueZ.push_back(j % 3 == 0);
     mainGrid.margin = 22;
+    mainGrid.mergeChance = 0.13f;
     std::vector<std::vector<int>> mainIds;
     makeGrid(mainGrid, mainIds);
 
     GridSpec beachGrid;
     beachGrid.xs = {1100, 1190, 1275};
     beachGrid.avenueX = {0, 1, 0};
-    for (int j = 0; j <= 18; j++) { beachGrid.zs.push_back(-1860.f + 120.f * j); beachGrid.avenueZ.push_back(0); }
+    beachGrid.zs = spacing(-1860.f, 2160.f, 18);
+    for (size_t j = 0; j < beachGrid.zs.size(); j++) beachGrid.avenueZ.push_back(0);
     beachGrid.margin = 18;
     std::vector<std::vector<int>> beachIds;
     makeGrid(beachGrid, beachIds);
+
+    // Coral Way: a diagonal boulevard from the north-east of the city through downtown to the south-west.
+    // Grid streets it crosses are split at the crossing; the boulevard runs straight over them.
+    {
+        auto gridNear = [&](vec2 p) {
+            int best = -1; float bd = 1e9f;
+            for (auto& col : mainIds) for (int id : col) if (id >= 0) { float d = glm::length(w.nodes[id].pos - p); if (d < bd) { bd = d; best = id; } }
+            return best;
+        };
+        int na = gridNear({460, -1260}), nb = gridNear({-640, -60});
+        vec2 A = w.nodes[na].pos, B = w.nodes[nb].pos;
+        vec2 dir = glm::normalize(B - A);
+        const float bw = 20.f;
+        g.corridors.push_back({A, B, vec2(-dir.y, dir.x), bw * 0.5f + 3.5f, bw * 0.5f});
+        struct Cross { float t; int node; };
+        std::vector<Cross> crosses;
+        size_t edgeCount = w.edges.size();
+        for (size_t ei = 0; ei < edgeCount; ei++) {
+            RoadEdge e = w.edges[ei];
+            if (e.bridge || e.type == RoadType::Highway) continue;
+            vec2 p = w.nodes[e.a].pos, q = w.nodes[e.b].pos;
+            // segment–segment intersection
+            vec2 r = q - p, sdir = B - A;
+            float den = r.x * sdir.y - r.y * sdir.x;
+            if (std::fabs(den) < 1e-4f) continue;
+            vec2 ap = A - p;
+            float u = (ap.x * sdir.y - ap.y * sdir.x) / den; // along edge
+            float t = (ap.x * r.y - ap.y * r.x) / den;       // along boulevard
+            if (u < 0 || u > 1 || t <= 0.001f || t >= 0.999f) continue;
+            vec2 x = p + r * u;
+            float len = glm::length(r);
+            if (u * len < 16.f || (1 - u) * len < 16.f) {
+                // crossing lands close to an existing intersection: route through that node
+                int n = u < 0.5f ? e.a : e.b;
+                crosses.push_back({glm::dot(w.nodes[n].pos - A, dir) / glm::length(B - A), n});
+                continue;
+            }
+            float y = lerpf(w.nodes[e.a].y, w.nodes[e.b].y, u);
+            w.nodes.push_back({x, y, 0, 0, false, true});
+            int n = (int)w.nodes.size() - 1;
+            int oldB = e.b;
+            w.edges[ei].b = n;
+            w.nodes[oldB].degree--;
+            w.nodes[n].degree++;
+            w.nodes[n].size = e.width;
+            g.edge(n, oldB, e.width, e.type, false);
+            crosses.push_back({t, n});
+        }
+        std::sort(crosses.begin(), crosses.end(), [](const Cross& a, const Cross& b) { return a.t < b.t; });
+        LOGI("Coral Way (%.0f,%.0f)->(%.0f,%.0f), %zu crossings", A.x, A.y, B.x, B.y, crosses.size());
+        if (!crosses.empty()) { vec2 m = w.nodes[crosses[crosses.size() / 2].node].pos; LOGI("  mid crossing at %.0f,%.0f", m.x, m.y); }
+        int prev = na;
+        for (auto& c : crosses) {
+            if (c.node == prev || c.node == na || c.node == nb) continue;
+            g.edge(prev, c.node, bw, RoadType::Avenue, false);
+            w.edges.back().boulevard = true;
+            prev = c.node;
+        }
+        g.edge(prev, nb, bw, RoadType::Avenue, false);
+        w.edges.back().boulevard = true;
+        for (auto& blk : g.blocks) blk.crossed = g.rectHitsCorridor(blk.mn, blk.mx, 0.5f);
+    }
 
     // Bridges: chains of raised nodes with ramps at both ends.
     auto bridge = [&](int a, int b, float deckY, float width, std::vector<int>* deckNodesOut = nullptr) {
@@ -879,9 +1112,15 @@ void generateWorld(WorldData& w, uint32_t seed) {
         }
         return best;
     };
-    bridge(findNode({600, -1140}), findNode({1100, -1140}), 7.f, 16.f);
+    // Causeways to the beach: a mainland node, then the beach node most nearly due east of it.
+    auto causeway = [&](vec2 target, std::vector<int>* deck) {
+        int m = findNode(target);
+        int b = findNode({1100.f, w.nodes[m].pos.y});
+        bridge(m, b, 7.f, 16.f, deck);
+    };
+    causeway({600, -1140}, nullptr);
     std::vector<int> b2deck;
-    bridge(findNode({600, -420}), findNode({1100, -420}), 7.f, 16.f, &b2deck);
+    causeway({600, -420}, &b2deck);
     // Palm Isle spur off the southern causeway
     {
         int spurFrom = -1; float bd = 1e9f;
@@ -949,7 +1188,7 @@ void generateWorld(WorldData& w, uint32_t seed) {
     for (auto& wt : wants) {
         int best = -1; float bd = 1e9f;
         for (size_t i = 0; i < g.blocks.size(); i++) {
-            if (landmarkFor[i] >= 0) continue;
+            if (landmarkFor[i] >= 0 || g.blocks[i].crossed) continue;
             float d = glm::length((g.blocks[i].mn + g.blocks[i].mx) * 0.5f - wt.target);
             if (d < bd) { bd = d; best = (int)i; }
         }

@@ -16,8 +16,8 @@ const char* districtName(District d);
 
 enum class RoadType : uint8_t { Street, Avenue, Highway, Dirt };
 
-struct RoadNode { vec2 pos; float y; float size = 0; int degree = 0; bool bridge = false; };
-struct RoadEdge { int a, b; float width; RoadType type; bool bridge; };
+struct RoadNode { vec2 pos; float y; float size = 0; int degree = 0; bool bridge = false; bool through = false; }; // through: a boulevard runs straight across (no square)
+struct RoadEdge { int a, b; float width; RoadType type; bool bridge; bool boulevard = false; };
 
 struct CollisionBox { vec3 center; vec3 half; quat rot{1, 0, 0, 0}; };
 
