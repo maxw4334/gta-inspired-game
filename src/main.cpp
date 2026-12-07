@@ -99,10 +99,7 @@ int main(int argc, char** argv) {
     VkContext vk;
     vk.vsync = mobile ? true : g_settings.vsync;
     if (!vk.init(window, opt.validation)) return fatal(window, "Could not start Vulkan 1.3. Please update your graphics driver.");
-    QualitySettings q;
-    if (mobile || opt.start.lowQuality) {
-        q.renderScale = 0.7f; q.shadowSize = 1024; q.viewDistance = 1400.f; q.shadowDistance = 150.f; q.cascade0 = 30.f; q.rainDrops = 3500;
-    }
+    QualitySettings q = qualityFromSettings(mobile || opt.start.lowQuality);
     Renderer renderer;
     if (!renderer.init(&vk, q)) { LOGE("Renderer init failed"); return fatal(window, "The renderer could not start."); }
 
@@ -112,6 +109,7 @@ int main(int argc, char** argv) {
 
     if (mobile) opt.start.lowQuality = true; // fewer pedestrians / traffic cars
     Game game;
+    game.mobileDevice = mobile || opt.start.lowQuality;
     if (!game.init(&renderer, &input, window, opt.start)) { LOGE("Game init failed"); return fatal(window, "The game could not start."); }
 
     bool running = true, paused = false;

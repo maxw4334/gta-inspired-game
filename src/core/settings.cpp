@@ -17,10 +17,19 @@ void Settings::load() {
     vsync = j.value("vsync", vsync);
     pacing = j.value("pacing", pacing);
     fpsLimit = j.value("fpsLimit", fpsLimit);
+    antiAliasing = j.value("antiAliasing", antiAliasing);
+    renderScale = j.value("renderScale", renderScale);
+    shadows = j.value("shadows", shadows);
+    viewDistance = j.value("viewDistance", viewDistance);
+    fovOffset = j.value("fovOffset", fovOffset);
+    bloom = j.value("bloom", bloom);
+    vignette = j.value("vignette", vignette);
 }
 
 void Settings::save() const {
-    nlohmann::json j = {{"perfOverlay", perfOverlay}, {"vsync", vsync}, {"pacing", pacing}, {"fpsLimit", fpsLimit}};
+    nlohmann::json j = {{"perfOverlay", perfOverlay}, {"vsync", vsync}, {"pacing", pacing}, {"fpsLimit", fpsLimit},
+                       {"antiAliasing", antiAliasing}, {"renderScale", renderScale}, {"shadows", shadows},
+                       {"viewDistance", viewDistance}, {"fovOffset", fovOffset}, {"bloom", bloom}, {"vignette", vignette}};
     std::ofstream f(userDataPath("settings.json"));
     if (f) f << j.dump(2);
 }

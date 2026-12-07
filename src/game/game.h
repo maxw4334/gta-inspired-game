@@ -35,10 +35,13 @@ struct GameStartOptions {
     int testWeapon = -1;                        // --weapon n: give everything, hold weapon n, aim and fire after 2 s (testing)                     // --crowd: spawn pedestrians close by (testing)
 };
 
-constexpr int PAUSE_ITEMS = 7;
+constexpr int PAUSE_ITEMS = 8, GRAPHICS_ITEMS = 8;
+// Quality settings from the saved graphics options (mobile picks lighter defaults for "auto").
+QualitySettings qualityFromSettings(bool mobile);
 
 class Game {
 public:
+    bool mobileDevice = false; // lighter graphics defaults (set before init)
     bool init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& opt);
     void update(float dt);
     void render();
@@ -157,7 +160,8 @@ private:
     std::string pauseItemText(int i) const;
     void pauseActivate(int i, int dir);
     void drawPerfGraph(float x, float y, float w, float h);
-    int menuIndex = 0;
+    int menuIndex = 0, menuPage = 0; // page 0: main, 1: graphics
+    int pageItems() const { return menuPage == 1 ? GRAPHICS_ITEMS : PAUSE_ITEMS; }
     int money = 2500;
     float fps = 0, fpsTimer = 0; int fpsFrames = 0;
     District lastDistrict = District::Ocean; float districtTimer = 0;

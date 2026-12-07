@@ -59,6 +59,9 @@ struct QualitySettings {
     float shadowDistance = 260.f;
     float cascade0 = 45.f;
     uint32_t rainDrops = 9000; // streaks at full rain intensity
+    uint32_t msaa = 1;         // 1, 2, 4 or 8 samples for the scene
+    bool fxaa = false;         // post-process edge smoothing (with msaa == 1)
+    bool bloom = true, vignette = true;
 };
 
 class Renderer {
@@ -86,6 +89,9 @@ public:
     void requestScreenshot(const std::string& path) { screenshotPath = path; }
 
     VkExtent2D screenSize() const { return ctx->swapExtent; }
+    // Change quality at runtime (rebuilds whatever the change needs: targets, shadow map, pipelines).
+    void applyQuality(const QualitySettings& q);
+    uint32_t maxMsaa() const;
     QualitySettings quality;
     mat4 lastViewProj{1.f};
     int drawCalls = 0;
@@ -110,7 +116,7 @@ private:
     Buffer uiBuf[FRAMES_IN_FLIGHT];
     size_t instanceCapacity = 0, uiCapacity = 0;
 
-    Image hdr, depth, shadowMap, heightTex, mapTex, weatherTex;
+    Image hdr, hdrMsaa, depth, shadowMap, heightTex, mapTex, weatherTex;
     Buffer weatherStaging[FRAMES_IN_FLIGHT];
     std::vector<uint8_t> weatherPixels;
     bool weatherDirty = false, weatherInitialized = false;
@@ -128,6 +134,7 @@ private:
     void destroyTargets();
     void updateDescriptors();
     bool createPipelines();
+    void destroyPipelines();
     void buildWaterGrid();
     void saveScreenshot(VkCommandBuffer cmd);
     Buffer shotBuf;

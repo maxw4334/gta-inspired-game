@@ -52,7 +52,7 @@ public:
     void destroyBuffer(Buffer& b);
     // Uploads through a staging buffer, blocking. Only for load-time data.
     Buffer createStaticBuffer(const void* data, VkDeviceSize size, VkBufferUsageFlags usage);
-    Image createImage(uint32_t w, uint32_t h, VkFormat fmt, VkImageUsageFlags usage, VkImageAspectFlags aspect);
+    Image createImage(uint32_t w, uint32_t h, VkFormat fmt, VkImageUsageFlags usage, VkImageAspectFlags aspect, VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT);
     void destroyImage(Image& i);
     void uploadImage(Image& img, const void* data, size_t bytes); // whole mip 0, leaves SHADER_READ_ONLY
     void immediateSubmit(const std::function<void(VkCommandBuffer)>& fn);

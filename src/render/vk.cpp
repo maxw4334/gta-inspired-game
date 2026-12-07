@@ -341,11 +341,11 @@ Buffer VkContext::createStaticBuffer(const void* data, VkDeviceSize size, VkBuff
     return b;
 }
 
-Image VkContext::createImage(uint32_t w, uint32_t h, VkFormat fmt, VkImageUsageFlags usage, VkImageAspectFlags aspect) {
+Image VkContext::createImage(uint32_t w, uint32_t h, VkFormat fmt, VkImageUsageFlags usage, VkImageAspectFlags aspect, VkSampleCountFlagBits samples) {
     Image i; i.w = w; i.h = h; i.format = fmt;
     VkImageCreateInfo ici{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     ici.imageType = VK_IMAGE_TYPE_2D; ici.format = fmt; ici.extent = {w, h, 1};
-    ici.mipLevels = 1; ici.arrayLayers = 1; ici.samples = VK_SAMPLE_COUNT_1_BIT;
+    ici.mipLevels = 1; ici.arrayLayers = 1; ici.samples = samples;
     ici.tiling = VK_IMAGE_TILING_OPTIMAL; ici.usage = usage;
     VmaAllocationCreateInfo aci{}; aci.usage = VMA_MEMORY_USAGE_AUTO;
     if (vmaCreateImage(allocator, &ici, &aci, &i.img, &i.alloc, nullptr) != VK_SUCCESS) { LOGE("Image alloc failed %ux%u", w, h); return {}; }

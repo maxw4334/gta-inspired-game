@@ -209,7 +209,7 @@ void Game::exitVehicle() {
 }
 
 void Game::onFocusLost() {
-    if (!paused) { paused = true; menuIndex = 0; }
+    if (!paused) { paused = true; menuIndex = 0; menuPage = 0; }
     input->setRelativeMouse(window, false);
 }
 
@@ -275,6 +275,11 @@ void Game::fixedStep(float dt) {
 }
 
 void Game::update(float dt) {
+    if (static int testFrames = 0; getenv("BK_TEST_QUALITY") && ++testFrames % 15 == 0 && testFrames <= 60) {
+        // debug: cycle anti-aliasing and shadows at runtime to exercise applyQuality
+        g_settings.antiAliasing = (testFrames / 15) % 5; g_settings.shadows = (testFrames / 15) % 5;
+        renderer->applyQuality(qualityFromSettings(mobileDevice));
+    }
     const Actions& a = input->a;
     fpsFrames++; fpsTimer += dt;
     if (fpsTimer > 0.5f) { fps = fpsFrames / fpsTimer; fpsFrames = 0; fpsTimer = 0; }
@@ -285,14 +290,16 @@ void Game::update(float dt) {
     if (a.pausePressed && shopOpen >= 0) { shopOpen = -1; input->a.pausePressed = false; }
     if (a.pausePressed) {
         if (showMap) showMap = false;
-        else { paused = !paused; menuIndex = 0; }
+        else if (paused && menuPage != 0) { menuPage = 0; menuIndex = 1; } // back out of a sub-page first
+        else { paused = !paused; menuIndex = 0; menuPage = 0; }
     }
     if (a.mapPressed && !paused) showMap = !showMap;
     else if (showMap && a.pointerPressed && input->lastDevice == InputDevice::Touch) showMap = false;
     input->setRelativeMouse(window, !paused && !showMap);
     if (audioOk) audio.pause(paused);
     if (paused) {
-        const int N = PAUSE_ITEMS;
+        const int N = pageItems();
+        if (a.back && menuPage != 0) { menuPage = 0; menuIndex = 1; return; }
         if (a.menuUp) menuIndex = (menuIndex + N - 1) % N;
         if (a.menuDown) menuIndex = (menuIndex + 1) % N;
         if (a.confirm) pauseActivate(menuIndex, 1);
@@ -302,7 +309,7 @@ void Game::update(float dt) {
             VkExtent2D e = renderer->screenSize();
             float s = e.height / 1080.f;
             for (int i = 0; i < N; i++) {
-                float y = e.height * 0.3f + i * 72 * s;
+                float y = e.height * 0.27f + i * 64 * s;
                 if (std::fabs(a.pointerPos.y - y - 16 * s) < 32 * s && std::fabs(a.pointerPos.x - e.width * 0.5f) < 300 * s) {
                     menuIndex = i;
                     pauseActivate(i, 1);
@@ -596,7 +603,9 @@ void Game::render() {
     }
     ui::begin(&renderer->ui(), W, H, H / 1080.f);
     drawHud(L);
-    renderer->renderFrame(cam, L, head, (float)gameTime);
+    CameraView shown = cam;
+    shown.fovY = clampf(cam.fovY + g_settings.fovOffset * PI / 180.f, 0.5f, 2.2f);
+    renderer->renderFrame(shown, L, head, (float)gameTime);
 }
 
 const char* Game::buttonName(const char* action) const {
@@ -818,34 +827,97 @@ void Game::drawFullMap() {
 }
 
 static const int FPS_LIMITS[] = {0, 30, 60, 120, 144, 165, 240};
+static const float RENDER_SCALES[] = {0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1.0f, 1.25f, 1.5f, 2.0f};
+static const int N_SCALES = 9;
+static const char* AA_NAMES[] = {"Off", "FXAA", "MSAA 2x", "MSAA 4x", "MSAA 8x"};
+static const char* SHADOW_NAMES[] = {"Off", "Low", "Medium", "High", "Ultra"};
+static const char* VIEW_NAMES[] = {"Near", "Medium", "Far", "Max"};
+
+static int resolvedAA(bool mobile) { return g_settings.antiAliasing >= 0 ? std::min(g_settings.antiAliasing, 4) : (mobile ? 1 : 3); }
+static int resolvedScale(bool mobile) { return g_settings.renderScale >= 0 ? std::min(g_settings.renderScale, N_SCALES - 1) : (mobile ? 2 : 5); }
+static int resolvedShadows(bool mobile) { return g_settings.shadows >= 0 ? std::min(g_settings.shadows, 4) : (mobile ? 1 : 3); }
+static int resolvedView(bool mobile) { return g_settings.viewDistance >= 0 ? std::min(g_settings.viewDistance, 3) : (mobile ? 0 : 2); }
+
+QualitySettings qualityFromSettings(bool mobile) {
+    QualitySettings q;
+    int aa = resolvedAA(mobile);
+    q.fxaa = aa == 1;
+    q.msaa = aa >= 2 ? (1u << (aa - 1)) : 1u;
+    q.renderScale = RENDER_SCALES[resolvedScale(mobile)];
+    static const uint32_t shSize[] = {1024, 1024, 2048, 2048, 4096};
+    static const float shDist[] = {0.f, 150.f, 200.f, 260.f, 380.f}, shC0[] = {30.f, 30.f, 40.f, 45.f, 55.f};
+    int sh = resolvedShadows(mobile);
+    q.shadowSize = shSize[sh]; q.shadowDistance = shDist[sh]; q.cascade0 = shC0[sh];
+    static const float vd[] = {1400.f, 2000.f, 2600.f, 3400.f};
+    q.viewDistance = vd[resolvedView(mobile)];
+    q.rainDrops = mobile ? 3500 : 9000;
+    q.bloom = g_settings.bloom; q.vignette = g_settings.vignette;
+    return q;
+}
 
 std::string Game::pauseItemText(int i) const {
     static const char* overlay[] = {"Off", "FPS", "FPS + frame graph"};
     char buf[96];
+    if (menuPage == 1) {
+        switch (i) {
+        case 0: {
+            std::string t = std::string("Anti-aliasing: ") + AA_NAMES[resolvedAA(mobileDevice)];
+            if (resolvedAA(mobileDevice) >= 2 && renderer->quality.msaa < (1u << (resolvedAA(mobileDevice) - 1)))
+                t += " (GPU max " + std::to_string(renderer->quality.msaa) + "x)";
+            return t;
+        }
+        case 1: snprintf(buf, sizeof(buf), "Render scale: %d%%", (int)std::lround(RENDER_SCALES[resolvedScale(mobileDevice)] * 100)); return buf;
+        case 2: return std::string("Shadows: ") + SHADOW_NAMES[resolvedShadows(mobileDevice)];
+        case 3: return std::string("View distance: ") + VIEW_NAMES[resolvedView(mobileDevice)];
+        case 4: snprintf(buf, sizeof(buf), "Field of view: %+d", g_settings.fovOffset); return g_settings.fovOffset ? buf : "Field of view: Default";
+        case 5: return std::string("Bloom: ") + (g_settings.bloom ? "On" : "Off");
+        case 6: return std::string("Vignette: ") + (g_settings.vignette ? "On" : "Off");
+        default: return "Back";
+        }
+    }
     switch (i) {
     case 0: return "Resume";
-    case 1: return std::string("Performance overlay: ") + overlay[g_settings.perfOverlay];
-    case 2: return std::string("V-Sync: ") + (g_settings.vsync ? "On" : "Off");
-    case 3: return std::string("Frame pacing: ") + (!renderer->context()->presentWaitSupported ? "Not supported" : (g_settings.pacing ? "On" : "Off"));
-    case 4: if (g_settings.fpsLimit) snprintf(buf, sizeof(buf), "FPS limit: %d", g_settings.fpsLimit); else snprintf(buf, sizeof(buf), "FPS limit: Off"); return buf;
-    case 5: { static const char* wm[] = {"Dynamic", "Clear", "Rain", "Storm"}; return std::string("Weather: ") + wm[(int)weather.mode()]; }
+    case 1: return "Graphics settings";
+    case 2: return std::string("Performance overlay: ") + overlay[g_settings.perfOverlay];
+    case 3: return std::string("V-Sync: ") + (g_settings.vsync ? "On" : "Off");
+    case 4: return std::string("Frame pacing: ") + (!renderer->context()->presentWaitSupported ? "Not supported" : (g_settings.pacing ? "On" : "Off"));
+    case 5: if (g_settings.fpsLimit) snprintf(buf, sizeof(buf), "FPS limit: %d", g_settings.fpsLimit); else snprintf(buf, sizeof(buf), "FPS limit: Off"); return buf;
+    case 6: { static const char* wm[] = {"Dynamic", "Clear", "Rain", "Storm"}; return std::string("Weather: ") + wm[(int)weather.mode()]; }
     default: return "Quit";
     }
 }
 
+static int cycle(int v, int n, int dir) { return (v + n + dir) % n; }
+
 void Game::pauseActivate(int i, int dir) {
+    if (menuPage == 1) {
+        switch (i) {
+        case 0: g_settings.antiAliasing = cycle(resolvedAA(mobileDevice), 5, dir); break;
+        case 1: g_settings.renderScale = std::clamp(resolvedScale(mobileDevice) + dir, 0, N_SCALES - 1); break;
+        case 2: g_settings.shadows = cycle(resolvedShadows(mobileDevice), 5, dir); break;
+        case 3: g_settings.viewDistance = cycle(resolvedView(mobileDevice), 4, dir); break;
+        case 4: g_settings.fovOffset = std::clamp(g_settings.fovOffset + dir * 5, -10, 25); break;
+        case 5: g_settings.bloom = !g_settings.bloom; break;
+        case 6: g_settings.vignette = !g_settings.vignette; break;
+        default: if (dir > 0) { menuPage = 0; menuIndex = 1; } return;
+        }
+        renderer->applyQuality(qualityFromSettings(mobileDevice));
+        g_settings.save();
+        return;
+    }
     switch (i) {
     case 0: if (dir > 0) paused = false; return;
-    case 1: g_settings.perfOverlay = (g_settings.perfOverlay + 3 + dir) % 3; break;
-    case 2: g_settings.vsync = !g_settings.vsync; break;
-    case 3: g_settings.pacing = !g_settings.pacing; break;
-    case 4: {
+    case 1: if (dir > 0) { menuPage = 1; menuIndex = 0; } return;
+    case 2: g_settings.perfOverlay = (g_settings.perfOverlay + 3 + dir) % 3; break;
+    case 3: g_settings.vsync = !g_settings.vsync; break;
+    case 4: g_settings.pacing = !g_settings.pacing; break;
+    case 5: {
         int n = (int)(sizeof(FPS_LIMITS) / sizeof(int)), k = 0;
         for (int j = 0; j < n; j++) if (FPS_LIMITS[j] == g_settings.fpsLimit) k = j;
         g_settings.fpsLimit = FPS_LIMITS[(k + n + dir) % n];
         break;
     }
-    case 5: {
+    case 6: {
         int n = (int)WeatherMode::Count;
         vec3 pp = current ? current->position() : player.position();
         weather.setMode((WeatherMode)(((int)weather.mode() + n + dir) % n), vec2(pp.x, pp.z));
@@ -860,16 +932,20 @@ void Game::drawPause() {
     vec2 sc = ui::screen();
     float s = ui::scale();
     ui::rect(0, 0, sc.x, sc.y, vec4(0.02f, 0.0f, 0.05f, 0.65f));
-    ui::text(sc.x * 0.5f, sc.y * 0.16f, "PAUSED", 64 * s, vec4(1, 0.35f, 0.65f, 1), 1);
-    for (int i = 0; i < PAUSE_ITEMS; i++) {
-        float y = sc.y * 0.3f + i * 72 * s;
+    ui::text(sc.x * 0.5f, sc.y * 0.14f, menuPage == 1 ? "GRAPHICS" : "PAUSED", 64 * s, vec4(1, 0.35f, 0.65f, 1), 1);
+    int n = pageItems();
+    for (int i = 0; i < n; i++) {
+        float y = sc.y * 0.27f + i * 64 * s;
         bool sel = i == menuIndex;
-        if (sel) ui::rect(sc.x * 0.5f - 300 * s, y - 14 * s, 600 * s, 60 * s, vec4(1, 0.3f, 0.6f, 0.35f));
+        if (sel) ui::rect(sc.x * 0.5f - 300 * s, y - 14 * s, 600 * s, 56 * s, vec4(1, 0.3f, 0.6f, 0.35f));
         std::string t = pauseItemText(i);
-        if (sel && i >= 1 && i <= 5) t = "< " + t + " >";
-        ui::text(sc.x * 0.5f, y, t.c_str(), 30 * s, sel ? vec4(1, 1, 1, 1) : vec4(0.8f, 0.8f, 0.85f, 1), 1);
+        bool setting = menuPage == 1 ? i < GRAPHICS_ITEMS - 1 : (i >= 2 && i <= 6);
+        if (sel && setting) t = "< " + t + " >";
+        ui::text(sc.x * 0.5f, y, t.c_str(), 28 * s, sel ? vec4(1, 1, 1, 1) : vec4(0.8f, 0.8f, 0.85f, 1), 1);
     }
-    ui::text(sc.x * 0.5f, sc.y * 0.88f, "Left/right changes a setting. Settings are saved automatically.", 18 * s, vec4(0.7f, 0.7f, 0.8f, 0.8f), 1);
+    const char* hint = menuPage == 1 ? "Left/right changes a setting; it applies at once and is saved. Back / Esc returns."
+                                     : "Left/right changes a setting. Settings are saved automatically.";
+    ui::text(sc.x * 0.5f, sc.y * 0.9f, hint, 18 * s, vec4(0.7f, 0.7f, 0.8f, 0.8f), 1);
 }
 
 // Frame-time graph: one bar per frame for the last 240 frames, split into CPU work (pink),
