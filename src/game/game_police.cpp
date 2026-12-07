@@ -122,7 +122,7 @@ void Game::reportCrime(float heat, int minStars, vec3 at, bool copMustSee) {
     int stars = std::max(wantedStars, minStars);
     for (int s = 5; s >= 1; s--) if (wantedHeat >= STAR_HEAT[s]) { stars = std::max(stars, s); break; }
     wantedStars = std::min(stars, 5);
-    if (wantedStars > 0 && before == 0) { lastSeenPos = at; unseenTime = 0; unitSpawnTimer = 1.5f; }
+    if (wantedStars > 0 && before == 0) { lastSeenPos = at; unseenTime = 0; unitSpawnTimer = 1.f; wantedSpotted = false; dispatchTimer = 6.f; }
     if (wantedStars > before) wantedHeat = std::max(wantedHeat, STAR_HEAT[wantedStars]);
     if (witnessed) { lastSeenPos = playerTargetPos(); unseenTime = std::min(unseenTime, 2.f); }
 }
@@ -153,10 +153,23 @@ void Game::policeCarTaken(Vehicle* v) {
 
 // ------------------------------------------------------------------ units
 
-void Game::spawnPoliceUnit(vec3 pp) {
+bool Game::spawnPoliceUnit(vec3 pp) {
     vec3 pos; float yaw; DriverAI dummy;
-    if (!traffic.pickSpawn(pp, vec3(cam.pos), cam.forward, 90.f, 190.f, aiRng, pos, yaw, dummy)) return;
-    for (auto& e : vehicles) if (glm::length(e.v->position() - pos) < 10.f) return;
+    if (!traffic.pickSpawn(pp, vec3(cam.pos), cam.forward, 70.f, 160.f, aiRng, pos, yaw, dummy) &&
+        !traffic.pickSpawn(pp, vec3(cam.pos), cam.forward, 60.f, 240.f, aiRng, pos, yaw, dummy)) return false;
+    // face the way that leads to the player (the lane direction may point away; a cop car doesn't care)
+    {
+        std::vector<vec2> r = findRoute(vec2(pos.x, pos.z), vec2(pp.x, pp.z));
+        vec2 p2(pos.x, pos.z), to(pp.x, pp.z);
+        if (r.size() >= 2) {
+            vec2 a = r[0], ab = r[1] - a;
+            float t = glm::dot(p2 - a, ab) / std::max(glm::dot(ab, ab), 1e-3f);
+            to = (t > 0.f && t < 1.f && glm::length(a + ab * t - p2) < 12.f) ? r[1] : r[0]; // on the first leg: head along it
+        } else if (r.size() == 1) to = r[0];
+        vec2 dir = to - p2;
+        if (glm::dot(dir, vec2(std::sin(yaw), std::cos(yaw))) < 0) yaw += PI;
+    }
+    for (auto& e : vehicles) if (glm::length(e.v->position() - pos) < 10.f) return false;
     RayHit g = physics.castRay(pos + vec3(0, 6, 0), vec3(0, -1, 0), 12, true);
     if (g.hit) pos.y = g.point.y;
     const VehicleDef* d = vehicleLib.get("police");
@@ -167,6 +180,7 @@ void Game::spawnPoliceUnit(vec3 pp) {
     u.car = v;
     u.weapon = wantedStars >= 4 ? W_SMG : W_PISTOL;
     units.push_back(std::move(u));
+    return true;
 }
 
 void Game::policeDrive(PoliceUnit& u, float dt, VehicleInput& vi) {
@@ -245,8 +259,14 @@ void Game::policeDrive(PoliceUnit& u, float dt, VehicleInput& vi) {
         if (ahead < 0 || ahead > 16.f) continue;
         if (std::fabs(glm::dot(rel, right)) > 2.1f + b.radius * 0.15f) continue; // radius is a half-length: lateral needs ~ the widths
         float theirs = std::max(0.f, glm::dot(vec2(b.vel.x, b.vel.z), fwd));
-        want = std::min(want, std::max(4.f, theirs + (ahead - 6.f) * 0.9f));
-        steer = clampf(steer + (glm::dot(rel, right) > 0 ? -0.35f : 0.35f), -1.f, 1.f); // swerve around
+        if (direct && b.id == current) continue; // that's the one we're after
+        // pass it: aim for a point beside it, on whichever side has more room (usually the oncoming lane)
+        float latSide = glm::dot(rel, right) > 0 ? -1.f : 1.f;
+        vec2 pass = p2 + fwd * std::max(ahead + 6.f, 10.f) + right * (latSide * 3.6f);
+        vec2 tp = pass - p2;
+        float pang = std::atan2(glm::dot(tp, right), glm::dot(tp, fwd));
+        steer = clampf(pang / v.def.maxSteer * 1.6f, -1.f, 1.f);
+        want = std::min(want, std::max(8.f, theirs + 6.f));
     }
     float fs = v.forwardSpeed();
     // stuck against something: back up and turn
@@ -356,10 +376,16 @@ void Game::updatePolice(float dt) {
                 copsSeePlayer = true;
     }
     if (wantedStars > 0) {
-        if (copsSeePlayer) { lastSeenPos = pp; unseenTime = 0; }
+        if (copsSeePlayer) { lastSeenPos = pp; unseenTime = 0; wantedSpotted = true; }
         else {
             unseenTime += dt;
-            if (unseenTime > loseTime(wantedStars)) clearWanted("You lost the cops");
+            if (!wantedSpotted) {
+                // units are still on their way: dispatch keeps passing on where the player was reported,
+                // and the stars only time out if nobody finds them for a long while
+                dispatchTimer -= dt;
+                if (dispatchTimer <= 0) { dispatchTimer = 6.f; lastSeenPos = pp; for (auto& u : units) u.routeTimer = 0; }
+                if (unseenTime > 50.f + 10.f * wantedStars) clearWanted("The cops gave up looking");
+            } else if (unseenTime > loseTime(wantedStars)) clearWanted("You lost the cops");
         }
     }
 
@@ -368,7 +394,7 @@ void Game::updatePolice(float dt) {
     for (auto& u : units) if (u.mode != PoliceUnit::Leave) active++;
     int want = std::min(wantedStars, traffic.maxCars >= 20 ? 5 : 3);
     unitSpawnTimer -= dt;
-    if (wantedStars > 0 && active < want && unitSpawnTimer <= 0) { unitSpawnTimer = 3.5f; spawnPoliceUnit(pp); }
+    if (wantedStars > 0 && active < want && unitSpawnTimer <= 0) unitSpawnTimer = spawnPoliceUnit(pp) ? 3.5f : 0.3f;
 
     // ---- units
     for (size_t ui_ = 0; ui_ < units.size(); ui_++) {
@@ -541,7 +567,7 @@ void Game::renderSirens(Lighting& L) {
 void Game::drawWantedHud(float x, float y, float s) {
     if (wantedStars <= 0 && bustedTimer < 0) return;
     float r = 15 * s, gap = 34 * s;
-    bool blink = !copsSeePlayer && wantedStars > 0;
+    bool blink = !copsSeePlayer && wantedSpotted && wantedStars > 0;
     float a = blink ? 0.45f + 0.55f * (0.5f + 0.5f * std::sin((float)gameTime * 9.f)) : 1.f;
     for (int i = 0; i < 5; i++) {
         float cx = x - r - (4 - i) * gap, cy = y + r;

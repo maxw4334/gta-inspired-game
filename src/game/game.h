@@ -115,7 +115,7 @@ private:
     };
     std::vector<PoliceUnit> units;
     int wantedStars = 0;
-    float wantedHeat = 0, unseenTime = 0, unitSpawnTimer = 0, losTimer = 0, crimeCooldown = 0, ramCooldown = 0;
+    float wantedHeat = 0, unseenTime = 0, unitSpawnTimer = 0, losTimer = 0, crimeCooldown = 0, ramCooldown = 0; bool wantedSpotted = false; float dispatchTimer = 0; // spotted: an officer has had eyes on the player this time
     float bustTimer = 0, bustedTimer = -1;
     bool copsSeePlayer = false;
     vec3 lastSeenPos{0};
@@ -123,7 +123,7 @@ private:
     void updatePolice(float dt);
     void policeDrive(PoliceUnit& u, float dt, VehicleInput& vi);
     void copShoot(Ped& cop, float dist, float dt);
-    void spawnPoliceUnit(vec3 pp);
+    bool spawnPoliceUnit(vec3 pp);
     void eraseVehicle(Vehicle* v);
     void policeCarTaken(Vehicle* v);
     void clearWanted(const char* msg);

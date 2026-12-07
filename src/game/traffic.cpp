@@ -125,7 +125,7 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
         vec2 rel(sb.pos.x - p.x, sb.pos.z - p.z);
         float behind = -glm::dot(rel, dn);
         if (behind < 2.f || behind > 40.f || std::fabs(rel.x * dn.y - rel.y * dn.x) > 8.f) continue;
-        if (glm::dot(vec2(sb.vel.x, sb.vel.z), dn) > fwdSpd + 1.f) { yield = true; break; }
+        yield = true; break; // anything chasing with its siren on: pull over, whatever the speeds
     }
     // pure pursuit along [lane] -> [connector] -> [next lane]
     float look = 5.5f + 0.45f * spd;
