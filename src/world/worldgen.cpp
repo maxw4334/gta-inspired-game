@@ -804,19 +804,19 @@ void buildBlock(Gen& g, Gen::Block& blk, int landmark) {
 }
 
 // ------------------------------------------------------------------ roads
-void buildRoadEdge(Gen& g, const RoadEdge& e) {
+// How far a road is cut back at each end (under intersections / where it meets a boulevard).
+void edgeTrim(const Gen& g, const RoadEdge& e, float& ta, float& tb) {
     const RoadNode& A = g.w.nodes[e.a];
     const RoadNode& B = g.w.nodes[e.b];
     vec2 d = B.pos - A.pos;
-    float len = glm::length(d);
-    if (len < 0.5f) return;
+    float len = std::max(glm::length(d), 1e-3f);
     vec2 dir = d / len, side(-dir.y, dir.x);
     // trim at intersections
-    float ta = (A.degree >= 3 || A.degree == 1) && !A.bridge ? A.size * 0.5f : 0.f;
-    float tb = (B.degree >= 3 || B.degree == 1) && !B.bridge ? B.size * 0.5f : 0.f;
+    ta = (A.degree >= 3 || A.degree == 1) && !A.bridge ? A.size * 0.5f : 0.f;
+    tb = (B.degree >= 3 || B.degree == 1) && !B.bridge ? B.size * 0.5f : 0.f;
     if (A.degree == 1) ta = 0; if (B.degree == 1) tb = 0;
     // Where a boulevard runs straight through, it is not trimmed; side streets stop just under its edge.
-    auto throughTrim = [&](const RoadNode& n) {
+    auto throughTrim = [&](const RoadNode& n) -> float {
         if (e.boulevard || g.corridors.empty()) return 0.f;
         const Gen::Corridor* best = &g.corridors[0];
         for (auto& c : g.corridors) if (std::fabs(g.corridorDist(n.pos, c)) < std::fabs(g.corridorDist(n.pos, *best))) best = &c;
@@ -827,6 +827,31 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
     };
     if (A.through) ta = throughTrim(A);
     if (B.through) tb = throughTrim(B);
+}
+
+// Height of the road surface (before its small lift) at distance s from node a. The trimmed ends sit flat at
+// their node's height (so they meet the flat intersection without a step) and the road slopes in between.
+// The terrain is flattened to exactly this profile, so the two can never disagree.
+float edgeHeight(const Gen& g, const RoadEdge& e, float s) {
+    const RoadNode& A = g.w.nodes[e.a];
+    const RoadNode& B = g.w.nodes[e.b];
+    float len = glm::length(B.pos - A.pos);
+    float ta, tb;
+    edgeTrim(g, e, ta, tb);
+    float span = len - ta - tb;
+    if (span < 0.5f) return lerpf(A.y, B.y, saturate(s / std::max(len, 1e-3f)));
+    return lerpf(A.y, B.y, saturate((s - ta) / span));
+}
+
+void buildRoadEdge(Gen& g, const RoadEdge& e) {
+    const RoadNode& A = g.w.nodes[e.a];
+    const RoadNode& B = g.w.nodes[e.b];
+    vec2 d = B.pos - A.pos;
+    float len = glm::length(d);
+    if (len < 0.5f) return;
+    vec2 dir = d / len, side(-dir.y, dir.x);
+    float ta, tb;
+    edgeTrim(g, e, ta, tb);
     if (ta + tb > len - 0.5f) return;
     vec2 pa = A.pos + dir * ta, pb = B.pos - dir * tb;
     // Trimmed ends meet the (flat) intersection at the node's own height, so there is no step onto the road;
@@ -926,6 +951,51 @@ void buildIntersection(Gen& g, const RoadNode& n) {
     ch.farMesh.addQuad(a, b, c, d, vec3(1), MatParams(MAT_ROAD, 0, 3, (uint8_t)n.size));
 }
 
+// Junctions the boulevard touches: the roads meet at odd angles and offsets, so fill the convex hull of every
+// incoming road end with plain asphalt (just under the boulevard surface). No wedge of ground can show through.
+void buildJunctionApron(Gen& g, int ni, const std::vector<int>& edges) {
+    const RoadNode& n = g.w.nodes[ni];
+    std::vector<vec2> pts;
+    for (int ei : edges) {
+        const RoadEdge& e = g.w.edges[ei];
+        if (e.bridge) return;
+        const RoadNode& o = g.w.nodes[e.a == ni ? e.b : e.a];
+        vec2 d = o.pos - n.pos;
+        float len = glm::length(d);
+        if (len < 0.5f) continue;
+        vec2 dir = d / len, side(-dir.y, dir.x);
+        float ta, tb;
+        edgeTrim(g, e, ta, tb);
+        float t = e.a == ni ? ta : tb;
+        vec2 end = n.pos + dir * std::min(t + 0.4f, len * 0.5f); // a little past the trim, under the road's end
+        float hw = e.width * 0.5f;
+        pts.push_back(end + side * hw);
+        pts.push_back(end - side * hw);
+    }
+    if (pts.size() < 3) return;
+    // monotone-chain convex hull
+    std::sort(pts.begin(), pts.end(), [](vec2 a, vec2 b) { return a.x < b.x || (a.x == b.x && a.y < b.y); });
+    auto cross = [](vec2 o, vec2 a, vec2 b) { return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x); };
+    std::vector<vec2> h(pts.size() * 2);
+    size_t k = 0;
+    for (size_t i = 0; i < pts.size(); i++) { while (k >= 2 && cross(h[k - 2], h[k - 1], pts[i]) <= 0) k--; h[k++] = pts[i]; }
+    for (size_t i = pts.size() - 1, t = k + 1; i-- > 0;) { while (k >= t && cross(h[k - 2], h[k - 1], pts[i]) <= 0) k--; h[k++] = pts[i]; }
+    h.resize(k - 1);
+    if (h.size() < 3) return;
+    ChunkData& ch = g.chunk(n.pos);
+    float y = n.y + 0.055f; // above streets (0.04), below the boulevard (0.07)
+    MatParams m(MAT_ROAD, 0, 3, (uint8_t)std::min(255.f, n.size));
+    for (MeshBuilder* mb : {&ch.main, &ch.farMesh}) {
+        std::vector<uint32_t> ids;
+        for (vec2 q : h) ids.push_back(mb->vertex(vec3(q.x, y, q.y), vec3(0, 1, 0), vec3(1), q - n.pos, m));
+        for (size_t i = 1; i + 1 < h.size(); i++) {
+            vec3 a(h[0].x, 0, h[0].y), b(h[i].x, 0, h[i].y), c(h[i + 1].x, 0, h[i + 1].y);
+            if (glm::cross(b - a, c - a).y > 0) mb->tri(ids[0], ids[i], ids[i + 1]);
+            else mb->tri(ids[0], ids[i + 1], ids[i]);
+        }
+    }
+}
+
 // Flatten terrain under roads (not bridges) so wheels and visuals agree.
 void flattenRoads(Gen& g) {
     for (auto& e : g.w.edges) {
@@ -938,6 +1008,11 @@ void flattenRoads(Gen& g) {
             if (pA->bridge == pB->bridge) continue;
             if (pA->bridge) std::swap(pA, pB); // A = land end
             ramp = true;
+            if (getenv("BK_RAMP_TRACE")) {
+                std::string hs;
+                for (int k = 0; k <= 8; k++) { vec2 q = glm::mix(pA->pos, pB->pos, k / 8.f); hs += " " + std::to_string(g.w.heightAt(q.x, q.y)).substr(0, 5); }
+                LOGI("ramp land %.0f,%.0f y=%.2f -> %.0f,%.0f y=%.2f terrain:%s", pA->pos.x, pA->pos.y, pA->y, pB->pos.x, pB->pos.y, pB->y, hs.c_str());
+            }
         }
         const RoadNode& A = *pA;
         const RoadNode& B = *pB;
@@ -952,7 +1027,9 @@ void flattenRoads(Gen& g) {
                 vec2 p(HM_ORIGIN + i * HM_STEP, HM_ORIGIN + j * HM_STEP);
                 float t = saturate(glm::dot(p - A.pos, ab) / L2);
                 float dist = glm::length(p - (A.pos + ab * t));
-                float y = lerpf(A.y, B.y, t);
+                // the road mesh's own profile (measured from the edge's node a, which may be B after the swap)
+                float sA = t * std::sqrt(L2);
+                float y = edgeHeight(g, e, &A == &g.w.nodes[e.a] ? sA : std::sqrt(L2) - sA);
                 float inner = hw + 3.f, outer = hw + 10.f;
                 if (dist > outer) continue;
                 float& h = g.H(i, j);
@@ -1241,9 +1318,10 @@ void generateWorld(WorldData& w, uint32_t seed) {
             if (u < 0 || u > 1 || t <= 0.001f || t >= 0.999f) continue;
             vec2 x = p + r * u;
             float len = glm::length(r);
-            if (u * len < 16.f || (1 - u) * len < 16.f) {
+            if (u * len < 3.f || (1 - u) * len < 3.f) {
                 // crossing lands close to an existing intersection: route through that node
                 int n = u < 0.5f ? e.a : e.b;
+                if (getenv("BK_RAMP_TRACE")) LOGI("  snap crossing at %.0f,%.0f -> node %.0f,%.0f", x.x, x.y, w.nodes[n].pos.x, w.nodes[n].pos.y);
                 crosses.push_back({glm::dot(w.nodes[n].pos - A, dir) / glm::length(B - A), n});
                 continue;
             }
@@ -1386,6 +1464,15 @@ void generateWorld(WorldData& w, uint32_t seed) {
 
     for (auto& e : w.edges) buildRoadEdge(g, e);
     for (auto& n : w.nodes) buildIntersection(g, n);
+    {
+        std::vector<std::vector<int>> inc(w.nodes.size());
+        for (size_t i = 0; i < w.edges.size(); i++) { inc[w.edges[i].a].push_back((int)i); inc[w.edges[i].b].push_back((int)i); }
+        for (size_t i = 0; i < w.nodes.size(); i++) {
+            bool blv = false;
+            for (int ei : inc[i]) blv |= w.edges[ei].boulevard;
+            if (blv && inc[i].size() >= 3) buildJunctionApron(g, (int)i, inc[i]);
+        }
+    }
 
     // ---- beach: sand strip with palms east of Ocean Drive, lifeguard towers ----
     {
@@ -1466,7 +1553,23 @@ void generateWorld(WorldData& w, uint32_t seed) {
         }
     }
 
+    if (getenv("BK_RAMP_TRACE"))
+        for (auto& e : w.edges) {
+            const RoadNode *A = &w.nodes[e.a], *B = &w.nodes[e.b];
+            if (!e.bridge || A->bridge == B->bridge) continue;
+            if (A->bridge) std::swap(A, B);
+            std::string hs;
+            for (int k = 0; k <= 8; k++) { vec2 q = glm::mix(A->pos, B->pos, k / 8.f); hs += " " + std::to_string(w.heightAt(q.x, q.y) - lerpf(A->y, B->y, k / 8.f)).substr(0, 5); }
+            LOGI("after: ramp %.0f,%.0f terrain-road:%s", A->pos.x, A->pos.y, hs.c_str());
+        }
     buildTerrain(g);
+    if (getenv("BK_RAMP_TRACE")) {
+        vec2 q(620, -1125);
+        ChunkData& ch = w.chunkAt(q.x, q.y);
+        for (auto& v : ch.main.verts) if (glm::length(vec2(v.pos[0], v.pos[2]) - q) < 8.f) LOGI("main v %.1f %.2f %.1f mat=%d", v.pos[0], v.pos[1], v.pos[2], v.params[0]);
+        for (auto& v : ch.terrain[0].verts) if (glm::length(vec2(v.pos[0], v.pos[2]) - q) < 3.f) LOGI("terr v %.1f %.2f %.1f", v.pos[0], v.pos[1], v.pos[2]);
+        LOGI("heightAt %.2f", w.heightAt(q.x, q.y));
+    }
     buildMinimap(g);
     w.nodeEdges.assign(w.nodes.size(), {});
     for (size_t i = 0; i < w.edges.size(); i++) { w.nodeEdges[w.edges[i].a].push_back((int)i); w.nodeEdges[w.edges[i].b].push_back((int)i); }

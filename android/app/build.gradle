@@ -17,8 +17,8 @@ android {
         applicationId "com.breakaway.game"
         minSdk 29          // Vulkan 1.3 devices are all well past this
         targetSdk 35
-        versionCode 7
-        versionName "0.4.0"
+        versionCode 8
+        versionName "0.4.1"
         externalNativeBuild {
             cmake {
                 arguments(*cmakeArgs)
