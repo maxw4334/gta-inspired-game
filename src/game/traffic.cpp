@@ -118,6 +118,15 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
     }
     float spd = v.speed();
     float fwdSpd = v.forwardSpeed();
+    // a siren closing in from behind: ease over to the curb and let it through
+    bool yield = false;
+    for (auto& sb : sirens) {
+        if (sb.id == &v) continue;
+        vec2 rel(sb.pos.x - p.x, sb.pos.z - p.z);
+        float behind = -glm::dot(rel, dn);
+        if (behind < 2.f || behind > 40.f || std::fabs(rel.x * dn.y - rel.y * dn.x) > 8.f) continue;
+        if (glm::dot(vec2(sb.vel.x, sb.vel.z), dn) > fwdSpd + 1.f) { yield = true; break; }
+    }
     // pure pursuit along [lane] -> [connector] -> [next lane]
     float look = 5.5f + 0.45f * spd;
     float want = std::max(s, 0.f) + look;
@@ -126,6 +135,7 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
     if (want <= len) target = L.a + dn * want;
     else if (want <= len + conn) target = conn > 0.01f ? L.b + (N.a - L.b) * ((want - len) / conn) : L.b;
     else target = N.a + (N.b - N.a) * std::min(1.f, (want - len - conn) / std::max(nlen, 0.01f));
+    if (yield && want <= len) target += vec2(-dn.y, dn.x) * 2.2f;
     vec3 f3 = v.forward();
     vec2 fwd = glm::normalize(vec2(f3.x, f3.z));
     vec2 right(-fwd.y, fwd.x);
@@ -181,6 +191,7 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
         }
         if (busy && ai.wait < 4.f) { limit = 0; ai.wait += dt; }
     }
+    if (yield && !ai.panic) limit = std::min(limit, 3.f);
     if (ai.panic) {
         limit = std::max(limit, roadSpeed(E) * 1.7f);
         ai.panicTimer -= dt;

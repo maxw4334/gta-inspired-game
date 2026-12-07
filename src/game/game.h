@@ -30,6 +30,7 @@ struct GameStartOptions {
     WeatherMode weather = WeatherMode::Dynamic; // --weather dynamic|clear|rain|storm
     uint32_t weatherSeed = 0;                   // --weatherseed n (0 = random)
     bool crowdTest = false;
+    int startWanted = 0;                        // --wanted n: start with n stars (testing)
     bool openShop = false;                      // --shop: open the shop menu if spawned at a counter (testing)
     int testWeapon = -1;                        // --weapon n: give everything, hold weapon n, aim and fire after 2 s (testing)                     // --crowd: spawn pedestrians close by (testing)
 };
@@ -100,9 +101,43 @@ private:
     void drawShop(float W, float H, float s);
     void drawShopPrompt(float W, float H, float s);
 
+    // police and wanted level (game_police.cpp)
+    struct PoliceUnit {
+        Vehicle* car = nullptr;
+        uint32_t cops[2] = {0, 0};
+        int inCar = 2;                       // officers still in the car
+        enum Mode { Chase, OnFoot, Leave } mode = Chase;
+        std::vector<vec2> route; size_t routeAt = 0; float routeTimer = 0;
+        float stuck = 0, reverse = 0, exitDelay = 0;
+        vec3 wander{0}; float wanderTimer = 0;
+        vec3 search{0}; float searchTimer = -1; // sweeping the roads around the last-seen point (<0: not yet)
+        int weapon = 1;
+    };
+    std::vector<PoliceUnit> units;
+    int wantedStars = 0;
+    float wantedHeat = 0, unseenTime = 0, unitSpawnTimer = 0, losTimer = 0, crimeCooldown = 0, ramCooldown = 0;
+    float bustTimer = 0, bustedTimer = -1;
+    bool copsSeePlayer = false;
+    vec3 lastSeenPos{0};
+    void reportCrime(float heat, int minStars, vec3 at, bool copMustSee = false);
+    void updatePolice(float dt);
+    void policeDrive(PoliceUnit& u, float dt, VehicleInput& vi);
+    void copShoot(Ped& cop, float dist, float dt);
+    void spawnPoliceUnit(vec3 pp);
+    void eraseVehicle(Vehicle* v);
+    void policeCarTaken(Vehicle* v);
+    void clearWanted(const char* msg);
+    void finishBust();
+    void renderSirens(Lighting& L);
+    void drawWantedHud(float x, float y, float s);
+    std::vector<vec2> findRoute(vec2 from, vec2 to) const;
+    int nearestNode(vec2 p) const;
+    bool lineOfSight(vec3 a, vec3 b);
+    vec3 playerTargetPos() const { return current ? current->position() : player.position(); }
+
     struct ParkedSlot { bool spawned = false; };
     std::vector<ParkedSlot> slots;
-    struct VehicleEntry { std::unique_ptr<Vehicle> v; int slot = -1; std::unique_ptr<DriverAI> ai; };
+    struct VehicleEntry { std::unique_ptr<Vehicle> v; int slot = -1; std::unique_ptr<DriverAI> ai; bool police = false; };
     std::vector<VehicleEntry> vehicles;
     Vehicle* current = nullptr;     // vehicle the player is driving
     float streamTimer = 0;

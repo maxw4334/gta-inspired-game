@@ -48,6 +48,8 @@ void Game::respawnAtHospital() {
     money -= bill;
     grenades.clear();
     wastedTimer = -1;
+    clearWanted(nullptr);
+    for (auto& u : units) u.mode = PoliceUnit::Leave;
     showToast("Mercy General: hospital bill $" + std::to_string(bill), 4.f);
 }
 
@@ -139,7 +141,9 @@ void Game::fireWeapon() {
             if (dist < bd && dist > 0.05f && glm::dot(rel / dist, f) > 0.5f) { bd = dist; best = (int)i; }
         }
         if (best >= 0) {
+            bool cop = peds.peds[best].cop;
             peds.damage(best, d.damage, f * d.impulse + vec3(0, 1.5f, 0));
+            reportCrime(cop ? 40.f : 8.f, cop ? 2 : 1, ppos);
             hitMarker = 0.2f;
             if (audioOk) { audio.params.shotKind = 0; audio.params.shotVol = 0.9f; audio.params.shotSeq++; }
         }
@@ -151,6 +155,7 @@ void Game::fireWeapon() {
         vec3 start = ppos + vec3(0, 1.6f, 0) + vec3(fwd.x, 0, fwd.z) * 0.4f;
         vec3 vel = fwd * 15.f + vec3(0, 4.f, 0) + player.velocity * 0.5f;
         grenades.push_back({start, vel, 2.6f, 0});
+        reportCrime(10.f, 1, ppos);
         if (arsenal.clip[w] <= 0 && arsenal.reserve[w] > 0) arsenal.startReload();
         if (arsenal.total(w) <= 0) arsenal.cycle(-1);
         return;
@@ -180,13 +185,20 @@ void Game::fireWeapon() {
             float dmg = d.damage;
             // headshots: the top of a standing body
             if (peds.peds[pi].fall < 0.2f && point.y - peds.peds[pi].pos.y > 1.45f * peds.peds[pi].scale) dmg *= 3.f;
+            bool cop = peds.peds[pi].cop;
             peds.damage(pi, dmg, dir * d.impulse + vec3(0, 0.8f, 0));
+            bool killed = peds.peds[pi].state == Ped::Dead;
+            if (cop) reportCrime(killed ? 140.f : 60.f, killed ? 3 : 2, ppos);
+            else reportCrime(killed ? 45.f : 15.f, 1, ppos);
             effects.blood(point, dir);
             hitMarker = 0.2f;
         } else if (h.hit) {
             point = h.point;
             Vehicle* v = vehicleForBody(h.body);
             if (v) {
+                bool copCar = false;
+                for (auto& e : vehicles) if (e.v.get() == v && e.police) copCar = true;
+                if (copCar) reportCrime(12.f, 2, ppos);
                 damageVehicle(v, d.damage * 1.2f, point, dir);
                 physics.bodies().ActivateBody(v->bodyId());
                 v->applyImpulse(dir * d.damage * 6.f, point);
@@ -198,6 +210,7 @@ void Game::fireWeapon() {
         if (k == 0 || aiRng.chance(0.4f)) effects.tracer(muzzle, point);
     }
     effects.muzzle(muzzle, glm::normalize(firstPoint - muzzle), w == W_SHOTGUN ? 1.6f : (w == W_PISTOL ? 0.8f : 1.1f));
+    if (crimeCooldown <= 0) { reportCrime(4.f, 1, ppos); crimeCooldown = 1.5f; } // shots fired
     peds.alarm(ppos, 45.f);
     for (auto& e : vehicles)
         if (e.ai && e.ai->enabled && glm::length(e.v->position() - ppos) < 45.f) { e.ai->panic = true; e.ai->panicTimer = 8.f; }
@@ -284,7 +297,10 @@ void Game::updateCombat(float dt) {
         if (grenades[i].fuse <= 0) {
             vec3 p = grenades[i].pos;
             grenades[i] = grenades.back(); grenades.pop_back();
+            int before = peds.killedThisFrame;
             explode(p, 1.f, nullptr);
+            int kills = peds.killedThisFrame - before;
+            if (kills > 0) reportCrime(45.f * kills, 1, p);
         } else i++;
     }
 
@@ -332,7 +348,7 @@ void Game::drawCombatHud(float W, float H, float s) {
     // weapon + ammo (under money / weather, top right)
     if (!current) {
         const WeaponDef& d = arsenal.def();
-        float x = W - 40 * s, y = 150 * s;
+        float x = W - 40 * s, y = (wantedStars > 0 ? 200 : 150) * s;
         ui::text(x, y, d.name, 24 * s, vec4(1, 1, 1, 0.95f), 2);
         if (arsenal.current != W_FIST) {
             char buf[64];
@@ -364,6 +380,11 @@ void Game::drawCombatHud(float W, float H, float s) {
         vec4 c(0.7f, 0, 0, 0.35f * hurtFlash);
         float e = 60 * s;
         ui::rect(0, 0, W, e, c); ui::rect(0, H - e, W, e, c); ui::rect(0, 0, e, H, c); ui::rect(W - e, 0, e, H, c);
+    }
+    if (bustedTimer >= 0) {
+        float k = saturate((4.f - bustedTimer) / 1.f);
+        ui::rect(0, 0, W, H, vec4(0.02f, 0.05f, 0.2f, 0.45f * k));
+        ui::text(W * 0.5f, H * 0.42f, "BUSTED", 110 * s, vec4(0.35f, 0.6f, 1.f, k), 1);
     }
     if (wastedTimer >= 0) {
         float k = saturate((5.f - wastedTimer) / 1.5f);

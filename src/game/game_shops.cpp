@@ -186,7 +186,9 @@ void Game::updateGarage(float dt) {
         if (d2 > 20.f * 20.f) garageCooldown = std::min(garageCooldown, 0.f); // drove away: ready for the next visit
         if (d2 > 9.f * 9.f || current->speed() > 3.f || garageCooldown > 0) continue;
         garageCooldown = 1e9f; // once per visit
+        if (wantedStars > 0 && copsSeePlayer) { showToast("Pay 'n' Spray: the cops are watching. Lose them first.", 2.5f); return; }
         if (money < 150) { showToast("Pay 'n' Spray: $150. Come back with cash.", 2.5f); return; }
+        bool hot = wantedStars > 0;
         money -= 150;
         current->health = 1000.f;
         current->burnTimer = -1.f;
@@ -197,7 +199,8 @@ void Game::updateGarage(float dt) {
             np = cols.size() > 1 ? cols[r.irange(0, (int)cols.size() - 1)] : vec3(r.f(), r.f(), r.f());
         current->paint = np;
         if (audioOk) audio.params.cash++;
-        showToast("Pay 'n' Spray: repaired and resprayed, $150", 2.5f);
+        if (hot) clearWanted(nullptr);
+        showToast(hot ? "Pay 'n' Spray: new paint, and the cops lost track of you. $150" : "Pay 'n' Spray: repaired and resprayed, $150", 3.f);
         return;
     }
 }

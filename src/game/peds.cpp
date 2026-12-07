@@ -95,7 +95,7 @@ void PedSystem::nextTarget(Ped& p) {
 }
 
 void PedSystem::startFlee(Ped& p, vec3 from) {
-    if (!p.alive() || p.state == Ped::Down) { p.threat = from; return; }
+    if (!p.alive() || p.state == Ped::Down || p.cop) { p.threat = from; return; }
     p.state = Ped::Flee;
     p.threat = from;
     p.panic = rng.range(9.f, 15.f);
@@ -140,8 +140,39 @@ void PedSystem::spawnAround(vec3 pp, vec3 camPos, vec3 camFwd) {
         p.hasCash = rng.chance(0.8f);
         vec2 d = b - a;
         p.yaw = std::atan2(d.x, d.y);
+        p.id = nextId++;
         peds.push_back(p);
     }
+}
+
+uint32_t PedSystem::spawnCop(vec3 pos, float yaw, int weapon, int unit) {
+    Ped p;
+    p.pos = pos; p.yaw = yaw;
+    p.cop = true; p.state = Ped::Police;
+    p.id = nextId++;
+    p.weapon = weapon; p.unit = unit;
+    p.goal = pos;
+    p.health = 120;
+    p.hasCash = rng.chance(0.5f);
+    p.scale = rng.range(0.97f, 1.06f);
+    static const uint32_t COP_SKIN[] = {0xe0ac69, 0xc68642, 0x8d5524, 0xf1c27d, 0x5c3a1e};
+    p.outfit.skin = rgb(COP_SKIN[rng.next() % std::size(COP_SKIN)]);
+    p.outfit.shirt = rgb(0x24365c);  // navy uniform
+    p.outfit.pants = rgb(0x1a2238);
+    p.outfit.shoes = rgb(0x101010);
+    p.outfit.hair = rgb(0x141a2c);   // cap
+    p.fireTimer = rng.range(0.6f, 1.4f);
+    peds.push_back(p);
+    return p.id;
+}
+
+Ped* PedSystem::find(uint32_t id) {
+    for (auto& p : peds) if (p.id == id) return &p;
+    return nullptr;
+}
+
+void PedSystem::remove(uint32_t id) {
+    peds.erase(std::remove_if(peds.begin(), peds.end(), [&](const Ped& p) { return p.id == id; }), peds.end());
 }
 
 void PedSystem::spawnFleeing(vec3 pos, vec3 from) {
@@ -150,6 +181,7 @@ void PedSystem::spawnFleeing(vec3 pos, vec3 from) {
     p.outfit = randomOutfit();
     p.scale = rng.range(0.95f, 1.05f);
     p.loop = loopAt(vec2(pos.x, pos.z), 30.f);
+    p.id = nextId++;
     startFlee(p, from);
     peds.push_back(p);
 }
@@ -224,6 +256,7 @@ int PedSystem::collectPickups(vec3 pp) {
 
 void PedSystem::update(float dt, vec3 pp, vec3 camPos, vec3 camFwd, bool onFoot, const std::vector<PedObstacle>& obs) {
     killedThisFrame = 0;
+    runOverByPlayer = runOverKilled = copsRunOver = 0;
     spawnTimer -= dt;
     if (spawnTimer <= 0) {
         spawnTimer = 0.3f;
@@ -256,9 +289,11 @@ void PedSystem::update(float dt, vec3 pp, vec3 camPos, vec3 camFwd, bool onFoot,
             p.vel = push;
             float dmg = (spd - 2.5f) * (wasUp ? 9.f : 2.f);
             p.health -= dmg;
+            if (wasUp && o.driven) { runOverByPlayer++; if (p.cop) copsRunOver++; }
             if (p.health <= 0 && p.state != Ped::Dead) {
                 p.state = Ped::Dead;
                 killedThisFrame++;
+                if (o.driven) runOverKilled++;
                 if (p.hasCash) { pickups.push_back({p.pos + vec3(0, 0.3f, 0), rng.irange(5, 60)}); p.hasCash = false; }
             }
             if (wasUp) alarm(p.pos, 28.f);
@@ -283,13 +318,48 @@ void PedSystem::update(float dt, vec3 pp, vec3 camPos, vec3 camFwd, bool onFoot,
             p.timer += dt;
             if (p.state == Ped::Down && p.timer > 3.f && glm::length(p.vel) < 0.5f) {
                 p.fall -= dt * 2.f; // get up
-                if (p.fall <= 0) { p.fall = 0; startFlee(p, p.threat); }
+                if (p.fall <= 0) { p.fall = 0; if (p.cop) p.state = Ped::Police; else startFlee(p, p.threat); }
             }
             continue;
         }
 
         vec3 prev = p.pos;
-        if (p.state == Ped::Flee) {
+        if (p.state == Ped::Police) {
+            // move toward the goal the police logic set, steering around walls
+            vec3 to = p.goal - p.pos; to.y = 0;
+            float d = glm::length(to);
+            float spd = p.copMove == 1 ? 5.4f : (p.copMove == 2 ? 1.5f : 0.f);
+            if (spd > 0 && d > 0.6f) {
+                vec3 dir = to / d;
+                p.probe -= dt;
+                if (p.probe <= 0) {
+                    p.probe = 0.2f;
+                    RayHit w = phys->castRay(p.pos + vec3(0, 1.0f, 0), dir, 1.8f, true);
+                    if (w.hit) {
+                        // slide along the wall: pick the side that points more toward the goal
+                        vec3 n(w.normal.x, 0, w.normal.z);
+                        if (glm::length(n) > 0.1f) {
+                            n = glm::normalize(n);
+                            vec3 t1(-n.z, 0, n.x);
+                            p.vel = (glm::dot(t1, dir) >= 0 ? t1 : -t1) * spd;
+                            p.timer = 0.6f; // keep sliding for a moment
+                        }
+                    }
+                }
+                p.timer -= dt;
+                vec3 mv = p.timer > 0 ? vec3(p.vel.x, 0, p.vel.z) : dir * spd;
+                if (glm::length(mv) > 0.01f) mv = glm::normalize(mv) * std::min(spd, d / std::max(dt, 1e-4f));
+                p.pos += mv * dt;
+            }
+            float g = groundAt(p);
+            p.pos.y += (g - p.pos.y) * saturate(dt * 15.f);
+            p.vel = (p.pos - prev) / std::max(dt, 1e-4f);
+            p.pose.aim += ((p.aiming ? 1.f : 0.f) - p.pose.aim) * saturate(dt * 8.f);
+            p.pose.weapon = p.weapon;
+            p.pose.twoHanded = p.weapon == 2 || p.weapon == 4;
+            p.pose.aimPitch = 0;
+            if (p.aiming) p.yaw += wrapAngle(p.aimYaw - p.yaw) * expDecay(12.f, dt);
+        } else if (p.state == Ped::Flee) {
             p.panic -= dt;
             p.probe -= dt;
             if (p.probe <= 0) {
@@ -341,7 +411,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 camPos, vec3 camFwd, bool onFoot,
         }
         vec3 mv = p.pos - prev; mv.y = 0;
         float hs = glm::length(mv) / std::max(dt, 1e-4f);
-        if (hs > 0.2f) {
+        if (hs > 0.2f && !(p.state == Ped::Police && p.aiming)) {
             float ty = std::atan2(mv.x, mv.z);
             p.yaw += wrapAngle(ty - p.yaw) * expDecay(10.f, dt);
         }
@@ -366,7 +436,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 camPos, vec3 camFwd, bool onFoot,
     // despawn far / old bodies
     peds.erase(std::remove_if(peds.begin(), peds.end(), [&](const Ped& p) {
         float d = glm::length(p.pos - pp);
-        return d > 145.f || (p.state == Ped::Dead && p.timer > 90.f) || p.pos.y < -5.f;
+        return d > (p.cop ? 260.f : 145.f) || (p.state == Ped::Dead && p.timer > 90.f) || p.pos.y < -5.f;
     }), peds.end());
 }
 

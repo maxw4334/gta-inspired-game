@@ -32,6 +32,8 @@ public:
     // One fixed step of driving; writes throttle/brake/steer.
     void drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBody>& bodies, float dt, Rng& rng, float& throttle, float& brake, float& steer) const;
     int maxCars = 20;
+    // police cars running with sirens this frame (traffic pulls over for them)
+    std::vector<TrafficBody> sirens;
 
 private:
     const WorldData* world = nullptr;

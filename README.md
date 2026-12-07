@@ -9,7 +9,7 @@ This is a personal test project and is not distributed.
 | ![Aerial](docs/aerial.jpg) | ![Night](docs/night.jpg) |
 | ![Coral Keys](docs/keys.jpg) | ![Touch controls](docs/touchcar.jpg) |
 
-## Status: Milestone 2 (living city)
+## Status: Milestone 3 (heat)
 
 Working now:
 - **World:** a procedural 4×4 km map (seed 1337).
@@ -42,6 +42,14 @@ Working now:
   - The Rusty Pelican on the keys: food and drink.
   - Sunset Motors: cars delivered to the curb.
   - Pay 'n' Spray: drive up slowly to be repaired and resprayed for $150.
+- **Wanted levels and police:** a 1–5 star system.
+  - Crimes need a witness: an officer or patrol car with line of sight, or a bystander nearby. Assaults, gunfire, hitting people with a car, carjacking, ramming police and attacking officers all raise heat, and killing a cop jumps straight to 3 stars.
+  - Police units spawn out of sight and route to the player over the road graph with sirens and flashing light bars. They ram getaway cars, and officers get out to chase on foot.
+  - At 1 star officers only fire if the player is armed and aiming or shooting; at 2 they also shoot at a getaway car; from 3 they shoot on sight. Accuracy settles in over a few seconds of eye contact and drops at range and against moving targets.
+  - Stars blink while the cops have lost sight of the player, and the level clears after 12–28 s unseen. Pay 'n' Spray clears it too, if no officer is watching.
+  - BUSTED at 1–2 stars by standing still beside an officer: released at Police HQ with a fine, minus every weapon but the pistol.
+  - Police cars and officers flash red and blue on the minimap. Stealing a police car is a crime of its own.
+- **Car handling:** a low centre of mass and a roll stabiliser keep cars on their wheels in hard turns, but a heavy hit or a ramp can still roll them all the way over. A car stuck on its side tips back onto its wheels, and the underside is fully modelled.
 - **HUD:** minimap, full map, clock, money, weather, speedometer, district names, a pause menu (V-Sync, frame pacing, FPS limit, weather) and a performance overlay with a frame-time graph (F3 / D-pad left).
 
 ## Controls
@@ -115,6 +123,7 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 | `--weather mode` | `dynamic` (default), `clear`, `rain` or `storm` (rain/storm follow the player) |
 | `--weatherseed N` | Fixed weather seed (default: random each launch) |
 | `--vehicle id` | Vehicle for `--car` (sedan, sports, muscle, suv, pickup, van, taxi, police) |
+| `--wanted N` | Start with N wanted stars |
 | `--profile` | Print frame-time statistics at exit |
 
 ## Roadmap
@@ -125,9 +134,8 @@ adb install -r app/build/outputs/apk/release/app-release.apk
   - explosions and vehicle damage.
 - **Weather, still to do:** volumetric storm towers, drops on the camera in first person, splashes from tyres, and rain kept out from under bridges and roofs.
 - **M3 – Heat:**
-  - a 1–5 star wanted system with line of sight and a last-known-position search;
-  - police patrols, roadblocks and pursuit AI;
-  - fire and ambulance dispatch.
+  - done: 1–5 star wanted system, line of sight, pursuit AI, officers on foot, busted;
+  - still to do: roadblocks and spike strips, a police helicopter at 4+ stars, SWAT vans at 5, regular patrols, fire and ambulance dispatch.
 - **M4 – Economy:**
   - enterable shops (guns, ammo, health, clothes, cars), Pay 'n' Spray and safehouse saving;
   - JSON save games.

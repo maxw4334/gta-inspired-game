@@ -70,6 +70,7 @@ bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& o
     player.init(physics, spawn, yaw);
     LOGI("Spawn at %.1f %.2f %.1f", spawn.x, spawn.y, spawn.z);
     if (opt.openShop && counterNear(spawn) >= 0) openShop(counterNear(spawn));
+    if (opt.startWanted > 0) { wantedStars = std::min(opt.startWanted, 5); wantedHeat = 0; lastSeenPos = spawn; unitSpawnTimer = 0.5f; }
     camYaw = yaw; camPitch = opt.pitch;
 
     if (opt.inCar) {
@@ -119,7 +120,7 @@ void Game::streamVehicles() {
     // despawn far, unused vehicles
     for (size_t i = 0; i < vehicles.size();) {
         Vehicle* v = vehicles[i].v.get();
-        if (v != current && glm::length(v->position() - pp) > despawnR) {
+        if (v != current && !vehicles[i].police && glm::length(v->position() - pp) > despawnR) {
             if (vehicles[i].slot >= 0) slots[vehicles[i].slot].spawned = false;
             vehicles.erase(vehicles.begin() + i);
         } else i++;
@@ -169,12 +170,17 @@ Vehicle* Game::nearestEnterable(float maxDist) {
 }
 
 void Game::enterVehicle(Vehicle* v) {
-    for (auto& e : vehicles)
+    for (auto& e : vehicles) {
+        if (e.v.get() == v && e.police) policeCarTaken(v);
         if (e.v.get() == v && e.ai) {
             // carjacking: the driver bails out and runs
-            if (e.ai->enabled) peds.spawnFleeing(v->doorPosition() + v->rotation() * vec3(-0.8f, 0, 0), player.position());
+            if (e.ai->enabled) {
+                peds.spawnFleeing(v->doorPosition() + v->rotation() * vec3(-0.8f, 0, 0), player.position());
+                reportCrime(15.f, 1, v->position(), true);
+            }
             e.ai.reset();
         }
+    }
     current = v;
     v->occupied = true;
     v->playerDriving = true;
@@ -219,9 +225,23 @@ void Game::fixedStep(float dt) {
     for (auto& e : vehicles) trafficBodies.push_back({e.v->position(), e.v->velocity(), e.v->def.size.z * 0.45f, e.v.get()});
     if (!current) trafficBodies.push_back({player.position(), player.velocity, 0.5f, &player});
     for (auto& p : peds.peds) if (p.state != Ped::Dead) trafficBodies.push_back({p.pos, p.vel, 0.45f, &p});
+    traffic.sirens.clear();
+    if (wantedStars > 0)
+        for (auto& u : units)
+            if (u.car && u.inCar == 2 && u.mode == PoliceUnit::Chase) traffic.sirens.push_back({u.car->position(), u.car->velocity(), 1.f, u.car});
     for (auto& e : vehicles) {
         Vehicle* v = e.v.get();
         if (v != current) {
+            if (e.police) {
+                PoliceUnit* u = nullptr;
+                for (auto& pu : units) if (pu.car == v) u = &pu;
+                VehicleInput vi{0, 0, 0, true};
+                if (u && u->inCar == 2 && u->mode != PoliceUnit::OnFoot && (v->rotation() * vec3(0, 1, 0)).y > 0.5f) policeDrive(*u, dt, vi);
+                v->setInput(vi, dt);
+                v->occupied = u && u->inCar > 0;
+                v->prePhysics(dt);
+                continue;
+            }
             if (e.ai && e.ai->enabled && (v->rotation() * vec3(0, 1, 0)).y < 0.5f && v->speed() < 3.f) {
                 // rolled over: the driver crawls out and runs
                 e.ai->enabled = false;
@@ -296,6 +316,11 @@ void Game::update(float dt) {
     gameTime += dt;
 
     updateShop(); // strips movement / combat input while the shop menu is open
+    if (bustedTimer >= 0) {
+        Actions& m = input->a;
+        m.move = vec2(0); m.sprint = false; m.jumpPressed = false; m.fire = false; m.aim = false; m.firePressed = false;
+        m.enterExitPressed = false; m.throttle = m.brake = m.steer = 0;
+    }
     if (a.jumpPressed) jumpQueued = true;
     if (a.enterExitPressed && wastedTimer < 0) {
         int shop = current ? -1 : counterNear(player.position());
@@ -349,6 +374,7 @@ void Game::update(float dt) {
             if (cash > 0) { money += cash; showToast("+$" + std::to_string(cash), 1.5f); }
         }
     }
+    updatePolice(dt);
 
     if ((int)(gameTime / 5.0) != (int)((gameTime - dt) / 5.0)) {
         int ai = 0, off = 0; float sp = 0;
@@ -356,8 +382,21 @@ void Game::update(float dt) {
         int down = 0; for (auto& p : peds.peds) if (p.state == Ped::Dead || p.state == Ped::Down) down++;
         int flipped = 0; for (auto& e : vehicles) if ((e.v->rotation() * vec3(0, 1, 0)).y < 0.5f) flipped++;
         if (flipped) LOGI("  %d vehicles on their side or roof", flipped);
+        if (wantedStars > 0 || !units.empty()) {
+            int cops = 0; for (auto& p : peds.peds) if (p.cop && p.alive()) cops++;
+            float nearest = 1e9f; for (auto& u : units) if (u.car) nearest = std::min(nearest, glm::length(u.car->position() - (current ? current->position() : player.position())));
+            LOGI("  police: %d stars, %zu units, %d officers on foot, nearest car %.0f m, seen=%d unseen=%.1fs health=%.0f busted=%.1f",
+                 wantedStars, units.size(), cops, nearest, (int)copsSeePlayer, unseenTime, playerHealth, bustedTimer);
+        }
         LOGI("t=%.0f peds=%zu (%d down) traffic=%d (avg %.1f m/s, %d gave up) vehicles=%zu money=%d", gameTime, peds.peds.size(), down, ai, ai ? sp / ai : 0.f, off, vehicles.size(), money);
     }
+    static const bool policeTrace = getenv("BK_POLICE_TRACE") != nullptr;
+    if (policeTrace && (int)gameTime != (int)(gameTime - dt))
+        for (auto& u : units) if (u.car) {
+            vec3 c = u.car->position();
+            LOGI("  [%.0f] unit %.0f,%.0f spd=%.1f mode=%d route %zu/%zu aim=(%.0f,%.0f) search=%.1f seen=%d lastSeen=(%.0f,%.0f)", gameTime, c.x, c.z, u.car->speed(), (int)u.mode, u.routeAt, u.route.size(),
+                 u.route.empty() ? 0.f : u.route[std::min(u.routeAt, u.route.size() - 1)].x, u.route.empty() ? 0.f : u.route[std::min(u.routeAt, u.route.size() - 1)].y, u.searchTimer, (int)copsSeePlayer, lastSeenPos.x, lastSeenPos.z);
+        }
     // weather
     weather.update(dt, hour, pp);
     if (weather.mapDirty) {
@@ -537,6 +576,7 @@ void Game::render() {
         vec3 lp, lc; float lr;
         if (effects.light(lp, lc, lr)) { L.pointPos = lp; L.pointColor = lc; L.pointRadius = lr; }
     }
+    renderSirens(L);
     if (!current && (!firstPerson || wastedTimer >= 0)) {
         vec3 p = player.interpPosition(alpha);
         mat4 root = glm::translate(mat4(1.f), p) * glm::rotate(mat4(1.f), player.interpYaw(alpha), vec3(0, 1, 0));
@@ -590,6 +630,7 @@ void Game::drawHud(const Lighting& L) {
         snprintf(buf, sizeof(buf), "$%d", money);
         ui::text(tx, ty + 52 * s, buf, 34 * s, vec4(0.45f, 1.f, 0.55f, 1), 2);
         ui::text(tx, ty + 96 * s, weather.describe(), 18 * s, vec4(0.8f, 0.88f, 1.f, 0.85f), 2);
+        drawWantedHud(tx, ty + 124 * s, s);
         if (g_settings.perfOverlay > 0) {
             snprintf(buf, sizeof(buf), "%.0f FPS  %d draws  %.1fM tris", fps, renderer->drawCalls, renderer->trianglesDrawn / 1e6);
             ui::text(20 * s, 20 * s, buf, 16 * s, vec4(1, 1, 0.6f, 0.85f));
@@ -652,6 +693,20 @@ void Game::drawMinimap(float cx, float cy, float r, float alphaV) {
         float ir = 11 * ui::scale();
         ui::circle(cx + sp.x, cy + sp.y, ir, vec4(0.05f, 0.05f, 0.08f, 0.9f));
         ui::text(cx + sp.x, cy + sp.y - ir * 0.45f, landmarkIcon(l.type), ir * 0.95f, vec4(l.color, 1), 1, false);
+    }
+    // police: flashing red / blue blips
+    {
+        bool flip = (int)(gameTime * 4.f) % 2 == 0;
+        auto blip = [&](vec3 w, float size) {
+            vec2 d(w.x - pp.x, w.z - pp.z);
+            vec2 sp(glm::dot(d, camR) * k, -glm::dot(d, camF) * k);
+            float len = glm::length(sp);
+            if (len > r * 0.95f) sp *= r * 0.95f / len;
+            ui::circle(cx + sp.x, cy + sp.y, size + 2 * ui::scale(), vec4(0, 0, 0, 0.7f));
+            ui::circle(cx + sp.x, cy + sp.y, size, flip ? vec4(1, 0.15f, 0.2f, 1) : vec4(0.25f, 0.45f, 1, 1));
+        };
+        for (auto& u : units) if (u.car) blip(u.car->position(), 6 * ui::scale());
+        for (auto& c : peds.peds) if (c.cop && c.alive()) blip(c.pos, 4 * ui::scale());
     }
     // player arrow
     float yawP = current ? std::atan2(current->forward().x, current->forward().z) : player.interpYaw(alpha);

@@ -10,7 +10,7 @@ struct PedObstacle { vec3 pos; quat rot; vec3 half; vec3 vel; bool driven; };
 struct Pickup { vec3 pos; int amount; float age = 0; };
 
 struct Ped {
-    enum State : uint8_t { Walk, Cross, Flee, Down, Dead };
+    enum State : uint8_t { Walk, Cross, Flee, Down, Dead, Police };
     vec3 pos{0}, vel{0};
     float yaw = 0, scale = 1, speed = 1.3f;
     HumanPose pose;
@@ -22,6 +22,15 @@ struct Ped {
     float health = 100, timer = 0, fall = 0, fallYaw = 0, panic = 0, probe = 0;
     vec3 threat{0};
     bool hasCash = true;
+    // police officers (state Police): the game sets goal / copMove / aiming each frame; PedSystem moves them
+    bool cop = false;
+    uint32_t id = 0;
+    vec3 goal{0};
+    uint8_t copMove = 0;          // 0 stand, 1 run, 2 walk
+    bool aiming = false;
+    float aimYaw = 0, fireTimer = 0, seenTimer = 0;
+    int weapon = 1;
+    int unit = -1;                // police unit (car) the officer belongs to
     bool alive() const { return state != Dead; }
 };
 
@@ -40,7 +49,13 @@ public:
     // Spawn a specific ped (e.g. a driver thrown out of a car) who runs away from `from`.
     void spawnFleeing(vec3 pos, vec3 from);
     int collectPickups(vec3 playerPos); // returns money collected this frame
+    // police
+    uint32_t spawnCop(vec3 pos, float yaw, int weapon, int unit);
+    Ped* find(uint32_t id);
+    void remove(uint32_t id);
     int killedThisFrame = 0;
+    // people the player's car hit / killed this frame (for the wanted level)
+    int runOverByPlayer = 0, runOverKilled = 0, copsRunOver = 0;
     float spawnMin = 45.f;              // closest spawn distance (debug: --crowd brings it in)
     std::vector<Ped> peds;
     std::vector<Pickup> pickups;
@@ -51,6 +66,7 @@ private:
     Rng rng{4711};
     int maxPeds = 40;
     float spawnTimer = 0;
+    uint32_t nextId = 1;
     vec2 cornerPos(const SidewalkLoop& l, int k, float off = 0) const;
     int loopAt(vec2 p, float pad) const;
     float groundAt(const Ped& p) const;

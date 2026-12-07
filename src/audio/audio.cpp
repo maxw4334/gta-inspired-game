@@ -73,6 +73,7 @@ void Audio::mix(float* out, unsigned frames) {
         rumbles[k] = {1.f, 0, 0, 1.f, 0, std::min(ex, 1.f) * 1.6f};
         impactEnv = std::max(impactEnv, std::min(1.f, ex));
     }
+    float tSiren = params.siren.load(), tYelp = params.sirenYelp.load();
     int cs = params.cash.load();
     if (cs != lastCash) { lastCash = cs; cashT = 0; }
 
@@ -209,6 +210,23 @@ void Audio::mix(float* out, unsigned frames) {
             float v = std::sin(cashT * 2 * PI * f) * std::exp(-(cashT < 0.08f ? cashT : cashT - 0.08f) * 18.f) * 0.12f;
             l += v; r += v;
             cashT += dt;
+        }
+        // Police siren: a two-tone-ish electronic wail (slow sweep) that switches to a fast yelp up close.
+        sirenSmooth += (tSiren - sirenSmooth) * (1.f - std::exp(-dt * 4.f));
+        yelpSmooth += (tYelp - yelpSmooth) * (1.f - std::exp(-dt * 2.f));
+        if (sirenSmooth > 0.002f) {
+            float rate = 1.f / 4.2f + yelpSmooth * (1.f / 0.32f - 1.f / 4.2f);
+            sirenLfo += rate * dt;
+            if (sirenLfo > 1.0) sirenLfo -= 1.0;
+            float tri = (float)(sirenLfo < 0.5 ? sirenLfo * 2.0 : 2.0 - sirenLfo * 2.0); // 0..1..0
+            float f = 650.f + 750.f * tri;
+            sirenPhase += f * dt;
+            if (sirenPhase > 1e6) sirenPhase -= 1e6;
+            float ph = (float)(sirenPhase - std::floor(sirenPhase));
+            float raw = std::tanh(std::sin(ph * 2 * PI) * 2.5f) + 0.25f * std::sin(ph * 4 * PI);
+            sirenLp += (raw - sirenLp) * (0.35f - muffle * 0.2f);
+            float v = sirenLp * sirenSmooth * 0.22f;
+            l += v; r += v;
         }
         time += dt;
         out[i * 2] = std::tanh(l * master);

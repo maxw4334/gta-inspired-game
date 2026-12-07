@@ -27,6 +27,8 @@ struct AudioParams {
     std::atomic<float> shotVol{1};
     std::atomic<float> explosion{0};      // one-shot blast volume, consumed by the mixer
     std::atomic<int> cash{0};             // incremented per pickup (coin chime)
+    std::atomic<float> siren{0};          // 0..1 loudness of the nearest police siren
+    std::atomic<float> sirenYelp{0};      // 0 = slow wail, 1 = fast yelp (close pursuit)
 };
 
 class Audio {
@@ -52,6 +54,7 @@ private:
     Shot shots[6];
     uint32_t lastShotSeq = 0;
     int lastCash = 0; float cashT = 10;
+    double sirenPhase = 0, sirenLfo = 0; float sirenSmooth = 0, yelpSmooth = 0, sirenLp = 0;
     uint32_t noiseState = 12345;
     double time = 0;
     float sampleRate = 48000;

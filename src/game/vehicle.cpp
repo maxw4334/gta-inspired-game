@@ -74,8 +74,9 @@ static void buildCarMeshes(const VehicleDef& d, MeshBuilder& paint, MeshBuilder&
             trim.addBox(vec3(0, roofY + 0.14f, cabZ), vec3(0.32f, 0.11f, 0.14f), rgb(0xfff4c0), MatParams(MAT_EMISSIVE, 1));
         }
         if (s == "police") {
-            trim.addBox(vec3(-0.32f, roofY + 0.1f, cabZ), vec3(0.3f, 0.07f, 0.13f), rgb(0xff1020), MatParams(MAT_EMISSIVE, 1));
-            trim.addBox(vec3(0.32f, roofY + 0.1f, cabZ), vec3(0.3f, 0.07f, 0.13f), rgb(0x1040ff), MatParams(MAT_EMISSIVE, 1));
+            // light bar lenses (unlit; the game flashes them during a pursuit)
+            trim.addBox(vec3(-0.32f, roofY + 0.1f, cabZ), vec3(0.3f, 0.07f, 0.13f), rgb(0x8a1018), MatParams(MAT_GLASS));
+            trim.addBox(vec3(0.32f, roofY + 0.1f, cabZ), vec3(0.3f, 0.07f, 0.13f), rgb(0x10307a), MatParams(MAT_GLASS));
             // black doors band
             for (float sx : {-1.f, 1.f})
                 trim.addBox(vec3(sx * (W * 0.5f + 0.004f), (y0 + yBelt) * 0.5f + 0.05f, cabZ), vec3(0.005f, (yBelt - y0) * 0.35f, cabLen * 0.5f), rgb(0x101418), MatParams(MAT_PAINT));
