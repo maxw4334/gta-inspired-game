@@ -135,7 +135,7 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
     if (want <= len) target = L.a + dn * want;
     else if (want <= len + conn) target = conn > 0.01f ? L.b + (N.a - L.b) * ((want - len) / conn) : L.b;
     else target = N.a + (N.b - N.a) * std::min(1.f, (want - len - conn) / std::max(nlen, 0.01f));
-    if (yield && want <= len) target += vec2(-dn.y, dn.x) * 2.2f;
+    if (yield && want <= len) target += vec2(-dn.y, dn.x) * 1.5f;
     vec3 f3 = v.forward();
     vec2 fwd = glm::normalize(vec2(f3.x, f3.z));
     vec2 right(-fwd.y, fwd.x);
@@ -193,13 +193,13 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
     }
     if (yield && !ai.panic) limit = std::min(limit, 3.f);
     if (ai.panic) {
-        limit = std::max(limit, roadSpeed(E) * 1.7f);
+        limit = std::max(limit, roadSpeed(E) * 1.3f); // hurry, but still drive
         ai.panicTimer -= dt;
         if (ai.panicTimer <= 0) ai.panic = false;
     }
 
     float err = limit - fwdSpd;
-    if (err > 0) throttle = clampf(err * 0.35f, 0.f, ai.panic ? 1.f : 0.8f);
+    if (err > 0) throttle = clampf(err * 0.35f, 0.f, ai.panic ? 0.9f : 0.8f);
     else brake = clampf(-err * 0.45f, 0.f, 1.f);
     if (limit < 0.3f && fwdSpd < 1.f) { throttle = 0; brake = 1; }
 

@@ -71,7 +71,7 @@ public:
     float gripScale = 1.f;    // < 1 on wet roads
     float lastImpact = 0;     // magnitude of the latest sudden velocity change (for rumble)
     // damage: bullets / crashes / blasts lower health; below 25% the engine burns and the car explodes
-    float health = 1000.f;
+    float health = 1400.f;
     bool wrecked = false;
     float burnTimer = -1.f;
     void applyImpulse(vec3 impulse, vec3 at);

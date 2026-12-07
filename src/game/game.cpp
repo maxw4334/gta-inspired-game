@@ -248,7 +248,7 @@ void Game::fixedStep(float dt) {
                 peds.spawnFleeing(v->position() + vec3(0, -0.4f, 0) + v->rotation() * vec3(v->def.size.x * 0.5f + 0.9f, 0, 0), v->position() + vec3(0, 0, 1));
             }
             if (e.ai && e.ai->enabled) {
-                if (v->lastImpact > 4.f && !e.ai->panic) { e.ai->panic = true; e.ai->panicTimer = 8.f; }
+                if (v->lastImpact > 9.f && !e.ai->panic) { e.ai->panic = true; e.ai->panicTimer = 5.f; }
                 VehicleInput vi;
                 traffic.drive(*e.ai, *v, trafficBodies, dt, aiRng, vi.throttle, vi.brake, vi.steer);
                 v->setInput(vi, dt);
@@ -382,6 +382,8 @@ void Game::update(float dt) {
         int down = 0; for (auto& p : peds.peds) if (p.state == Ped::Dead || p.state == Ped::Down) down++;
         int flipped = 0; for (auto& e : vehicles) if ((e.v->rotation() * vec3(0, 1, 0)).y < 0.5f) flipped++;
         if (flipped) LOGI("  %d vehicles on their side or roof", flipped);
+        int wrecks = 0, burning = 0; for (auto& e : vehicles) { wrecks += e.v->wrecked; burning += !e.v->wrecked && e.v->burnTimer >= 0; }
+        if (wrecks || burning) LOGI("  %d wrecks, %d burning", wrecks, burning);
         if (wantedStars > 0 || !units.empty()) {
             int cops = 0; for (auto& p : peds.peds) if (p.cop && p.alive()) cops++;
             float nearest = 1e9f; for (auto& u : units) if (u.car) nearest = std::min(nearest, glm::length(u.car->position() - (current ? current->position() : player.position())));

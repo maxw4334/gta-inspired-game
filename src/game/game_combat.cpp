@@ -58,7 +58,7 @@ void Game::damageVehicle(Vehicle* v, float dmg, vec3 at, vec3 dir) {
     v->health -= dmg;
     for (auto& e : vehicles)
         if (e.v.get() == v && e.ai && e.ai->enabled && !e.ai->panic) { e.ai->panic = true; e.ai->panicTimer = 10.f; }
-    if (v->health < 250.f && v->burnTimer < 0) v->burnTimer = aiRng.range(5.f, 9.f);
+    if (v->health < 250.f && v->burnTimer < 0) v->burnTimer = aiRng.range(10.f, 16.f); // time to get clear
     if (v->health <= 0) explodeVehicle(v);
     (void)at; (void)dir;
 }
@@ -104,7 +104,7 @@ void Game::explode(vec3 pos, float power, Vehicle* source) {
         float m = v->def.mass;
         physics.bodies().ActivateBody(v->bodyId());
         v->applyImpulse(dir * m * 6.f * k + vec3(0, m * 4.f * k, 0), v->position() + vec3(0, -0.3f, 0));
-        damageVehicle(v, 900.f * k * power, pos, dir);
+        damageVehicle(v, 650.f * k * power, pos, dir); // neighbours catch fire, they don't all go off at once
     }
     if (!current) {
         float pd = glm::length(player.position() + vec3(0, 1, 0) - pos);
@@ -112,7 +112,7 @@ void Game::explode(vec3 pos, float power, Vehicle* source) {
     }
     // anyone driving nearby panics
     for (auto& e : vehicles)
-        if (e.ai && e.ai->enabled && glm::length(e.v->position() - pos) < 70.f) { e.ai->panic = true; e.ai->panicTimer = 10.f; }
+        if (e.ai && e.ai->enabled && glm::length(e.v->position() - pos) < 40.f) { e.ai->panic = true; e.ai->panicTimer = 6.f; }
 }
 
 void Game::fireWeapon() {
@@ -213,7 +213,7 @@ void Game::fireWeapon() {
     if (crimeCooldown <= 0) { reportCrime(4.f, 1, ppos); crimeCooldown = 1.5f; } // shots fired
     peds.alarm(ppos, 45.f);
     for (auto& e : vehicles)
-        if (e.ai && e.ai->enabled && glm::length(e.v->position() - ppos) < 45.f) { e.ai->panic = true; e.ai->panicTimer = 8.f; }
+        if (e.ai && e.ai->enabled && glm::length(e.v->position() - ppos) < 22.f) { e.ai->panic = true; e.ai->panicTimer = 5.f; }
     if (audioOk) { audio.params.shotKind = d.sound; audio.params.shotVol = 1.f; audio.params.shotSeq++; }
     // recoil kick
     float kick = w == W_SHOTGUN ? 0.05f : (w == W_RIFLE ? 0.018f : (w == W_SMG ? 0.012f : 0.025f));
@@ -308,7 +308,12 @@ void Game::updateCombat(float dt) {
     for (auto& e : vehicles) {
         Vehicle* v = e.v.get();
         float dv = v->lastImpact * 9.81f / 60.f; // m/s of sudden velocity change this step
-        if (dv > 4.f && !v->wrecked) damageVehicle(v, (dv - 4.f) * 28.f, v->position(), vec3(0));
+        if (dv > 6.f && !v->wrecked) {
+            // crashes dent and smoke a car; only a really violent one (or bullets/blasts) can set it alight
+            float dmg = (dv - 6.f) * 16.f;
+            if (dv < 22.f) dmg = std::min(dmg, std::max(0.f, v->health - 300.f));
+            if (dmg > 0) damageVehicle(v, dmg, v->position(), vec3(0));
+        }
         if (v->burnTimer >= 0 && !v->wrecked) {
             v->burnTimer -= dt;
             vec3 engine = v->position() + v->rotation() * vec3(0, v->def.size.y * 0.3f, v->def.size.z * 0.38f);
