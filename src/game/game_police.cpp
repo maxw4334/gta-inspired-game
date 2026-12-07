@@ -25,6 +25,175 @@ bool Game::lineOfSight(vec3 a, vec3 b) {
     return !h.hit || h.fraction * len > len - 0.6f;
 }
 
+bool Game::coverSight(vec3 a, vec3 b) {
+    vec3 d = b - a;
+    float len = glm::length(d);
+    if (len < 0.5f) return true;
+    RayHit h = physics.castRay(a, d / len, len, false, player.innerBody());
+    return !h.hit || h.fraction * len > len - (current ? 2.5f : 0.6f);
+}
+
+// Cover for an officer in a gunfight: behind a parked car (crouch, stand up to fire over it) or at a building
+// corner (crouch, step out to fire). A spot counts if the player can't see a crouched officer there but the officer
+// can see the player from where he'll shoot. Prefers spots 10-20 m from the player, close to the officer, not
+// already taken, and - when leapfrogging - nearer the player than he is now.
+bool Game::findCover(Ped& c, vec3 pp) {
+    struct Cand { vec2 q; float score; };
+    static std::vector<Cand> cands;
+    cands.clear();
+    vec2 p2(pp.x, pp.z), c2(c.pos.x, c.pos.z);
+    float curDp = glm::length(c2 - p2);
+    bool advance = c.coverCycles > 0;
+    auto add = [&](vec2 q) {
+        float dp = glm::length(q - p2), dc = glm::length(q - c2);
+        if (dp < 8.f || dp > 34.f || dc > 30.f) return;
+        if (advance && dp > curDp - 2.f) return;
+        // don't run past the player to get there
+        vec2 seg = q - c2;
+        float t = glm::dot(p2 - c2, seg) / std::max(glm::dot(seg, seg), 1e-3f);
+        if (glm::length(c2 + seg * clampf(t, 0.f, 1.f) - p2) < 5.f) return;
+        float score = dc + std::fabs(dp - 15.f) * 0.6f + dp * 0.2f;
+        for (auto& o : peds.peds)
+            if ((o.cop || o.gang) && &o != &c && o.tactic != TacNone && glm::length(vec2(o.cover.x, o.cover.z) - q) < 3.f) score += 25.f;
+        cands.push_back({q, score});
+    };
+    auto behind = [&](vec3 center, quat rot, vec3 h) {
+        vec3 away = center - pp; away.y = 0;
+        if (glm::length(away) < 0.1f) return;
+        away = glm::normalize(away);
+        vec3 ax = rot * vec3(1, 0, 0), az = rot * vec3(0, 0, 1);
+        float ext = std::fabs(glm::dot(ax, away)) * h.x + std::fabs(glm::dot(az, away)) * h.z;
+        vec3 q = center + away * (ext + 0.75f), side(-away.z, 0, away.x);
+        add(vec2(q.x, q.z));
+        if (std::max(h.x, h.z) > 1.8f)
+            for (float sgn : {-1.f, 1.f}) { vec3 q2 = q + side * sgn * 1.5f; add(vec2(q2.x, q2.z)); }
+    };
+    for (auto& e : vehicles) {
+        Vehicle* v = e.v.get();
+        if (v == current || v->speed() > 1.5f || v->burnTimer >= 0) continue;
+        if (glm::length(v->position() - c.pos) > 32.f) continue;
+        behind(v->position(), v->rotation(), v->def.size * 0.5f);
+    }
+    const ChunkData* seen[5] = {};
+    int nSeen = 0;
+    for (vec2 o : {vec2(0), vec2(35, 35), vec2(-35, 35), vec2(35, -35), vec2(-35, -35)}) {
+        vec2 q = c2 + o;
+        if (std::fabs(q.x) >= WORLD_HALF || std::fabs(q.y) >= WORLD_HALF) continue;
+        const ChunkData* ch = &world.data.chunkAt(q.x, q.y);
+        bool dup = false;
+        for (int i = 0; i < nSeen; i++) dup |= seen[i] == ch;
+        if (dup) continue;
+        seen[nSeen++] = ch;
+        for (const CollisionBox& b : ch->boxes) {
+            if (b.center.y + b.half.y < c.pos.y + 1.1f || b.center.y - b.half.y > c.pos.y + 0.6f) continue;
+            float reach = std::max(b.half.x, b.half.z);
+            if (glm::length(vec2(b.center.x, b.center.z) - c2) > 40.f + reach) continue;
+            if (reach < 4.f) { behind(b.center, b.rot, b.half); continue; }
+            vec3 ax = b.rot * vec3(1, 0, 0), az = b.rot * vec3(0, 0, 1);
+            for (float sx : {-1.f, 1.f})
+                for (float sz : {-1.f, 1.f}) {
+                    vec3 q = b.center + ax * (sx * (b.half.x + 0.6f)) + az * (sz * (b.half.z + 0.6f));
+                    add(vec2(q.x, q.z));
+                }
+        }
+    }
+    if (cands.empty()) return false;
+    std::sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& b) { return a.score < b.score; });
+    vec3 eye = pp + vec3(0, current ? 1.0f : 1.45f, 0);
+    int tested = 0;
+    for (auto& cd : cands) {
+        if (tested++ >= 8) break;
+        vec3 q(cd.q.x, c.pos.y, cd.q.y);
+        // standing room (not inside a building, a car or a wall)
+        RayHit down = physics.castRay(q + vec3(0, 2.5f, 0), vec3(0, -1, 0), 3.2f, false, player.innerBody());
+        if (down.hit && down.point.y > c.pos.y + 0.4f) continue;
+        if (down.hit) q.y = down.point.y;
+        if (coverSight(eye, q + vec3(0, 0.95f, 0))) continue; // the player would see him crouching there
+        vec3 peek(0); bool ok = false;
+        if (coverSight(q + vec3(0, 1.6f, 0), eye)) { peek = q; ok = true; } // fire over it
+        else {
+            vec3 toP = pp - q; toP.y = 0; toP = glm::normalize(toP);
+            vec3 side(-toP.z, 0, toP.x);
+            for (float off : {1.2f, 2.1f}) {
+                for (float sgn : {1.f, -1.f}) {
+                    vec3 p = q + side * (sgn * off) + toP * 0.3f;
+                    if (coverSight(p + vec3(0, 1.5f, 0), eye) && lineOfSight(q + vec3(0, 1.f, 0), p + vec3(0, 1.f, 0))) { peek = p; ok = true; break; }
+                }
+                if (ok) break;
+            }
+        }
+        if (!ok) continue;
+        c.cover = q; c.peek = peek;
+        return true;
+    }
+    return false;
+}
+
+// One officer in a gunfight: get to cover, crouch, pop up (or step out) to fire a few shots, duck again; after a
+// few volleys move up to cover closer in. Up close or with nothing to hide behind he just stands and shoots.
+void Game::copCombat(Ped& c, float d, vec3 pp, float dt) {
+    c.aimYaw = std::atan2(pp.x - c.pos.x, pp.z - c.pos.z);
+    c.tacticTimer -= dt; c.coverSearch -= dt;
+    auto standAndShoot = [&] {
+        c.tactic = TacNone; c.crouch = 0;
+        c.copMove = d > 18.f ? 2 : 0;
+        c.goal = pp;
+        c.aiming = true;
+        copShoot(c, d, dt);
+    };
+    if (d < 5.f || (current && current->speed() > 3.f)) { standAndShoot(); return; }
+    if (c.tactic != TacNone) {
+        float dp = glm::length(vec2(c.cover.x - pp.x, c.cover.z - pp.z));
+        if (dp < 6.f || dp > 40.f) { c.tactic = TacNone; c.coverSearch = 0; }
+    }
+    if (c.tactic == TacNone) {
+        if (c.coverSearch <= 0) {
+            c.coverSearch = aiRng.range(1.2f, 2.f);
+            if (findCover(c, pp)) { c.tactic = TacMove; c.tacticTimer = 7.f; c.coverCycles = 0; }
+        }
+        if (c.tactic == TacNone) { standAndShoot(); return; }
+    }
+    float dc = glm::length(vec2(c.pos.x - c.cover.x, c.pos.z - c.cover.z));
+    switch (c.tactic) {
+    case TacMove:
+        c.goal = c.cover;
+        c.copMove = dc > 3.f ? 3 : 1;
+        c.crouch = dc < 2.5f ? 0.6f : 0.f; // dip as he slides in
+        c.aiming = false;
+        if (dc < 0.7f) { c.tactic = TacHide; c.tacticTimer = aiRng.range(0.5f, 1.2f); c.coverSearch = 0.4f; }
+        else if (c.tacticTimer <= 0) { c.tactic = TacNone; c.coverSearch = 0.5f; }
+        break;
+    case TacHide:
+        c.goal = c.cover;
+        c.copMove = dc > 0.5f ? 2 : 0;
+        c.crouch = 1;
+        c.aiming = true; // gun ready, facing the player, not firing
+        if (c.coverSearch <= 0) {
+            // flanked: the player can see him behind it, so find somewhere else
+            c.coverSearch = 0.5f;
+            if (coverSight(pp + vec3(0, 1.45f, 0), c.cover + vec3(0, 0.95f, 0))) { c.tactic = TacNone; c.coverSearch = 0; break; }
+        }
+        if (c.tacticTimer <= 0) { c.tactic = TacPeek; c.tacticTimer = aiRng.range(1.5f, 2.6f); }
+        break;
+    case TacPeek: {
+        float dk = glm::length(vec2(c.pos.x - c.peek.x, c.pos.z - c.peek.z));
+        c.goal = c.peek;
+        c.copMove = dk > 0.4f ? 1 : 0;
+        c.crouch = 0;
+        c.aiming = true;
+        if (dk < 0.6f) copShoot(c, d, dt);
+        if (c.tacticTimer <= 0) {
+            c.coverCycles++;
+            c.tactic = TacHide; c.tacticTimer = aiRng.range(0.9f, 1.8f);
+            // after a few volleys, leapfrog to cover nearer the player
+            if (c.coverCycles >= 2 + (int)(c.id % 3)) { c.tactic = TacNone; c.coverSearch = 0; }
+        }
+        break;
+    }
+    default: break;
+    }
+}
+
 int Game::nearestNode(vec2 p) const {
     int best = -1; float bd = 1e18f;
     const auto& N = world.data.nodes;
@@ -127,6 +296,14 @@ void Game::reportCrime(float heat, int minStars, vec3 at, bool copMustSee) {
     if (witnessed) { lastSeenPos = playerTargetPos(); unseenTime = std::min(unseenTime, 2.f); }
 }
 
+// Stars that don't depend on anyone seeing it (a hold-up's alarm, a car alarm).
+void Game::forceWanted(int stars, vec3 at) {
+    int before = wantedStars;
+    wantedStars = std::max(wantedStars, std::min(stars, 5));
+    wantedHeat = std::max(wantedHeat, STAR_HEAT[wantedStars]);
+    if (before == 0 && wantedStars > 0) { lastSeenPos = at; unseenTime = 0; unitSpawnTimer = 1.f; wantedSpotted = false; dispatchTimer = 6.f; }
+}
+
 void Game::clearWanted(const char* msg) {
     if (wantedStars > 0 && msg) showToast(msg, 3.f);
     wantedStars = 0; wantedHeat = 0; unseenTime = 0; bustTimer = 0;
@@ -180,6 +357,78 @@ bool Game::spawnPoliceUnit(vec3 pp) {
     u.car = v;
     u.weapon = wantedStars >= 4 ? W_SMG : W_PISTOL;
     units.push_back(std::move(u));
+    return true;
+}
+
+// Two cruisers parked nose-to-nose across the road the player is speeding along, 130-200 m ahead, officers out
+// behind them; from 4 stars a spike strip in front. Returns false if no straight stretch of road fits.
+bool Game::spawnRoadblock(vec3 pp, vec3 vel) {
+    vec2 v2(vel.x, vel.z);
+    float sp = glm::length(v2);
+    if (sp < 10.f) return false;
+    vec2 dir = v2 / sp, p2(pp.x, pp.z);
+    vec2 want = p2 + dir * clampf(sp * 6.f, 130.f, 200.f);
+    const auto& N = world.data.nodes;
+    int best = -1; float bestD = 70.f, bestT = 0;
+    for (size_t i = 0; i < world.data.edges.size(); i++) {
+        const RoadEdge& e = world.data.edges[i];
+        if (e.bridge || e.type == RoadType::Dirt) continue;
+        vec2 A = N[e.a].pos, AB = N[e.b].pos - A;
+        float len = glm::length(AB);
+        if (len < 45.f) continue;
+        vec2 ad = AB / len;
+        if (std::fabs(glm::dot(ad, dir)) < 0.8f) continue;
+        float t = clampf(glm::dot(want - A, ad), 20.f, len - 20.f);
+        vec2 q = A + ad * t;
+        if (glm::dot(q - p2, dir) < 110.f) continue;
+        float d = glm::length(q - want);
+        if (d < bestD) { bestD = d; best = (int)i; bestT = t; }
+    }
+    if (best < 0) return false;
+    const RoadEdge& e = world.data.edges[best];
+    vec2 A = N[e.a].pos, ad = glm::normalize(N[e.b].pos - A);
+    if (glm::dot(ad, dir) < 0) ad = -ad;   // the way the player is coming from
+    vec2 q2 = A + glm::normalize(N[e.b].pos - A) * bestT;
+    vec2 right(-ad.y, ad.x);
+    RayHit g = physics.castRay(vec3(q2.x, 200.f, q2.y), vec3(0, -1, 0), 400.f, true);
+    if (!g.hit) return false;
+    vec3 q(q2.x, g.point.y, q2.y);
+    // clear the spot of traffic
+    for (size_t i = 0; i < vehicles.size();) {
+        Vehicle* v = vehicles[i].v.get();
+        if (v != current && !vehicles[i].police && !vehicles[i].mission && glm::length(vec2(v->position().x, v->position().z) - q2) < e.width * 0.5f + 6.f) eraseVehicle(v);
+        else i++;
+    }
+    const VehicleDef* d = vehicleLib.get("police");
+    float roadYaw = std::atan2(ad.x, ad.y);
+    vec3 fwd(ad.x, 0, ad.y), rt(right.x, 0, right.y);
+    for (int k = 0; k < 2; k++) {
+        float sgn = k ? 1.f : -1.f;
+        vec3 pos = q + rt * (sgn * e.width * 0.2f);
+        // angled across the road, noses toward the middle
+        float yaw = roadYaw + sgn * (PI * 0.5f - 0.45f);
+        Vehicle* v = spawnVehicle(*d, pos + vec3(0, 0.15f, 0), yaw, d->colors[0], -1);
+        vehicles.back().police = true;
+        PoliceUnit u;
+        u.car = v;
+        u.inCar = 0;
+        u.mode = PoliceUnit::OnFoot;
+        u.weapon = wantedStars >= 4 ? W_SMG : W_PISTOL;
+        u.block = true; u.blockPos = q; u.blockDir = ad;
+        units.push_back(std::move(u));
+        PoliceUnit& pu = units.back();
+        for (int c = 0; c < 2; c++) {
+            vec3 post = pos + fwd * 2.6f + rt * ((c ? 1.f : -1.f) * 1.4f);
+            pu.cops[c] = peds.spawnCop(post, roadYaw + PI, pu.weapon, (int)units.size() - 1);
+        }
+    }
+    if (wantedStars >= 4) {
+        // spike strip 9 m in front, across most of the road (a gap on one side for the brave)
+        float off = aiRng.chance(0.5f) ? 0.15f : -0.15f;
+        vec3 c = q - fwd * 9.f + rt * (off * e.width);
+        spikes.push_back({c - rt * (e.width * 0.36f), c + rt * (e.width * 0.36f), 90.f});
+    }
+    LOGI("roadblock at %.0f,%.0f (%.0f m ahead)", q.x, q.z, glm::length(q2 - p2));
     return true;
 }
 
@@ -339,7 +588,8 @@ void Game::finishBust() {
     if (!arsenal.owned[arsenal.current]) arsenal.current = W_FIST;
     playerArmor = 0;
     grenades.clear();
-    bustedTimer = -1;
+    bustedTimer = -1; bustTackled = false;
+    spikes.clear();
     clearWanted(nullptr);
     // the units on scene go home
     for (auto& u : units) u.mode = PoliceUnit::Leave;
@@ -367,14 +617,17 @@ void Game::updatePolice(float dt) {
         for (auto& c : peds.peds) {
             if (!c.cop || !c.alive()) continue;
             float d = glm::length(c.pos - pp);
-            bool sees = d < 65.f && c.state != Ped::Down && lineOfSight(c.pos + vec3(0, 1.6f, 0), chest);
+            bool sees = d < 65.f && c.state != Ped::Down && lineOfSight(c.pos + vec3(0, 1.6f - 0.6f * c.pose.crouch, 0), chest);
             c.seenTimer = sees ? c.seenTimer + 0.2f : 0.f;
+            c.blind = sees ? 0.f : c.blind + 0.2f;
             if (sees) copsSeePlayer = true;
         }
         for (auto& u : units)
             if (u.car && u.inCar > 0 && glm::length(u.car->position() - pp) < 85.f && lineOfSight(u.car->position() + vec3(0, 1.3f, 0), chest))
                 copsSeePlayer = true;
     }
+    updateHeli(dt);
+    if (heli.active && heli.crash < 0 && heli.sees && wantedStars > 0) copsSeePlayer = true;
     if (wantedStars > 0) {
         if (copsSeePlayer) { lastSeenPos = pp; unseenTime = 0; wantedSpotted = true; }
         else {
@@ -391,12 +644,37 @@ void Game::updatePolice(float dt) {
 
     // ---- send units
     int active = 0;
-    for (auto& u : units) if (u.mode != PoliceUnit::Leave) active++;
+    for (auto& u : units) if (u.mode != PoliceUnit::Leave && !u.block) active++;
     int want = std::min(wantedStars, traffic.maxCars >= 20 ? 5 : 3);
     unitSpawnTimer -= dt;
     if (wantedStars > 0 && active < want && unitSpawnTimer <= 0) unitSpawnTimer = spawnPoliceUnit(pp) ? 3.5f : 0.3f;
+    // roadblocks from 3 stars when the player is making a run for it in a car
+    roadblockTimer -= dt;
+    bool anyBlock = false;
+    for (auto& u : units) anyBlock |= u.block;
+    if (wantedStars >= 3 && current && current->speed() > 14.f && roadblockTimer <= 0 && !anyBlock)
+        roadblockTimer = spawnRoadblock(pp, current->velocity()) ? 45.f - 5.f * wantedStars : 2.f;
+    // spike strips
+    for (size_t i = 0; i < spikes.size();) {
+        SpikeStrip& sk = spikes[i];
+        sk.life -= dt;
+        if (current && !current->flatTyres && current->speed() > 2.f) {
+            vec2 a(sk.a.x, sk.a.z), ab = vec2(sk.b.x, sk.b.z) - a, cp(current->position().x, current->position().z);
+            float t = clampf(glm::dot(cp - a, ab) / std::max(glm::dot(ab, ab), 1e-3f), 0.f, 1.f);
+            if (glm::length(a + ab * t - cp) < current->def.size.z * 0.45f) {
+                current->flatTyres = true;
+                showToast("Spike strip! Your tyres are shredded - a respray shop can fix them", 4.f);
+                if (audioOk) audio.params.impact = 0.4f;
+                input->rumble(0.5f, 0.7f, 400);
+            }
+        }
+        if (sk.life <= 0 || glm::length(sk.a - pp) > 300.f) { spikes[i] = spikes.back(); spikes.pop_back(); } else i++;
+    }
 
     // ---- units
+    // a player who points a gun at them gets treated as armed for a while (no flip-flopping between cuffs and guns)
+    armedSeen -= dt;
+    if (!current && arsenal.current != W_FIST && arsenal.current != W_GRENADE && (aimingNow() || fireHold > 0)) armedSeen = 6.f;
     for (size_t ui_ = 0; ui_ < units.size(); ui_++) {
         PoliceUnit& u = units[ui_];
         if (u.car && (u.car->wrecked || u.car == current)) {
@@ -404,6 +682,13 @@ void Game::updatePolice(float dt) {
             else { u.car = nullptr; u.inCar = 0; } // burned with the car
         }
         if (u.mode == PoliceUnit::Leave && wantedStars > 0 && u.car && u.inCar == 2) u.mode = PoliceUnit::Chase; // back on duty
+        if (u.block) {
+            // the roadblock breaks up once the player is past it, on foot close by, gone, or the heat is off
+            u.blockTimer += dt;
+            float past = glm::dot(vec2(pp.x - u.blockPos.x, pp.z - u.blockPos.z), u.blockDir);
+            float bd = glm::length(vec2(pp.x - u.blockPos.x, pp.z - u.blockPos.z));
+            if (wantedStars == 0 || past > 25.f || (!current && bd < 30.f) || bd > 240.f || u.blockTimer > 70.f || !u.car) u.block = false;
+        }
         // officers leave the car near the player
         if (u.mode == PoliceUnit::Chase && u.car && wantedStars > 0) {
             float d = glm::length(u.car->position() - pp);
@@ -428,33 +713,72 @@ void Game::updatePolice(float dt) {
             alive++;
             if (c->state != Ped::Police) continue; // knocked down
             float d = glm::length(c->pos - pp);
+            c->tackleCooldown -= dt;
+            if (c->diveT >= 0) {
+                // mid-tackle: did he get the player?
+                c->aiming = false; c->copMove = 0;
+                if (c->diveT > 0.05f && c->diveT < 0.5f && !current && wantedStars > 0 && bustedTimer < 0 && wastedTimer < 0 &&
+                    glm::length(vec2(c->pos.x - pp.x, c->pos.z - pp.z)) < 1.15f) {
+                    bustedTimer = 4.f; bustTackled = true; bustTimer = 0;
+                    c->vel.x = c->vel.z = 0;
+                    if (audioOk) audio.params.impact = 0.6f;
+                }
+                continue;
+            }
+            if (u.block && u.car) {
+                // hold the line behind the car; fire at the player's car as it comes in
+                vec3 fwd(u.blockDir.x, 0, u.blockDir.y), rt(-fwd.z, 0, fwd.x);
+                vec3 post = u.car->position() + fwd * 2.6f + rt * ((k ? 1.f : -1.f) * 1.4f);
+                c->goal = post;
+                c->copMove = glm::length(vec2(c->pos.x - post.x, c->pos.z - post.z)) > 0.6f ? 1 : 0;
+                c->tactic = TacNone;
+                c->aimYaw = std::atan2(pp.x - c->pos.x, pp.z - c->pos.z);
+                c->aiming = true;
+                bool fire = c->seenTimer > 0 && d < 55.f && (wantedStars >= 3 || armedSeen > 0);
+                c->crouch = fire ? 0.f : 0.5f;
+                if (fire) copShoot(*c, d, dt);
+                continue;
+            }
             vec3 door = u.car ? u.car->position() + u.car->rotation() * vec3((k ? -1.f : 1.f) * (u.car->def.size.x * 0.5f + 0.7f), -0.4f, 0) : vec3(0);
             bool getBackIn = u.car && (wantedStars == 0 || (current && current->speed() > 6.f && d > 30.f));
             if (getBackIn) {
-                c->aiming = false;
+                c->aiming = false; c->tactic = TacNone; c->crouch = 0;
                 c->goal = door;
                 c->copMove = wantedStars > 0 ? 1 : 2;
                 if (glm::length(c->pos - door) < 1.6f) { peds.remove(u.cops[k]); u.cops[k] = 0; u.inCar++; alive--; }
                 else boarding++;
                 continue;
             }
-            if (wantedStars == 0) { c->aiming = false; c->copMove = 0; continue; } // no car: just stand there
+            if (wantedStars == 0) { c->aiming = false; c->copMove = 0; c->tactic = TacNone; c->crouch = 0; continue; } // no car: just stand there
             bool sees = c->seenTimer > 0;
+            // an officer working from cover keeps at it for a while even when he can't see the player from behind it
+            bool engaged = sees || (c->tactic != TacNone && c->blind < 5.f);
             // 1 star: they only shoot back; 2: also at a getaway car; 3+: on sight
-            bool playerArmed = !current && arsenal.current != W_FIST && arsenal.current != W_GRENADE && (aimingNow() || fireHold > 0);
-            bool shoot = sees && d < 32.f && (wantedStars >= 3 || playerArmed || (wantedStars == 2 && current && current->speed() > 4.f));
+            bool threat = wantedStars >= 3 || armedSeen > 0 || (wantedStars == 2 && current && current->speed() > 4.f);
+            bool shoot = engaged && d < 34.f && threat;
             if (shoot) {
-                c->copMove = d > 18.f ? 2 : 0;
-                c->goal = pp;
-                c->aiming = true;
-                c->aimYaw = std::atan2(pp.x - c->pos.x, pp.z - c->pos.z);
-                copShoot(*c, d, dt);
+                copCombat(*c, d, pp, dt);
             } else {
-                // close in (to cuff at 1-2 stars), or head for where the player was last seen
+                // close in (to cuff or tackle at 1-2 stars), or head for where the player was last seen
+                c->tactic = TacNone; c->crouch = 0;
                 c->aiming = false;
-                c->goal = sees ? pp : lastSeenPos;
-                c->copMove = d > 1.1f ? 1 : 0;
+                float pspd = glm::length(vec2(player.velocity.x, player.velocity.z));
+                vec3 lead = pp + vec3(player.velocity.x, 0, player.velocity.z) * std::min(0.6f, d / 10.f);
+                c->goal = sees ? (current ? pp : lead) : lastSeenPos;
+                c->copMove = d > 1.1f ? (sees && !current && d < 30.f ? 3 : 1) : 0;
                 if (d < 6.f && !sees) c->copMove = 2;
+                // a running player gets tackled
+                if (!current && wantedStars <= 2 && sees && pspd > 2.5f && d < 2.9f && c->tackleCooldown <= 0 && bustedTimer < 0 && wastedTimer < 0) {
+                    vec3 aim = pp + vec3(player.velocity.x, 0, player.velocity.z) * 0.2f - c->pos; aim.y = 0;
+                    if (glm::length(aim) > 0.05f) {
+                        aim = glm::normalize(aim);
+                        c->yaw = std::atan2(aim.x, aim.z);
+                        c->vel = aim * 8.8f;
+                        c->diveT = 0; c->dive = 0;
+                        c->tackleCooldown = 3.5f;
+                        c->copMove = 0;
+                    }
+                }
             }
         }
         if (u.mode == PoliceUnit::OnFoot && u.car && alive == 0 && u.inCar > 0) u.mode = wantedStars > 0 ? PoliceUnit::Chase : PoliceUnit::Leave;
@@ -503,7 +827,7 @@ void Game::updatePolice(float dt) {
         bustTimer = grabbed ? bustTimer + dt : std::max(0.f, bustTimer - dt * 2.f);
         if (bustTimer > (current ? 1.5f : 0.9f)) {
             if (current) exitVehicle();
-            bustedTimer = 4.f;
+            bustedTimer = 4.f; bustTackled = false;
             bustTimer = 0;
             if (audioOk) audio.params.impact = 0.5f;
         }
@@ -519,6 +843,8 @@ void Game::updatePolice(float dt) {
         for (auto& u : units) if (u.car && u.mode == PoliceUnit::Chase && wantedStars > 0) best = std::min(best, glm::length(u.car->position() - vec3(cam.pos)));
         float vol = best < 1e8f ? std::pow(saturate(1.f - best / 260.f), 1.6f) : 0.f;
         audio.params.siren = vol;
+        float hd = heli.active ? glm::length(heli.pos - vec3(cam.pos)) : 1e9f;
+        audio.params.heli = heli.active ? std::pow(saturate(1.f - hd / 400.f), 1.4f) : 0.f;
         audio.params.sirenYelp = best < 45.f ? 1.f : 0.f;
     }
 }

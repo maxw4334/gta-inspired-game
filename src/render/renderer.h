@@ -36,6 +36,9 @@ struct Lighting {
     vec3 pointPos{0};        // one dynamic point light (explosion / muzzle flash / fire)
     vec3 pointColor{0};
     float pointRadius = 0;   // 0 = off
+    // a searchlight (police helicopter): world position, direction, cos of the cone half-angle, intensity (0 = off)
+    vec3 spotPos{0}, spotDir{0, -1, 0};
+    float spotCos = 0.97f, spotIntensity = 0;
     // walk-in interior near the player: everything inside this box gets indoor light (no sun/sky, no rain)
     bool hasInterior = false; vec3 interiorMin{0}, interiorMax{0};
 };

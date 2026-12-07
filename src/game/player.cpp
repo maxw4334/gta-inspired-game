@@ -107,8 +107,10 @@ void drawHuman(Renderer& r, GpuMesh* cube, const mat4& root, const HumanPose& p,
     float breathe = std::sin(p.time * 2.f) * 0.008f * (1 - moving);
     float lean = run * 0.18f;
     float air = p.airborne;
+    float cr = p.crouch;
+    lean += cr * 0.32f;
 
-    mat4 pelvis = root * glm::translate(mat4(1.f), vec3(0, 0.95f + bob, 0)) * glm::rotate(mat4(1.f), s * 0.08f * moving, vec3(0, 1, 0));
+    mat4 pelvis = root * glm::translate(mat4(1.f), vec3(0, 0.95f + bob - cr * 0.5f, -cr * 0.12f)) * glm::rotate(mat4(1.f), s * 0.08f * moving, vec3(0, 1, 0));
     // torso
     mat4 torso = pelvis * glm::rotate(mat4(1.f), lean, vec3(1, 0, 0)) * glm::rotate(mat4(1.f), -s * 0.12f * moving, vec3(0, 1, 0));
     part(r, cube, torso * glm::translate(mat4(1.f), vec3(0, 0.28f + breathe, 0)), vec3(0.42f, 0.56f, 0.23f), o.shirt, cam);
@@ -180,6 +182,10 @@ void drawHuman(Renderer& r, GpuMesh* cube, const mat4& root, const HumanPose& p,
         float knee = std::max(0.f, -lc) * lerpf(0.5f, 1.5f, run) * moving + 0.05f;
         thigh -= air * 0.6f * (side < 0 ? 1.f : 0.4f);
         knee += air * 1.0f;
+        // crouch: thighs come forward and the knees fold so the feet stay under the body
+        // (the right leg plants its foot in front, the left kneels)
+        thigh += cr * (side < 0 ? 1.25f : 0.15f);
+        knee += cr * (side < 0 ? 2.1f : 1.6f);
         mat4 hip = pelvis * glm::translate(mat4(1.f), vec3(side * 0.11f, -0.05f, 0)) * glm::rotate(mat4(1.f), -thigh, vec3(1, 0, 0));
         part(r, cube, hip * glm::translate(mat4(1.f), vec3(0, -0.22f, 0)), vec3(0.17f, 0.46f, 0.18f), o.pants, cam);
         mat4 kn = hip * glm::translate(mat4(1.f), vec3(0, -0.44f, 0)) * glm::rotate(mat4(1.f), knee, vec3(1, 0, 0));

@@ -74,6 +74,7 @@ public:
     float health = 1400.f;
     bool wrecked = false;
     float burnTimer = -1.f;
+    bool flatTyres = false;   // ran over a police spike strip: little grip until repaired
     void applyImpulse(vec3 impulse, vec3 at);
 
 private:

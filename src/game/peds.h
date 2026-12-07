@@ -24,9 +24,17 @@ struct Ped {
     bool hasCash = true;
     // police officers (state Police): the game sets goal / copMove / aiming each frame; PedSystem moves them
     bool cop = false;
+    bool gang = false;            // mission enemy: state Police, driven by the mission code, never flees
     uint32_t id = 0;
     vec3 goal{0};
-    uint8_t copMove = 0;          // 0 stand, 1 run, 2 walk
+    uint8_t copMove = 0;          // 0 stand, 1 run, 2 walk, 3 sprint
+    // tactics (the game drives these; PedSystem animates them)
+    uint8_t tactic = 0;           // Game::CopTactic
+    vec3 cover{0}, peek{0};       // where to hide, and where to stand to shoot from it
+    float crouch = 0;             // wanted crouch 0..1
+    float tacticTimer = 0, coverSearch = 0, tackleCooldown = 0, blind = 0; // blind: seconds since this officer last saw the player
+    int coverCycles = 0;
+    float diveT = -1, dive = 0;   // tackle lunge: time since it started (-1 none), pose 0..1
     bool aiming = false;
     float aimYaw = 0, fireTimer = 0, seenTimer = 0;
     int weapon = 1;
@@ -51,6 +59,7 @@ public:
     int collectPickups(vec3 playerPos); // returns money collected this frame
     // police
     uint32_t spawnCop(vec3 pos, float yaw, int weapon, int unit);
+    uint32_t spawnGang(vec3 pos, float yaw, int weapon, uint32_t shirt, float health = 100.f);
     Ped* find(uint32_t id);
     void remove(uint32_t id);
     int killedThisFrame = 0;

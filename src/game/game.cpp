@@ -18,6 +18,15 @@ static const char* landmarkIcon(LandmarkType t) {
     case LandmarkType::CarDealer: return "$";
     case LandmarkType::Garage: return "S";
     case LandmarkType::Bar: return "B";
+    case LandmarkType::GasStation: return "U";
+    case LandmarkType::Diner: return "D";
+    case LandmarkType::Nightclub: return "*";
+    case LandmarkType::Motel: return "M";
+    case LandmarkType::Bank: return "V";
+    case LandmarkType::Construction: return "T";
+    case LandmarkType::Docks: return "A";
+    case LandmarkType::Mansion: return "R";
+    case LandmarkType::Airstrip: return "^";
     }
     return "?";
 }
@@ -105,6 +114,7 @@ bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& o
     }
     audioOk = audio.init();
     showToast("Welcome to Port Solace", 4.f);
+    initMissions();
     return true;
 }
 
@@ -120,7 +130,7 @@ void Game::streamVehicles() {
     // despawn far, unused vehicles
     for (size_t i = 0; i < vehicles.size();) {
         Vehicle* v = vehicles[i].v.get();
-        if (v != current && !vehicles[i].police && glm::length(v->position() - pp) > despawnR) {
+        if (v != current && !vehicles[i].police && !vehicles[i].mission && glm::length(v->position() - pp) > despawnR) {
             if (vehicles[i].slot >= 0) slots[vehicles[i].slot].spawned = false;
             vehicles.erase(vehicles.begin() + i);
         } else i++;
@@ -264,6 +274,7 @@ void Game::fixedStep(float dt) {
     if (!current) {
         float sx = std::sin(camYaw), cz = std::cos(camYaw);
         mv = vec2(sx * a.move.y - cz * a.move.x, cz * a.move.y + sx * a.move.x);
+        if (opts.autoRun && bustedTimer < 0) mv = vec2(std::sin((float)gameTime * 0.25f), std::cos((float)gameTime * 0.25f)); // debug: jog in a wide circle
         if (wastedTimer >= 0) mv = vec2(0);
         player.fixedUpdate(dt, mv, a.sprint, jumpQueued && wastedTimer < 0, aimingNow(), camYaw);
         jumpQueued = false;
@@ -382,6 +393,7 @@ void Game::update(float dt) {
         }
     }
     updatePolice(dt);
+    updateMissions(dt);
 
     if ((int)(gameTime / 5.0) != (int)((gameTime - dt) / 5.0)) {
         int ai = 0, off = 0; float sp = 0;
@@ -406,6 +418,14 @@ void Game::update(float dt) {
             LOGI("  [%.0f] unit %.0f,%.0f spd=%.1f mode=%d route %zu/%zu aim=(%.0f,%.0f) search=%.1f seen=%d lastSeen=(%.0f,%.0f)", gameTime, c.x, c.z, u.car->speed(), (int)u.mode, u.routeAt, u.route.size(),
                  u.route.empty() ? 0.f : u.route[std::min(u.routeAt, u.route.size() - 1)].x, u.route.empty() ? 0.f : u.route[std::min(u.routeAt, u.route.size() - 1)].y, u.searchTimer, (int)copsSeePlayer, lastSeenPos.x, lastSeenPos.z);
         }
+    if (policeTrace && (int)gameTime != (int)(gameTime - dt)) {
+        for (auto& c : peds.peds) if (c.cop)
+            LOGI("  [%.0f] cop %u at %.1f,%.1f d=%.1f st=%d tac=%d crouch=%.2f cover=(%.1f,%.1f) peek=(%.1f,%.1f) move=%d aim=%d dive=%.2f hp=%.0f", gameTime, c.id, c.pos.x, c.pos.z,
+                 glm::length(c.pos - pp), (int)c.state, (int)c.tactic, c.pose.crouch, c.cover.x, c.cover.z, c.peek.x, c.peek.z, (int)c.copMove, (int)c.aiming, c.diveT, c.health);
+        if (bustedTimer >= 0) LOGI("  [%.0f] busted %.1f tackled=%d", gameTime, bustedTimer, (int)bustTackled);
+        if (heli.active) LOGI("  [%.0f] heli %.0f,%.0f,%.0f d=%.0f sees=%d hp=%.0f crash=%.1f light=(%.0f,%.0f)", gameTime, heli.pos.x, heli.pos.y, heli.pos.z,
+                              glm::length(heli.pos - pp), (int)heli.sees, heli.health, heli.crash, heli.lightAt.x, heli.lightAt.z);
+    }
     // weather
     weather.update(dt, hour, pp);
     if (weather.mapDirty) {
@@ -414,7 +434,7 @@ void Game::update(float dt) {
     }
     for (auto& v : vehicles) {
         vec3 vp = v.v->position();
-        v.v->gripScale = 1.f - 0.25f * weather.wetnessAt(vec2(vp.x, vp.z));
+        v.v->gripScale = (1.f - 0.25f * weather.wetnessAt(vec2(vp.x, vp.z))) * (v.v->flatTyres ? 0.42f : 1.f);
     }
     for (size_t i = 0; i < weather.thunder.size();) {
         auto& t = weather.thunder[i];
@@ -537,6 +557,14 @@ void Game::updateCamera(float dt) {
         want = opts.camPos;
         f = vec3(std::sin(opts.yaw) * std::cos(opts.pitch), std::sin(opts.pitch), std::cos(opts.yaw) * std::cos(opts.pitch));
     }
+    static const bool watchHeli = getenv("BK_WATCH_HELI") != nullptr; // debug: look up at the police helicopter
+    if (watchHeli && heli.active) {
+        vec3 pp = playerTargetPos();
+        vec3 d = heli.pos - pp; d.y = 0;
+        d = glm::length(d) > 1.f ? glm::normalize(d) : vec3(0, 0, 1);
+        want = pp - d * 9.f + vec3(0, 2.5f, 0);
+        f = glm::normalize(heli.pos - want);
+    }
     if (shake > 0.001f) {
         float t = (float)gameTime;
         f += right * (std::sin(t * 61.f) * 0.02f * shake) + vec3(0, std::sin(t * 47.f + 1.f) * 0.02f * shake, 0);
@@ -586,9 +614,12 @@ void Game::render() {
         if (effects.light(lp, lc, lr)) { L.pointPos = lp; L.pointColor = lc; L.pointRadius = lr; }
     }
     renderSirens(L);
+    renderHeli(L);
+    renderMissionMarkers();
     if (!current && (!firstPerson || wastedTimer >= 0)) {
         vec3 p = player.interpPosition(alpha);
         mat4 root = glm::translate(mat4(1.f), p) * glm::rotate(mat4(1.f), player.interpYaw(alpha), vec3(0, 1, 0));
+        if (bustedTimer >= 0 && bustTackled) root = glm::translate(mat4(1.f), p + vec3(0, 0.14f, 0)) * glm::rotate(mat4(1.f), player.yaw, vec3(0, 1, 0)) * glm::rotate(mat4(1.f), PI * 0.5f * saturate((4.f - bustedTimer) * 4.f), vec3(1, 0, 0));
         if (wastedTimer >= 0) root = glm::translate(mat4(1.f), p + vec3(0, 0.14f, 0)) * glm::rotate(mat4(1.f), player.yaw, vec3(0, 1, 0)) * glm::rotate(mat4(1.f), -PI * 0.5f * saturate((5.f - wastedTimer) * 3.f), vec3(1, 0, 0));
         drawHuman(*renderer, cube, root, player.pose, player.outfit, cam.pos);
     }
@@ -681,6 +712,7 @@ void Game::drawHud(const Lighting& L) {
         }
     }
     if (!showMap) drawCombatHud(W, H, s);
+    if (!showMap) drawMissionHud(W, H, s);
     if (!showMap) drawShop(W, H, s);
     input->drawTouchOverlay(W, H);
     if (paused) drawPause();
@@ -718,6 +750,27 @@ void Game::drawMinimap(float cx, float cy, float r, float alphaV) {
         };
         for (auto& u : units) if (u.car) blip(u.car->position(), 6 * ui::scale());
         for (auto& c : peds.peds) if (c.cop && c.alive()) blip(c.pos, 4 * ui::scale());
+        if (heli.active) blip(heli.pos, 7 * ui::scale());
+    }
+    // missions: contacts when free; the objective, enemies and target car on a job
+    {
+        auto dot = [&](vec3 w, float size, vec4 col, bool clampEdge) {
+            vec2 d(w.x - pp.x, w.z - pp.z);
+            vec2 sp(glm::dot(d, camR) * k, -glm::dot(d, camF) * k);
+            float len = glm::length(sp);
+            if (len > r * 0.92f) { if (!clampEdge) return; sp *= r * 0.92f / len; }
+            ui::circle(cx + sp.x, cy + sp.y, size + 2 * ui::scale(), vec4(0, 0, 0, 0.75f));
+            ui::circle(cx + sp.x, cy + sp.y, size, col);
+        };
+        vec4 gold(1.f, 0.8f, 0.1f, 1.f), red(0.95f, 0.15f, 0.12f, 1.f);
+        if (!mission.active) { for (auto& c : contacts) dot(c.pos, 7 * ui::scale(), gold, true); }
+        else {
+            if (mission.markerOn) dot(mission.marker, 8 * ui::scale(), gold, true);
+            else if (mission.stage == 0) dot(world.data.landmarks[mission.place].pos, 8 * ui::scale(), gold, true);
+            for (uint32_t id : mission.enemies)
+                if (const Ped* e = peds.find(id); e && e->alive()) dot(e->pos, (id == mission.target ? 6.f : 4.f) * ui::scale(), red, id == mission.target);
+            if (mission.car && mission.type == MissionType::Takedown) dot(mission.car->position(), 7 * ui::scale(), red, true);
+        }
     }
     // player arrow
     float yawP = current ? std::atan2(current->forward().x, current->forward().z) : player.interpYaw(alpha);

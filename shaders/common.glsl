@@ -24,6 +24,8 @@ layout(set = 0, binding = 0, std140) uniform Globals {
     vec4 pointColor;    // rgb radiance
     vec4 interiorMin;   // camera-relative box of the active walk-in interior, w = on
     vec4 interiorMax;
+    vec4 spotPos;       // police helicopter searchlight: camera-relative position, w = intensity (0 = off)
+    vec4 spotDir;       // xyz, w = cos(cutoff)
 } g;
 
 bool inInterior(vec3 rel) {

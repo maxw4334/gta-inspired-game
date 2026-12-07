@@ -73,7 +73,7 @@ void Audio::mix(float* out, unsigned frames) {
         rumbles[k] = {1.f, 0, 0, 1.f, 0, std::min(ex, 1.f) * 1.6f};
         impactEnv = std::max(impactEnv, std::min(1.f, ex));
     }
-    float tSiren = params.siren.load(), tYelp = params.sirenYelp.load();
+    float tSiren = params.siren.load(), tYelp = params.sirenYelp.load(), tHeli = params.heli.load();
     int cs = params.cash.load();
     if (cs != lastCash) { lastCash = cs; cashT = 0; }
 
@@ -226,6 +226,19 @@ void Audio::mix(float* out, unsigned frames) {
             float raw = std::tanh(std::sin(ph * 2 * PI) * 2.5f) + 0.25f * std::sin(ph * 4 * PI);
             sirenLp += (raw - sirenLp) * (0.35f - muffle * 0.2f);
             float v = sirenLp * sirenSmooth * 0.22f;
+            l += v; r += v;
+        }
+        // Helicopter: blade slap (noise bursts at ~11 Hz) over a low turbine drone
+        heliSmooth += (tHeli - heliSmooth) * (1.f - std::exp(-dt * 2.f));
+        if (heliSmooth > 0.002f) {
+            heliPhase += 10.8 * dt;
+            if (heliPhase > 1e6) heliPhase -= 1e6;
+            float ph = (float)(heliPhase - std::floor(heliPhase));
+            float slap = std::exp(-ph * 9.f);
+            heliLp += (noise() - heliLp) * 0.08f;
+            heliLp2 += (heliLp - heliLp2) * 0.15f;
+            float drone = std::sin((float)time * 2 * PI * 46.f) * 0.3f + std::sin((float)time * 2 * PI * 92.f) * 0.12f;
+            float v = (heliLp2 * slap * 3.2f + drone * (0.3f + 0.4f * slap)) * heliSmooth * 0.5f;
             l += v; r += v;
         }
         time += dt;

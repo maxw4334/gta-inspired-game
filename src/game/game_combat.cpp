@@ -106,6 +106,10 @@ void Game::explode(vec3 pos, float power, Vehicle* source) {
         v->applyImpulse(dir * m * 6.f * k + vec3(0, m * 4.f * k, 0), v->position() + vec3(0, -0.3f, 0));
         damageVehicle(v, 650.f * k * power, pos, dir); // neighbours catch fire, they don't all go off at once
     }
+    if (heli.active) {
+        float hd = glm::length(heli.pos - pos);
+        if (hd < r + 3.f) damageHeli(500.f * (1.f - hd / (r + 3.f)) * power);
+    }
     if (!current) {
         float pd = glm::length(player.position() + vec3(0, 1, 0) - pos);
         if (pd < r) hurtPlayer(140.f * (1.f - pd / r) * power);
@@ -143,7 +147,7 @@ void Game::fireWeapon() {
         if (best >= 0) {
             bool cop = peds.peds[best].cop;
             peds.damage(best, d.damage, f * d.impulse + vec3(0, 1.5f, 0));
-            reportCrime(cop ? 40.f : 8.f, cop ? 2 : 1, ppos);
+            if (!peds.peds[best].gang) reportCrime(cop ? 40.f : 8.f, cop ? 2 : 1, ppos);
             hitMarker = 0.2f;
             if (audioOk) { audio.params.shotKind = 0; audio.params.shotVol = 0.9f; audio.params.shotSeq++; }
         }
@@ -180,7 +184,13 @@ void Game::fireWeapon() {
         float pd;
         int pi = peds.raycast(rayStart, dir, d.range, pd);
         vec3 point;
-        if (pi >= 0 && pd < hd) {
+        float cd;
+        if (heliRaycast(rayStart, dir, std::min(hd, pi >= 0 ? pd : 1e9f), cd)) {
+            point = rayStart + dir * cd;
+            damageHeli(d.damage * 1.2f);
+            effects.impact(point, -dir, true);
+            hitMarker = 0.12f;
+        } else if (pi >= 0 && pd < hd) {
             point = rayStart + dir * pd;
             float dmg = d.damage;
             // headshots: the top of a standing body
@@ -189,7 +199,7 @@ void Game::fireWeapon() {
             peds.damage(pi, dmg, dir * d.impulse + vec3(0, 0.8f, 0));
             bool killed = peds.peds[pi].state == Ped::Dead;
             if (cop) reportCrime(killed ? 140.f : 60.f, killed ? 3 : 2, ppos);
-            else reportCrime(killed ? 45.f : 15.f, 1, ppos);
+            else if (!peds.peds[pi].gang) reportCrime(killed ? 45.f : 15.f, 1, ppos);
             effects.blood(point, dir);
             hitMarker = 0.2f;
         } else if (h.hit) {

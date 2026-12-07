@@ -173,6 +173,14 @@ void main() {
         vec3 hh = normalize(-ld + V);
         specular += vec3(1.0, 0.92, 0.8) * cone * spec * pow(max(dot(n, hh), 0.0), gloss) * (gloss + 8.0) / 8.0 * 1.5 / (d * d * 0.05 + 1.0) * wet;
     }
+    // Helicopter searchlight: a hard-edged white pool that follows the player
+    if (g.spotPos.w > 0.0 && !indoor) {
+        vec3 toP = vRel - g.spotPos.xyz;
+        float d = length(toP);
+        vec3 ld = toP / max(d, 0.001);
+        float cone = smoothstep(g.spotDir.w, g.spotDir.w + 0.006, dot(ld, g.spotDir.xyz));
+        head += vec3(0.92, 0.96, 1.0) * cone * max(dot(n, -ld), 0.0) * g.spotPos.w / (d * d * 0.02 + 1.0);
+    }
     // Street-light pools at night, matching the lamps placed by the world generator:
     // every 32 m from 12 m along each road edge, alternating sides, arm reaching ~0.8 m inside the kerb.
     vec3 street = vec3(0.0);

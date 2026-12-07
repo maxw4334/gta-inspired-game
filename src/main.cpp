@@ -39,6 +39,8 @@ static Options parseArgs(int argc, char** argv) {
         else if (a == "--pitch") o.start.pitch = (float)std::atof(next().c_str()) * PI / 180.f;
         else if (a == "--car") o.start.inCar = true;
         else if (a == "--drive") o.start.autoDrive = true;
+        else if (a == "--run") o.start.autoRun = true;
+        else if (a == "--mission") o.start.testMission = std::atoi(next().c_str());
         else if (a == "--vehicle") o.start.vehicleId = next();
         else if (a == "--steer") o.start.autoSteer = (float)std::atof(next().c_str());
         else if (a == "--camdist") o.start.camDist = (float)std::atof(next().c_str());

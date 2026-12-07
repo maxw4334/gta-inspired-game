@@ -191,6 +191,7 @@ void Game::updateGarage(float dt) {
         bool hot = wantedStars > 0;
         money -= 150;
         current->health = 1400.f;
+        current->flatTyres = false;
         current->burnTimer = -1.f;
         Rng r((uint64_t)(gameTime * 977) + 3);
         const auto& cols = current->def.colors;

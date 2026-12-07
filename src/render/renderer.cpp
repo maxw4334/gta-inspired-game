@@ -22,6 +22,7 @@ struct GlobalsUBO {
     vec4 wind, cloudInfo, strike, weatherInfo;
     vec4 pointLight, pointColor;
     vec4 interiorMin, interiorMax;
+    vec4 spotPos, spotDir;
 };
 
 static uint16_t floatToHalf(float f) {
@@ -487,6 +488,8 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
     u.pointColor = vec4(L.pointColor, 0);
     u.interiorMin = vec4(vec3(dvec3(L.interiorMin) - cam.pos), L.hasInterior ? 1.f : 0.f);
     u.interiorMax = vec4(vec3(dvec3(L.interiorMax) - cam.pos), 0);
+    u.spotPos = vec4(vec3(dvec3(L.spotPos) - cam.pos), L.spotIntensity);
+    u.spotDir = vec4(glm::normalize(L.spotDir), L.spotCos);
     memcpy(ubo[fi].mapped, &u, sizeof(u));
     vmaFlushAllocation(ctx->allocator, ubo[fi].alloc, 0, VK_WHOLE_SIZE);
 

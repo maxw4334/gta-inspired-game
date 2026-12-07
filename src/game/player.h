@@ -16,6 +16,7 @@ struct HumanPose {
     int weapon = 0;       // WeaponId held (0 = fists / nothing)
     float punch = 0;      // 0..1 punch swing progress
     bool twoHanded = false;
+    float crouch = 0;     // 0..1 knees bent, body low (cover)
 };
 void drawHuman(Renderer& r, GpuMesh* cube, const mat4& root, const HumanPose& pose, const Outfit& o, dvec3 cam);
 
