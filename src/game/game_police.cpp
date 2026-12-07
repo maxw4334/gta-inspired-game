@@ -476,8 +476,8 @@ void Game::updatePolice(float dt) {
     for (size_t i = 0; i < units.size();) {
         PoliceUnit& u = units[i];
         float d = u.car ? glm::length(u.car->position() - pp) : 0.f;
-        bool far = u.car && d > (u.mode == PoliceUnit::Leave ? 170.f : 280.f);
-        if (far) {
+        bool tooFar = u.car && d > (u.mode == PoliceUnit::Leave ? 170.f : 280.f);
+        if (tooFar) {
             for (auto id : u.cops) if (id) peds.remove(id);
             eraseVehicle(u.car);
             u.car = nullptr;
