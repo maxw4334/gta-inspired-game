@@ -1,5 +1,6 @@
 #include "game/vehicle.h"
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
 #include <Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Vehicle/WheeledVehicleController.h>
@@ -31,7 +32,7 @@ static void buildCarMeshes(const VehicleDef& d, MeshBuilder& paint, MeshBuilder&
         trim.addBox(vec3(hw, yl, zBack), vec3(0.2f, 0.07f, 0.03f), rgb(0xff1010), MatParams(MAT_EMISSIVE, 3));
     };
     if (s == "van") {
-        paint.addBox(vec3(0, 0, -0.1f), vec3(W * 0.5f, bh, L * 0.5f - 0.1f), white, P);
+        paint.addBox(vec3(0, 0, -0.1f), vec3(W * 0.5f, bh, L * 0.5f - 0.1f), white, P, 0.f, true);
         paint.addPrism(vec3(0, yBelt - 0.2f, L * 0.5f - 0.2f), W * 0.5f, 0.1f, 0.01f, W * 0.5f, 0.1f, 0, white, P);
         trim.addQuad(vec3(-W * 0.48f, yBelt, L * 0.5f - 0.18f), vec3(W * 0.48f, yBelt, L * 0.5f - 0.18f),
                      vec3(W * 0.46f, bh - 0.15f, L * 0.5f - 0.5f), vec3(-W * 0.46f, bh - 0.15f, L * 0.5f - 0.5f), glass, G);
@@ -41,6 +42,8 @@ static void buildCarMeshes(const VehicleDef& d, MeshBuilder& paint, MeshBuilder&
     } else {
         // lower body with a tapered top edge
         paint.addPrism(vec3(0, y0, 0), W * 0.5f, L * 0.5f, yBelt - y0, W * 0.5f - 0.03f, L * 0.5f - 0.12f, 0, white, P);
+        trim.addQuad(vec3(-W * 0.5f, y0, -L * 0.5f), vec3(W * 0.5f, y0, -L * 0.5f), vec3(W * 0.5f, y0, L * 0.5f), vec3(-W * 0.5f, y0, L * 0.5f),
+                     rgb(0x1c1d20), MatParams()); // floor of the shell, facing down
         float cabLen = s == "sports" ? L * 0.36f : (s == "pickup" ? L * 0.3f : L * 0.46f);
         float cabZ = s == "pickup" ? L * 0.12f : (s == "sports" ? -L * 0.06f : -L * 0.04f);
         float roofY = bh - (s == "suv" ? 0.02f : 0.04f);
@@ -82,12 +85,46 @@ static void buildCarMeshes(const VehicleDef& d, MeshBuilder& paint, MeshBuilder&
     // bumpers, grille, mirrors, undercarriage
     // Bumpers sit a little above the sill and are mid-grey, so the black tyres read separately from behind.
     vec3 bumper = rgb(0x5a5e64);
-    trim.addBox(vec3(0, y0 + 0.2f, L * 0.5f + 0.04f), vec3(W * 0.48f, 0.11f, 0.07f), bumper, MatParams(MAT_PAINT));
-    trim.addBox(vec3(0, y0 + 0.2f, -L * 0.5f - 0.04f), vec3(W * 0.48f, 0.11f, 0.07f), bumper, MatParams(MAT_PAINT));
-    trim.addBox(vec3(0, yBelt - 0.3f, L * 0.5f + 0.005f), vec3(W * 0.22f, 0.1f, 0.01f), rgb(0x0c0c0c), MatParams());
+    trim.addBox(vec3(0, y0 + 0.2f, L * 0.5f + 0.04f), vec3(W * 0.48f, 0.11f, 0.07f), bumper, MatParams(MAT_PAINT), 0.f, true);
+    trim.addBox(vec3(0, y0 + 0.2f, -L * 0.5f - 0.04f), vec3(W * 0.48f, 0.11f, 0.07f), bumper, MatParams(MAT_PAINT), 0.f, true);
+    trim.addBox(vec3(0, yBelt - 0.3f, L * 0.5f + 0.005f), vec3(W * 0.22f, 0.1f, 0.01f), rgb(0x0c0c0c), MatParams(), 0.f, true);
     for (float sx : {-1.f, 1.f})
-        trim.addBox(vec3(sx * (W * 0.5f + 0.08f), yBelt + 0.08f, L * 0.18f), vec3(0.08f, 0.06f, 0.04f), dark, MatParams(MAT_PAINT));
-    trim.addBox(vec3(0, y0 + 0.02f, 0), vec3(W * 0.45f, 0.02f, L * 0.45f), rgb(0x101010), MatParams());
+        trim.addBox(vec3(sx * (W * 0.5f + 0.08f), yBelt + 0.08f, L * 0.18f), vec3(0.08f, 0.06f, 0.04f), dark, MatParams(MAT_PAINT), 0.f, true);
+    trim.addBox(vec3(0, y0 + 0.02f, 0), vec3(W * 0.45f, 0.02f, L * 0.45f), rgb(0x101010), MatParams(), 0.f, true);
+
+    // Underbody: the body shell ends at the sill, ~clearance above the road. Fill the gap with the parts you
+    // actually see under a car (floor pan, valances, side skirts, axles, tank, exhaust) so it never reads as a
+    // floating shell, and looks like a chassis when the car is on its side or roof.
+    float ground = y0 - d.clearance;           // road level at rest, in body space
+    float panY = ground + std::max(0.14f, d.clearance * 0.45f);
+    vec3 under = rgb(0x1c1d20), metal = rgb(0x3a3d42);
+    float innerX = d.track * 0.5f - d.wheelWidth * 0.5f - 0.06f; // inside the wheels
+    float axF = d.wheelbase * 0.5f, axR = -d.wheelbase * 0.5f, rW = d.wheelRadius;
+    auto slab = [&](vec3 c, vec3 h, vec3 col, MatParams m = MatParams()) { if (h.y > 0.005f) trim.addBox(c, h, col, m, 0.f, true); };
+    // floor pan / tunnel between the wheels, full length
+    slab(vec3(0, (panY + y0) * 0.5f, 0), vec3(innerX, (y0 - panY) * 0.5f, L * 0.5f - 0.12f), under);
+    // side skirts between the wheel arches, body colour
+    float skirtZ = axF - rW - 0.08f, skirtY = ground + d.clearance * 0.55f;
+    if (skirtZ > 0.2f)
+        for (float sx : {-1.f, 1.f})
+            paint.addBox(vec3(sx * (W * 0.5f - 0.05f), (skirtY + y0) * 0.5f, (axF + axR) * 0.5f), vec3(0.05f, (y0 - skirtY) * 0.5f, skirtZ), white, P, 0.f, true);
+    // front and rear valances under the bumpers
+    for (float sz : {-1.f, 1.f}) {
+        float zEnd = sz * (L * 0.5f - 0.05f), zIn = sz * (std::fabs(sz > 0 ? axF : axR) + rW + 0.06f);
+        float zc = (zEnd + zIn) * 0.5f, zh = std::fabs(zEnd - zIn) * 0.5f;
+        if (zh > 0.05f) slab(vec3(0, (skirtY + y0) * 0.5f, zc), vec3(W * 0.5f - 0.06f, (y0 - skirtY) * 0.5f, zh), under);
+    }
+    // axles and diff
+    for (float az : {axF, axR}) {
+        trim.addBox(vec3(0, ground + rW, az), vec3(d.track * 0.5f - d.wheelWidth * 0.5f, 0.045f, 0.045f), metal, MatParams(MAT_PAINT), 0.f, true);
+        trim.addBox(vec3(0, ground + rW, az), vec3(0.16f, 0.12f, 0.14f), metal, MatParams(MAT_PAINT), 0.f, true);
+    }
+    // fuel tank ahead of the rear axle, exhaust down the right side out the back
+    slab(vec3(0, panY - 0.06f, axR + rW + 0.35f), vec3(innerX * 0.75f, 0.07f, 0.28f), rgb(0x2a2c30));
+    float exX = -W * 0.28f;
+    trim.addBox(vec3(exX, panY - 0.04f, -L * 0.1f), vec3(0.04f, 0.04f, L * 0.38f), metal, MatParams(MAT_PAINT), 0.f, true);
+    trim.addBox(vec3(exX, panY - 0.04f, axR + 0.1f), vec3(0.1f, 0.07f, 0.25f), metal, MatParams(MAT_PAINT), 0.f, true); // muffler
+    trim.addBox(vec3(exX, panY + 0.0f, -L * 0.5f - 0.04f), vec3(0.05f, 0.05f, 0.08f), rgb(0xa0a4a8), MatParams(MAT_PAINT), 0.f, true); // tip
 }
 
 static void buildWheelMesh(MeshBuilder& mb) {
@@ -188,9 +225,22 @@ const VehicleDef* VehicleLibrary::randomCivilian(Rng& rng) const {
 Vehicle::Vehicle(Physics& p, const VehicleDef& d, vec3 pos, float yaw, vec3 col) : def(d), paint(col), phys(p) {
     float Hb = d.size.y - d.clearance;
     bodyHalfH = Hb * 0.5f;
-    RefConst<Shape> box = new BoxShape(Vec3(d.size.x * 0.5f, bodyHalfH, d.size.z * 0.5f), 0.05f);
-    // Centre of mass near the axle line (well below the visual body): arcade-stable, resists rolling over in hard turns.
-    RefConst<Shape> shape = OffsetCenterOfMassShapeSettings(Vec3(0, -bodyHalfH - 0.05f, 0.05f), box).Create().Get();
+    // Collision hull: full-width lower body, narrower cabin on top. A car can rest on its wheels or its roof but
+    // not balanced on its side: the sloped cabin tips it one way or the other.
+    float bx = d.size.x * 0.5f, bz = d.size.z * 0.5f;
+    float cx = bx - (d.style == "van" ? 0.1f : 0.26f), cz = d.style == "van" ? bz - 0.15f : bz * 0.62f;
+    Array<Vec3> pts;
+    for (float sx : {-1.f, 1.f})
+        for (float sz : {-1.f, 1.f}) {
+            pts.push_back(Vec3(sx * bx, -bodyHalfH, sz * bz));
+            pts.push_back(Vec3(sx * bx, 0.f, sz * bz));
+            pts.push_back(Vec3(sx * cx, bodyHalfH, sz * cz));
+        }
+    ConvexHullShapeSettings hull(pts, 0.04f);
+    ShapeSettings::ShapeResult hr = hull.Create();
+    RefConst<Shape> base = hr.IsValid() ? hr.Get() : RefConst<Shape>(new BoxShape(Vec3(bx, bodyHalfH, bz), 0.05f));
+    // Centre of mass below the floor, near the axle line: arcade-stable, resists rolling over in hard turns.
+    RefConst<Shape> shape = OffsetCenterOfMassShapeSettings(Vec3(0, -bodyHalfH - 0.14f, 0.05f), base).Create().Get();
     quat q = glm::angleAxis(yaw, vec3(0, 1, 0));
     vec3 start = pos + vec3(0, d.clearance + bodyHalfH + 0.05f, 0);
     BodyCreationSettings bcs(shape, toJR(start), toJ(q), EMotionType::Dynamic, Layers::MOVING);
@@ -202,7 +252,7 @@ Vehicle::Vehicle(Physics& p, const VehicleDef& d, vec3 pos, float yaw, vec3 col)
     body = phys.bodies().CreateAndAddBody(bcs, EActivation::DontActivate);
 
     VehicleConstraintSettings vs;
-    vs.mMaxPitchRollAngle = DegreesToRadians(80.f);
+    vs.mMaxPitchRollAngle = JPH_PI; // no limit: a car that goes over lands on its roof instead of hanging at 80 degrees
     float attachY = -bodyHalfH + d.wheelRadius + 0.1f;
     float restLen = d.clearance + 0.1f;
     float fz = d.wheelbase * 0.5f, hx = d.track * 0.5f;
@@ -300,6 +350,7 @@ void Vehicle::setInput(const VehicleInput& in, float dt) {
 
 void Vehicle::applyImpulse(vec3 impulse, vec3 at) {
     phys.bodies().AddImpulse(body, toJ(impulse), toJR(at));
+    if (glm::length(impulse) > def.mass * 4.f) tumble = 2.5f; // a blast may flip it: let it
 }
 
 void Vehicle::prePhysics(float dt) {
@@ -343,20 +394,42 @@ void Vehicle::prePhysics(float dt) {
         float torque = Iyaw * gain * (want - w.y);
         if (input.handbrake) torque *= 0.35f; // let handbrake turns slide
         bi.AddTorque(body, toJ(vec3(0, torque, 0)));
-        // Roll stabiliser: resist body roll beyond a few degrees while grounded.
-        vec3 fwdDir = curRot * vec3(0, 0, 1), upDir = curRot * vec3(0, 1, 0);
-        vec3 flatRight = glm::normalize(glm::cross(vec3(0, 1, 0), fwdDir));
-        float roll = std::asin(clampf(glm::dot(upDir, flatRight), -1.f, 1.f)); // + = leaning toward flatRight
-        float Iroll = def.mass * (def.size.y * def.size.y + def.size.x * def.size.x) / 12.f;
-        float rollRate = glm::dot(w, fwdDir);
-        float excess = std::fabs(roll) > 0.05f ? roll - 0.05f * (roll > 0 ? 1.f : -1.f) : 0.f;
-        // positive torque about +fwd swings +up toward -flatRight, i.e. reduces positive roll
-        float rollTorque = Iroll * (40.f * excess - 6.f * rollRate);
-        bi.AddTorque(body, toJ(fwdDir * rollTorque));
         // Keep the car going where it points: bleed off a share of sideways velocity (tyres alone are too slidey).
         vec3 right = curRot * vec3(1, 0, 0);
         float lat = glm::dot(v, right);
         if (!input.handbrake) bi.AddForce(body, toJ(-right * lat * def.mass * 1.4f));
+    }
+
+    // Anti-tip: resist body roll while any wheel touches the ground (the moment a car starts to go over is
+    // exactly when wheels lift, so this must not wait for three on the ground). Capped, and switched off for a
+    // moment after big crashes and blasts so those can still roll a car.
+    if (lastImpact > 6.f) tumble = std::max(tumble, 1.5f);
+    tumble = std::max(0.f, tumble - dt);
+    vec3 upDir = curRot * vec3(0, 1, 0);
+    if (grounded >= 1 && tumble <= 0 && !wrecked && upDir.y > 0.35f && bi.IsActive(body)) {
+        vec3 fwdDir = curRot * vec3(0, 0, 1);
+        vec3 flatRight = glm::normalize(glm::cross(vec3(0, 1, 0), fwdDir));
+        float roll = std::asin(clampf(glm::dot(upDir, flatRight), -1.f, 1.f)); // + = leaning toward flatRight
+        float Iroll = def.mass * (def.size.y * def.size.y + def.size.x * def.size.x) / 12.f;
+        vec3 w = fromJ(bi.GetAngularVelocity(body));
+        float rollRate = glm::dot(w, fwdDir);
+        float excess = std::fabs(roll) > 0.05f ? roll - 0.05f * (roll > 0 ? 1.f : -1.f) : 0.f;
+        float gain = grounded >= 3 ? 40.f : 60.f; // two wheels in the air: pull harder
+        // positive torque about +fwd swings +up toward -flatRight, i.e. reduces positive roll
+        float rollTorque = clampf(Iroll * (gain * excess - 7.f * rollRate), -Iroll * 45.f, Iroll * 45.f);
+        bi.AddTorque(body, toJ(fwdDir * rollTorque));
+    }
+    // Lying on its side: tip it the rest of the way (back onto the wheels, or onto the roof if past 90 degrees).
+    float angSpd = glm::length(fromJ(bi.GetAngularVelocity(body)));
+    if (std::fabs(upDir.y) < 0.4f && spd < 1.5f && angSpd < 1.f) sideTimer += dt; else sideTimer = 0;
+    if (sideTimer > 0.8f) {
+        vec3 target = upDir.y >= -0.15f ? vec3(0, 1, 0) : vec3(0, -1, 0);
+        vec3 axis = glm::cross(upDir, target);
+        if (glm::length(axis) > 0.01f) {
+            float Iroll = def.mass * (def.size.y * def.size.y + def.size.x * def.size.x) / 12.f;
+            bi.ActivateBody(body);
+            bi.AddTorque(body, toJ(glm::normalize(axis) * Iroll * 14.f));
+        }
     }
 
     // aerodynamic drag + downforce, applied only while moving
@@ -365,10 +438,9 @@ void Vehicle::prePhysics(float dt) {
         vec3 down = vec3(0, -1, 0) * spd * spd * 0.9f;
         bi.AddForce(body, toJ(drag + down));
     }
-    // upside-down recovery
-    vec3 up = curRot * vec3(0, 1, 0);
-    if (up.y < 0.3f && spd < 2.f) upsideDownTimer += dt; else upsideDownTimer = 0;
-    if (upsideDownTimer > 2.5f) resetUpright();
+    // upside-down recovery, for the player's car only (and R / D-pad up any time); others stay on their roof
+    if (playerDriving && upDir.y < 0.3f && spd < 2.f) upsideDownTimer += dt; else upsideDownTimer = 0;
+    if (upsideDownTimer > 3.f) resetUpright();
 }
 
 void Vehicle::postPhysics() {

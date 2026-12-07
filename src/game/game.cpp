@@ -68,6 +68,7 @@ bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& o
         if (l.enterable && spawn.x > l.inMn.x && spawn.x < l.inMx.x && spawn.z > l.inMn.y && spawn.z < l.inMx.y)
             spawn.y = l.floorY + 0.05f;
     player.init(physics, spawn, yaw);
+    LOGI("Spawn at %.1f %.2f %.1f", spawn.x, spawn.y, spawn.z);
     if (opt.openShop && counterNear(spawn) >= 0) openShop(counterNear(spawn));
     camYaw = yaw; camPitch = opt.pitch;
 
@@ -176,6 +177,7 @@ void Game::enterVehicle(Vehicle* v) {
         }
     current = v;
     v->occupied = true;
+    v->playerDriving = true;
     player.setEnabled(false);
     physics.bodies().ActivateBody(v->bodyId());
     // vehicle up-right if it was lying on its side
@@ -192,6 +194,7 @@ void Game::exitVehicle() {
     else door.y = std::max(door.y, world.data.heightAt(door.x, door.z) + 0.05f);
     float yaw = std::atan2(current->forward().x, current->forward().z);
     current->occupied = false;
+    current->playerDriving = false;
     current->setInput({0, 0, 0, true}, FIXED_DT);
     current = nullptr;
     player.setEnabled(true);
@@ -208,7 +211,7 @@ void Game::fixedStep(float dt) {
     const Actions& a = input->a;
     if (current) {
         VehicleInput vi{a.throttle, a.brake, a.steer, a.handbrake};
-        if (opts.autoDrive) { vi.throttle = 0.75f; vi.steer = gameTime > 3.0 ? opts.autoSteer : 0.f; vi.brake = 0; }
+        if (opts.autoDrive) { vi.throttle = 0.75f; vi.steer = gameTime > opts.autoSteerAt ? opts.autoSteer : 0.f; vi.brake = 0; }
         current->setInput(vi, dt);
     }
     // what AI drivers must avoid: every vehicle, the player and pedestrians on foot
@@ -219,6 +222,11 @@ void Game::fixedStep(float dt) {
     for (auto& e : vehicles) {
         Vehicle* v = e.v.get();
         if (v != current) {
+            if (e.ai && e.ai->enabled && (v->rotation() * vec3(0, 1, 0)).y < 0.5f && v->speed() < 3.f) {
+                // rolled over: the driver crawls out and runs
+                e.ai->enabled = false;
+                peds.spawnFleeing(v->position() + vec3(0, -0.4f, 0) + v->rotation() * vec3(v->def.size.x * 0.5f + 0.9f, 0, 0), v->position() + vec3(0, 0, 1));
+            }
             if (e.ai && e.ai->enabled) {
                 if (v->lastImpact > 4.f && !e.ai->panic) { e.ai->panic = true; e.ai->panicTimer = 8.f; }
                 VehicleInput vi;
@@ -346,6 +354,8 @@ void Game::update(float dt) {
         int ai = 0, off = 0; float sp = 0;
         for (auto& e : vehicles) if (e.ai) { if (e.ai->enabled) { ai++; sp += e.v->speed(); } else off++; }
         int down = 0; for (auto& p : peds.peds) if (p.state == Ped::Dead || p.state == Ped::Down) down++;
+        int flipped = 0; for (auto& e : vehicles) if ((e.v->rotation() * vec3(0, 1, 0)).y < 0.5f) flipped++;
+        if (flipped) LOGI("  %d vehicles on their side or roof", flipped);
         LOGI("t=%.0f peds=%zu (%d down) traffic=%d (avg %.1f m/s, %d gave up) vehicles=%zu money=%d", gameTime, peds.peds.size(), down, ai, ai ? sp / ai : 0.f, off, vehicles.size(), money);
     }
     // weather
