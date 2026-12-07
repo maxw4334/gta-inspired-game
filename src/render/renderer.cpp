@@ -13,10 +13,16 @@
 #include "shaders/tonemap.frag.h"
 #include "shaders/ui.vert.h"
 #include "shaders/ui.frag.h"
+#include "shaders/rain.vert.h"
+#include "shaders/rain.frag.h"
 
 struct GlobalsUBO {
     mat4 viewProj, invViewProj, shadowMat[2];
     vec4 camPos, sunDir, sunColor, ambientSky, ambientGround, fogColor, skyZenith, moonDir, headlightPos, headlightDir, params, worldInfo;
+    vec4 wind, cloudInfo, strike, weatherInfo;
+    vec4 pointLight, pointColor;
+    vec4 interiorMin, interiorMax;
+    vec4 spotPos, spotDir;
 };
 
 static uint16_t floatToHalf(float f) {
@@ -31,6 +37,7 @@ static uint16_t floatToHalf(float f) {
 
 bool Renderer::init(VkContext* c, const QualitySettings& q) {
     ctx = c; quality = q;
+    quality.msaa = std::min(std::max(quality.msaa, 1u), maxMsaa());
     VkDevice d = ctx->device;
 
     VkSamplerCreateInfo si{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
@@ -42,13 +49,13 @@ bool Renderer::init(VkContext* c, const QualitySettings& q) {
     si.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE;
     vkCreateSampler(d, &si, nullptr, &shadowSampler);
 
-    VkDescriptorSetLayoutBinding b[5]{};
+    VkDescriptorSetLayoutBinding b[6]{};
     b[0] = {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
-    for (int i = 1; i < 5; i++) b[i] = {(uint32_t)i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+    for (int i = 1; i < 6; i++) b[i] = {(uint32_t)i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
     VkDescriptorSetLayoutCreateInfo lci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    lci.bindingCount = 5; lci.pBindings = b;
+    lci.bindingCount = 6; lci.pBindings = b;
     vkCreateDescriptorSetLayout(d, &lci, nullptr, &setLayout);
-    VkDescriptorPoolSize ps[2] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, FRAMES_IN_FLIGHT}, {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4 * FRAMES_IN_FLIGHT}};
+    VkDescriptorPoolSize ps[2] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, FRAMES_IN_FLIGHT}, {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 5 * FRAMES_IN_FLIGHT}};
     VkDescriptorPoolCreateInfo pci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     pci.maxSets = FRAMES_IN_FLIGHT; pci.poolSizeCount = 2; pci.pPoolSizes = ps;
     vkCreateDescriptorPool(d, &pci, nullptr, &descPool);
@@ -67,6 +74,9 @@ bool Renderer::init(VkContext* c, const QualitySettings& q) {
     uint32_t white = 0xffffffff;
     mapTex = ctx->createImage(1, 1, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
     ctx->uploadImage(mapTex, &white, 4);
+    uint32_t dry = 0;
+    weatherTex = ctx->createImage(1, 1, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+    ctx->uploadImage(weatherTex, &dry, 4);
 
     shadowMap = ctx->createImage(quality.shadowSize * 2, quality.shadowSize, ctx->depthFormat,
                                  VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
@@ -91,6 +101,7 @@ struct PipeDesc {
     VkCompareOp depthOp = VK_COMPARE_OP_GREATER_OR_EQUAL;
     VkFormat color = VK_FORMAT_UNDEFINED, depth = VK_FORMAT_UNDEFINED;
     VkPipelineLayout layout = VK_NULL_HANDLE;
+    VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
 };
 
 static VkPipeline buildPipeline(VkDevice d, const PipeDesc& p) {
@@ -107,7 +118,7 @@ static VkPipeline buildPipeline(VkDevice d, const PipeDesc& p) {
     rs.polygonMode = VK_POLYGON_MODE_FILL; rs.cullMode = p.cull; rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
     rs.lineWidth = 1.f; rs.depthBiasEnable = p.depthBias; rs.depthClampEnable = p.depthClamp;
     VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
-    ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    ms.rasterizationSamples = p.samples;
     VkPipelineDepthStencilStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
     ds.depthTestEnable = p.depthTest; ds.depthWriteEnable = p.depthWrite; ds.depthCompareOp = p.depthOp;
     VkPipelineColorBlendAttachmentState cb{};
@@ -150,11 +161,13 @@ bool Renderer::createPipelines() {
     waterLayout = layout(16, VK_SHADER_STAGE_VERTEX_BIT, true);
     postLayout = layout(16, VK_SHADER_STAGE_FRAGMENT_BIT, true);
     uiLayout = layout(16, VK_SHADER_STAGE_VERTEX_BIT, true);
+    rainLayout = layout(32, VK_SHADER_STAGE_VERTEX_BIT, true);
 
 #define SHADER(name) ctx->createShader(spv_##name, sizeof(spv_##name))
     VkShaderModule meshV = SHADER(mesh_vert), meshF = SHADER(mesh_frag), shadowV = SHADER(shadow_vert);
     VkShaderModule skyV = SHADER(sky_vert), skyF = SHADER(sky_frag), waterV = SHADER(water_vert), waterF = SHADER(water_frag);
     VkShaderModule postV = SHADER(post_vert), toneF = SHADER(tonemap_frag), uiV = SHADER(ui_vert), uiF = SHADER(ui_frag);
+    VkShaderModule rainV = SHADER(rain_vert), rainF = SHADER(rain_frag);
 #undef SHADER
 
     std::vector<VkVertexInputBindingDescription> meshBind = {
@@ -174,7 +187,8 @@ bool Renderer::createPipelines() {
     PipeDesc p;
     p.vs = meshV; p.fs = meshF; p.bindings = meshBind; p.attrs = meshAttr;
     p.cull = VK_CULL_MODE_BACK_BIT; p.depthTest = p.depthWrite = true;
-    p.color = ctx->hdrFormat; p.depth = ctx->depthFormat; p.layout = meshLayout;
+    const VkSampleCountFlagBits sceneSamples = (VkSampleCountFlagBits)quality.msaa;
+    p.color = ctx->hdrFormat; p.depth = ctx->depthFormat; p.layout = meshLayout; p.samples = sceneSamples;
     meshPipe = buildPipeline(d, p);
 
     PipeDesc s;
@@ -188,7 +202,7 @@ bool Renderer::createPipelines() {
 
     PipeDesc sk;
     sk.vs = skyV; sk.fs = skyF; sk.depthTest = true; sk.depthWrite = false; sk.depthOp = VK_COMPARE_OP_GREATER_OR_EQUAL;
-    sk.color = ctx->hdrFormat; sk.depth = ctx->depthFormat; sk.layout = meshLayout;
+    sk.color = ctx->hdrFormat; sk.depth = ctx->depthFormat; sk.layout = meshLayout; sk.samples = sceneSamples;
     skyPipe = buildPipeline(d, sk);
 
     PipeDesc w;
@@ -196,7 +210,7 @@ bool Renderer::createPipelines() {
     w.bindings = {{0, 8, VK_VERTEX_INPUT_RATE_VERTEX}};
     w.attrs = {{0, 0, VK_FORMAT_R32G32_SFLOAT, 0}};
     w.cull = VK_CULL_MODE_NONE; w.depthTest = w.depthWrite = true;
-    w.color = ctx->hdrFormat; w.depth = ctx->depthFormat; w.layout = waterLayout;
+    w.color = ctx->hdrFormat; w.depth = ctx->depthFormat; w.layout = waterLayout; w.samples = sceneSamples;
     waterPipe = buildPipeline(d, w);
 
     PipeDesc t;
@@ -213,40 +227,90 @@ bool Renderer::createPipelines() {
                {4, 0, VK_FORMAT_R8G8B8A8_UINT, offsetof(UIVertex, mode)}};
     uiPipe = buildPipeline(d, u);
 
-    for (auto m : {meshV, meshF, shadowV, skyV, skyF, waterV, waterF, postV, toneF, uiV, uiF}) vkDestroyShaderModule(d, m, nullptr);
-    return meshPipe && shadowPipe && skyPipe && waterPipe && tonemapPipe && uiPipe;
+    PipeDesc rn;
+    rn.vs = rainV; rn.fs = rainF; rn.blend = true; rn.depthTest = true; rn.depthWrite = false;
+    rn.color = ctx->hdrFormat; rn.depth = ctx->depthFormat; rn.layout = rainLayout; rn.samples = sceneSamples;
+    rainPipe = buildPipeline(d, rn);
+
+    for (auto m : {meshV, meshF, shadowV, skyV, skyF, waterV, waterF, postV, toneF, uiV, uiF, rainV, rainF}) vkDestroyShaderModule(d, m, nullptr);
+    return meshPipe && shadowPipe && skyPipe && waterPipe && tonemapPipe && uiPipe && rainPipe;
 }
 
 bool Renderer::createTargets() {
     uint32_t w = std::max(1u, (uint32_t)(ctx->swapExtent.width * quality.renderScale));
     uint32_t h = std::max(1u, (uint32_t)(ctx->swapExtent.height * quality.renderScale));
     hdr = ctx->createImage(w, h, ctx->hdrFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
-    depth = ctx->createImage(w, h, ctx->depthFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
+    VkSampleCountFlagBits ss = (VkSampleCountFlagBits)quality.msaa;
+    depth = ctx->createImage(w, h, ctx->depthFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT, ss);
+    if (quality.msaa > 1)
+        hdrMsaa = ctx->createImage(w, h, ctx->hdrFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT, VK_IMAGE_ASPECT_COLOR_BIT, ss);
     updateDescriptors();
     return hdr.img && depth.img;
 }
 
 void Renderer::destroyTargets() {
     ctx->destroyImage(hdr);
+    ctx->destroyImage(hdrMsaa);
     ctx->destroyImage(depth);
+}
+
+uint32_t Renderer::maxMsaa() const {
+    VkPhysicalDeviceProperties pr; vkGetPhysicalDeviceProperties(ctx->gpu, &pr);
+    VkSampleCountFlags f = pr.limits.framebufferColorSampleCounts & pr.limits.framebufferDepthSampleCounts;
+    for (uint32_t s : {8u, 4u, 2u}) if (f & s) return s;
+    return 1;
+}
+
+void Renderer::destroyPipelines() {
+    VkDevice d = ctx->device;
+    for (auto p : {meshPipe, shadowPipe, skyPipe, waterPipe, tonemapPipe, uiPipe, rainPipe}) if (p) vkDestroyPipeline(d, p, nullptr);
+    for (auto l : {meshLayout, shadowLayout, waterLayout, postLayout, uiLayout, rainLayout}) if (l) vkDestroyPipelineLayout(d, l, nullptr);
+    meshPipe = shadowPipe = skyPipe = waterPipe = tonemapPipe = uiPipe = rainPipe = VK_NULL_HANDLE;
+    meshLayout = shadowLayout = waterLayout = postLayout = uiLayout = rainLayout = VK_NULL_HANDLE;
+}
+
+void Renderer::applyQuality(const QualitySettings& nq) {
+    QualitySettings q = nq;
+    q.msaa = std::min(std::max(q.msaa, 1u), maxMsaa());
+    if (q.msaa != 1 && q.msaa != 2 && q.msaa != 4 && q.msaa != 8) q.msaa = 1;
+    bool newShadow = q.shadowSize != quality.shadowSize;
+    bool newMsaa = q.msaa != quality.msaa;
+    if (newShadow || newMsaa) vkDeviceWaitIdle(ctx->device);
+    quality = q;
+    if (newShadow) {
+        ctx->destroyImage(shadowMap);
+        shadowMap = ctx->createImage(quality.shadowSize * 2, quality.shadowSize, ctx->depthFormat,
+                                     VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
+        shadowInitialized = false;
+        updateDescriptors();
+    }
+    if (newMsaa) {
+        destroyPipelines();
+        createPipelines();
+        destroyTargets();
+        createTargets();
+    }
+    LOGI("Quality: scale %.2f, msaa %ux, fxaa %d, shadows %u/%.0f m, view %.0f m", quality.renderScale, quality.msaa, (int)quality.fxaa,
+         quality.shadowSize, quality.shadowDistance, quality.viewDistance);
 }
 
 void Renderer::updateDescriptors() {
     for (int i = 0; i < FRAMES_IN_FLIGHT; i++) {
         VkDescriptorBufferInfo bi{ubo[i].buf, 0, sizeof(GlobalsUBO)};
-        VkDescriptorImageInfo ii[4] = {
+        VkDescriptorImageInfo ii[5] = {
             {shadowSampler, shadowMap.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
             {linearClamp, heightTex.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
             {linearClamp, hdr.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
-            {linearClamp, mapTex.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
-        VkWriteDescriptorSet w[5]{};
-        for (int k = 0; k < 5; k++) {
+            {linearClamp, mapTex.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+            {linearClamp, weatherTex.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
+        VkWriteDescriptorSet w[6]{};
+        for (int k = 0; k < 6; k++) {
             w[k].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             w[k].dstSet = sets[i]; w[k].dstBinding = k; w[k].descriptorCount = 1;
             w[k].descriptorType = k == 0 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
             if (k == 0) w[k].pBufferInfo = &bi; else w[k].pImageInfo = &ii[k - 1];
         }
-        vkUpdateDescriptorSets(ctx->device, 5, w, 0, nullptr);
+        vkUpdateDescriptorSets(ctx->device, 6, w, 0, nullptr);
     }
 }
 
@@ -306,6 +370,21 @@ void Renderer::setMapImage(const std::vector<uint32_t>& rgba, uint32_t w, uint32
     updateDescriptors();
 }
 
+void Renderer::setWeatherMap(const uint8_t* rgba, uint32_t n, float origin, float size) {
+    weatherOrigin = origin; weatherSize = size;
+    if (weatherTex.w != n) {
+        vkDeviceWaitIdle(ctx->device);
+        ctx->destroyImage(weatherTex);
+        weatherTex = ctx->createImage(n, n, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+        ctx->uploadImage(weatherTex, rgba, (size_t)n * n * 4);
+        for (auto& b : weatherStaging) { ctx->destroyBuffer(b); b = ctx->createBuffer((VkDeviceSize)n * n * 4, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true); }
+        updateDescriptors();
+        return;
+    }
+    weatherPixels.assign(rgba, rgba + (size_t)n * n * 4);
+    weatherDirty = true;
+}
+
 void Renderer::draw(GpuMesh* mesh, const InstanceData& inst, bool castShadow) {
     if (mesh) items.push_back({mesh, inst, castShadow});
 }
@@ -322,12 +401,15 @@ static mat4 reversedInfinitePerspective(float fovY, float aspect, float zNear) {
 
 bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headlight& head, float time) {
     VkCommandBuffer cmd;
-    if (!ctx->beginFrame(cmd)) { items.clear(); uiVerts.clear(); return false; }
+    double tw = nowMs();
+    bool ok = ctx->beginFrame(cmd);
+    g_prof.wait = (float)(nowMs() - tw);
+    if (!ok) { items.clear(); uiVerts.clear(); return false; }
 
     // Render targets follow the swapchain size.
     uint32_t wantW = std::max(1u, (uint32_t)(ctx->swapExtent.width * quality.renderScale));
     uint32_t wantH = std::max(1u, (uint32_t)(ctx->swapExtent.height * quality.renderScale));
-    if (hdr.w != wantW || hdr.h != wantH) {
+    if (hdr.w != wantW || hdr.h != wantH || (quality.msaa > 1) != (hdrMsaa.img != VK_NULL_HANDLE)) {
         vkDeviceWaitIdle(ctx->device);
         destroyTargets(); createTargets();
     }
@@ -365,6 +447,24 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         shadowSample[c] = bias * shadowVP[c];
     }
 
+    // Weather field: copy through this frame's staging buffer. The barriers order it after earlier frames'
+    // shader reads and before this frame's.
+    if (weatherDirty && weatherStaging[fi].buf) {
+        memcpy(weatherStaging[fi].mapped, weatherPixels.data(), weatherPixels.size());
+        vmaFlushAllocation(ctx->allocator, weatherStaging[fi].alloc, 0, VK_WHOLE_SIZE);
+        VkContext::imageBarrier(cmd, weatherTex.img, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT,
+                                VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+        VkBufferImageCopy c{};
+        c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        c.imageExtent = {weatherTex.w, weatherTex.h, 1};
+        vkCmdCopyBufferToImage(cmd, weatherStaging[fi].buf, weatherTex.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+        VkContext::imageBarrier(cmd, weatherTex.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                                VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                                VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
+        weatherDirty = false;
+    }
+
     GlobalsUBO u{};
     u.viewProj = vp; u.invViewProj = glm::inverse(vp);
     u.shadowMat[0] = shadowSample[0]; u.shadowMat[1] = shadowSample[1];
@@ -380,6 +480,16 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
     u.headlightDir = vec4(glm::normalize(head.dir), std::cos(0.42f));
     u.params = vec4(1.f / (quality.shadowSize * 2.f), quality.cascade0 * 0.9f, quality.shadowDistance * 0.95f, L.wetness);
     u.worldInfo = vec4(heightOrigin, heightSize, waterLevel, L.cityLights);
+    u.wind = vec4(L.wind, L.windStrength, L.flash);
+    u.cloudInfo = vec4(L.cloudOffset, L.rain, L.storm);
+    u.strike = vec4(vec3(dvec3(L.strikePos) - cam.pos), L.waveScale);
+    u.weatherInfo = vec4(weatherOrigin, weatherSize, 0, 0);
+    u.pointLight = vec4(vec3(dvec3(L.pointPos) - cam.pos), L.pointRadius);
+    u.pointColor = vec4(L.pointColor, 0);
+    u.interiorMin = vec4(vec3(dvec3(L.interiorMin) - cam.pos), L.hasInterior ? 1.f : 0.f);
+    u.interiorMax = vec4(vec3(dvec3(L.interiorMax) - cam.pos), 0);
+    u.spotPos = vec4(vec3(dvec3(L.spotPos) - cam.pos), L.spotIntensity);
+    u.spotDir = vec4(glm::normalize(L.spotDir), L.spotCos);
     memcpy(ubo[fi].mapped, &u, sizeof(u));
     vmaFlushAllocation(ctx->allocator, ubo[fi].alloc, 0, VK_WHOLE_SIZE);
 
@@ -472,6 +582,10 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
     VkContext::imageBarrier(cmd, hdr.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                             VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT,
                             VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    if (hdrMsaa.img)
+        VkContext::imageBarrier(cmd, hdrMsaa.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                                VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                                VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
     VkContext::imageBarrier(cmd, depth.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
                             VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT, VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
                             VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
@@ -480,6 +594,11 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         VkRenderingAttachmentInfo ca{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
         ca.imageView = hdr.view; ca.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
         ca.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE; ca.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        if (hdrMsaa.img) { // render multisampled, resolve into the single-sample HDR image the tonemapper reads
+            ca.imageView = hdrMsaa.view; ca.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+            ca.resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
+            ca.resolveImageView = hdr.view; ca.resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        }
         VkRenderingAttachmentInfo da{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
         da.imageView = depth.view; da.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
         da.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR; da.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
@@ -512,6 +631,17 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, skyPipe);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, meshLayout, 0, 1, &sets[fi], 0, nullptr);
         vkCmdDraw(cmd, 3, 1, 0, 0);
+
+        // Rain streaks in a box that wraps around the camera.
+        uint32_t drops = (uint32_t)(saturate(L.rain) * L.rainVisible * quality.rainDrops);
+        if (drops > 50) {
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, rainPipe);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, rainLayout, 0, 1, &sets[fi], 0, nullptr);
+            // fall velocity: ~9 m/s terminal speed, pushed sideways by the wind
+            vec4 rp[2] = {vec4(L.wind.x * 0.8f, -9.f, L.wind.y * 0.8f, saturate(L.rain)), vec4(36.f, 0.045f, 0, 0)};
+            vkCmdPushConstants(cmd, rainLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, 32, rp);
+            vkCmdDraw(cmd, 6, drops, 0, 0);
+        }
         vkCmdEndRendering(cmd);
     }
     VkContext::imageBarrier(cmd, hdr.img, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
@@ -536,7 +666,8 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         vkCmdSetViewport(cmd, 0, 1, &v); vkCmdSetScissor(cmd, 0, 1, &sc);
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tonemapPipe);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, postLayout, 0, 1, &sets[fi], 0, nullptr);
-        vec4 tp(L.exposure, 0.35f, time, 0);
+        // w: bit 0 FXAA, bit 1 bloom
+        vec4 tp(L.exposure, quality.vignette ? 0.35f : 0.f, time, float((quality.fxaa && quality.msaa == 1 ? 1 : 0) | (quality.bloom ? 2 : 0)));
         vkCmdPushConstants(cmd, postLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, 16, &tp);
         vkCmdDraw(cmd, 3, 1, 0, 0);
 
@@ -606,11 +737,11 @@ void Renderer::shutdown() {
     VkDevice d = ctx->device;
     vkDeviceWaitIdle(d);
     destroyTargets();
-    ctx->destroyImage(shadowMap); ctx->destroyImage(heightTex); ctx->destroyImage(mapTex);
+    ctx->destroyImage(shadowMap); ctx->destroyImage(heightTex); ctx->destroyImage(mapTex); ctx->destroyImage(weatherTex);
+    for (auto& b : weatherStaging) ctx->destroyBuffer(b);
     if (waterGrid) { ctx->destroyBuffer(waterGrid->vbuf); ctx->destroyBuffer(waterGrid->ibuf); delete waterGrid; }
     for (int i = 0; i < FRAMES_IN_FLIGHT; i++) { ctx->destroyBuffer(ubo[i]); ctx->destroyBuffer(instanceBuf[i]); ctx->destroyBuffer(uiBuf[i]); }
-    for (auto p : {meshPipe, shadowPipe, skyPipe, waterPipe, tonemapPipe, uiPipe}) vkDestroyPipeline(d, p, nullptr);
-    for (auto l : {meshLayout, shadowLayout, waterLayout, postLayout, uiLayout}) vkDestroyPipelineLayout(d, l, nullptr);
+    destroyPipelines();
     vkDestroyDescriptorPool(d, descPool, nullptr);
     vkDestroyDescriptorSetLayout(d, setLayout, nullptr);
     vkDestroySampler(d, linearClamp, nullptr);

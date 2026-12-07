@@ -52,7 +52,7 @@ public:
     void destroyBuffer(Buffer& b);
     // Uploads through a staging buffer, blocking. Only for load-time data.
     Buffer createStaticBuffer(const void* data, VkDeviceSize size, VkBufferUsageFlags usage);
-    Image createImage(uint32_t w, uint32_t h, VkFormat fmt, VkImageUsageFlags usage, VkImageAspectFlags aspect);
+    Image createImage(uint32_t w, uint32_t h, VkFormat fmt, VkImageUsageFlags usage, VkImageAspectFlags aspect, VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT);
     void destroyImage(Image& i);
     void uploadImage(Image& img, const void* data, size_t bytes); // whole mip 0, leaves SHADER_READ_ONLY
     void immediateSubmit(const std::function<void(VkCommandBuffer)>& fn);
@@ -84,6 +84,13 @@ public:
     std::vector<VkSemaphore> renderDone; // one per swapchain image
     bool swapSupportsTransferSrc = false;
     bool vsync = true;
+    // Frame pacing with VK_KHR_present_wait: before starting a frame, wait until the previous one is on screen.
+    // Keeps frame delivery even (and latency low) under FIFO, where borderless windows on Windows otherwise jitter.
+    bool presentWaitSupported = false;
+    bool pacing = true;
+    uint64_t presentId = 0;      // last id presented
+    uint64_t swapFirstId = 1;    // first id presented on the current swapchain
+    void setVsync(bool on) { if (on != vsync) { vsync = on; swapchainDirty = true; } }
     bool swapchainDirty = false;
 
     FrameData frames[FRAMES_IN_FLIGHT];

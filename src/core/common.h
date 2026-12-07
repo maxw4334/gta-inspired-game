@@ -16,6 +16,12 @@ using glm::ivec2; using glm::dvec3;
 
 void logInfo(const char* fmt, ...);
 void logError(const char* fmt, ...);
+// Per-frame CPU timings in milliseconds (filled by main loop, game and renderer; shown by the FPS overlay).
+struct FrameProfile { float frame = 0, events = 0, update = 0, physics = 0, stream = 0, render = 0, wait = 0, present = 0; int physSteps = 0; };
+extern FrameProfile g_prof;
+double nowMs();
+const std::string& lastErrorMessage(); // most recent LOGE text (for error dialogs)
+std::string logFilePath();
 #define LOGI(...) logInfo(__VA_ARGS__)
 #define LOGE(...) logError(__VA_ARGS__)
 

@@ -14,9 +14,19 @@ const uint MAT_DEFAULT = 0u, MAT_FACADE = 1u, MAT_ROAD = 2u, MAT_TERRAIN = 3u, M
            MAT_EMISSIVE = 5u, MAT_PAINT = 6u, MAT_FOLIAGE = 7u, MAT_SIDEWALK = 8u, MAT_NEON = 9u, MAT_ROOF = 10u;
 
 void main() {
+    // Dither out geometry that ends up right in front of the camera (palm trunks, lamp posts, walls the
+    // camera is squeezed against) instead of showing its inside.
+    float camDist = length(vRel);
+    if (camDist < 1.1) {
+        float pattern = fract(dot(floor(gl_FragCoord.xy), vec2(0.5, 0.25)) + fract(gl_FragCoord.y * 0.5) * 0.5);
+        if (pattern > (camDist - 0.35) / 0.75) discard;
+    }
     vec3 n = normalize(vNormal);
     if (!gl_FrontFacing) n = -n;
     vec3 world = vRel + g.camPos.xyz;
+    // derivatives up front (uniform control flow): road uv → world frame for wet reflections
+    vec3 dpx = dFdx(world), dpy = dFdy(world);
+    mat2 duv = mat2(dFdx(vUV), dFdy(vUV));
     vec3 V = normalize(-vRel);
     vec3 albedo = vColor.rgb;
     float ao = vColor.a;
@@ -24,7 +34,11 @@ void main() {
     vec3 emissive = vec3(0.0);
     uint mat = vParams.x;
     float night = g.worldInfo.w; // city lights factor
-    float wet = g.params.w;
+    vec4 wx = weatherAt(world.xz);
+    float up = smoothstep(0.35, 0.9, n.y);
+    bool indoor = vParams.z == 9u || inInterior(vRel); // walk-in interiors (worldgen style 9 / active box): ceiling lamps, dry
+    float wet = indoor ? 0.0 : wx.b * mix(0.45, 1.0, up); // walls catch less than the ground
+    float rainHere = wx.g;
 
     if (mat == MAT_FACADE) {
         // Procedural windows: uv = (metres along wall, metres up).
@@ -103,10 +117,34 @@ void main() {
     }
     emissive += albedo * vInst.x * (mat == MAT_EMISSIVE ? 0.0 : 1.0);
 
+    // Wet surfaces: darker, glossier; puddles on roads and pavements reflect the sky and the lights.
+    if (wet > 0.01 && mat != MAT_GLASS && mat != MAT_EMISSIVE && mat != MAT_NEON) {
+        albedo *= mix(1.0, mat == MAT_PAINT ? 0.85 : 0.6, wet);
+        spec = max(spec, wet * up * 0.35);
+        gloss = mix(gloss, 110.0, wet * up);
+        if (mat == MAT_ROAD || mat == MAT_SIDEWALK || mat == MAT_ROOF) {
+            float pn = noise2(world.xz * 0.21) * 0.65 + noise2(world.xz * 0.93 + 7.0) * 0.35;
+            float pud = smoothstep(0.6, 0.68, pn + (wet - 1.0) * 0.35) * up * smoothstep(0.3, 0.8, wet);
+            albedo *= 1.0 - pud * 0.6;
+            spec = mix(spec, 0.9, pud);
+            gloss = mix(gloss, 600.0, pud);
+            // rain ripples
+            float t = g.camPos.w;
+            vec2 rp = vec2(noise2(world.xz * 6.0 + t * 3.0), noise2(world.xz * 6.0 - t * 2.7 + 11.0)) - 0.5;
+            n = normalize(n + vec3(rp.x, 0.0, rp.y) * (0.06 + 0.25 * rainHere) * pud * (1.0 - smoothstep(8.0, 35.0, camDist)));
+        }
+    }
+
     // Lighting
     vec3 L = g.sunDir.xyz;
     float ndl = max(dot(n, L), 0.0);
     float sh = ndl > 0.0 ? sampleShadow(vRel, n) : 0.0;
+    // cloud shadows: the same cloud field the sky draws, looked up along the sun ray
+    if (ndl > 0.0 && g.sunDir.y > 0.02) {
+        vec2 cp = world.xz + g.sunDir.xz / g.sunDir.y * (CLOUD_H - world.y);
+        float cover = weatherAt(cp).r;
+        sh *= 1.0 - cloudDensity(cp, cover) * mix(0.7, 0.97, cover); // thick cloud blocks nearly all of it
+    }
     vec3 sunLight = g.sunColor.rgb * ndl * sh * g.sunDir.w;
     vec3 H = normalize(L + V);
     vec3 specular = g.sunColor.rgb * spec * pow(max(dot(n, H), 0.0), gloss) * sh * g.sunDir.w * ndl * (gloss + 8.0) / 8.0 * 0.15;
@@ -115,6 +153,9 @@ void main() {
     vec3 moonLight = vec3(0.22, 0.3, 0.5) * g.moonDir.w * max(dot(n, moonL), 0.0);
     // Hemisphere ambient
     vec3 amb = mix(g.ambientGround.rgb, g.ambientSky.rgb, n.y * 0.5 + 0.5) * ao;
+    amb += lightningLight(vRel) * (n.y * 0.4 + 0.6) * ao;
+    // ceiling lamps: constant after tone mapping (divide out the sky-driven auto exposure) so a shop looks the same day or night
+    if (indoor) amb = amb * 0.15 + vec3(1.0, 0.94, 0.84) * (0.78 + 0.18 * max(-n.y, 0.0) + 0.12 * n.y) * ao * 0.4 / max(g.ambientSky.w, 0.2);
     // Sky reflection for glossy surfaces
     vec3 R = reflect(-V, n);
     float fres = pow(1.0 - max(dot(n, V), 0.0), 5.0);
@@ -128,6 +169,17 @@ void main() {
         vec3 ld = toP / max(d, 0.001);
         float cone = smoothstep(g.headlightDir.w, g.headlightDir.w + 0.08, dot(ld, g.headlightDir.xyz));
         head = vec3(1.0, 0.92, 0.8) * cone * max(dot(n, -ld), 0.0) * 60.0 / (d * d + 4.0);
+        // glare off wet tarmac
+        vec3 hh = normalize(-ld + V);
+        specular += vec3(1.0, 0.92, 0.8) * cone * spec * pow(max(dot(n, hh), 0.0), gloss) * (gloss + 8.0) / 8.0 * 1.5 / (d * d * 0.05 + 1.0) * wet;
+    }
+    // Helicopter searchlight: a hard-edged white pool that follows the player
+    if (g.spotPos.w > 0.0 && !indoor) {
+        vec3 toP = vRel - g.spotPos.xyz;
+        float d = length(toP);
+        vec3 ld = toP / max(d, 0.001);
+        float cone = smoothstep(g.spotDir.w, g.spotDir.w + 0.006, dot(ld, g.spotDir.xyz));
+        head += vec3(0.92, 0.96, 1.0) * cone * max(dot(n, -ld), 0.0) * g.spotPos.w / (d * d * 0.02 + 1.0);
     }
     // Street-light pools at night, matching the lamps placed by the world generator:
     // every 32 m from 12 m along each road edge, alternating sides, arm reaching ~0.8 m inside the kerb.
@@ -140,9 +192,33 @@ void main() {
         vec2 dd = vUV - lampUV;
         float d2 = dot(dd, dd) + 52.0; // lamp is ~7.2 m above the road
         street = vec3(1.0, 0.72, 0.42) * night * 70.0 / (d2 * d2 * 0.02 + d2) ;
+        // Wet tarmac: mirror-like highlights of the nearest lamps, stretched toward the viewer.
+        // Road uv is in metres, so screen-space derivatives give the uv → world frame.
+        if (wet > 0.05) {
+            float det = determinant(duv);
+            if (abs(det) > 1e-8) {
+                mat2 inv = inverse(duv);
+                vec3 Tu = dpx * inv[0].x + dpy * inv[0].y;
+                vec3 Tv = dpx * inv[1].x + dpy * inv[1].y;
+                for (int j = -1; j <= 1; j++) {
+                    float kk = max(k + float(j), 0.0);
+                    float sgn = mod(kk, 2.0) > 0.5 ? 1.0 : -1.0;
+                    vec2 luv = vec2(sgn * (halfW - 0.8), 12.0 + 32.0 * kk);
+                    vec2 dl = luv - vUV;
+                    vec3 lampRel = vRel + Tu * dl.x + Tv * dl.y + vec3(0.0, 7.2, 0.0);
+                    vec3 toL = lampRel - vRel;
+                    float dist2 = dot(toL, toL);
+                    vec3 Lh = normalize(normalize(toL) + V);
+                    float glossW = max(gloss, 250.0);
+                    float hl = pow(max(dot(n, Lh), 0.0), glossW) * (glossW + 8.0) / 8.0;
+                    specular += vec3(1.0, 0.72, 0.42) * night * hl * spec * 9.0 / (dist2 + 20.0) * wet;
+                }
+            }
+        }
+        street *= 1.0 - 0.35 * wet; // the water film turns diffuse light into reflections
     }
 
-    vec3 col = albedo * (sunLight + moonLight + amb + head + street) + specular + refl + emissive;
+    vec3 col = albedo * (sunLight + moonLight + amb + head + street + pointLightAt(vRel, n)) + specular + refl + emissive;
     col = applyFog(col, vRel, -V);
     outColor = vec4(col, 1.0);
 }

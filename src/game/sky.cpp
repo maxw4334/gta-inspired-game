@@ -48,7 +48,7 @@ vec3 scatter(vec3 dir, vec3 sun) {
 }
 }
 
-Lighting computeLighting(float hours, float clouds, float rain) {
+Lighting computeLighting(float hours, float clouds, float rain, float storm) {
     Lighting L;
     // Sun path: rises in the east (+x), sets in the west (-x), tilted toward the south (+z).
     float ang = (hours - 6.f) / 24.f * 2.f * PI;          // 0 at 6:00 (horizon), PI/2 at noon
@@ -77,7 +77,7 @@ Lighting computeLighting(float hours, float clouds, float rain) {
 
     float dayAmt = smoothstepf(-0.12f, 0.08f, elev);     // fades through civil twilight
     float sunUp = smoothstepf(-0.02f, 0.04f, elev);
-    L.sunVisible = sunUp * (1.f - clouds * 0.6f);
+    L.sunVisible = sunUp; // clouds shadow per pixel (cloud field in the shaders)
     L.sunColor = trans * 3.2f;
     L.zenith = zen * dayAmt;
     L.horizon = horizon * dayAmt;
@@ -94,20 +94,28 @@ Lighting computeLighting(float hours, float clouds, float rain) {
     L.ambientSky = (L.zenith * 0.65f + L.horizon * 0.5f) * 1.1f + vec3(0.01f, 0.012f, 0.02f);
     L.ambientGround = L.horizon * 0.25f + L.sunColor * 0.06f * sunUp * std::max(elev, 0.f) + vec3(0.006f, 0.006f, 0.008f);
 
-    // Clouds / rain grey things out
-    float grey = clouds * 0.6f + rain * 0.3f;
+    // Auto exposure keyed on the clear-sky brightness, only partly compensating for cloud, so storms stay dark.
+    float lum = glm::dot(L.ambientSky + L.sunColor * L.sunVisible * std::max(elev, 0.f) * 0.5f, vec3(0.2126f, 0.7152f, 0.0722f));
+    lum *= 1.f - 0.55f * clouds;
+    L.exposure = clampf(0.5f / std::pow(std::max(lum, 0.0005f), 0.5f), 0.35f, 2.6f);
+
+    // Clouds / rain grey things out; storms darken the whole sky.
+    float grey = saturate(clouds * 0.6f + rain * 0.3f);
     vec3 overcast = vec3(glm::dot(L.horizon, vec3(0.3f, 0.5f, 0.2f)));
     L.horizon = glm::mix(L.horizon, overcast * 0.9f, grey);
     L.zenith = glm::mix(L.zenith, overcast * 0.7f, grey);
+    float dark = 1.f - saturate(storm * 0.55f + rain * 0.2f + clouds * 0.1f);
+    L.horizon *= dark; L.zenith *= dark;
+    L.ambientSky = glm::mix(L.ambientSky, vec3(glm::dot(L.ambientSky, vec3(0.3f, 0.5f, 0.2f))), grey * 0.7f) * dark;
+    L.ambientGround *= dark;
     L.clouds = clouds;
     L.wetness = rain;
+    L.rain = rain;
+    L.storm = storm;
 
-    L.fogDensity = 0.00018f + rain * 0.0012f + (1 - dayAmt) * 0.0001f;
+    L.fogDensity = 0.00018f + rain * 0.0005f + (1 - dayAmt) * 0.0001f;
     L.fogFalloff = 0.012f;
-    L.cityLights = smoothstepf(0.25f, -0.02f, elev);
-
-    // Auto exposure keyed on overall scene brightness.
-    float lum = glm::dot(L.ambientSky + L.sunColor * L.sunVisible * std::max(elev, 0.f) * 0.5f, vec3(0.2126f, 0.7152f, 0.0722f));
-    L.exposure = clampf(0.5f / std::pow(std::max(lum, 0.0005f), 0.5f), 0.35f, 2.6f);
+    // lights come on early under a storm
+    L.cityLights = std::max(smoothstepf(0.25f, -0.02f, elev), saturate(storm * 0.9f + rain * 0.3f) * 0.8f);
     return L;
 }

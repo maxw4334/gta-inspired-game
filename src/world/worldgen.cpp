@@ -116,8 +116,26 @@ struct Gen {
     std::map<std::pair<int, int>, int> nodeLookup;
     struct Footprint { vec2 c, half; vec3 col; };
     std::vector<Footprint> footprints;
-    struct Block { vec2 mn, mx; float y; District d; bool used = false; };
+    struct Block { vec2 mn, mx; float y; District d; bool used = false; bool crossed = false; };
     std::vector<Block> blocks;
+    // Boulevards cut across the grid; blocks they cross are clipped (sidewalk polygon, no lots in the band).
+    struct Corridor { vec2 a, b, n; float hw, roadHw; };
+    std::vector<Corridor> corridors;
+    float corridorDist(vec2 p, const Corridor& c) const { return glm::dot(p - c.a, c.n); }
+    bool rectHitsCorridor(vec2 mn, vec2 mx, float pad) const {
+        for (auto& c : corridors) {
+            vec2 pts[4] = {mn, {mx.x, mn.y}, mx, {mn.x, mx.y}};
+            float lo = 1e9f, hi = -1e9f;
+            for (auto& q : pts) { float d = corridorDist(q, c); lo = std::min(lo, d); hi = std::max(hi, d); }
+            // along-axis extent check
+            vec2 dir = glm::normalize(c.b - c.a); float L = glm::length(c.b - c.a);
+            float alo = 1e9f, ahi = -1e9f;
+            for (auto& q : pts) { float t = glm::dot(q - c.a, dir); alo = std::min(alo, t); ahi = std::max(ahi, t); }
+            if (ahi < -pad || alo > L + pad) continue;
+            if (hi > -(c.hw + pad) && lo < c.hw + pad) return true;
+        }
+        return false;
+    }
 
     explicit Gen(WorldData& wd, uint32_t seed) : w(wd), rng(seed) {}
 
@@ -165,7 +183,7 @@ void addPalm(MeshBuilder& mb, vec3 base, float height, Rng& r) {
     for (int i = 1; i <= segs; i++) {
         float t = (float)i / segs;
         vec3 p = base + vec3(lean.x * t * t, height * t, lean.y * t * t);
-        mb.addTube(prev, p, 0.24f - 0.1f * (t - 1.f / segs), 0.24f - 0.1f * t, 6, trunkCol * (0.85f + 0.15f * (i & 1)), MatParams(MAT_DEFAULT));
+        mb.addTube(prev, p, 0.24f - 0.1f * (t - 1.f / segs), 0.24f - 0.1f * t, 6, trunkCol * (0.85f + 0.15f * (i & 1)), MatParams(MAT_DEFAULT, 0, 7)); // style 7: sways in the wind (mesh.vert)
         prev = p;
     }
     vec3 top = prev;
@@ -366,9 +384,502 @@ void buildParkingLot(BuildCtx& b, vec2 mn, vec2 mx) {
 }
 
 const char* LANDMARK_NAMES[] = {"Safehouse", "Police HQ", "Fire Station", "Mercy General Hospital", "Gulf Coast Arms",
-                                 "Threadline Clothing", "Sunset Motors", "Pay 'n' Spray Garage", "The Rusty Pelican"};
+                                 "Threadline Clothing", "Sunset Motors", "Pay 'n' Spray Garage", "The Rusty Pelican",
+                                 "Gulf Gas", "Starlite Diner", "Club Neon", "Palm Court Motel", "First Leonida Bank",
+                                 "Meridian Tower Site", "Port Solace Docks", "Bayside Mansion", "Glades Airstrip"};
+
+// Hollow ground floor with a doorway in the +z face: exterior facade with a hole, inward-facing interior
+// (lit by the shader's interior light, material style 9), walls and ceiling as collision. Returns the roof height.
+struct Interior { vec2 ia, iz; float floorY, ceilY; float doorL, doorR; };
+Interior hollowShell(BuildCtx& b, vec2 a, vec2 z, float y0, float hgt, vec3 col, uint8_t style, uint8_t seed,
+                     float doorW, float doorH, float ceilH, vec3 inCol, vec3 floorCol, float maxDepth) {
+    MeshBuilder& m = b.c.main;
+    const float t = 0.3f;
+    float y1 = y0 + hgt, cx = (a.x + z.x) * 0.5f;
+    float W = z.x - a.x, D = z.y - a.y;
+    MatParams fm(MAT_FACADE, 0, style, seed);
+    m.addQuad({z.x, y0, a.y}, {a.x, y0, a.y}, {a.x, y1, a.y}, {z.x, y1, a.y}, col, fm, {0, 0}, {W, 0}, {W, hgt}, {0, hgt}, 0.75f);
+    m.addQuad({z.x, y0, z.y}, {z.x, y0, a.y}, {z.x, y1, a.y}, {z.x, y1, z.y}, col, fm, {0, 0}, {D, 0}, {D, hgt}, {0, hgt}, 0.75f);
+    m.addQuad({a.x, y0, a.y}, {a.x, y0, z.y}, {a.x, y1, z.y}, {a.x, y1, a.y}, col, fm, {0, 0}, {D, 0}, {D, hgt}, {0, hgt}, 0.75f);
+    float d0 = cx - doorW * 0.5f, d1 = cx + doorW * 0.5f, yd = y0 + doorH;
+    auto front = [&](float x0, float x1, float ya, float yb) {
+        m.addQuad({x0, ya, z.y}, {x1, ya, z.y}, {x1, yb, z.y}, {x0, yb, z.y}, col, fm, {x0 - a.x, ya - y0}, {x1 - a.x, ya - y0}, {x1 - a.x, yb - y0}, {x0 - a.x, yb - y0}, ya == y0 ? 0.75f : 1.f);
+    };
+    front(a.x, d0, y0, y1); front(d1, z.x, y0, y1); front(d0, d1, yd, y1);
+    m.addQuad({a.x, y1, z.y}, {z.x, y1, z.y}, {z.x, y1, a.y}, {a.x, y1, a.y}, rgb(0x9a9a98), MatParams(MAT_ROOF));
+    b.c.farMesh.addBoxSides(vec3(cx, y0 + hgt * 0.5f, (a.y + z.y) * 0.5f), vec3(W * 0.5f, hgt * 0.5f, D * 0.5f), col, fm, rgb(0x9a9a98), MatParams(MAT_ROOF), 0, 0.75f);
+    b.g.footprints.push_back({(a + z) * 0.5f, (z - a) * 0.5f, col});
+
+    // interior surfaces (facing inward)
+    MatParams im(MAT_DEFAULT, 0, 9);
+    vec2 ia = a + vec2(t), iz = z - vec2(t);
+    ia.y = std::max(ia.y, iz.y - maxDepth); // a solid back room behind a partition keeps the counter near the door
+    float yc = std::min(y0 + ceilH, y1 - 0.3f), yf = y0 + 0.02f;
+    m.addQuad({ia.x, yf, iz.y}, {iz.x, yf, iz.y}, {iz.x, yf, ia.y}, {ia.x, yf, ia.y}, floorCol, MatParams(MAT_SIDEWALK, 0, 9));
+    m.addQuad({ia.x, yc, ia.y}, {iz.x, yc, ia.y}, {iz.x, yc, iz.y}, {ia.x, yc, iz.y}, inCol * 1.05f, im);
+    m.addQuad({ia.x, y0, ia.y}, {iz.x, y0, ia.y}, {iz.x, yc, ia.y}, {ia.x, yc, ia.y}, inCol, im, {}, {}, {}, {}, 0.8f);          // back, faces +z
+    m.addQuad({ia.x, y0, iz.y}, {ia.x, y0, ia.y}, {ia.x, yc, ia.y}, {ia.x, yc, iz.y}, inCol, im, {}, {}, {}, {}, 0.8f);          // left, faces +x
+    m.addQuad({iz.x, y0, ia.y}, {iz.x, y0, iz.y}, {iz.x, yc, iz.y}, {iz.x, yc, ia.y}, inCol, im, {}, {}, {}, {}, 0.8f);          // right, faces -x
+    auto inFront = [&](float x0, float x1, float ya, float yb) { // faces -z
+        m.addQuad({x1, ya, iz.y}, {x0, ya, iz.y}, {x0, yb, iz.y}, {x1, yb, iz.y}, inCol, im, {}, {}, {}, {}, ya == y0 ? 0.8f : 1.f);
+    };
+    inFront(ia.x, d0, y0, yc); inFront(d1, iz.x, y0, yc); if (yd < yc) inFront(d0, d1, yd, yc);
+    // door jambs and lintel underside
+    vec3 jc = col * 0.85f;
+    m.addQuad({d0, y0, iz.y}, {d0, y0, z.y}, {d0, yd, z.y}, {d0, yd, iz.y}, jc, MatParams());      // faces +x
+    m.addQuad({d1, y0, z.y}, {d1, y0, iz.y}, {d1, yd, iz.y}, {d1, yd, z.y}, jc, MatParams());      // faces -x
+    m.addQuad({d0, yd, iz.y}, {d1, yd, iz.y}, {d1, yd, z.y}, {d0, yd, z.y}, jc, MatParams());      // faces down
+    // ceiling light panels
+    for (float x = ia.x + 3.f; x < iz.x - 2.f; x += 5.f)
+        for (float zz = ia.y + 3.f; zz < iz.y - 2.f; zz += 5.f)
+            m.addBox(vec3(x, yc - 0.03f, zz), vec3(0.6f, 0.03f, 0.6f), rgb(0xfff4e0), MatParams(MAT_EMISSIVE, 1));
+    // collision: walls, door gap, and everything above the ceiling
+    float hm = hgt * 0.5f, ym = y0 + hm;
+    addCollisionBox(b.c, vec3(cx, ym, (a.y + ia.y) * 0.5f), vec3(W * 0.5f, hm, (ia.y - a.y) * 0.5f));
+    addCollisionBox(b.c, vec3(a.x + t * 0.5f, ym, (a.y + z.y) * 0.5f), vec3(t * 0.5f, hm, D * 0.5f));
+    addCollisionBox(b.c, vec3(z.x - t * 0.5f, ym, (a.y + z.y) * 0.5f), vec3(t * 0.5f, hm, D * 0.5f));
+    addCollisionBox(b.c, vec3((a.x + d0) * 0.5f, ym, z.y - t * 0.5f), vec3((d0 - a.x) * 0.5f, hm, t * 0.5f));
+    addCollisionBox(b.c, vec3((d1 + z.x) * 0.5f, ym, z.y - t * 0.5f), vec3((z.x - d1) * 0.5f, hm, t * 0.5f));
+    addCollisionBox(b.c, vec3(cx, (yd + y1) * 0.5f, z.y - t * 0.5f), vec3(doorW * 0.5f, (y1 - yd) * 0.5f, t * 0.5f));
+    addCollisionBox(b.c, vec3(cx, (yc + y1) * 0.5f, (a.y + z.y) * 0.5f), vec3(W * 0.5f, (y1 - yc) * 0.5f, D * 0.5f));
+    return {ia, iz, yf, yc, d0, d1};
+}
+
+// Furniture for walk-in landmarks. Front (door) is +z; the counter stands near the back wall.
+void furnish(BuildCtx& b, const Interior& in, LandmarkType t, Landmark& lm) {
+    MeshBuilder& m = b.c.main;
+    MatParams im(MAT_DEFAULT, 0, 9), ip(MAT_PAINT, 0, 9), ig(MAT_GLASS, 0, 9);
+    float y = in.floorY;
+    float cx = (in.ia.x + in.iz.x) * 0.5f;
+    float cw = std::min((in.iz.x - in.ia.x) * 0.35f, 5.f);
+    float cz = in.ia.y + 2.6f; // counter line
+    auto box = [&](vec3 c, vec3 h, vec3 col, MatParams mp, bool solid = true) {
+        m.addBox(c, h, col, mp);
+        if (solid) addCollisionBox(b.c, c, h);
+    };
+    vec3 counterCol = rgb(0x6a4a30);
+    switch (t) {
+    case LandmarkType::GunShop:
+        counterCol = rgb(0x30343a);
+        // pegboard wall with rifles and pistols
+        box(vec3(cx, y + 2.0f, in.ia.y + 0.05f), vec3(cw + 1.f, 1.2f, 0.04f), rgb(0xb89a70), im, false);
+        for (int i = 0; i < 7; i++) {
+            float x = cx - cw + i * (2.f * cw / 6.f);
+            box(vec3(x, y + 2.6f, in.ia.y + 0.12f), vec3(0.45f, 0.06f, 0.04f), rgb(0x22242a), ip, false);
+            box(vec3(x, y + 1.6f, in.ia.y + 0.12f), vec3(0.18f, 0.08f, 0.04f), rgb(0x22242a), ip, false);
+        }
+        // ammo shelves along the sides
+        for (float zz = cz + 2.f; zz < in.iz.y - 3.f; zz += 2.2f)
+            for (float sx : {in.ia.x + 0.5f, in.iz.x - 0.5f}) {
+                box(vec3(sx, y + 1.0f, zz), vec3(0.4f, 1.0f, 0.9f), rgb(0x4a4f55), ip);
+                for (int k = 0; k < 3; k++) box(vec3(sx, y + 0.5f + k * 0.6f, zz), vec3(0.42f, 0.12f, 0.8f), rgb(k == 1 ? 0xc8a040 : 0x5a7a3a), im, false);
+            }
+        // US-style shooting range sign
+        box(vec3(cx, in.ceilY - 0.6f, in.ia.y + 0.08f), vec3(2.f, 0.3f, 0.04f), rgb(0xff8a10), MatParams(MAT_NEON, 0, 0, 3), false);
+        break;
+    case LandmarkType::Clothes:
+        counterCol = rgb(0xf0e0ea);
+        for (float zz = cz + 2.5f; zz < in.iz.y - 3.f; zz += 3.f)
+            for (float x = in.ia.x + 2.5f; x < in.iz.x - 2.f; x += 4.5f) {
+                if (std::fabs(x - cx) < 2.f) continue; // keep an aisle to the counter
+                box(vec3(x, y + 1.5f, zz), vec3(1.4f, 0.03f, 0.03f), rgb(0xc0c0c8), ip, false);
+                box(vec3(x - 1.4f, y + 0.75f, zz), vec3(0.03f, 0.75f, 0.03f), rgb(0xc0c0c8), ip, false);
+                box(vec3(x + 1.4f, y + 0.75f, zz), vec3(0.03f, 0.75f, 0.03f), rgb(0xc0c0c8), ip, false);
+                Rng r(hash2i((int)(x * 3), (int)(zz * 3), 5));
+                for (float k = -1.2f; k <= 1.2f; k += 0.3f)
+                    box(vec3(x + k, y + 1.1f, zz), vec3(0.12f, 0.38f, 0.25f), pick(r, PAL_PASTEL), im, false);
+                addCollisionBox(b.c, vec3(x, y + 0.8f, zz), vec3(1.45f, 0.8f, 0.3f));
+            }
+        break;
+    case LandmarkType::Hospital:
+        counterCol = rgb(0xdfe6ea);
+        for (float zz = cz + 3.f; zz < in.iz.y - 3.f; zz += 2.5f)
+            for (float sx : {-1.f, 1.f}) {
+                float x = cx + sx * 4.f;
+                box(vec3(x, y + 0.45f, zz), vec3(2.f, 0.05f, 0.3f), rgb(0x4a7ab0), ip);
+                box(vec3(x, y + 0.2f, zz), vec3(1.9f, 0.2f, 0.05f), rgb(0x8a8f94), ip, false);
+            }
+        box(vec3(cx, in.ceilY - 0.6f, in.ia.y + 0.08f), vec3(1.5f, 0.3f, 0.04f), rgb(0xff2020), MatParams(MAT_NEON, 0, 0, 2), false);
+        break;
+    case LandmarkType::Bar:
+        counterCol = rgb(0x5a3a20);
+        // bottle shelf
+        box(vec3(cx, y + 1.8f, in.ia.y + 0.25f), vec3(cw, 0.04f, 0.2f), rgb(0x5a3a20), im, false);
+        for (float x = cx - cw + 0.2f; x < cx + cw; x += 0.35f) {
+            Rng r(hash2i((int)(x * 10), 3, 9));
+            box(vec3(x, y + 2.0f, in.ia.y + 0.25f), vec3(0.06f, 0.16f, 0.06f), pick(r, PAL_NEON) * 0.6f, ig, false);
+        }
+        for (float x = cx - cw + 0.6f; x < cx + cw; x += 1.3f) { // stools
+            box(vec3(x, y + 0.75f, cz + 0.9f), vec3(0.22f, 0.04f, 0.22f), rgb(0xb03030), ip, false);
+            box(vec3(x, y + 0.37f, cz + 0.9f), vec3(0.04f, 0.37f, 0.04f), rgb(0x404448), ip, false);
+        }
+        break;
+    case LandmarkType::CarDealer:
+        counterCol = rgb(0xe8eef2);
+        // showroom: two display spots on the floor (cars are streamed in as parked vehicles)
+        for (float sx : {-1.f, 1.f}) {
+            vec2 p(cx + sx * std::min(5.5f, (in.iz.x - in.ia.x) * 0.25f), (in.ia.y + in.iz.y) * 0.5f + 2.f);
+            if (p.y > cz + 4.f) b.g.w.parking.push_back({vec3(p.x, y, p.y), PI * 0.5f * sx, District::Midtown});
+        }
+        break;
+    default: break;
+    }
+    // counter + clerk spot
+    box(vec3(cx, y + 0.55f, cz), vec3(cw, 0.55f, 0.45f), counterCol, ip);
+    box(vec3(cx, y + 1.12f, cz), vec3(cw + 0.05f, 0.03f, 0.5f), counterCol * 1.2f, ip, false);
+    lm.enterable = true;
+    lm.counter = vec3(cx, y, cz + 1.4f);
+    lm.clerk = vec3(cx, y, cz - 1.1f);
+    lm.inMn = in.ia; lm.inMx = in.iz;
+    lm.floorY = y; lm.ceilY = in.ceilY;
+}
+
+// ------------------------------------------------------------------ places (mission locations)
+// Outdoor landmarks with their own layout. Each fills the footprint [a, z] (street along +z), adds collision for
+// everything solid, and records spots (guard posts, cover, parking) for missions.
+void solid(BuildCtx& b, vec3 c, vec3 h, vec3 col, MatParams m, bool far = false) {
+    b.c.main.addBox(c, h, col, m);
+    if (far) b.c.farMesh.addBox(c, h, col, m);
+    addCollisionBox(b.c, c, h);
+}
+
+void placeGasStation(BuildCtx& b, vec2 a, vec2 z, Landmark& lm) {
+    float y0 = b.y + 0.15f;
+    vec2 c = (a + z) * 0.5f;
+    // forecourt
+    b.c.main.addQuad(vec3(a.x, y0 + 0.01f, z.y), vec3(z.x, y0 + 0.01f, z.y), vec3(z.x, y0 + 0.01f, a.y), vec3(a.x, y0 + 0.01f, a.y), rgb(0x48484a), MatParams(MAT_ROAD, 0, 3, 0));
+    // shop at the back
+    vec2 sa(a.x + 2, a.y + 1), sz(a.x + 16, a.y + 10);
+    facadeBox(b, sa, sz, y0, 4.4f, rgb(0xf2f0ea), 0, (uint8_t)b.r.next());
+    b.c.detail.addBox(vec3((sa.x + sz.x) * 0.5f, y0 + 3.7f, sz.y + 0.1f), vec3(6.5f, 0.45f, 0.1f), rgb(0xff4020), MatParams(MAT_NEON, 0, 0, 3));
+    // canopy over two pump islands
+    vec2 cc(c.x + 4.f, c.y + 3.f);
+    float ch = y0 + 5.4f;
+    b.c.main.addBoxSides(vec3(cc.x, ch, cc.y), vec3(11.f, 0.4f, 6.5f), rgb(0xd02a20), MatParams(MAT_PAINT), rgb(0xe8e8e8), MatParams(MAT_ROOF));
+    b.c.main.addBox(vec3(cc.x, ch - 0.43f, cc.y), vec3(10.f, 0.02f, 5.5f), rgb(0xfff4e0), MatParams(MAT_EMISSIVE, 2));
+    b.c.farMesh.addBox(vec3(cc.x, ch, cc.y), vec3(11.f, 0.4f, 6.5f), rgb(0xd02a20), MatParams());
+    for (float sx : {-1.f, 1.f})
+        for (float sz2 : {-1.f, 1.f}) {
+            vec3 p(cc.x + sx * 8.5f, y0, cc.y + sz2 * 4.f);
+            b.c.main.addCylinder(p, 0.32f, 5.f, 8, rgb(0xe8e8e8), MatParams(MAT_PAINT));
+            addCollisionBox(b.c, p + vec3(0, 2.5f, 0), vec3(0.32f, 2.5f, 0.32f));
+        }
+    for (float sx : {-1.f, 1.f}) {
+        vec2 ic(cc.x + sx * 4.f, cc.y);
+        solid(b, vec3(ic.x, y0 + 0.12f, ic.y), vec3(0.7f, 0.12f, 3.4f), rgb(0xb8b4ac), MatParams());
+        for (float pz : {-1.6f, 1.6f}) {
+            solid(b, vec3(ic.x, y0 + 1.0f, ic.y + pz), vec3(0.4f, 0.8f, 0.3f), rgb(0xc83228), MatParams(MAT_PAINT));
+            b.c.detail.addBox(vec3(ic.x, y0 + 1.45f, ic.y + pz), vec3(0.42f, 0.2f, 0.32f), rgb(0x40c0ff), MatParams(MAT_NEON, 0, 0, 5));
+            lm.spots.push_back(vec3(ic.x + sx * 1.6f, y0, ic.y + pz));
+        }
+    }
+    // price sign on a pole by the street
+    vec3 pole(z.x - 2.f, y0, z.y - 2.f);
+    b.c.main.addCylinder(pole, 0.25f, 7.5f, 6, rgb(0x707478), MatParams());
+    addCollisionBox(b.c, pole + vec3(0, 3.7f, 0), vec3(0.25f, 3.7f, 0.25f));
+    b.c.main.addBox(pole + vec3(0, 8.6f, 0), vec3(1.6f, 1.2f, 0.25f), rgb(0xd02a20), MatParams(MAT_NEON, 0, 0, 2));
+    // a few oil drums and a dumpster round the side (cover)
+    solid(b, vec3(sz.x + 2.f, y0 + 0.75f, a.y + 3.f), vec3(1.6f, 0.75f, 0.9f), rgb(0x2e5a3a), MatParams(MAT_PAINT));
+    for (int i = 0; i < 3; i++) solid(b, vec3(a.x + 1.2f, y0 + 0.5f, sz.y + 1.5f + i * 1.1f), vec3(0.4f, 0.5f, 0.4f), rgb(0x2a4a8a), MatParams(MAT_PAINT));
+    lm.spots.push_back(vec3((sa.x + sz.x) * 0.5f, y0, sz.y + 1.5f));
+    lm.spots.push_back(vec3(sz.x + 2.f, y0, a.y + 5.f));
+    for (float x = cc.x - 6.f; x < cc.x + 7.f; x += 12.f) b.g.w.parking.push_back({vec3(x, b.y + 0.15f, cc.y + 7.5f), PI * 0.5f, b.d});
+    lm.pos = vec3(cc.x, y0, z.y - 1.f);
+}
+
+void placeDiner(BuildCtx& b, vec2 a, vec2 z, Landmark& lm) {
+    float y0 = b.y + 0.15f;
+    // long low diner on the left, lot on the right
+    vec2 da(a.x + 1, z.y - 12), dz(a.x + 21, z.y - 3);
+    vec2 dc = (da + dz) * 0.5f, dh = (dz - da) * 0.5f;
+    b.c.main.addBoxSides(vec3(dc.x, y0 + 2.2f, dc.y), vec3(dh.x, 2.2f, dh.y), rgb(0xf0ece0), MatParams(MAT_FACADE, 0, 0, (uint8_t)b.r.next()), rgb(0x9a9a98), MatParams(MAT_ROOF));
+    b.c.farMesh.addBox(vec3(dc.x, y0 + 2.2f, dc.y), vec3(dh.x, 2.2f, dh.y), rgb(0xf0ece0), MatParams());
+    addCollisionBox(b.c, vec3(dc.x, y0 + 2.2f, dc.y), vec3(dh.x, 2.2f, dh.y));
+    b.g.footprints.push_back({dc, dh, rgb(0xf0ece0)});
+    // chrome band and the windows strip
+    b.c.detail.addBox(vec3(dc.x, y0 + 0.9f, dc.y), vec3(dh.x + 0.06f, 0.25f, dh.y + 0.06f), rgb(0xc8ccd0), MatParams(MAT_PAINT));
+    b.c.detail.addBox(vec3(dc.x, y0 + 2.4f, dz.y + 0.02f), vec3(dh.x - 1.f, 0.8f, 0.05f), rgb(0x2a3440), MatParams(MAT_GLASS));
+    b.c.detail.addBox(vec3(dc.x, y0 + 3.9f, dc.y), vec3(dh.x + 0.1f, 0.25f, dh.y + 0.1f), rgb(0x30c0c0), MatParams(MAT_NEON, 0, 0, 9));
+    // roof sign
+    b.c.detail.addBox(vec3(dc.x, y0 + 5.6f, dc.y), vec3(4.5f, 1.1f, 0.2f), rgb(0xff3060), MatParams(MAT_NEON, 0, 0, 4));
+    for (float sx : {-3.f, 3.f}) b.c.detail.addBox(vec3(dc.x + sx, y0 + 4.6f, dc.y), vec3(0.1f, 0.4f, 0.1f), rgb(0x606060), MatParams());
+    if (z.x - dz.x > 12.f) buildParkingLot(b, vec2(dz.x + 2.f, a.y + 2.f), vec2(z.x - 1.f, z.y - 1.f));
+    solid(b, vec3(da.x + 1.f, y0 + 0.75f, da.y - 2.f), vec3(1.6f, 0.75f, 0.9f), rgb(0x3a5a8a), MatParams(MAT_PAINT)); // dumpster
+    lm.spots.push_back(vec3(dc.x, y0, dz.y + 2.f));
+    lm.spots.push_back(vec3(da.x + 3.f, y0, da.y - 2.f));
+    lm.spots.push_back(vec3(dz.x + 6.f, y0, dc.y));
+    lm.pos = vec3(dc.x, y0, dz.y + 1.5f);
+}
+
+void placeNightclub(BuildCtx& b, vec2 a, vec2 z, Landmark& lm) {
+    float y0 = b.y + 0.15f;
+    vec2 ca(a.x + 1, a.y + 1), cz(z.x - 1, z.y - 4);
+    vec2 c = (ca + cz) * 0.5f, h = (cz - ca) * 0.5f;
+    float H = 12.f;
+    b.c.main.addBoxSides(vec3(c.x, y0 + H * 0.5f, c.y), vec3(h.x, H * 0.5f, h.y), rgb(0x1e1c26), MatParams(MAT_PAINT), rgb(0x2a2830), MatParams(MAT_ROOF));
+    b.c.farMesh.addBox(vec3(c.x, y0 + H * 0.5f, c.y), vec3(h.x, H * 0.5f, h.y), rgb(0x1e1c26), MatParams());
+    addCollisionBox(b.c, vec3(c.x, y0 + H * 0.5f, c.y), vec3(h.x, H * 0.5f, h.y));
+    b.g.footprints.push_back({c, h, rgb(0x3a2a50)});
+    // vertical neon strips on the street face and bands round the top
+    int k = 0;
+    for (float x = ca.x + 2.f; x < cz.x - 1.f; x += 3.f, k++)
+        b.c.detail.addBox(vec3(x, y0 + H * 0.55f, cz.y + 0.08f), vec3(0.12f, H * 0.4f, 0.06f), rgb(PAL_NEON[k % 6]), MatParams(MAT_NEON, 0, 0, (uint8_t)k));
+    b.c.detail.addBox(vec3(c.x, y0 + H - 0.6f, c.y), vec3(h.x + 0.08f, 0.3f, h.y + 0.08f), rgb(0xb040ff), MatParams(MAT_NEON, 0, 0, 1));
+    b.c.detail.addBox(vec3(c.x, y0 + H + 2.2f, cz.y - 1.f), vec3(6.f, 1.6f, 0.25f), rgb(0xff2a8a), MatParams(MAT_NEON, 0, 0, 6));
+    // entrance canopy and the velvet rope
+    b.c.detail.addBox(vec3(c.x, y0 + 3.4f, cz.y + 1.5f), vec3(3.f, 0.12f, 1.5f), rgb(0x101014), MatParams());
+    b.c.detail.addBox(vec3(c.x, y0 + 3.3f, cz.y + 1.5f), vec3(2.8f, 0.02f, 1.3f), rgb(0xffd0f0), MatParams(MAT_EMISSIVE, 2));
+    for (float x = -4.f; x <= 4.f; x += 2.f) b.c.detail.addCylinder(vec3(c.x + x + (x >= 0 ? 3.f : -3.f) * 0.f, y0, cz.y + 3.2f), 0.06f, 0.95f, 6, rgb(0xd0b040), MatParams(MAT_PAINT));
+    b.c.detail.addBox(vec3(c.x, y0 + 0.8f, cz.y + 3.2f), vec3(4.f, 0.04f, 0.04f), rgb(0xa01020), MatParams());
+    // side alley: dumpsters and crates
+    solid(b, vec3(cz.x - 2.f, y0 + 0.75f, cz.y + 2.f), vec3(1.6f, 0.75f, 0.9f), rgb(0x2e5a3a), MatParams(MAT_PAINT));
+    solid(b, vec3(ca.x + 2.f, y0 + 0.6f, cz.y + 2.f), vec3(0.6f, 0.6f, 0.6f), rgb(0x8a6a40), MatParams());
+    lm.spots.push_back(vec3(c.x - 2.f, y0, cz.y + 2.f));
+    lm.spots.push_back(vec3(c.x + 2.f, y0, cz.y + 2.f));
+    lm.spots.push_back(vec3(cz.x - 2.f, y0, cz.y + 3.5f));
+    lm.spots.push_back(vec3(ca.x + 2.f, y0, cz.y + 3.5f));
+    lm.pos = vec3(c.x, y0, cz.y + 2.5f);
+}
+
+void placeMotel(BuildCtx& b, vec2 a, vec2 z, Landmark& lm) {
+    float y0 = b.y + 0.15f, H = 6.6f;
+    vec3 col = pick(b.r, PAL_PASTEL);
+    // L of rooms: a long wing at the back, a short one on the left, parking in the courtyard
+    vec2 wings[2][2] = {{{a.x + 1, a.y + 1}, {z.x - 1, a.y + 9}}, {{a.x + 1, a.y + 9}, {a.x + 9, z.y - 6}}};
+    for (int w = 0; w < 2; w++) {
+        vec2 wa = wings[w][0], wz = wings[w][1];
+        vec2 c = (wa + wz) * 0.5f, h = (wz - wa) * 0.5f;
+        b.c.main.addBoxSides(vec3(c.x, y0 + H * 0.5f, c.y), vec3(h.x, H * 0.5f, h.y), col, MatParams(MAT_DEFAULT), rgb(0xb07050), MatParams(MAT_ROOF));
+        b.c.farMesh.addBox(vec3(c.x, y0 + H * 0.5f, c.y), vec3(h.x, H * 0.5f, h.y), col, MatParams());
+        addCollisionBox(b.c, vec3(c.x, y0 + H * 0.5f, c.y), vec3(h.x, H * 0.5f, h.y));
+        b.g.footprints.push_back({c, h, col});
+        // doors on both floors facing the courtyard, walkway and rail upstairs
+        bool alongX = w == 0;
+        float len = alongX ? wz.x - wa.x : wz.y - wa.y;
+        for (float t = 2.f; t < len - 1.f; t += 4.f)
+            for (int fl = 0; fl < 2; fl++) {
+                vec3 p = alongX ? vec3(wa.x + t, y0 + 1.1f + fl * 3.3f, wz.y + 0.05f) : vec3(wz.x + 0.05f, y0 + 1.1f + fl * 3.3f, wa.y + t);
+                b.c.detail.addBox(p, alongX ? vec3(0.5f, 1.05f, 0.05f) : vec3(0.05f, 1.05f, 0.5f), rgb(0x6a3a2a), MatParams(MAT_PAINT));
+                if (fl == 0) lm.spots.push_back(alongX ? vec3(p.x + 1.2f, y0, wz.y + 1.2f) : vec3(wz.x + 1.2f, y0, p.z + 1.2f));
+            }
+        vec3 wc = alongX ? vec3(c.x, y0 + 3.2f, wz.y + 0.8f) : vec3(wz.x + 0.8f, y0 + 3.2f, c.y);
+        vec3 wh = alongX ? vec3(h.x, 0.1f, 0.8f) : vec3(0.8f, 0.1f, h.y);
+        b.c.detail.addBox(wc, wh, rgb(0xd8d4cc), MatParams());
+        b.c.detail.addBox(wc + (alongX ? vec3(0, 0.55f, 0.75f) : vec3(0.75f, 0.55f, 0)), alongX ? vec3(h.x, 0.04f, 0.04f) : vec3(0.04f, 0.04f, h.y), rgb(0xf0f0f0), MatParams(MAT_PAINT));
+    }
+    // courtyard lot
+    vec2 la(a.x + 11, a.y + 11), lz(z.x - 1, z.y - 2);
+    if (lz.x - la.x > 8 && lz.y - la.y > 8) buildParkingLot(b, la, lz);
+    // pole sign
+    vec3 pole(z.x - 2.f, y0, z.y - 1.5f);
+    b.c.main.addCylinder(pole, 0.3f, 9.f, 6, rgb(0x707478), MatParams());
+    addCollisionBox(b.c, pole + vec3(0, 4.5f, 0), vec3(0.3f, 4.5f, 0.3f));
+    b.c.main.addBox(pole + vec3(0, 10.2f, 0), vec3(2.4f, 1.3f, 0.3f), rgb(0x39ff88), MatParams(MAT_NEON, 0, 0, 8));
+    b.c.main.addBox(pole + vec3(0, 8.3f, 0), vec3(1.8f, 0.4f, 0.25f), rgb(0xff3355), MatParams(MAT_NEON, 0, 0, 2));
+    lm.pos = vec3((la.x + lz.x) * 0.5f, y0, z.y - 1.f);
+}
+
+void placeBank(BuildCtx& b, vec2 a, vec2 z, Landmark& lm) {
+    float y0 = b.y + 0.15f;
+    vec2 ba(a.x + 2, a.y + 1), bz(z.x - 2, z.y - 7);
+    vec2 c = (ba + bz) * 0.5f;
+    float top = facadeBox(b, ba, bz, y0, 18.f, rgb(0xd8d0bc), 1, (uint8_t)b.r.next());
+    // portico: columns, entablature, pediment, steps
+    float px0 = c.x - 9.f, px1 = c.x + 9.f;
+    for (float x = px0; x <= px1 + 0.1f; x += 3.6f) {
+        b.c.main.addCylinder(vec3(x, y0 + 0.6f, bz.y + 3.2f), 0.55f, 8.4f, 10, rgb(0xeae4d4), MatParams());
+        addCollisionBox(b.c, vec3(x, y0 + 4.8f, bz.y + 3.2f), vec3(0.55f, 4.2f, 0.55f));
+    }
+    b.c.main.addBox(vec3(c.x, y0 + 9.6f, bz.y + 2.f), vec3(10.f, 0.6f, 2.f), rgb(0xe4dccb), MatParams());
+    b.c.main.addPrism(vec3(c.x, y0 + 10.2f, bz.y + 2.f), 10.f, 2.f, 2.2f, 0.f, 2.f, 0, rgb(0xe4dccb), MatParams());
+    for (int s = 0; s < 3; s++) b.c.main.addBox(vec3(c.x, y0 + 0.1f + s * 0.2f, bz.y + 4.6f - s * 0.6f), vec3(10.5f - s * 0.3f, 0.1f, 1.f + s * 0.6f - 0.6f * s + 0.6f), rgb(0xcfc8b8), MatParams());
+    b.c.detail.addBox(vec3(c.x, top - 2.5f, bz.y + 0.12f), vec3(5.f, 0.7f, 0.1f), rgb(0xffd040), MatParams(MAT_NEON, 0, 0, 2));
+    // bollards (cover) along the kerb
+    for (float x = ba.x + 1.f; x < bz.x; x += 3.f) solid(b, vec3(x, y0 + 0.45f, z.y - 1.f), vec3(0.3f, 0.45f, 0.3f), rgb(0x505458), MatParams());
+    lm.spots.push_back(vec3(c.x - 6.f, y0, bz.y + 5.f));
+    lm.spots.push_back(vec3(c.x + 6.f, y0, bz.y + 5.f));
+    lm.spots.push_back(vec3(c.x, y0, bz.y + 1.f));
+    lm.pos = vec3(c.x, y0, bz.y + 5.6f);
+}
+
+void addCrane(BuildCtx& b, vec2 p, float H, float jibYaw, vec3 col) {
+    float y0 = b.y + 0.15f;
+    b.c.main.addBox(vec3(p.x, y0 + H * 0.5f, p.y), vec3(0.8f, H * 0.5f, 0.8f), col, MatParams(MAT_PAINT));
+    b.c.farMesh.addBox(vec3(p.x, y0 + H * 0.5f, p.y), vec3(0.8f, H * 0.5f, 0.8f), col, MatParams());
+    addCollisionBox(b.c, vec3(p.x, y0 + H * 0.5f, p.y), vec3(0.8f, H * 0.5f, 0.8f));
+    vec2 d(std::sin(jibYaw), std::cos(jibYaw));
+    vec2 jc = p + d * 14.f;
+    b.c.main.addBox(vec3(jc.x, y0 + H + 0.6f, jc.y), vec3(0.6f, 0.6f, 20.f), col, MatParams(MAT_PAINT), jibYaw);
+    b.c.farMesh.addBox(vec3(jc.x, y0 + H + 0.6f, jc.y), vec3(0.6f, 0.6f, 20.f), col, MatParams(), jibYaw);
+    vec2 cw = p - d * 7.f;
+    b.c.main.addBox(vec3(cw.x, y0 + H + 0.2f, cw.y), vec3(1.4f, 1.f, 2.f), rgb(0x606468), MatParams(), jibYaw);
+    b.c.main.addBox(vec3(p.x, y0 + H - 1.2f, p.y), vec3(1.1f, 1.f, 1.1f), rgb(0xe8e8e0), MatParams(MAT_PAINT)); // cab
+    b.c.main.addBox(vec3(p.x, y0 + H + 4.f, p.y), vec3(0.4f, 3.f, 0.4f), col, MatParams(MAT_PAINT));
+    vec2 hk = p + d * 22.f;
+    b.c.detail.addBox(vec3(hk.x, y0 + H - 6.f, hk.y), vec3(0.03f, 6.4f, 0.03f), rgb(0x202020), MatParams());
+    b.c.detail.addBox(vec3(p.x, y0 + H + 7.1f, p.y), vec3(0.2f), rgb(0xff2020), MatParams(MAT_EMISSIVE, 2));
+}
+
+void placeConstruction(BuildCtx& b, vec2 a, vec2 z, Landmark& lm) {
+    float y0 = b.y + 0.15f;
+    b.c.main.addQuad(vec3(a.x, y0 + 0.01f, z.y), vec3(z.x, y0 + 0.01f, z.y), vec3(z.x, y0 + 0.01f, a.y), vec3(a.x, y0 + 0.01f, a.y), rgb(0x8a7458), MatParams(MAT_TERRAIN));
+    // hoarding round the site with a gate on the street side
+    vec2 c = (a + z) * 0.5f;
+    vec3 fence = rgb(0x2a5a8a);
+    solid(b, vec3(c.x, y0 + 1.2f, a.y), vec3((z.x - a.x) * 0.5f, 1.2f, 0.08f), fence, MatParams(MAT_PAINT));
+    solid(b, vec3(a.x, y0 + 1.2f, c.y), vec3(0.08f, 1.2f, (z.y - a.y) * 0.5f), fence, MatParams(MAT_PAINT));
+    solid(b, vec3(z.x, y0 + 1.2f, c.y), vec3(0.08f, 1.2f, (z.y - a.y) * 0.5f), fence, MatParams(MAT_PAINT));
+    float gate = 5.f;
+    solid(b, vec3((a.x + c.x - gate) * 0.5f, y0 + 1.2f, z.y), vec3((c.x - gate - a.x) * 0.5f, 1.2f, 0.08f), fence, MatParams(MAT_PAINT));
+    solid(b, vec3((z.x + c.x + gate) * 0.5f, y0 + 1.2f, z.y), vec3((z.x - c.x - gate) * 0.5f, 1.2f, 0.08f), fence, MatParams(MAT_PAINT));
+    // concrete skeleton: columns and floor slabs, the top storeys unfinished
+    vec2 sa(a.x + 3, a.y + 3), sz(std::min(z.x - 3.f, a.x + 27.f), std::min(c.y + 2.f, a.y + 21.f));
+    int floors = 7;
+    float fh = 3.6f;
+    for (float x = sa.x; x <= sz.x + 0.1f; x += 6.f)
+        for (float zz = sa.y; zz <= sz.y + 0.1f; zz += 6.f) {
+            int colTop = (x > sa.x + 10.f && zz > sa.y + 8.f) ? floors - 2 : floors;
+            float hh = colTop * fh;
+            b.c.main.addBox(vec3(x, y0 + hh * 0.5f, zz), vec3(0.3f, hh * 0.5f, 0.3f), rgb(0xa8a6a0), MatParams());
+            addCollisionBox(b.c, vec3(x, y0 + hh * 0.5f, zz), vec3(0.3f, hh * 0.5f, 0.3f));
+        }
+    vec2 sc = (sa + sz) * 0.5f, shh = (sz - sa) * 0.5f + vec2(0.6f);
+    for (int f = 1; f < floors; f++) {
+        float yy = y0 + f * fh;
+        vec2 h2 = f >= floors - 2 ? vec2(shh.x, shh.y * 0.55f) : shh;
+        vec2 c2 = f >= floors - 2 ? vec2(sc.x, sa.y - 0.6f + h2.y) : sc;
+        b.c.main.addBox(vec3(c2.x, yy, c2.y), vec3(h2.x, 0.15f, h2.y), rgb(0xb8b6b0), MatParams(), 0, true);
+        b.c.farMesh.addBox(vec3(c2.x, yy, c2.y), vec3(h2.x, 0.15f, h2.y), rgb(0xb8b6b0), MatParams());
+        addCollisionBox(b.c, vec3(c2.x, yy, c2.y), vec3(h2.x, 0.15f, h2.y));
+    }
+    b.g.footprints.push_back({sc, shh, rgb(0xb8b6b0)});
+    addCrane(b, vec2(sz.x + 5.f, sa.y + 2.f), 42.f, 0.6f, rgb(0xf0c020));
+    // site office, materials, pipes: the cover a gunfight needs
+    solid(b, vec3(z.x - 5.f, y0 + 1.4f, a.y + 4.f), vec3(3.f, 1.4f, 1.3f), rgb(0xe8e0c8), MatParams(MAT_PAINT), true);
+    for (int i = 0; i < 7; i++) {
+        vec2 p(b.r.range(a.x + 4, z.x - 4), b.r.range(c.y + 3, z.y - 5));
+        if (std::fabs(p.x - c.x) < gate + 1.f && p.y > z.y - 9.f) continue;
+        bool pallets = b.r.chance(0.5f);
+        vec3 h = pallets ? vec3(0.9f, b.r.range(0.4f, 0.8f), 0.7f) : vec3(2.2f, 0.45f, 0.45f);
+        solid(b, vec3(p.x, y0 + h.y, p.y), h, pallets ? rgb(0x9a7a4a) : rgb(0x606870), MatParams());
+        lm.spots.push_back(vec3(p.x, y0, p.y + 1.5f));
+    }
+    lm.spots.push_back(vec3(z.x - 5.f, y0, a.y + 6.5f));
+    lm.spots.push_back(vec3(sc.x, y0, sc.y));
+    lm.spots.push_back(vec3(sa.x + 3.f, y0, sz.y + 3.f));
+    lm.pos = vec3(c.x, y0, z.y - 2.f);
+}
+
+void placeDocks(BuildCtx& b, vec2 a, vec2 z, Landmark& lm) {
+    float y0 = b.y + 0.15f;
+    b.c.main.addQuad(vec3(a.x, y0 + 0.01f, z.y), vec3(z.x, y0 + 0.01f, z.y), vec3(z.x, y0 + 0.01f, a.y), vec3(a.x, y0 + 0.01f, a.y), rgb(0x8c8a84), MatParams(MAT_ROAD, 0, 3, 0));
+    vec2 c = (a + z) * 0.5f;
+    // container stacks in rows with lanes between them
+    vec3 cols[6] = {rgb(0xb03a2e), rgb(0x2e6db0), rgb(0x2eb05a), rgb(0xd0a020), rgb(0x8a8f94), rgb(0xe07030)};
+    for (float zz = a.y + 3.f; zz < c.y + 2.f; zz += 7.f)
+        for (float x = a.x + 4.f; x < z.x - 7.f; x += 7.f) {
+            if (b.r.chance(0.25f)) continue;
+            int stack = b.r.irange(1, 3);
+            for (int s = 0; s < stack; s++) solid(b, vec3(x + 3.f, y0 + 1.3f + s * 2.6f, zz + 1.2f), vec3(3.f, 1.3f, 1.2f), cols[b.r.next() % 6], MatParams(MAT_PAINT), s == 0);
+            lm.spots.push_back(vec3(x + 3.f, y0, zz + 3.6f));
+        }
+    // two gantry cranes straddling the rows
+    for (float gx : {a.x + 9.f, z.x - 9.f}) {
+        vec3 blue = rgb(0x2a5ab0);
+        for (float lz : {a.y + 1.f, c.y + 3.f}) {
+            solid(b, vec3(gx - 4.f, y0 + 11.f, lz), vec3(0.6f, 11.f, 0.6f), blue, MatParams(MAT_PAINT), true);
+            solid(b, vec3(gx + 4.f, y0 + 11.f, lz), vec3(0.6f, 11.f, 0.6f), blue, MatParams(MAT_PAINT), true);
+        }
+        float zc = (a.y + 1.f + c.y + 3.f) * 0.5f, zh = (c.y + 3.f - a.y - 1.f) * 0.5f;
+        b.c.main.addBox(vec3(gx - 4.f, y0 + 22.5f, zc), vec3(0.7f, 0.7f, zh + 0.6f), blue, MatParams(MAT_PAINT));
+        b.c.main.addBox(vec3(gx + 4.f, y0 + 22.5f, zc), vec3(0.7f, 0.7f, zh + 0.6f), blue, MatParams(MAT_PAINT));
+        b.c.main.addBox(vec3(gx, y0 + 23.5f, zc), vec3(4.6f, 0.5f, 1.6f), blue, MatParams(MAT_PAINT));
+        b.c.main.addBox(vec3(gx, y0 + 21.8f, zc), vec3(1.2f, 1.f, 1.2f), rgb(0xe8e8e0), MatParams(MAT_PAINT));
+        b.c.detail.addBox(vec3(gx, y0 + 24.2f, zc), vec3(0.2f), rgb(0xff2020), MatParams(MAT_EMISSIVE, 2));
+    }
+    // dock office and floodlights by the gate
+    solid(b, vec3(z.x - 5.f, y0 + 1.6f, z.y - 5.f), vec3(3.f, 1.6f, 2.f), rgb(0xd8d0b0), MatParams(MAT_PAINT), true);
+    for (float x : {a.x + 2.f, z.x - 2.f}) {
+        b.c.main.addCylinder(vec3(x, y0, z.y - 2.f), 0.2f, 12.f, 6, rgb(0x707478), MatParams());
+        b.c.detail.addBox(vec3(x, y0 + 12.2f, z.y - 2.f), vec3(0.8f, 0.3f, 0.4f), rgb(0xfff0d0), MatParams(MAT_EMISSIVE, 2));
+    }
+    lm.spots.push_back(vec3(z.x - 5.f, y0, z.y - 2.5f));
+    lm.spots.push_back(vec3(c.x, y0, c.y + 6.f));
+    for (float x = c.x - 8.f; x <= c.x + 8.f; x += 8.f) b.g.w.parking.push_back({vec3(x, b.y + 0.15f, z.y - 7.f), PI * 0.5f, b.d});
+    lm.pos = vec3(c.x, y0, z.y - 2.f);
+}
+
+void placeMansion(BuildCtx& b, vec2 a, vec2 z, Landmark& lm) {
+    float y0 = b.y + 0.15f;
+    vec2 c = (a + z) * 0.5f;
+    b.c.main.addQuad(vec3(a.x, y0 + 0.01f, z.y), vec3(z.x, y0 + 0.01f, z.y), vec3(z.x, y0 + 0.01f, a.y), vec3(a.x, y0 + 0.01f, a.y), rgb(0x5a9a3a), MatParams(MAT_TERRAIN));
+    // hedge wall with a gate
+    vec3 hedge = rgb(0x2f6a2a);
+    float gate = 4.f;
+    solid(b, vec3(c.x, y0 + 1.1f, a.y), vec3((z.x - a.x) * 0.5f, 1.1f, 0.5f), hedge, MatParams(MAT_FOLIAGE));
+    solid(b, vec3(a.x, y0 + 1.1f, c.y), vec3(0.5f, 1.1f, (z.y - a.y) * 0.5f), hedge, MatParams(MAT_FOLIAGE));
+    solid(b, vec3(z.x, y0 + 1.1f, c.y), vec3(0.5f, 1.1f, (z.y - a.y) * 0.5f), hedge, MatParams(MAT_FOLIAGE));
+    solid(b, vec3((a.x + c.x - gate) * 0.5f, y0 + 1.1f, z.y), vec3((c.x - gate - a.x) * 0.5f, 1.1f, 0.5f), hedge, MatParams(MAT_FOLIAGE));
+    solid(b, vec3((z.x + c.x + gate) * 0.5f, y0 + 1.1f, z.y), vec3((z.x - c.x - gate) * 0.5f, 1.1f, 0.5f), hedge, MatParams(MAT_FOLIAGE));
+    // two-storey white villa, a wide ground floor and a narrower upper floor with a terrace
+    vec2 va(a.x + 4, a.y + 3), vz(z.x - 4, a.y + 15);
+    facadeBox(b, va, vz, y0, 4.2f, rgb(0xf6f2ea), 3, (uint8_t)b.r.next(), 0, 0xd8d0c0);
+    facadeBox(b, va + vec2(4, 0), vz - vec2(8, 3), y0 + 4.2f, 3.8f, rgb(0xf6f2ea), 3, (uint8_t)b.r.next(), 4.2f, 0xd8d0c0);
+    b.c.detail.addBox(vec3((va.x + vz.x) * 0.5f, y0 + 4.5f, vz.y + 0.05f), vec3((vz.x - va.x) * 0.5f, 0.3f, 0.06f), rgb(0xd8e8f0), MatParams(MAT_GLASS));
+    // pool and loungers
+    vec2 pc(c.x + 4.f, vz.y + 6.f);
+    b.c.main.addBox(vec3(pc.x, y0 + 0.1f, pc.y), vec3(6.f, 0.1f, 3.f), rgb(0xe8e4d8), MatParams());
+    b.c.main.addBox(vec3(pc.x, y0 + 0.2f, pc.y), vec3(5.4f, 0.01f, 2.4f), rgb(0x30b8e8), MatParams(MAT_GLASS));
+    for (float x = -4.f; x <= 4.f; x += 2.6f) b.c.detail.addBox(vec3(pc.x + x, y0 + 0.35f, pc.y - 4.f), vec3(0.4f, 0.12f, 1.f), rgb(0xffffff), MatParams());
+    for (int i = 0; i < 6; i++) {
+        vec3 p(b.r.range(a.x + 2.f, z.x - 2.f), y0, b.r.range(vz.y + 2.f, z.y - 3.f));
+        if (std::fabs(p.x - pc.x) < 7.f && std::fabs(p.z - pc.y) < 4.f) continue;
+        addPalm(b.c.detail, p, b.r.range(7, 11), b.r);
+        addCollisionBox(b.c, p + vec3(0, 2, 0), vec3(0.3f, 2, 0.3f));
+    }
+    // fountain at the drive, statues as cover
+    b.c.main.addCylinder(vec3(c.x - 8.f, y0, z.y - 6.f), 1.8f, 0.7f, 12, rgb(0xe0dcd0), MatParams());
+    addCollisionBox(b.c, vec3(c.x - 8.f, y0 + 0.35f, z.y - 6.f), vec3(1.6f, 0.35f, 1.6f));
+    b.c.main.addCylinder(vec3(c.x - 8.f, y0 + 0.7f, z.y - 6.f), 0.3f, 1.4f, 8, rgb(0xe0dcd0), MatParams());
+    lm.spots.push_back(vec3(c.x - 8.f, y0, z.y - 3.5f));
+    lm.spots.push_back(vec3(pc.x - 7.f, y0, pc.y));
+    lm.spots.push_back(vec3(pc.x + 7.f, y0, pc.y));
+    lm.spots.push_back(vec3(va.x + 2.f, y0, vz.y + 1.5f));
+    lm.spots.push_back(vec3(vz.x - 2.f, y0, vz.y + 1.5f));
+    b.g.w.parking.push_back({vec3(c.x + 9.f, b.y + 0.15f, z.y - 6.f), 0.f, b.d});
+    lm.pos = vec3(c.x, y0, z.y - 1.f);
+}
+
+// The block landmarks above: true if t is one of them (it was built).
+bool buildPlace(BuildCtx& b, vec2 a, vec2 z, LandmarkType t, Landmark& lm) {
+    switch (t) {
+    case LandmarkType::GasStation: placeGasStation(b, a, z, lm); return true;
+    case LandmarkType::Diner: placeDiner(b, a, z, lm); return true;
+    case LandmarkType::Nightclub: placeNightclub(b, a, z, lm); return true;
+    case LandmarkType::Motel: placeMotel(b, a, z, lm); return true;
+    case LandmarkType::Bank: placeBank(b, a, z, lm); return true;
+    case LandmarkType::Construction: placeConstruction(b, a, z, lm); return true;
+    case LandmarkType::Docks: placeDocks(b, a, z, lm); return true;
+    case LandmarkType::Mansion: placeMansion(b, a, z, lm); return true;
+    default: return false;
+    }
+}
 
 void buildLandmark(BuildCtx& b, vec2 mn, vec2 mx, LandmarkType t, vec2& outMn, vec2& outMx) {
+    if (t >= LandmarkType::GasStation) {
+        // outdoor places fill more of the block, against the street (+z) edge
+        bool big = t == LandmarkType::Construction || t == LandmarkType::Docks || t == LandmarkType::Mansion;
+        vec2 h = glm::min((mx - mn) * 0.5f, big ? vec2(30, 26) : vec2(22, 17));
+        vec2 c((mn.x + mx.x) * 0.5f, std::max((mn.y + mx.y) * 0.5f, mx.y - h.y));
+        outMn = c - h; outMx = c + h;
+        Landmark lm{t, LANDMARK_NAMES[(int)t], vec3(c.x, b.y + 0.2f, outMx.y), vec3(1)};
+        static const uint32_t COL[] = {0xff4020, 0xff3060, 0xb040ff, 0x39ff88, 0xffd040, 0xf0c020, 0x2a8aff, 0xf6f2ea, 0xc0c0c0};
+        lm.color = rgb(COL[(int)t - (int)LandmarkType::GasStation]);
+        lm.areaMn = outMn; lm.areaMx = outMx;
+        buildPlace(b, outMn, outMx, t, lm);
+        b.g.w.landmarks.push_back(lm);
+        return;
+    }
     vec3 sign;
     float hgt = 9;
     vec3 col = rgb(0xe8e4dc);
@@ -382,13 +893,30 @@ void buildLandmark(BuildCtx& b, vec2 mn, vec2 mx, LandmarkType t, vec2& outMn, v
     case LandmarkType::Garage: col = rgb(0xc8c0a8); sign = rgb(0x40ff60); hgt = 7; break;
     case LandmarkType::Bar: col = rgb(0x9a7a50); sign = rgb(0xffb030); hgt = 5; break;
     case LandmarkType::Safehouse: col = rgb(0xf6e3a1); sign = rgb(0x40ffa0); hgt = 16; break;
+    default: break;
     }
     // Sit against the +z (street) edge of the block so the entrance opens onto the sidewalk and road.
     vec2 h = glm::min((mx - mn) * 0.5f, vec2(20, 16));
     vec2 c((mn.x + mx.x) * 0.5f, std::max((mn.y + mx.y) * 0.5f, mx.y - h.y - 3.f));
     vec2 a = c - h, z = c + h;
     outMn = a; outMx = z;
-    float top = facadeBox(b, a, z, b.y + 0.15f, hgt, col, t == LandmarkType::Hospital ? 1 : 0, (uint8_t)b.r.next());
+    bool walkIn = t == LandmarkType::GunShop || t == LandmarkType::Clothes || t == LandmarkType::Hospital ||
+                  t == LandmarkType::Bar || t == LandmarkType::CarDealer;
+    float top;
+    Interior interior{};
+    if (walkIn) {
+        if (hgt < 6.5f) hgt = 6.5f;
+        float doorW = t == LandmarkType::CarDealer ? 6.5f : 2.6f;
+        float ceil = t == LandmarkType::Hospital ? 5.f : std::min(hgt - 0.3f, 5.f);
+        vec3 inCol = t == LandmarkType::Hospital ? rgb(0xeef2f2) : (t == LandmarkType::Bar ? rgb(0x8a6a4a) : (t == LandmarkType::GunShop ? rgb(0xc8c0b0) : rgb(0xf2ece4)));
+        vec3 floorCol = t == LandmarkType::Bar ? rgb(0x6a4a30) : (t == LandmarkType::GunShop ? rgb(0x7a7a78) : rgb(0xd8d4cc));
+        interior = hollowShell(b, a, z, b.y + 0.15f, hgt, col, t == LandmarkType::Hospital ? 1 : 0, (uint8_t)b.r.next(), doorW,
+                               t == LandmarkType::CarDealer ? 3.6f : 2.8f, ceil, inCol, floorCol,
+                               t == LandmarkType::CarDealer ? 20.f : (t == LandmarkType::Hospital ? 18.f : 14.f));
+        top = b.y + 0.15f + hgt;
+    } else {
+        top = facadeBox(b, a, z, b.y + 0.15f, hgt, col, t == LandmarkType::Hospital ? 1 : 0, (uint8_t)b.r.next());
+    }
     // big emissive sign bars on all four faces near the top
     b.c.main.addBox(vec3(c.x, top - 1.2f, a.y - 0.15f), vec3(h.x * 0.6f, 0.6f, 0.12f), sign, MatParams(MAT_NEON, 0, 0, 7));
     b.c.main.addBox(vec3(c.x, top - 1.2f, z.y + 0.15f), vec3(h.x * 0.6f, 0.6f, 0.12f), sign, MatParams(MAT_NEON, 0, 0, 7));
@@ -400,7 +928,14 @@ void buildLandmark(BuildCtx& b, vec2 mn, vec2 mx, LandmarkType t, vec2& outMn, v
     }
     // door position: middle of the face nearest the block's south edge
     vec3 door(c.x, b.y + 0.2f, z.y + 1.5f);
-    b.g.w.landmarks.push_back({t, LANDMARK_NAMES[(int)t], door, sign});
+    Landmark lm{t, LANDMARK_NAMES[(int)t], door, sign};
+    if (walkIn) {
+        furnish(b, interior, t, lm);
+        // awning over the entrance
+        b.c.detail.addBox(vec3(c.x, b.y + 0.15f + (t == LandmarkType::CarDealer ? 4.0f : 3.2f), z.y + 1.0f),
+                          vec3(t == LandmarkType::CarDealer ? 4.f : 2.f, 0.08f, 1.0f), sign * 0.7f + col * 0.3f, MatParams());
+    }
+    b.g.w.landmarks.push_back(lm);
 }
 
 // ------------------------------------------------------------------ blocks
@@ -419,6 +954,82 @@ void subdivide(Rng& r, vec2 mn, vec2 mx, float target, std::vector<std::pair<vec
     }
 }
 
+// Sidewalk for a block a boulevard crosses: the rectangle minus the corridor band, as up to two convex polygons.
+// Visual geometry is exact; collision uses 2 m strips (the curb step is too small to notice the stair).
+void buildClippedSlab(Gen& g, ChunkData& ch, vec2 mn, vec2 mx, float y) {
+    const Gen::Corridor& co = g.corridors[0];
+    auto clip = [&](std::vector<vec2> poly, float sign) {
+        // keep points with sign*dist >= roadHw (sidewalk starts at the boulevard's kerb)
+        std::vector<vec2> out;
+        auto f = [&](vec2 p) { return sign * g.corridorDist(p, co) - co.roadHw; };
+        for (size_t i = 0; i < poly.size(); i++) {
+            vec2 p = poly[i], q = poly[(i + 1) % poly.size()];
+            float fp = f(p), fq = f(q);
+            if (fp >= 0) out.push_back(p);
+            if ((fp >= 0) != (fq >= 0)) out.push_back(p + (q - p) * (fp / (fp - fq)));
+        }
+        return out;
+    };
+    std::vector<vec2> rect = {mn, {mx.x, mn.y}, mx, {mn.x, mx.y}};
+    vec3 top = rgb(0xc8c4bc), side = rgb(0xb0aca4);
+    for (float sgn : {-1.f, 1.f}) {
+        std::vector<vec2> poly = clip(rect, sgn);
+        if (poly.size() < 3) continue;
+        // top (fan); rect corners are CCW in x/z seen from below, so flip for an upward face
+        MatParams sw(MAT_SIDEWALK);
+        uint32_t c0 = ch.main.vertex(vec3(poly[0].x, y + 0.15f, poly[0].y), vec3(0, 1, 0), top, poly[0], sw);
+        std::vector<uint32_t> ids{c0};
+        for (size_t i = 1; i < poly.size(); i++) ids.push_back(ch.main.vertex(vec3(poly[i].x, y + 0.15f, poly[i].y), vec3(0, 1, 0), top, poly[i], sw));
+        for (size_t i = 1; i + 1 < ids.size(); i++) ch.main.tri(ids[0], ids[i + 1], ids[i]);
+        // curb faces
+        for (size_t i = 0; i < poly.size(); i++) {
+            vec2 p = poly[i], q = poly[(i + 1) % poly.size()];
+            vec2 d = q - p; if (glm::length(d) < 0.01f) continue;
+            vec2 nrm = glm::normalize(vec2(d.y, -d.x)); // outward for this winding
+            vec3 n3(nrm.x, 0, nrm.y);
+            uint32_t a0 = ch.main.vertex(vec3(p.x, y, p.y), n3, side, {0, 0}, MatParams(), 0.8f);
+            uint32_t a1 = ch.main.vertex(vec3(q.x, y, q.y), n3, side, {1, 0}, MatParams(), 0.8f);
+            uint32_t b1 = ch.main.vertex(vec3(q.x, y + 0.15f, q.y), n3, side, {1, 1}, MatParams());
+            uint32_t b0 = ch.main.vertex(vec3(p.x, y + 0.15f, p.y), n3, side, {0, 1}, MatParams());
+            ch.main.tri(a0, b1, a1); ch.main.tri(a0, b0, b1);
+        }
+        for (size_t i = 1; i + 1 < poly.size(); i++)
+            ch.farMesh.tri(ch.farMesh.vertex(vec3(poly[0].x, y + 0.15f, poly[0].y), vec3(0, 1, 0), top, {}, sw),
+                           ch.farMesh.vertex(vec3(poly[i + 1].x, y + 0.15f, poly[i + 1].y), vec3(0, 1, 0), top, {}, sw),
+                           ch.farMesh.vertex(vec3(poly[i].x, y + 0.15f, poly[i].y), vec3(0, 1, 0), top, {}, sw));
+    }
+    // palms along the boulevard kerb
+    {
+        vec2 dir = glm::normalize(co.b - co.a);
+        float t0 = std::ceil(glm::dot(mn - co.a, dir) / 16.f) * 16.f - 64.f;
+        for (float t = t0; t < t0 + 400.f; t += 16.f)
+            for (float sg : {-1.f, 1.f}) {
+                vec2 p = co.a + dir * t + co.n * (sg * (co.roadHw + 1.6f));
+                if (p.x < mn.x + 1.5f || p.x > mx.x - 1.5f || p.y < mn.y + 1.5f || p.y > mx.y - 1.5f) continue;
+                Rng pr(hash2i((int)p.x, (int)p.y, 31));
+                addPalm(ch.detail, vec3(p.x, y + 0.15f, p.y), pr.range(8, 12), pr);
+                ch.boxes.push_back({vec3(p.x, y + 2.15f, p.y), vec3(0.3f, 2, 0.3f)});
+            }
+    }
+    // collision strips
+    for (float x = mn.x; x < mx.x - 0.01f; x += 2.f) {
+        float x1 = std::min(mx.x, x + 2.f), xc = (x + x1) * 0.5f;
+        // z range of the band at this x (corridor normal must have a z component, i.e. the boulevard is not N–S)
+        float lo = 1e9f, hi = -1e9f;
+        for (float xs : {x, x1})
+            for (float sg : {-1.f, 1.f}) {
+                float zz = co.a.y + (sg * co.roadHw - (xs - co.a.x) * co.n.x) / co.n.y;
+                lo = std::min(lo, zz); hi = std::max(hi, zz);
+            }
+        auto strip = [&](float z0, float z1) {
+            if (z1 - z0 < 0.3f) return;
+            ch.boxes.push_back({vec3(xc, y + 0.075f, (z0 + z1) * 0.5f), vec3((x1 - x) * 0.5f, 0.075f, (z1 - z0) * 0.5f)});
+        };
+        strip(mn.y, std::min(mx.y, lo));
+        strip(std::max(mn.y, hi), mx.y);
+    }
+}
+
 void buildBlock(Gen& g, Gen::Block& blk, int landmark) {
     vec2 mn = blk.mn, mx = blk.mx;
     vec2 c = (mn + mx) * 0.5f;
@@ -427,9 +1038,14 @@ void buildBlock(Gen& g, Gen::Block& blk, int landmark) {
     Rng r(hash2i((int)c.x, (int)c.y, 991));
     // Sidewalk slab with curb
     vec2 h = (mx - mn) * 0.5f;
-    ch.main.addBoxSides(vec3(c.x, y + 0.075f, c.y), vec3(h.x, 0.075f, h.y), rgb(0xb0aca4), MatParams(MAT_DEFAULT), rgb(0xc8c4bc), MatParams(MAT_SIDEWALK));
-    ch.farMesh.addQuad(vec3(mn.x, y + 0.15f, mx.y), vec3(mx.x, y + 0.15f, mx.y), vec3(mx.x, y + 0.15f, mn.y), vec3(mn.x, y + 0.15f, mn.y), rgb(0xc8c4bc), MatParams(MAT_SIDEWALK));
-    ch.boxes.push_back({vec3(c.x, y + 0.075f, c.y), vec3(h.x, 0.075f, h.y)});
+    if (!blk.crossed) {
+        ch.main.addBoxSides(vec3(c.x, y + 0.075f, c.y), vec3(h.x, 0.075f, h.y), rgb(0xb0aca4), MatParams(MAT_DEFAULT), rgb(0xc8c4bc), MatParams(MAT_SIDEWALK));
+        ch.farMesh.addQuad(vec3(mn.x, y + 0.15f, mx.y), vec3(mx.x, y + 0.15f, mx.y), vec3(mx.x, y + 0.15f, mn.y), vec3(mn.x, y + 0.15f, mn.y), rgb(0xc8c4bc), MatParams(MAT_SIDEWALK));
+        ch.boxes.push_back({vec3(c.x, y + 0.075f, c.y), vec3(h.x, 0.075f, h.y)});
+        g.w.sidewalks.push_back({mn + vec2(2.f), mx - vec2(2.f), y + 0.15f, blk.d});
+    } else {
+        buildClippedSlab(g, ch, mn, mx, y);
+    }
 
     BuildCtx b{g, ch, y, blk.d, r};
     vec2 imn = mn + vec2(4.f), imx = mx - vec2(4.f);
@@ -454,7 +1070,7 @@ void buildBlock(Gen& g, Gen::Block& blk, int landmark) {
     default: break;
     }
     // whole-block parks now and then
-    if (landmark < 0 && blk.d != District::Industrial && r.chance(blk.d == District::Downtown ? 0.06f : 0.08f)) { buildPark(b, imn, imx); return; }
+    if (landmark < 0 && !blk.crossed && blk.d != District::Industrial && r.chance(blk.d == District::Downtown ? 0.06f : 0.08f)) { buildPark(b, imn, imx); return; }
     std::vector<std::pair<vec2, vec2>> lots;
     subdivide(r, imn, imx, target, lots);
     float dtDist = glm::length(c - DT_CENTER);
@@ -462,6 +1078,39 @@ void buildBlock(Gen& g, Gen::Block& blk, int landmark) {
         vec2 inset(1.5f);
         vec2 a = lmn + inset, z = lmx - inset;
         if (z.x - a.x < 6 || z.y - a.y < 6) continue;
+        if (blk.crossed && g.rectHitsCorridor(a, z, 2.5f)) {
+            // shrink toward the side away from the boulevard; give up if too little is left
+            bool ok = false;
+            for (int it = 0; it < 6 && !ok; it++) {
+                vec2 cc = (a + z) * 0.5f;
+                const Gen::Corridor& co = g.corridors[0];
+                float dsg = g.corridorDist(cc, co) >= 0 ? 1.f : -1.f;
+                vec2 push = co.n * dsg;
+                // trim the lot edge facing the corridor by 20%
+                if (std::fabs(push.x) > std::fabs(push.y)) { if (push.x > 0) a.x += (z.x - a.x) * 0.2f; else z.x -= (z.x - a.x) * 0.2f; }
+                else { if (push.y > 0) a.y += (z.y - a.y) * 0.2f; else z.y -= (z.y - a.y) * 0.2f; }
+                ok = !g.rectHitsCorridor(a, z, 2.5f);
+            }
+            if (!ok || z.x - a.x < 7 || z.y - a.y < 7) {
+                // too little left for a building: a small plaza garden with palms and planters instead
+                vec2 la = lmn + inset, lz = lmx - inset;
+                for (float px = la.x + 3.f; px < lz.x - 2.f; px += 8.f)
+                    for (float pz = la.y + 3.f; pz < lz.y - 2.f; pz += 8.f) {
+                        vec2 q(px + r.range(-1.5f, 1.5f), pz + r.range(-1.5f, 1.5f));
+                        if (std::fabs(g.corridorDist(q, g.corridors[0])) < g.corridors[0].roadHw + 4.f) continue;
+                        if (r.chance(0.55f)) {
+                            ch.main.addBoxSides(vec3(q.x, y + 0.45f, q.y), vec3(1.4f, 0.3f, 1.4f), rgb(0xa8a296), MatParams(), rgb(0x4f8f35), MatParams(MAT_TERRAIN));
+                            ch.boxes.push_back({vec3(q.x, y + 0.45f, q.y), vec3(1.4f, 0.3f, 1.4f)});
+                            addPalm(ch.detail, vec3(q.x, y + 0.75f, q.y), r.range(6, 10), r);
+                        } else if (r.chance(0.4f)) {
+                            float yaw = r.chance(0.5f) ? 0.f : PI * 0.5f;
+                            ch.detail.addBox(vec3(q.x, y + 0.55f, q.y), vec3(0.9f, 0.05f, 0.25f), rgb(0x8a6a4a), MatParams(), yaw);
+                            ch.detail.addBox(vec3(q.x, y + 0.35f, q.y), vec3(0.8f, 0.2f, 0.06f), rgb(0x404448), MatParams(MAT_PAINT), yaw);
+                        }
+                    }
+                continue;
+            }
+        }
         if (a.x < exMx.x && z.x > exMn.x && a.y < exMx.y && z.y > exMn.y) {
             // overlaps the landmark: shrink the lot away from it along the axis with the most room left, or skip it
             vec2 na = a, nz = z;
@@ -503,6 +1152,45 @@ void buildBlock(Gen& g, Gen::Block& blk, int landmark) {
 }
 
 // ------------------------------------------------------------------ roads
+// How far a road is cut back at each end (under intersections / where it meets a boulevard).
+void edgeTrim(const Gen& g, const RoadEdge& e, float& ta, float& tb) {
+    const RoadNode& A = g.w.nodes[e.a];
+    const RoadNode& B = g.w.nodes[e.b];
+    vec2 d = B.pos - A.pos;
+    float len = std::max(glm::length(d), 1e-3f);
+    vec2 dir = d / len, side(-dir.y, dir.x);
+    // trim at intersections
+    ta = (A.degree >= 3 || A.degree == 1) && !A.bridge ? A.size * 0.5f : 0.f;
+    tb = (B.degree >= 3 || B.degree == 1) && !B.bridge ? B.size * 0.5f : 0.f;
+    if (A.degree == 1) ta = 0; if (B.degree == 1) tb = 0;
+    // Where a boulevard runs straight through, it is not trimmed; side streets stop just under its edge.
+    auto throughTrim = [&](const RoadNode& n) -> float {
+        if (e.boulevard || g.corridors.empty()) return 0.f;
+        const Gen::Corridor* best = &g.corridors[0];
+        for (auto& c : g.corridors) if (std::fabs(g.corridorDist(n.pos, c)) < std::fabs(g.corridorDist(n.pos, *best))) best = &c;
+        // stop where both of this street's corners are under the boulevard (no uncovered wedge either side)
+        float sn = std::max(0.3f, std::fabs(glm::dot(dir, best->n)));
+        float cs = std::fabs(glm::dot(side, best->n));
+        return std::max(0.f, (best->roadHw - e.width * 0.5f * cs) / sn - 0.3f);
+    };
+    if (A.through) ta = throughTrim(A);
+    if (B.through) tb = throughTrim(B);
+}
+
+// Height of the road surface (before its small lift) at distance s from node a. The trimmed ends sit flat at
+// their node's height (so they meet the flat intersection without a step) and the road slopes in between.
+// The terrain is flattened to exactly this profile, so the two can never disagree.
+float edgeHeight(const Gen& g, const RoadEdge& e, float s) {
+    const RoadNode& A = g.w.nodes[e.a];
+    const RoadNode& B = g.w.nodes[e.b];
+    float len = glm::length(B.pos - A.pos);
+    float ta, tb;
+    edgeTrim(g, e, ta, tb);
+    float span = len - ta - tb;
+    if (span < 0.5f) return lerpf(A.y, B.y, saturate(s / std::max(len, 1e-3f)));
+    return lerpf(A.y, B.y, saturate((s - ta) / span));
+}
+
 void buildRoadEdge(Gen& g, const RoadEdge& e) {
     const RoadNode& A = g.w.nodes[e.a];
     const RoadNode& B = g.w.nodes[e.b];
@@ -510,19 +1198,19 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
     float len = glm::length(d);
     if (len < 0.5f) return;
     vec2 dir = d / len, side(-dir.y, dir.x);
-    // trim at intersections
-    float ta = (A.degree >= 3 || A.degree == 1) && !A.bridge ? A.size * 0.5f : 0.f;
-    float tb = (B.degree >= 3 || B.degree == 1) && !B.bridge ? B.size * 0.5f : 0.f;
-    if (A.degree == 1) ta = 0; if (B.degree == 1) tb = 0;
+    float ta, tb;
+    edgeTrim(g, e, ta, tb);
     if (ta + tb > len - 0.5f) return;
     vec2 pa = A.pos + dir * ta, pb = B.pos - dir * tb;
-    float ya = lerpf(A.y, B.y, ta / len), yb = lerpf(A.y, B.y, 1 - tb / len);
+    // Trimmed ends meet the (flat) intersection at the node's own height, so there is no step onto the road;
+    // for bridge ramps this is what lets cars drive up from street level.
+    float ya = A.y, yb = B.y;
     float hw = e.width * 0.5f;
     uint8_t style = e.type == RoadType::Street ? 0 : (e.type == RoadType::Dirt ? 3 : 1);
     vec3 col = e.type == RoadType::Dirt ? rgb(0x8a7a5a) : rgb(0xffffff);
     // params.y = 1 marks roads without street lamps (bridges); the shader places lamp light pools from uv.
     MatParams m(e.type == RoadType::Dirt ? MAT_TERRAIN : MAT_ROAD, e.bridge ? 1 : 0, style, (uint8_t)std::min(255.f, e.width));
-    float lift = e.bridge ? 0.f : 0.04f;
+    float lift = e.bridge ? 0.f : (e.boulevard ? 0.07f : 0.04f);
     // split long edges into pieces per chunk so culling works
     float segLen = glm::length(pb - pa);
     int pieces = std::max(1, (int)std::ceil(segLen / 60.f));
@@ -602,7 +1290,7 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
 }
 
 void buildIntersection(Gen& g, const RoadNode& n) {
-    if (n.bridge || n.degree < 3) return;
+    if (n.bridge || n.through || n.degree < 3) return;
     float hs = n.size * 0.5f;
     ChunkData& ch = g.chunk(n.pos);
     float y = n.y + 0.04f;
@@ -611,12 +1299,71 @@ void buildIntersection(Gen& g, const RoadNode& n) {
     ch.farMesh.addQuad(a, b, c, d, vec3(1), MatParams(MAT_ROAD, 0, 3, (uint8_t)n.size));
 }
 
+// Junctions the boulevard touches: the roads meet at odd angles and offsets, so fill the convex hull of every
+// incoming road end with plain asphalt (just under the boulevard surface). No wedge of ground can show through.
+void buildJunctionApron(Gen& g, int ni, const std::vector<int>& edges) {
+    const RoadNode& n = g.w.nodes[ni];
+    std::vector<vec2> pts;
+    for (int ei : edges) {
+        const RoadEdge& e = g.w.edges[ei];
+        if (e.bridge) return;
+        const RoadNode& o = g.w.nodes[e.a == ni ? e.b : e.a];
+        vec2 d = o.pos - n.pos;
+        float len = glm::length(d);
+        if (len < 0.5f) continue;
+        vec2 dir = d / len, side(-dir.y, dir.x);
+        float ta, tb;
+        edgeTrim(g, e, ta, tb);
+        float t = e.a == ni ? ta : tb;
+        vec2 end = n.pos + dir * std::min(t + 0.4f, len * 0.5f); // a little past the trim, under the road's end
+        float hw = e.width * 0.5f;
+        pts.push_back(end + side * hw);
+        pts.push_back(end - side * hw);
+    }
+    if (pts.size() < 3) return;
+    // monotone-chain convex hull
+    std::sort(pts.begin(), pts.end(), [](vec2 a, vec2 b) { return a.x < b.x || (a.x == b.x && a.y < b.y); });
+    auto cross = [](vec2 o, vec2 a, vec2 b) { return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x); };
+    std::vector<vec2> h(pts.size() * 2);
+    size_t k = 0;
+    for (size_t i = 0; i < pts.size(); i++) { while (k >= 2 && cross(h[k - 2], h[k - 1], pts[i]) <= 0) k--; h[k++] = pts[i]; }
+    for (size_t i = pts.size() - 1, t = k + 1; i-- > 0;) { while (k >= t && cross(h[k - 2], h[k - 1], pts[i]) <= 0) k--; h[k++] = pts[i]; }
+    h.resize(k - 1);
+    if (h.size() < 3) return;
+    ChunkData& ch = g.chunk(n.pos);
+    float y = n.y + 0.055f; // above streets (0.04), below the boulevard (0.07)
+    MatParams m(MAT_ROAD, 0, 3, (uint8_t)std::min(255.f, n.size));
+    for (MeshBuilder* mb : {&ch.main, &ch.farMesh}) {
+        std::vector<uint32_t> ids;
+        for (vec2 q : h) ids.push_back(mb->vertex(vec3(q.x, y, q.y), vec3(0, 1, 0), vec3(1), q - n.pos, m));
+        for (size_t i = 1; i + 1 < h.size(); i++) {
+            vec3 a(h[0].x, 0, h[0].y), b(h[i].x, 0, h[i].y), c(h[i + 1].x, 0, h[i + 1].y);
+            if (glm::cross(b - a, c - a).y > 0) mb->tri(ids[0], ids[i], ids[i + 1]);
+            else mb->tri(ids[0], ids[i + 1], ids[i]);
+        }
+    }
+}
+
 // Flatten terrain under roads (not bridges) so wheels and visuals agree.
 void flattenRoads(Gen& g) {
     for (auto& e : g.w.edges) {
-        if (e.bridge) continue;
-        const RoadNode& A = g.w.nodes[e.a];
-        const RoadNode& B = g.w.nodes[e.b];
+        const RoadNode* pA = &g.w.nodes[e.a];
+        const RoadNode* pB = &g.w.nodes[e.b];
+        bool ramp = false;
+        if (e.bridge) {
+            // Bridge ramps leaving land: shape an embankment under the low end so the ramp blends into the ground
+            // instead of starting as a slab beside a terrain step. Deck edges (both ends raised) are left alone.
+            if (pA->bridge == pB->bridge) continue;
+            if (pA->bridge) std::swap(pA, pB); // A = land end
+            ramp = true;
+            if (getenv("BK_RAMP_TRACE")) {
+                std::string hs;
+                for (int k = 0; k <= 8; k++) { vec2 q = glm::mix(pA->pos, pB->pos, k / 8.f); hs += " " + std::to_string(g.w.heightAt(q.x, q.y)).substr(0, 5); }
+                LOGI("ramp land %.0f,%.0f y=%.2f -> %.0f,%.0f y=%.2f terrain:%s", pA->pos.x, pA->pos.y, pA->y, pB->pos.x, pB->pos.y, pB->y, hs.c_str());
+            }
+        }
+        const RoadNode& A = *pA;
+        const RoadNode& B = *pB;
         vec2 mn = glm::min(A.pos, B.pos) - vec2(e.width + 12), mx = glm::max(A.pos, B.pos) + vec2(e.width + 12);
         int i0 = std::max(0, (int)((mn.x - HM_ORIGIN) / HM_STEP)), i1 = std::min(HM_N - 1, (int)((mx.x - HM_ORIGIN) / HM_STEP) + 1);
         int j0 = std::max(0, (int)((mn.y - HM_ORIGIN) / HM_STEP)), j1 = std::min(HM_N - 1, (int)((mx.y - HM_ORIGIN) / HM_STEP) + 1);
@@ -628,11 +1375,18 @@ void flattenRoads(Gen& g) {
                 vec2 p(HM_ORIGIN + i * HM_STEP, HM_ORIGIN + j * HM_STEP);
                 float t = saturate(glm::dot(p - A.pos, ab) / L2);
                 float dist = glm::length(p - (A.pos + ab * t));
-                float y = lerpf(A.y, B.y, t);
+                // the road mesh's own profile (measured from the edge's node a, which may be B after the swap)
+                float sA = t * std::sqrt(L2);
+                float y = edgeHeight(g, e, &A == &g.w.nodes[e.a] ? sA : std::sqrt(L2) - sA);
                 float inner = hw + 3.f, outer = hw + 10.f;
                 if (dist > outer) continue;
                 float& h = g.H(i, j);
                 float k = 1.f - smoothstepf(inner, outer, dist);
+                if (ramp) {
+                    // full blend near the land end, fading out as the ramp climbs
+                    k *= 1.f - smoothstepf(1.5f, 4.0f, y - A.y);
+                    y -= 0.12f;
+                }
                 // embankments: raise low ground, cut high ground
                 h = lerpf(h, y, k);
             }
@@ -788,60 +1542,169 @@ void generateWorld(WorldData& w, uint32_t seed) {
         District d = districtFor(p.x, p.y, landSD(p.x, p.y).lm);
         return d == District::Glades ? 1.3f : baseHeight(d);
     };
-    struct GridSpec { std::vector<float> xs, zs; std::vector<int> avenueX, avenueZ; float margin; };
+    struct GridSpec { std::vector<float> xs, zs; std::vector<int> avenueX, avenueZ; float margin; float mergeChance = 0; };
     auto makeGrid = [&](const GridSpec& gs, std::vector<std::vector<int>>& ids) {
-        ids.assign(gs.xs.size(), std::vector<int>(gs.zs.size(), -1));
-        for (size_t i = 0; i < gs.xs.size(); i++)
-            for (size_t j = 0; j < gs.zs.size(); j++) {
+        const size_t NX = gs.xs.size(), NZ = gs.zs.size();
+        ids.assign(NX, std::vector<int>(NZ, -1));
+        for (size_t i = 0; i < NX; i++)
+            for (size_t j = 0; j < NZ; j++) {
                 vec2 p(gs.xs[i], gs.zs[j]);
                 District d = districtFor(p.x, p.y, landSD(p.x, p.y).lm);
                 if (g.roadable(p, gs.margin) && d != District::Glades) ids[i][j] = g.node(p, nodeY(p));
             }
         auto widthX = [&](size_t i) { return gs.avenueX[i] ? 18.f : 12.f; };
         auto widthZ = [&](size_t j) { return gs.avenueZ[j] ? 18.f : 12.f; };
-        for (size_t i = 0; i < gs.xs.size(); i++)
-            for (size_t j = 0; j < gs.zs.size(); j++) {
+        // Superblocks: drop some interior street segments so pairs of cells merge (T-junctions, bigger lots).
+        // removedX[i][j]: the segment of x-line i between z-lines j and j+1; removedZ[i][j]: z-line j between x-lines i and i+1.
+        std::vector<std::vector<char>> removedX(NX, std::vector<char>(NZ, 0)), removedZ(NX, std::vector<char>(NZ, 0));
+        std::vector<std::vector<char>> cellMerged(NX, std::vector<char>(NZ, 0)), nodeTouched(NX, std::vector<char>(NZ, 0));
+        Rng mr(hash2i((int)gs.xs[0], (int)gs.zs[0], 4242));
+        for (size_t i = 1; i + 1 < NX; i++)
+            for (size_t j = 1; j + 1 < NZ; j++) {
+                if (gs.mergeChance <= 0) break;
+                // x-line segment i, (j..j+1): merges cells (i-1,j) and (i,j)
+                if (!gs.avenueX[i] && j + 1 < NZ - 1 && mr.chance(gs.mergeChance) && !cellMerged[i - 1][j] && !cellMerged[i][j] &&
+                    !nodeTouched[i][j] && !nodeTouched[i][j + 1]) {
+                    removedX[i][j] = 1; cellMerged[i - 1][j] = cellMerged[i][j] = 1; nodeTouched[i][j] = nodeTouched[i][j + 1] = 1;
+                    continue;
+                }
+                // z-line segment j, (i..i+1): merges cells (i,j-1) and (i,j)
+                if (!gs.avenueZ[j] && i + 1 < NX - 1 && mr.chance(gs.mergeChance) && !cellMerged[i][j - 1] && !cellMerged[i][j] &&
+                    !nodeTouched[i][j] && !nodeTouched[i + 1][j]) {
+                    removedZ[i][j] = 1; cellMerged[i][j - 1] = cellMerged[i][j] = 1; nodeTouched[i][j] = nodeTouched[i + 1][j] = 1;
+                }
+            }
+        for (size_t i = 0; i < NX; i++)
+            for (size_t j = 0; j < NZ; j++) {
                 if (ids[i][j] < 0) continue;
-                if (i + 1 < gs.xs.size() && ids[i + 1][j] >= 0 && g.roadable(vec2((gs.xs[i] + gs.xs[i + 1]) * 0.5f, gs.zs[j]), 12))
+                if (i + 1 < NX && ids[i + 1][j] >= 0 && !removedZ[i][j] && g.roadable(vec2((gs.xs[i] + gs.xs[i + 1]) * 0.5f, gs.zs[j]), 12))
                     g.edge(ids[i][j], ids[i + 1][j], widthZ(j), gs.avenueZ[j] ? RoadType::Avenue : RoadType::Street, false);
-                if (j + 1 < gs.zs.size() && ids[i][j + 1] >= 0 && g.roadable(vec2(gs.xs[i], (gs.zs[j] + gs.zs[j + 1]) * 0.5f), 12))
+                if (j + 1 < NZ && ids[i][j + 1] >= 0 && !removedX[i][j] && g.roadable(vec2(gs.xs[i], (gs.zs[j] + gs.zs[j + 1]) * 0.5f), 12))
                     g.edge(ids[i][j], ids[i][j + 1], widthX(i), gs.avenueX[i] ? RoadType::Avenue : RoadType::Street, false);
             }
-        // blocks: cells with all four sides present
-        for (size_t i = 0; i + 1 < gs.xs.size(); i++)
-            for (size_t j = 0; j + 1 < gs.zs.size(); j++) {
-                int a = ids[i][j], b = ids[i + 1][j], c = ids[i][j + 1], d = ids[i + 1][j + 1];
-                if (a < 0 || b < 0 || c < 0 || d < 0) continue;
-                auto has = [&](int u, int v) { for (auto& e : w.edges) if ((e.a == u && e.b == v) || (e.a == v && e.b == u)) return true; return false; };
-                if (!has(a, b) || !has(a, c) || !has(b, d) || !has(c, d)) continue;
+        auto has = [&](int u, int v) { for (auto& e : w.edges) if ((e.a == u && e.b == v) || (e.a == v && e.b == u)) return true; return false; };
+        // a cell is complete if its corners exist and each side is a road or a deliberately removed segment
+        auto cellOk = [&](size_t i, size_t j) {
+            int a = ids[i][j], b = ids[i + 1][j], c = ids[i][j + 1], d = ids[i + 1][j + 1];
+            if (a < 0 || b < 0 || c < 0 || d < 0) return false;
+            return (removedZ[i][j] || has(a, b)) && (removedX[i][j] || has(a, c)) && (removedX[i + 1][j] || has(b, d)) && (removedZ[i][j + 1] || has(c, d));
+        };
+        std::vector<std::vector<char>> done(NX, std::vector<char>(NZ, 0));
+        for (size_t i = 0; i + 1 < NX; i++)
+            for (size_t j = 0; j + 1 < NZ; j++) {
+                if (done[i][j]) continue;
+                size_t i1 = i + 1, j1 = j + 1; // far corner indices
+                if (i + 2 < NX && removedX[i + 1][j]) i1 = i + 2;
+                else if (j + 2 < NZ && removedZ[i][j + 1]) j1 = j + 2;
+                bool ok = true;
+                for (size_t ci = i; ci < i1; ci++) for (size_t cj = j; cj < j1; cj++) ok = ok && cellOk(ci, cj);
+                for (size_t ci = i; ci < i1; ci++) for (size_t cj = j; cj < j1; cj++) done[ci][cj] = 1;
+                if (!ok) continue;
                 vec2 mn(gs.xs[i] + widthX(i) * 0.5f, gs.zs[j] + widthZ(j) * 0.5f);
-                vec2 mx(gs.xs[i + 1] - widthX(i + 1) * 0.5f, gs.zs[j + 1] - widthZ(j + 1) * 0.5f);
+                vec2 mx(gs.xs[i1] - widthX(i1) * 0.5f, gs.zs[j1] - widthZ(j1) * 0.5f);
                 vec2 c2 = (mn + mx) * 0.5f;
-                float y = (w.nodes[a].y + w.nodes[b].y + w.nodes[c].y + w.nodes[d].y) * 0.25f;
+                float y = (w.nodes[ids[i][j]].y + w.nodes[ids[i1][j]].y + w.nodes[ids[i][j1]].y + w.nodes[ids[i1][j1]].y) * 0.25f;
                 g.blocks.push_back({mn, mx, y, districtFor(c2.x, c2.y, landSD(c2.x, c2.y).lm)});
             }
     };
+    // Irregular spacing: random steps, rescaled so the grid keeps its overall extent.
+    Rng lay(seed + 101);
+    auto spacing = [&](float start, float total, int count) {
+        std::vector<float> steps(count), out{start};
+        float sum = 0;
+        for (auto& st : steps) { st = lay.range(0.78f, 1.28f); sum += st; }
+        float acc = start;
+        for (auto st : steps) { acc += st / sum * total; out.push_back(std::round(acc)); }
+        return out;
+    };
     GridSpec mainGrid;
-    for (int i = 0; i <= 12; i++) { mainGrid.xs.push_back(-840.f + 120.f * i); mainGrid.avenueX.push_back(i % 3 == 0); }
-    for (int j = 0; j <= 23; j++) { mainGrid.zs.push_back(-1860.f + 120.f * j); mainGrid.avenueZ.push_back(j % 3 == 0); }
+    mainGrid.xs = spacing(-840.f, 1440.f, 12);
+    mainGrid.zs = spacing(-1860.f, 2760.f, 23);
+    for (size_t i = 0; i < mainGrid.xs.size(); i++) mainGrid.avenueX.push_back(i % 3 == 0);
+    for (size_t j = 0; j < mainGrid.zs.size(); j++) mainGrid.avenueZ.push_back(j % 3 == 0);
     mainGrid.margin = 22;
+    mainGrid.mergeChance = 0.13f;
     std::vector<std::vector<int>> mainIds;
     makeGrid(mainGrid, mainIds);
 
     GridSpec beachGrid;
     beachGrid.xs = {1100, 1190, 1275};
     beachGrid.avenueX = {0, 1, 0};
-    for (int j = 0; j <= 18; j++) { beachGrid.zs.push_back(-1860.f + 120.f * j); beachGrid.avenueZ.push_back(0); }
+    beachGrid.zs = spacing(-1860.f, 2160.f, 18);
+    for (size_t j = 0; j < beachGrid.zs.size(); j++) beachGrid.avenueZ.push_back(0);
     beachGrid.margin = 18;
     std::vector<std::vector<int>> beachIds;
     makeGrid(beachGrid, beachIds);
+
+    // Coral Way: a diagonal boulevard from the north-east of the city through downtown to the south-west.
+    // Grid streets it crosses are split at the crossing; the boulevard runs straight over them.
+    {
+        auto gridNear = [&](vec2 p) {
+            int best = -1; float bd = 1e9f;
+            for (auto& col : mainIds) for (int id : col) if (id >= 0) { float d = glm::length(w.nodes[id].pos - p); if (d < bd) { bd = d; best = id; } }
+            return best;
+        };
+        int na = gridNear({460, -1260}), nb = gridNear({-640, -60});
+        vec2 A = w.nodes[na].pos, B = w.nodes[nb].pos;
+        vec2 dir = glm::normalize(B - A);
+        const float bw = 20.f;
+        g.corridors.push_back({A, B, vec2(-dir.y, dir.x), bw * 0.5f + 3.5f, bw * 0.5f});
+        struct Cross { float t; int node; };
+        std::vector<Cross> crosses;
+        size_t edgeCount = w.edges.size();
+        for (size_t ei = 0; ei < edgeCount; ei++) {
+            RoadEdge e = w.edges[ei];
+            if (e.bridge || e.type == RoadType::Highway) continue;
+            vec2 p = w.nodes[e.a].pos, q = w.nodes[e.b].pos;
+            // segment–segment intersection
+            vec2 r = q - p, sdir = B - A;
+            float den = r.x * sdir.y - r.y * sdir.x;
+            if (std::fabs(den) < 1e-4f) continue;
+            vec2 ap = A - p;
+            float u = (ap.x * sdir.y - ap.y * sdir.x) / den; // along edge
+            float t = (ap.x * r.y - ap.y * r.x) / den;       // along boulevard
+            if (u < 0 || u > 1 || t <= 0.001f || t >= 0.999f) continue;
+            vec2 x = p + r * u;
+            float len = glm::length(r);
+            if (u * len < 3.f || (1 - u) * len < 3.f) {
+                // crossing lands close to an existing intersection: route through that node
+                int n = u < 0.5f ? e.a : e.b;
+                if (getenv("BK_RAMP_TRACE")) LOGI("  snap crossing at %.0f,%.0f -> node %.0f,%.0f", x.x, x.y, w.nodes[n].pos.x, w.nodes[n].pos.y);
+                crosses.push_back({glm::dot(w.nodes[n].pos - A, dir) / glm::length(B - A), n});
+                continue;
+            }
+            float y = lerpf(w.nodes[e.a].y, w.nodes[e.b].y, u);
+            w.nodes.push_back({x, y, 0, 0, false, true});
+            int n = (int)w.nodes.size() - 1;
+            int oldB = e.b;
+            w.edges[ei].b = n;
+            w.nodes[oldB].degree--;
+            w.nodes[n].degree++;
+            w.nodes[n].size = e.width;
+            g.edge(n, oldB, e.width, e.type, false);
+            crosses.push_back({t, n});
+        }
+        std::sort(crosses.begin(), crosses.end(), [](const Cross& a, const Cross& b) { return a.t < b.t; });
+        LOGI("Coral Way (%.0f,%.0f)->(%.0f,%.0f), %zu crossings", A.x, A.y, B.x, B.y, crosses.size());
+        if (!crosses.empty()) { vec2 m = w.nodes[crosses[crosses.size() / 2].node].pos; LOGI("  mid crossing at %.0f,%.0f", m.x, m.y); }
+        int prev = na;
+        for (auto& c : crosses) {
+            if (c.node == prev || c.node == na || c.node == nb) continue;
+            g.edge(prev, c.node, bw, RoadType::Avenue, false);
+            w.edges.back().boulevard = true;
+            prev = c.node;
+        }
+        g.edge(prev, nb, bw, RoadType::Avenue, false);
+        w.edges.back().boulevard = true;
+        for (auto& blk : g.blocks) blk.crossed = g.rectHitsCorridor(blk.mn, blk.mx, 0.5f);
+    }
 
     // Bridges: chains of raised nodes with ramps at both ends.
     auto bridge = [&](int a, int b, float deckY, float width, std::vector<int>* deckNodesOut = nullptr) {
         vec2 pa = w.nodes[a].pos, pb = w.nodes[b].pos;
         vec2 d = glm::normalize(pb - pa);
         float len = glm::length(pb - pa);
-        float ramp = 55.f;
+        float ramp = 75.f;
         int prev = a;
         std::vector<float> stops = {ramp};
         for (float s = ramp + 40.f; s < len - ramp - 20.f; s += 40.f) stops.push_back(s);
@@ -863,9 +1726,15 @@ void generateWorld(WorldData& w, uint32_t seed) {
         }
         return best;
     };
-    bridge(findNode({600, -1140}), findNode({1100, -1140}), 7.f, 16.f);
+    // Causeways to the beach: a mainland node, then the beach node most nearly due east of it.
+    auto causeway = [&](vec2 target, std::vector<int>* deck) {
+        int m = findNode(target);
+        int b = findNode({1100.f, w.nodes[m].pos.y});
+        bridge(m, b, 7.f, 16.f, deck);
+    };
+    causeway({600, -1140}, nullptr);
     std::vector<int> b2deck;
-    bridge(findNode({600, -420}), findNode({1100, -420}), 7.f, 16.f, &b2deck);
+    causeway({600, -420}, &b2deck);
     // Palm Isle spur off the southern causeway
     {
         int spurFrom = -1; float bd = 1e9f;
@@ -928,12 +1797,16 @@ void generateWorld(WorldData& w, uint32_t seed) {
         {LandmarkType::Safehouse, {1230, -800}}, {LandmarkType::Police, {-60, -560}}, {LandmarkType::Fire, {360, -900}},
         {LandmarkType::Hospital, {-420, -300}}, {LandmarkType::GunShop, {420, -620}}, {LandmarkType::Clothes, {1150, -560}},
         {LandmarkType::CarDealer, {300, -180}}, {LandmarkType::Garage, {-300, -1050}},
+        // mission locations spread over the districts
+        {LandmarkType::Bank, {-160, -760}}, {LandmarkType::Nightclub, {120, -520}}, {LandmarkType::Construction, {-330, -560}},
+        {LandmarkType::Diner, {-560, -900}}, {LandmarkType::GasStation, {-700, -240}}, {LandmarkType::Motel, {-760, -620}},
+        {LandmarkType::Docks, {-480, -1760}}, {LandmarkType::Mansion, {850, -600}},
     };
     std::vector<int> landmarkFor(g.blocks.size(), -1);
     for (auto& wt : wants) {
         int best = -1; float bd = 1e9f;
         for (size_t i = 0; i < g.blocks.size(); i++) {
-            if (landmarkFor[i] >= 0) continue;
+            if (landmarkFor[i] >= 0 || g.blocks[i].crossed) continue;
             float d = glm::length((g.blocks[i].mn + g.blocks[i].mx) * 0.5f - wt.target);
             if (d < bd) { bd = d; best = (int)i; }
         }
@@ -943,6 +1816,15 @@ void generateWorld(WorldData& w, uint32_t seed) {
 
     for (auto& e : w.edges) buildRoadEdge(g, e);
     for (auto& n : w.nodes) buildIntersection(g, n);
+    {
+        std::vector<std::vector<int>> inc(w.nodes.size());
+        for (size_t i = 0; i < w.edges.size(); i++) { inc[w.edges[i].a].push_back((int)i); inc[w.edges[i].b].push_back((int)i); }
+        for (size_t i = 0; i < w.nodes.size(); i++) {
+            bool blv = false;
+            for (int ei : inc[i]) blv |= w.edges[ei].boulevard;
+            if (blv && inc[i].size() >= 3) buildJunctionApron(g, (int)i, inc[i]);
+        }
+    }
 
     // ---- beach: sand strip with palms east of Ocean Drive, lifeguard towers ----
     {
@@ -971,6 +1853,7 @@ void generateWorld(WorldData& w, uint32_t seed) {
     // ---- keys: scattered stilt houses, palms, a bar ----
     {
         Rng r(seed + 9);
+        vec2 bp = glm::mix(K2a, K2b, 0.5f) + vec2(-20, 40); // the bar's lot stays clear
         vec2 keySegs[3][2] = {{K1a, K1b}, {K2a, K2b}, {K3a, K3b}};
         for (int k = 0; k < 3; k++) {
             vec2 a = keySegs[k][0], b = keySegs[k][1];
@@ -981,6 +1864,7 @@ void generateWorld(WorldData& w, uint32_t seed) {
                     vec2 p = a + d * t + s * (sd * r.range(14, 60));
                     float y = w.heightAt(p.x, p.y);
                     if (y < 0.5f) continue;
+                    if (std::fabs(p.x - bp.x) < 24.f && std::fabs(p.y - bp.y) < 22.f) continue;
                     ChunkData& ch = w.chunkAt(p.x, p.y);
                     if (r.chance(0.12f) && y > 1.0f) {
                         BuildCtx bc{g, ch, y - 0.15f, District::Keys, r};
@@ -993,11 +1877,107 @@ void generateWorld(WorldData& w, uint32_t seed) {
             }
         }
         // The bar on K2
-        vec2 bp = glm::mix(K2a, K2b, 0.5f) + vec2(-20, 40);
         float by = w.heightAt(bp.x, bp.y);
         ChunkData& ch = w.chunkAt(bp.x, bp.y);
         BuildCtx bc{g, ch, by - 0.15f, District::Keys, r};
         { vec2 la, lz; buildLandmark(bc, bp - vec2(12, 9), bp + vec2(12, 9), LandmarkType::Bar, la, lz); }
+    }
+    // ---- glades airstrip: a flattened strip of land west of the dirt road, runway, hangar, tower, light aircraft ----
+    const vec2 AS_C(-1480, -760), AS_H(14, 260);     // runway centre / half extents (runs north-south)
+    const vec2 AS_MN(-1500, -1030), AS_MX(-1405, -490); // whole site incl. apron and hangar
+    {
+        Rng r(seed + 21);
+        const float Y = 1.3f;
+        auto flatten = [&](vec2 mn, vec2 mx, float blend) {
+            for (int j = 0; j < HM_N; j++) {
+                float z = HM_ORIGIN + j * HM_STEP;
+                if (z < mn.y - blend || z > mx.y + blend) continue;
+                for (int i = 0; i < HM_N; i++) {
+                    float x = HM_ORIGIN + i * HM_STEP;
+                    if (x < mn.x - blend || x > mx.x + blend) continue;
+                    float dx = std::max({mn.x - x, x - mx.x, 0.f}), dz = std::max({mn.y - z, z - mx.y, 0.f});
+                    float k = 1.f - saturate(std::sqrt(dx * dx + dz * dz) / blend);
+                    g.H(i, j) = lerpf(g.H(i, j), Y, smoothstepf(0.f, 1.f, k));
+                }
+            }
+        };
+        flatten(AS_MN, AS_MX, 14.f);
+        flatten(vec2(AS_MX.x - 4, -690), vec2(-1318, -650), 10.f); // taxi road to the dirt road
+        auto chunkOf = [&](vec2 p) -> ChunkData& { return w.chunkAt(p.x, p.y); };
+        float y0 = Y + 0.02f;
+        // runway and taxiway surfaces in 40 m pieces (one chunk each)
+        for (float z = AS_C.y - AS_H.y; z < AS_C.y + AS_H.y; z += 40.f) {
+            float z1 = std::min(z + 40.f, AS_C.y + AS_H.y);
+            ChunkData& ch = chunkOf(vec2(AS_C.x, (z + z1) * 0.5f));
+            ch.main.addQuad(vec3(AS_C.x - AS_H.x, y0, z1), vec3(AS_C.x + AS_H.x, y0, z1), vec3(AS_C.x + AS_H.x, y0, z), vec3(AS_C.x - AS_H.x, y0, z), rgb(0x404044), MatParams(MAT_ROAD, 0, 3, 0));
+            for (float d = z + 4.f; d < z1 - 4.f; d += 20.f)
+                ch.main.addBox(vec3(AS_C.x, y0 + 0.01f, d + 5.f), vec3(0.4f, 0.01f, 5.f), rgb(0xe8e8e8), MatParams(MAT_PAINT));
+            for (float sx : {-1.f, 1.f}) {
+                ch.main.addBox(vec3(AS_C.x + sx * (AS_H.x - 0.6f), y0 + 0.01f, (z + z1) * 0.5f), vec3(0.25f, 0.01f, (z1 - z) * 0.5f), rgb(0xe8e8e8), MatParams(MAT_PAINT));
+                for (float d = z; d < z1; d += 30.f)
+                    ch.detail.addBox(vec3(AS_C.x + sx * (AS_H.x + 1.f), y0 + 0.2f, d), vec3(0.15f, 0.2f, 0.15f), rgb(0xffe080), MatParams(MAT_EMISSIVE, 2));
+            }
+        }
+        for (float zEnd : {AS_C.y - AS_H.y + 12.f, AS_C.y + AS_H.y - 12.f}) {
+            ChunkData& ch = chunkOf(vec2(AS_C.x, zEnd));
+            for (float x = -10.f; x <= 10.f; x += 2.5f) ch.main.addBox(vec3(AS_C.x + x, y0 + 0.01f, zEnd), vec3(0.6f, 0.01f, 6.f), rgb(0xe8e8e8), MatParams(MAT_PAINT));
+        }
+        // apron east of the runway
+        vec2 apMn(AS_C.x + AS_H.x, -800), apMx(-1410, -620);
+        for (float z = apMn.y; z < apMx.y; z += 40.f) {
+            float z1 = std::min(z + 40.f, apMx.y);
+            chunkOf(vec2((apMn.x + apMx.x) * 0.5f, (z + z1) * 0.5f)).main.addQuad(vec3(apMn.x, y0, z1), vec3(apMx.x, y0, z1), vec3(apMx.x, y0, z), vec3(apMn.x, y0, z), rgb(0x55555a), MatParams(MAT_ROAD, 0, 3, 0));
+        }
+        {
+            ChunkData& ch = chunkOf(vec2(-1370, -670));
+            ch.main.addQuad(vec3(apMx.x, y0, -650), vec3(-1318, y0, -650), vec3(-1318, y0, -690), vec3(apMx.x, y0, -690), rgb(0x55555a), MatParams(MAT_ROAD, 0, 3, 0));
+        }
+        Landmark lm{LandmarkType::Airstrip, LANDMARK_NAMES[(int)LandmarkType::Airstrip], vec3(-1420, Y + 0.05f, -670), rgb(0xc0c0c0)};
+        lm.areaMn = AS_MN; lm.areaMx = AS_MX;
+        // hangar: big shed with its doors facing the runway
+        {
+            vec2 hc(-1428, -760);
+            ChunkData& ch = chunkOf(hc);
+            BuildCtx bc{g, ch, Y - 0.15f, District::Glades, r};
+            facadeBox(bc, hc - vec2(10, 14), hc + vec2(10, 14), y0, 11.f, rgb(0xb8bcc0), 2, (uint8_t)r.next(), 0, 0x8a8e92);
+            ch.detail.addBox(vec3(hc.x - 10.06f, y0 + 4.2f, hc.y), vec3(0.06f, 4.f, 10.f), rgb(0x5a6068), MatParams(MAT_PAINT));
+            ch.detail.addBox(vec3(hc.x - 10.1f, y0 + 9.5f, hc.y), vec3(0.08f, 0.7f, 6.f), rgb(0x2a8aff), MatParams(MAT_NEON, 0, 0, 4));
+            lm.spots.push_back(vec3(hc.x - 13.f, y0, hc.y - 8.f));
+            lm.spots.push_back(vec3(hc.x - 13.f, y0, hc.y + 8.f));
+            // control tower
+            vec3 tp(-1424, y0, -705);
+            chunkOf(vec2(tp.x, tp.z)).main.addCylinder(tp, 1.6f, 14.f, 10, rgb(0xd8d4cc), MatParams());
+            chunkOf(vec2(tp.x, tp.z)).boxes.push_back({tp + vec3(0, 7.f, 0), vec3(1.6f, 7.f, 1.6f)});
+            chunkOf(vec2(tp.x, tp.z)).main.addBox(tp + vec3(0, 15.4f, 0), vec3(3.f, 1.4f, 3.f), rgb(0x30485a), MatParams(MAT_GLASS));
+            chunkOf(vec2(tp.x, tp.z)).main.addBox(tp + vec3(0, 17.f, 0), vec3(3.4f, 0.2f, 3.4f), rgb(0xd8d4cc), MatParams());
+            chunkOf(vec2(tp.x, tp.z)).detail.addBox(tp + vec3(0, 18.f, 0), vec3(0.25f), rgb(0xff3030), MatParams(MAT_EMISSIVE, 2));
+            lm.spots.push_back(tp + vec3(-3.f, 0, 3.f));
+        }
+        // parked light aircraft (fuselage, wing, tail) and fuel tanks: cover on an open apron
+        for (int i = 0; i < 3; i++) {
+            vec3 p(-1446.f + i * 2.f, y0, -655.f - i * 26.f);
+            if (i == 1) p = vec3(-1452, y0, -790);
+            ChunkData& ch = chunkOf(vec2(p.x, p.z));
+            vec3 col = i == 0 ? rgb(0xf0f0f0) : (i == 1 ? rgb(0xd8402a) : rgb(0x2a6ad8));
+            float yaw = PI * 0.5f;
+            ch.main.addBox(p + vec3(0, 1.2f, 0), vec3(0.6f, 0.7f, 3.8f), col, MatParams(MAT_PAINT), yaw);
+            ch.main.addBox(p + vec3(0, 1.75f, 0.4f), vec3(5.2f, 0.08f, 0.85f), col, MatParams(MAT_PAINT), yaw);
+            ch.main.addBox(p + vec3(-3.4f, 1.6f, 0), vec3(0.06f, 0.8f, 0.5f), col, MatParams(MAT_PAINT), 0);
+            ch.main.addBox(p + vec3(3.9f, 1.2f, 0), vec3(0.1f, 0.9f, 0.08f), rgb(0x202020), MatParams(), 0);
+            ch.main.addBox(p + vec3(0, 0.35f, 0), vec3(1.6f, 0.35f, 0.12f), rgb(0x303030), MatParams(), 0);
+            ch.boxes.push_back({p + vec3(0, 1.2f, 0), vec3(3.8f, 0.7f, 0.6f)});
+            lm.spots.push_back(p + vec3(0, 0, 2.5f));
+        }
+        for (int i = 0; i < 2; i++) {
+            vec3 p(-1414.f, y0, -640.f - i * 6.f);
+            ChunkData& ch = chunkOf(vec2(p.x, p.z));
+            ch.main.addCylinder(p, 2.f, 4.5f, 12, rgb(0xe0e0d8), MatParams(MAT_PAINT));
+            ch.boxes.push_back({p + vec3(0, 2.25f, 0), vec3(1.8f, 2.25f, 1.8f)});
+            lm.spots.push_back(p + vec3(-3.f, 0, 0));
+        }
+        w.parking.push_back({vec3(-1418, Y, -735), 0.f, District::Glades});
+        w.parking.push_back({vec3(-1418, Y, -790), 0.f, District::Glades});
+        w.landmarks.push_back(lm);
     }
     // ---- glades: shacks and swamp trees ----
     {
@@ -1006,6 +1986,8 @@ void generateWorld(WorldData& w, uint32_t seed) {
             vec2 p(r.range(-1880, -880), r.range(-1880, 380));
             float y = w.heightAt(p.x, p.y);
             if (y < 0.4f) continue;
+            if (p.x > AS_MN.x - 25 && p.x < AS_MX.x + 25 && p.y > AS_MN.y - 25 && p.y < AS_MX.y + 25) continue;
+            if (p.x > AS_MX.x - 10 && p.x < -1310 && p.y > -700 && p.y < -640) continue;
             ChunkData& ch = w.chunkAt(p.x, p.y);
             if (r.chance(0.08f)) {
                 vec3 c = pick(r, PAL_INDUSTRIAL);
@@ -1022,8 +2004,26 @@ void generateWorld(WorldData& w, uint32_t seed) {
         }
     }
 
+    if (getenv("BK_RAMP_TRACE"))
+        for (auto& e : w.edges) {
+            const RoadNode *A = &w.nodes[e.a], *B = &w.nodes[e.b];
+            if (!e.bridge || A->bridge == B->bridge) continue;
+            if (A->bridge) std::swap(A, B);
+            std::string hs;
+            for (int k = 0; k <= 8; k++) { vec2 q = glm::mix(A->pos, B->pos, k / 8.f); hs += " " + std::to_string(w.heightAt(q.x, q.y) - lerpf(A->y, B->y, k / 8.f)).substr(0, 5); }
+            LOGI("after: ramp %.0f,%.0f terrain-road:%s", A->pos.x, A->pos.y, hs.c_str());
+        }
     buildTerrain(g);
+    if (getenv("BK_RAMP_TRACE")) {
+        vec2 q(620, -1125);
+        ChunkData& ch = w.chunkAt(q.x, q.y);
+        for (auto& v : ch.main.verts) if (glm::length(vec2(v.pos[0], v.pos[2]) - q) < 8.f) LOGI("main v %.1f %.2f %.1f mat=%d", v.pos[0], v.pos[1], v.pos[2], v.params[0]);
+        for (auto& v : ch.terrain[0].verts) if (glm::length(vec2(v.pos[0], v.pos[2]) - q) < 3.f) LOGI("terr v %.1f %.2f %.1f", v.pos[0], v.pos[1], v.pos[2]);
+        LOGI("heightAt %.2f", w.heightAt(q.x, q.y));
+    }
     buildMinimap(g);
+    w.nodeEdges.assign(w.nodes.size(), {});
+    for (size_t i = 0; i < w.edges.size(); i++) { w.nodeEdges[w.edges[i].a].push_back((int)i); w.nodeEdges[w.edges[i].b].push_back((int)i); }
 
     // Spawn on Ocean Drive in front of the safehouse.
     for (auto& l : w.landmarks)
@@ -1031,4 +2031,13 @@ void generateWorld(WorldData& w, uint32_t seed) {
     if (w.spawnPos == vec3(0)) w.spawnPos = vec3(1230, 3, -800);
     LOGI("World: %zu road nodes, %zu edges, %zu blocks, %zu landmarks, %zu parking spots",
          w.nodes.size(), w.edges.size(), g.blocks.size(), w.landmarks.size(), w.parking.size());
+    if (getenv("BK_PARK_TRACE"))
+        for (auto& l : w.landmarks)
+            for (size_t i = 0; i < w.parking.size(); i++) {
+                vec3 p = w.parking[i].pos;
+                if (l.areaMx.x > l.areaMn.x && p.x > l.areaMn.x && p.x < l.areaMx.x && p.z > l.areaMn.y && p.z < l.areaMx.y)
+                    LOGI("parking %zu at %.1f,%.1f inside %s area %.0f,%.0f..%.0f,%.0f", i, p.x, p.z, l.name.c_str(), l.areaMn.x, l.areaMn.y, l.areaMx.x, l.areaMx.y);
+            }
+    for (auto& l : w.landmarks)
+        LOGI("  %-26s door %.0f,%.0f%s counter %.1f,%.1f", l.name.c_str(), l.pos.x, l.pos.z, l.enterable ? " (walk-in)" : "", l.counter.x, l.counter.z);
 }

@@ -23,6 +23,24 @@ struct Lighting {
     float exposure = 1;
     float wetness = 0;
     float clouds = 0;
+    // weather (see game/weather.h)
+    vec2 wind{0};            // ground wind m/s (world xz)
+    float windStrength = 0;  // 0..1
+    float flash = 0;         // lightning brightening 0..1
+    vec2 cloudOffset{0};     // integrated cloud drift (m)
+    float rain = 0;          // rain at the camera 0..1 (streak density)
+    float rainVisible = 1;   // 0 indoors: no streaks
+    float storm = 0;         // storminess at the camera 0..1
+    vec3 strikePos{0};       // world position of the latest lightning strike
+    float waveScale = 1;     // sea state
+    vec3 pointPos{0};        // one dynamic point light (explosion / muzzle flash / fire)
+    vec3 pointColor{0};
+    float pointRadius = 0;   // 0 = off
+    // a searchlight (police helicopter): world position, direction, cos of the cone half-angle, intensity (0 = off)
+    vec3 spotPos{0}, spotDir{0, -1, 0};
+    float spotCos = 0.97f, spotIntensity = 0;
+    // walk-in interior near the player: everything inside this box gets indoor light (no sun/sky, no rain)
+    bool hasInterior = false; vec3 interiorMin{0}, interiorMax{0};
 };
 
 struct CameraView {
@@ -43,6 +61,10 @@ struct QualitySettings {
     float viewDistance = 2600.f;
     float shadowDistance = 260.f;
     float cascade0 = 45.f;
+    uint32_t rainDrops = 9000; // streaks at full rain intensity
+    uint32_t msaa = 1;         // 1, 2, 4 or 8 samples for the scene
+    bool fxaa = false;         // post-process edge smoothing (with msaa == 1)
+    bool bloom = true, vignette = true;
 };
 
 class Renderer {
@@ -55,6 +77,9 @@ public:
 
     void setHeightmap(const std::vector<uint16_t>& halfHeights, uint32_t n, float origin, float size, float waterLevel);
     void setMapImage(const std::vector<uint32_t>& rgba, uint32_t w, uint32_t h);
+    // Weather field (RGBA8 n×n: cloud, rain, wetness, storm) covering [origin, origin+size]² in world xz.
+    // Copied now, uploaded inside the next frame's command buffer.
+    void setWeatherMap(const uint8_t* rgba, uint32_t n, float origin, float size);
 
     // Per-frame submission. Instances are camera-relative.
     void draw(GpuMesh* mesh, const InstanceData& inst, bool castShadow = true);
@@ -67,9 +92,13 @@ public:
     void requestScreenshot(const std::string& path) { screenshotPath = path; }
 
     VkExtent2D screenSize() const { return ctx->swapExtent; }
+    // Change quality at runtime (rebuilds whatever the change needs: targets, shadow map, pipelines).
+    void applyQuality(const QualitySettings& q);
+    uint32_t maxMsaa() const;
     QualitySettings quality;
     mat4 lastViewProj{1.f};
     int drawCalls = 0;
+    VkContext* context() const { return ctx; }
     uint64_t trianglesDrawn = 0;
 
 private:
@@ -80,7 +109,9 @@ private:
     VkPipelineLayout meshLayout = VK_NULL_HANDLE, shadowLayout = VK_NULL_HANDLE, waterLayout = VK_NULL_HANDLE,
                      postLayout = VK_NULL_HANDLE, uiLayout = VK_NULL_HANDLE;
     VkPipeline meshPipe = VK_NULL_HANDLE, shadowPipe = VK_NULL_HANDLE, skyPipe = VK_NULL_HANDLE,
-               waterPipe = VK_NULL_HANDLE, tonemapPipe = VK_NULL_HANDLE, uiPipe = VK_NULL_HANDLE;
+               waterPipe = VK_NULL_HANDLE, tonemapPipe = VK_NULL_HANDLE, uiPipe = VK_NULL_HANDLE,
+               rainPipe = VK_NULL_HANDLE;
+    VkPipelineLayout rainLayout = VK_NULL_HANDLE;
     VkSampler linearClamp = VK_NULL_HANDLE, shadowSampler = VK_NULL_HANDLE;
 
     Buffer ubo[FRAMES_IN_FLIGHT];
@@ -88,7 +119,11 @@ private:
     Buffer uiBuf[FRAMES_IN_FLIGHT];
     size_t instanceCapacity = 0, uiCapacity = 0;
 
-    Image hdr, depth, shadowMap, heightTex, mapTex;
+    Image hdr, hdrMsaa, depth, shadowMap, heightTex, mapTex, weatherTex;
+    Buffer weatherStaging[FRAMES_IN_FLIGHT];
+    std::vector<uint8_t> weatherPixels;
+    bool weatherDirty = false, weatherInitialized = false;
+    float weatherOrigin = -4096.f, weatherSize = 8192.f;
     bool shadowInitialized = false;
     GpuMesh* waterGrid = nullptr;
     float waterLevel = 0, heightOrigin = -2048.f, heightSize = 4096.f;
@@ -102,6 +137,7 @@ private:
     void destroyTargets();
     void updateDescriptors();
     bool createPipelines();
+    void destroyPipelines();
     void buildWaterGrid();
     void saveScreenshot(VkCommandBuffer cmd);
     Buffer shotBuf;

@@ -1,0 +1,21 @@
+#pragma once
+// Player-facing settings, saved to settings.json in the user data folder.
+#include <string>
+
+struct Settings {
+    int perfOverlay = 2;    // 0 off, 1 FPS counter, 2 FPS + frame-time graph
+    bool vsync = true;
+    bool pacing = true;     // present-wait frame pacing (when the driver supports it)
+    int fpsLimit = 0;       // 0 = unlimited, else frames per second
+    // graphics (-1 = the platform's default)
+    int antiAliasing = -1;  // 0 off, 1 FXAA, 2 MSAA 2x, 3 MSAA 4x, 4 MSAA 8x
+    int renderScale = -1;   // index into RENDER_SCALES
+    int shadows = -1;       // 0 off, 1 low, 2 medium, 3 high, 4 ultra
+    int viewDistance = -1;  // 0 near, 1 medium, 2 far, 3 max
+    int fovOffset = 0;      // degrees added to the camera's field of view
+    bool bloom = true, vignette = true;
+    void load();
+    void save() const;
+};
+
+extern Settings g_settings;

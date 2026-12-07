@@ -65,7 +65,8 @@ void World::submit(Renderer& r, dvec3 cam, const QualitySettings& q) {
             float d = glm::length(cl - c2);
             if (d > q.viewDistance) continue;
             bool nearLod = d < 520.f * std::max(scale, 0.6f);
-            r.draw(nearLod ? g.terrain[0] : g.terrain[1], inst, d < q.shadowDistance);
+            static const bool noTerrain = getenv("BK_NO_TERRAIN") != nullptr;
+            if (!noTerrain) r.draw(nearLod ? g.terrain[0] : g.terrain[1], inst, d < q.shadowDistance);
             if (d < 950.f * std::max(scale, 0.55f)) r.draw(g.main, inst, d < q.shadowDistance);
             else r.draw(g.farMesh, inst, false);
             if (d < 380.f * std::max(scale, 0.6f)) r.draw(g.detail, inst, d < q.shadowDistance * 0.7f);

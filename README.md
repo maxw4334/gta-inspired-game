@@ -9,7 +9,7 @@ This is a personal test project and is not distributed.
 | ![Aerial](docs/aerial.jpg) | ![Night](docs/night.jpg) |
 | ![Coral Keys](docs/keys.jpg) | ![Touch controls](docs/touchcar.jpg) |
 
-## Status: Milestone 1 (sandbox)
+## Status: Milestone 3 (heat) and first missions
 
 Working now:
 - **World:** a procedural 4×4 km map (seed 1337).
@@ -26,7 +26,40 @@ Working now:
   - A character controller for walking, sprinting and jumping.
 - **Vehicles:** eight data-driven models in `data/vehicles.json`, all procedurally modelled: sedan, sports, muscle, SUV, pickup, van, taxi and police.
 - **Audio:** a procedural synth for engine, tyre squeal, wind, surf, city ambience, horn, impacts and footsteps.
-- **HUD:** minimap, full map, clock, money, speedometer, district names, a pause menu and an FPS counter (F3 / D-pad left).
+- **Weather:** regional and dynamic.
+  - Showers and thunderstorms form offshore upwind or pop up over land on humid afternoons, drift across the islands and the city with the steering wind, then decay. It can pour on the keys while downtown stays dry.
+  - Rain streaks, wet roads with puddles and lamp reflections, cloud shadows, grey rain curtains seen from a distance.
+  - Wind that bends palms, rougher sea with whitecaps, lightning bolts and flashes, thunder delayed by distance, and less grip on wet roads.
+  - A weather radar on the full map.
+- **City layout:** irregular block sizes, merged superblocks and Coral Way, a diagonal boulevard with a planted median that cuts across the grid. Bridges ramp smoothly onto the deck.
+- **Pedestrians:** up to 48 people walk the sidewalks in both directions, cross at corners, flee from gunfire, speeding cars and explosions, and can be knocked down or killed. Dropped cash can be picked up.
+- **Traffic:** up to 20 AI cars follow the road graph in the right-hand lane, keep their distance, give way at junctions, panic and speed off when shot at, and can be carjacked.
+- **Weapons:** fists, pistol, SMG, shotgun, assault rifle and grenades, with aiming, reloads, recoil, tracers, muzzle flashes that light the scene, headshots and ragdoll-style knock-downs. Cars take damage, catch fire and explode. Health, body armor, a WASTED screen and a hospital respawn.
+- **Shops:** walk-in interiors with a clerk and a counter.
+  - Gulf Coast Arms: weapons, ammo and body armor.
+  - Threadline Clothing: outfits.
+  - Mercy General Hospital: treatment.
+  - The Rusty Pelican on the keys: food and drink.
+  - Sunset Motors: cars delivered to the curb.
+  - Pay 'n' Spray: drive up slowly to be repaired and resprayed for $150.
+- **Wanted levels and police:** a 1–5 star system.
+  - Crimes need a witness: an officer or patrol car with line of sight, or a bystander nearby. Assaults, gunfire, hitting people with a car, carjacking, ramming police and attacking officers all raise heat, and killing a cop jumps straight to 3 stars.
+  - Police units spawn out of sight and route to the player over the road graph with sirens and flashing light bars. They ram getaway cars, and officers get out to chase on foot.
+  - At 1 star officers only fire if the player is armed and aiming or shooting; at 2 they also shoot at a getaway car; from 3 they shoot on sight. Accuracy settles in over a few seconds of eye contact and drops at range and against moving targets.
+  - Stars blink while the cops have lost sight of the player, and the level clears after 12–28 s unseen. Pay 'n' Spray clears it too, if no officer is watching.
+  - BUSTED at 1–2 stars: officers sprint after a fleeing player and dive to tackle them, or cuff a player who stands still beside them. Released at Police HQ with a fine, minus every weapon but the pistol.
+  - In a gunfight officers run to cover behind parked cars and building corners, crouch, pop up over the car or step out from the corner to fire a few shots, duck again, move up to closer cover after a few volleys, and find new cover when flanked. Crouched officers are harder to hit.
+  - From 3 stars, roadblocks: two cruisers parked across the road ahead of a fleeing car, officers firing from behind them. From 4 stars a spike strip in front shreds the tyres (a respray fixes them).
+  - From 4 stars a police helicopter circles overhead, drops lower when buildings hide the player, lights them up with a searchlight at night, and a marksman fires from the door. Roofs and bridges hide you from it; bullets and grenades can bring it down.
+  - Police cars, officers and the helicopter flash red and blue on the minimap. Stealing a police car is a crime of its own.
+- **Places:** a bank with a columned portico, a gas station, a diner, a neon nightclub, a motel, a half-built tower with a crane, a container port with gantry cranes, a beachfront mansion with a pool, and an airstrip in the Glades with a hangar, a control tower and parked planes.
+- **Missions:** three contacts (Marlon at the Starlite Diner, Vee at Club Neon, Dutch at the Palm Court Motel) offer jobs on demand: walk into the yellow light on foot with no wanted level.
+  - Six job types: a hit on a named target who runs when the shooting starts, a turf war against a whole crew, stealing a car and delivering it (pay drops with damage), a hold-up (keep your gun out until the bag is full, then lose the cops), a courier run through timed checkpoints across the map, and a takedown of a car fleeing at full speed.
+  - Jobs rotate through the places so the same location and type don't repeat back to back. Enemy crews fight from cover like the police.
+  - Objective line, timer, minimap blips and MISSION PASSED / FAILED screens; dying or getting busted fails the job.
+- **Car handling:** a low centre of mass and a roll stabiliser keep cars on their wheels in hard turns, but a heavy hit or a ramp can still roll them all the way over. A car stuck on its side tips back onto its wheels, and the underside is fully modelled.
+- **HUD:** minimap, full map, clock, money, weather, speedometer, district names, a pause menu (V-Sync, frame pacing, FPS limit, weather) and a performance overlay with a frame-time graph (F3 / D-pad left).
+- **Graphics settings** (pause menu → Graphics settings, saved between launches): anti-aliasing (off, FXAA, MSAA 2×/4×/8×), render scale (0.5–2.0), shadow quality (off to ultra), view distance, field of view, bloom and vignette. Texture filtering isn't offered because surfaces are shaded procedurally rather than from image textures, so there is nothing for it to filter.
 
 ## Controls
 
@@ -44,7 +77,13 @@ Working now:
 | Camera (1st/3rd person) | V | View / R3 | Create / R3 | CAM |
 | Map | M or Tab | D-pad down | D-pad down | MAP |
 | Pause | Esc or P | Start | Options | PAUSE |
-| Flip car upright | R | D-pad up | D-pad up | — |
+| Aim (on foot) | Right mouse | LT | L2 | AIM (toggle) |
+| Fire / punch | Left mouse | RT | R2 | FIRE |
+| Next / previous weapon | Mouse wheel, 1–6 | RB / LB | R1 / L1 | GUN |
+| Reload | R | B | Circle | — |
+| Shop at a counter | F or E | Y | Triangle | ENTER |
+| Buy / leave (shop menu) | Enter / Esc | A / B | Cross / Circle | Tap an item / Leave |
+| Flip car upright | R (in a car) | D-pad up | D-pad up | — |
 | Fast-forward time | T (hold) | D-pad right (hold) | D-pad right (hold) | — |
 | FPS counter | F3 | D-pad left | D-pad left | — |
 
@@ -90,6 +129,13 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 | `--validation` | Enable the Vulkan validation layers |
 | `--size WxH` | Windowed at W×H |
 | `--shot file.png --frames N` | Capture frame N to a PNG, then exit |
+| `--weather mode` | `dynamic` (default), `clear`, `rain` or `storm` (rain/storm follow the player) |
+| `--weatherseed N` | Fixed weather seed (default: random each launch) |
+| `--vehicle id` | Vehicle for `--car` (sedan, sports, muscle, suv, pickup, van, taxi, police) |
+| `--wanted N` | Start with N wanted stars |
+| `--mission N` | Start a job at once next to its place (0 hit, 1 steal, 2 hold-up, 3 courier, 4 takedown, 5 turf war) |
+| `--run` | Debug: the player jogs in a wide circle (tests tackles) |
+| `--profile` | Print frame-time statistics at exit |
 
 ## Roadmap
 
@@ -97,16 +143,16 @@ adb install -r app/build/outputs/apk/release/app-release.apk
   - pedestrians with procedural animation and ragdolls, plus traffic AI on the road graph;
   - weapons (pistol, SMG, shotgun, rifle, grenades) and melee;
   - explosions and vehicle damage.
+- **Weather, still to do:** volumetric storm towers, drops on the camera in first person, splashes from tyres, and rain kept out from under bridges and roofs.
 - **M3 – Heat:**
-  - a 1–5 star wanted system with line of sight and a last-known-position search;
-  - police patrols, roadblocks and pursuit AI;
-  - fire and ambulance dispatch.
+  - done: 1–5 star wanted system, line of sight, pursuit AI, officers on foot with cover and tackles, busted, roadblocks and spike strips, a police helicopter at 4+ stars;
+  - still to do: SWAT vans at 5, regular patrols, fire and ambulance dispatch.
 - **M4 – Economy:**
   - enterable shops (guns, ammo, health, clothes, cars), Pay 'n' Spray and safehouse saving;
   - JSON save games.
 - **M5 – Story and polish:**
-  - a data-driven mission runner with a first story arc;
-  - boats with buoyancy, radio, weather, and quality and graphics settings menus.
+  - done: contacts and six procedural job types across the map's places, a graphics settings menu;
+  - still to do: a written story arc with cutscenes, saving progress, boats with buoyancy, radio.
 
 ## Layout
 

@@ -3,13 +3,28 @@
 #include <cstdarg>
 #include <cstdio>
 
+FrameProfile g_prof;
+double nowMs() { return (double)SDL_GetPerformanceCounter() * 1000.0 / (double)SDL_GetPerformanceFrequency(); }
+static std::string g_lastError;
+const std::string& lastErrorMessage() { return g_lastError; }
+
+// Where breakaway.log goes. On Android this is the app's external files folder
+// (Android/data/com.breakaway.game/files), which is reachable over USB, unlike internal storage.
+std::string logFilePath() {
+#ifdef SDL_PLATFORM_ANDROID
+    if (const char* ext = SDL_GetAndroidExternalStoragePath()) return std::string(ext) + "/breakaway.log";
+#endif
+    return userDataPath("breakaway.log");
+}
+
 static void logv(SDL_LogPriority pri, const char* fmt, va_list ap) {
     char buf[2048];
     vsnprintf(buf, sizeof(buf), fmt, ap);
     SDL_LogMessage(SDL_LOG_CATEGORY_APPLICATION, pri, "%s", buf);
+    if (pri >= SDL_LOG_PRIORITY_ERROR) g_lastError = buf;
     static FILE* f = nullptr;
     static bool tried = false;
-    if (!tried) { tried = true; f = fopen(userDataPath("breakaway.log").c_str(), "w"); }
+    if (!tried) { tried = true; f = fopen(logFilePath().c_str(), "w"); }
     if (f) { fprintf(f, "%s\n", buf); fflush(f); }
 }
 void logInfo(const char* fmt, ...) { va_list ap; va_start(ap, fmt); logv(SDL_LOG_PRIORITY_INFO, fmt, ap); va_end(ap); }
@@ -18,7 +33,9 @@ void logError(const char* fmt, ...) { va_list ap; va_start(ap, fmt); logv(SDL_LO
 bool loadGameFile(const char* relPath, std::string& out) {
     std::string path;
 #ifdef SDL_PLATFORM_ANDROID
-    path = relPath; // SDL reads relative paths from the APK's assets
+    // data/ is packaged as the root of the APK's assets folder, and SDL reads relative paths from there.
+    path = relPath;
+    if (path.rfind("data/", 0) == 0) path = path.substr(5);
 #else
     const char* base = SDL_GetBasePath();
     path = std::string(base ? base : "") + relPath;
