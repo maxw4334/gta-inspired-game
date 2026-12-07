@@ -665,8 +665,18 @@ void Game::updatePolice(float dt) {
         sk.life -= dt;
         if (current && !current->flatTyres && current->speed() > 2.f) {
             vec2 a(sk.a.x, sk.a.z), ab = vec2(sk.b.x, sk.b.z) - a, cp(current->position().x, current->position().z);
-            float t = clampf(glm::dot(cp - a, ab) / std::max(glm::dot(ab, ab), 1e-3f), 0.f, 1.f);
-            if (glm::length(a + ab * t - cp) < current->def.size.z * 0.45f) {
+            vec3 v3 = current->velocity();
+            vec2 step = vec2(v3.x, v3.z) * dt;
+            // sweep back along this frame's travel so a fast car at a low frame rate can't skip the strip
+            bool hit = false;
+            for (int k = 0; k <= 4 && !hit; k++) {
+                vec2 q = cp - step * (k / 4.f);
+                float t = clampf(glm::dot(q - a, ab) / std::max(glm::dot(ab, ab), 1e-3f), 0.f, 1.f);
+                hit = glm::length(a + ab * t - q) < current->def.size.z * 0.45f;
+            }
+            if (hit) {
+                static const bool trace = getenv("BK_POLICE_TRACE") != nullptr;
+                if (trace) LOGI("spike strip hit at %.0f,%.0f", cp.x, cp.y);
                 current->flatTyres = true;
                 showToast("Spike strip! Your tyres are shredded - a respray shop can fix them", 4.f);
                 if (audioOk) audio.params.impact = 0.4f;
