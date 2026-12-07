@@ -545,7 +545,7 @@ void Game::copShoot(Ped& c, float dist, float dt) {
     float pspd = current ? current->speed() : glm::length(vec2(player.velocity.x, player.velocity.z));
     // accuracy settles in over the first few seconds an officer has eyes on the player
     float settle = clampf(c.seenTimer / 4.f, 0.25f, 1.f);
-    float chance = clampf(0.5f - dist * 0.012f, 0.08f, 0.5f) * (pspd > 4.f ? 0.55f : 1.f) * (wantedStars >= 4 ? 1.2f : 1.f) * settle;
+    float chance = clampf(0.5f - dist * 0.012f, 0.08f, 0.5f) * (pspd > 4.f ? 0.55f : 1.f) * (wantedStars >= 4 ? 1.2f : 1.f) * settle * (c.gang ? 0.55f : 1.f);
     bool hit = aiRng.chance(chance);
     vec3 point = target;
     if (!hit) point += vec3(aiRng.range(-1.5f, 1.5f), aiRng.range(-0.8f, 1.2f), aiRng.range(-1.5f, 1.5f));
@@ -653,7 +653,12 @@ void Game::updatePolice(float dt) {
     bool anyBlock = false;
     for (auto& u : units) anyBlock |= u.block;
     if (wantedStars >= 3 && current && current->speed() > 14.f && roadblockTimer <= 0 && !anyBlock)
-        roadblockTimer = spawnRoadblock(pp, current->velocity()) ? 45.f - 5.f * wantedStars : 2.f;
+    {
+        bool ok = spawnRoadblock(pp, current->velocity());
+        roadblockTimer = ok ? 45.f - 5.f * wantedStars : 2.f;
+        static const bool trace = getenv("BK_POLICE_TRACE") != nullptr;
+        if (trace && !ok) LOGI("roadblock: no straight road ahead of %.0f,%.0f", pp.x, pp.z);
+    }
     // spike strips
     for (size_t i = 0; i < spikes.size();) {
         SpikeStrip& sk = spikes[i];

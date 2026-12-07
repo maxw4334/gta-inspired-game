@@ -122,7 +122,7 @@ private:
     std::vector<PoliceUnit> units;
     struct SpikeStrip { vec3 a, b; float life; };
     std::vector<SpikeStrip> spikes;
-    float roadblockTimer = 10.f;
+    float roadblockTimer = 4.f;
     bool spawnRoadblock(vec3 pp, vec3 vel);
     // police helicopter (4+ stars): circles the player, searchlight at night, a marksman in the door
     struct Heli {
@@ -198,7 +198,7 @@ private:
     int pickPlace(std::initializer_list<LandmarkType> types, int avoid);
     vec3 placeCenter(int landmark) const;
     void spawnCrew(int count, bool withTarget);
-    Vehicle* spawnRunner(vec3 near, const char* id);
+    Vehicle* spawnRunner(vec3 around, const char* id);
     bool missionCarAlive();
     void updateCrew(float dt, vec3 pp);
     void renderMissionMarkers();

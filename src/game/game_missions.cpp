@@ -198,7 +198,7 @@ void Game::spawnCrew(int count, bool withTarget) {
 }
 
 // Spawn a car on a lane near the place (for a takedown), driven flat out by its AI.
-Vehicle* Game::spawnRunner(vec3 near, const char* id) {
+Vehicle* Game::spawnRunner(vec3 around, const char* id) {
     std::vector<std::pair<int, int>> cands;
     for (size_t ei = 0; ei < world.data.edges.size(); ei++) {
         const RoadEdge& e = world.data.edges[ei];
@@ -207,7 +207,7 @@ Vehicle* Game::spawnRunner(vec3 near, const char* id) {
             TrafficLane ln = traffic.lane((int)ei, from);
             if (glm::length(ln.b - ln.a) < 25.f) continue;
             vec2 q = (ln.a + ln.b) * 0.5f;
-            float d = glm::length(q - vec2(near.x, near.z));
+            float d = glm::length(q - vec2(around.x, around.z));
             if (d > 12.f && d < 90.f) cands.push_back({(int)ei, from});
         }
     }
