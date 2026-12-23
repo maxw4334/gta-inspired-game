@@ -51,6 +51,7 @@ static Options parseArgs(int argc, char** argv) {
         else if (a == "--steer") o.start.autoSteer = (float)std::atof(next().c_str());
         else if (a == "--camdist") o.start.camDist = (float)std::atof(next().c_str());
         else if (a == "--camheight") o.start.camHeight = (float)std::atof(next().c_str());
+        else if (a == "--pause") o.start.openPause = true;
         else if (a == "--map") o.start.showMap = true;
         else if (a == "--touch") o.start.forceTouch = true;
         else if (a == "--low") o.start.lowQuality = true;

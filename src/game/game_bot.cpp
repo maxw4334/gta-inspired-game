@@ -80,7 +80,7 @@ void Game::updateBot(float dt) {
     if (current) {
         if (wantCar && current != wantCar && mission.type == MissionType::Steal) { a.enterExitPressed = true; return; }
         // get out where the job is on foot
-        if (!drive && dist < 25.f && current->speed() < 4.f) { a.enterExitPressed = true; return; }
+        if (!drive && dist < (botStuck > 3.f ? 60.f : 25.f) && current->speed() < 4.f) { a.enterExitPressed = true; return; }
         botUnit.car = current;
         botUnit.mode = PoliceUnit::Leave;
         botUnit.wander = goal;

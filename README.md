@@ -24,7 +24,7 @@ Working now:
 - **Physics:** Jolt.
   - Wheeled vehicles with suspension, anti-roll bars, an automatic gearbox and a handbrake.
   - A character controller for walking, sprinting and jumping.
-- **Vehicles:** eight data-driven models in `data/vehicles.json`, all procedurally modelled: sedan, sports, muscle, SUV, pickup, van, taxi and police.
+- **Vehicles:** nine data-driven models in `data/vehicles.json`, all procedurally modelled: sedan, sports, muscle, SUV, pickup, van, taxi, police and the SWAT van.
 - **Audio:** a procedural synth for engine, tyre squeal, wind, surf, city ambience, horn, impacts and footsteps.
 - **Weather:** regional and dynamic.
   - Showers and thunderstorms form offshore upwind or pop up over land on humid afternoons, drift across the islands and the city with the steering wind, then decay. It can pour on the keys while downtown stays dry.
@@ -32,9 +32,9 @@ Working now:
   - Wind that bends palms, rougher sea with whitecaps, lightning bolts and flashes, thunder delayed by distance, and less grip on wet roads.
   - A weather radar on the full map.
 - **City layout:** irregular block sizes, merged superblocks and Coral Way, a diagonal boulevard with a planted median that cuts across the grid. Bridges ramp smoothly onto the deck.
-- **Pedestrians:** up to 48 people walk the sidewalks in both directions, cross at corners, flee from gunfire, speeding cars and explosions, and can be knocked down or killed. Dropped cash can be picked up.
-- **Traffic:** up to 20 AI cars follow the road graph in the right-hand lane, keep their distance, give way at junctions, panic and speed off when shot at, and can be carjacked.
-- **Weapons:** fists, pistol, SMG, shotgun, assault rifle and grenades, with aiming, reloads, recoil, tracers, muzzle flashes that light the scene, headshots and ragdoll-style knock-downs. Cars take damage, catch fire and explode. Health, body armor, a WASTED screen and a hospital respawn.
+- **Pedestrians:** up to 48 people walk the sidewalks in both directions, look before crossing at corners, flee from gunfire, speeding cars and explosions, and can be knocked down or killed. Dropped cash can be picked up.
+- **Traffic:** up to 20 AI cars follow the road graph in the right-hand lane, keep their distance, give way at junctions, go round parked cars, brake for people stepping out, panic and speed off when shot at, and can be carjacked.
+- **Weapons:** fists, pistol, SMG, shotgun, assault rifle and grenades, with aiming, reloads, recoil, tracers, muzzle flashes that light the scene, headshots and ragdoll-style knock-downs. Cars take damage, catch fire and explode. Health, body armor, a FLATLINED screen and a hospital respawn.
 - **Shops:** walk-in interiors with a clerk and a counter.
   - Gulf Coast Arms: weapons, ammo and body armor.
   - Threadline Clothing: outfits.
@@ -47,16 +47,20 @@ Working now:
   - Police units spawn out of sight and route to the player over the road graph with sirens and flashing light bars. They ram getaway cars, and officers get out to chase on foot.
   - At 1 star officers only fire if the player is armed and aiming or shooting; at 2 they also shoot at a getaway car; from 3 they shoot on sight. Accuracy settles in over a few seconds of eye contact and drops at range and against moving targets.
   - Stars blink while the cops have lost sight of the player, and the level clears after 12–28 s unseen. Fresh Coat clears it too, if no officer is watching.
-  - BUSTED at 1–2 stars: officers sprint after a fleeing player and dive to tackle them, or cuff a player who stands still beside them. Released at Police HQ with a fine, minus every weapon but the pistol.
+  - ARRESTED at 1–2 stars: officers sprint after a fleeing player and dive to tackle them, or cuff a player who stands still beside them. Released at Police HQ with a fine, minus every weapon but the pistol.
   - In a gunfight officers run to cover behind parked cars and building corners, crouch, pop up over the car or step out from the corner to fire a few shots, duck again, move up to closer cover after a few volleys, and find new cover when flanked. Crouched officers are harder to hit.
   - From 3 stars, roadblocks: two cruisers parked across the road ahead of a fleeing car, officers firing from behind them. From 4 stars a spike strip in front shreds the tyres (a respray fixes them).
   - From 4 stars a police helicopter circles overhead, drops lower when buildings hide the player, lights them up with a searchlight at night, and a marksman fires from the door. Roofs and bridges hide you from it; bullets and grenades can bring it down.
+  - At 5 stars, up to two armoured SWAT vans, each with four officers in helmets and vests carrying rifles.
+  - A patrol car cruises and beat officers walk the pavements when nobody is wanted. They witness crimes and join the chase.
   - Police cars, officers and the helicopter flash red and blue on the minimap. Stealing a police car is a crime of its own.
 - **Places:** a bank with a columned portico, a gas station, a diner, a neon nightclub, a motel, a half-built tower with a crane, a container port with gantry cranes, a beachfront mansion with a pool, and an airstrip in the Glades with a hangar, a control tower and parked planes.
 - **Missions:** three contacts (Marlon at the Starlite Diner, Vee at Club Neon, Dutch at the Palm Court Motel) offer jobs on demand: walk into the yellow light on foot with no wanted level.
   - Six job types: a hit on a named target who runs when the shooting starts, a turf war against a whole crew, stealing a car and delivering it (pay drops with damage), a hold-up (keep your gun out until the bag is full, then lose the cops), a courier run through timed checkpoints across the map, and a takedown of a car fleeing at full speed.
   - Jobs rotate through the places so the same location and type don't repeat back to back. Enemy crews fight from cover like the police.
-  - Objective line, timer, minimap blips and MISSION PASSED / FAILED screens; dying or getting busted fails the job.
+  - Big jobs: after three jobs for a contact, their light turns pink and they offer a three-part job with a large payout (Marlon's Night Shift, Vee's Closing Time, Dutch's The Vault Job).
+  - Objective line, timer, minimap blips and MISSION PASSED / FAILED screens; dying or being arrested fails the job.
+- **Saved progress:** money, armor, weapons, outfit, time of day and jobs done are saved after jobs and purchases and on exit. Pause menu → New game starts over.
 - **Car handling:** a low centre of mass and a roll stabiliser keep cars on their wheels in hard turns, but a heavy hit or a ramp can still roll them all the way over. A car stuck on its side tips back onto its wheels, and the underside is fully modelled.
 - **HUD:** minimap, full map, clock, money, weather, speedometer, district names, a pause menu (V-Sync, frame pacing, FPS limit, weather) and a performance overlay with a frame-time graph (F3 / D-pad left).
 - **Graphics settings** (pause menu → Graphics settings, saved between launches): anti-aliasing (off, FXAA, MSAA 2×/4×/8×), render scale (0.5–2.0), shadow quality (off to ultra), view distance, field of view, bloom and vignette. Texture filtering isn't offered because surfaces are shaded procedurally rather than from image textures, so there is nothing for it to filter.
@@ -133,9 +137,17 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 | `--weatherseed N` | Fixed weather seed (default: random each launch) |
 | `--vehicle id` | Vehicle for `--car` (sedan, sports, muscle, suv, pickup, van, taxi, police) |
 | `--wanted N` | Start with N wanted stars |
-| `--mission N` | Start a job at once next to its place (0 hit, 1 steal, 2 hold-up, 3 courier, 4 takedown, 5 turf war) |
+| `--mission N` | Start a job at once next to its place (0 hit, 1 steal, 2 hold-up, 3 courier, 4 takedown, 5 turf war, 10–12 the big jobs) |
+| `--place NAME` | With `--mission`: use the place whose name contains NAME |
 | `--run` | Debug: the player jogs in a wide circle (tests tackles) |
+| `--god` | Debug: no damage and no arrest |
+| `--bot` | Debug: a test bot plays the `--mission` job, then the game exits |
+| `--fast` | Debug: run the simulation as fast as possible, without drawing |
+| `--save` | Use the saved game even with debug options, which otherwise neither load nor save |
+| `--pause` | Debug: open the pause menu after two seconds |
 | `--profile` | Print frame-time statistics at exit |
+
+Debug environment variables print traces to the log: `BK_MISSION_TRACE`, `BK_POLICE_TRACE`, `BK_PED_TRACE` (people hit by cars), `BK_NAV_TRACE` (foot path search times), `BK_ROAD_CHECK` (casts along every lane for obstacles) and `BK_LOT_TRACE` (parked cars that can't reach the road).
 
 ## Roadmap
 
@@ -145,14 +157,14 @@ adb install -r app/build/outputs/apk/release/app-release.apk
   - explosions and vehicle damage.
 - **Weather, still to do:** volumetric storm towers, drops on the camera in first person, splashes from tyres, and rain kept out from under bridges and roofs.
 - **M3 – Heat:**
-  - done: 1–5 star wanted system, line of sight, pursuit AI, officers on foot with cover and tackles, busted, roadblocks and spike strips, a police helicopter at 4+ stars;
-  - still to do: SWAT vans at 5, regular patrols, fire and ambulance dispatch.
+  - done: 1–5 star wanted system, line of sight, pursuit AI, officers on foot with cover and tackles, arrests, roadblocks and spike strips, a police helicopter at 4+ stars, SWAT at 5, patrols;
+  - still to do: fire and ambulance dispatch.
 - **M4 – Economy:**
-  - enterable shops (guns, ammo, health, clothes, cars), Fresh Coat and safehouse saving;
-  - JSON save games.
+  - enterable shops (guns, ammo, health, clothes, cars), Fresh Coat, JSON save games;
+  - still to do: safehouses.
 - **M5 – Story and polish:**
-  - done: contacts and six procedural job types across the map's places, a graphics settings menu;
-  - still to do: a written story arc with cutscenes, saving progress, boats with buoyancy, radio.
+  - done: contacts and six procedural job types across the map's places, three-part big jobs, saved progress, a graphics settings menu;
+  - still to do: a written story arc with cutscenes, boats with buoyancy, radio.
 
 ## Layout
 

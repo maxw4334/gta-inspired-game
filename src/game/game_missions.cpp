@@ -90,7 +90,7 @@ bool Game::rollMission(Mission& m, int fixPlace, int fixDest) {
     case MissionType::Hit:
         m.place = fixPlace >= 0 ? fixPlace : pickPlace({LT::Construction, LT::Docks, LT::Motel, LT::Mansion, LT::Airstrip, LT::GasStation, LT::Diner, LT::Nightclub}, ct.landmark);
         m.title = "Hit: " + m.targetName;
-        m.brief = ct.name + ": " + m.targetName + " has been talking to the wrong people. He's at " + world.data.landmarks[m.place].name + " with some of " + m.crewName + ". Make it permanent.";
+        m.brief = ct.name + ": " + m.targetName + " has been talking to the wrong people. They're at " + world.data.landmarks[m.place].name + " with some of " + m.crewName + ". Make it permanent.";
         m.reward = 2500;
         break;
     case MissionType::Turf:
@@ -137,7 +137,7 @@ bool Game::rollMission(Mission& m, int fixPlace, int fixDest) {
         m.place = fixPlace >= 0 ? fixPlace : pickPlace({LT::GasStation, LT::Diner, LT::Docks, LT::Motel, LT::Construction, LT::Bank, LT::Nightclub, LT::Mansion}, ct.landmark);
         m.carId = aiRng.chance(0.5f) ? "suv" : "muscle";
         m.title = "Takedown: " + m.targetName;
-        m.brief = ct.name + ": " + m.targetName + " is about to leave " + world.data.landmarks[m.place].name + ". Wreck the car before he gets away.";
+        m.brief = ct.name + ": " + m.targetName + " is about to leave " + world.data.landmarks[m.place].name + ". Wreck the car before they get away.";
         m.reward = 2200;
         break;
         case MissionType::Getaway: // only as the last part of a big job
@@ -197,13 +197,13 @@ void Game::startBigJob(int ci) {
         m.targetName = boss;
         m.bigTitle = "Closing Time";
         st.push_back({MissionType::Turf, site, -1, "The crew", who + "one crew has been leaning on my club. Tonight it ends. Start with their people at " + name(site) + ".", 0});
-        st.push_back({MissionType::Hit, mansion, -1, "The lieutenant", who + "good. Their number two is hiding out at " + name(mansion) + ". Find him before he hears about it.", 0});
-        st.push_back({MissionType::Takedown, gas, -1, "The boss", who + "the boss is running. He was seen at " + name(gas) + ". Don't let that car leave town.", 14000, "suv"});
+        st.push_back({MissionType::Hit, mansion, -1, "The lieutenant", who + "good. Their number two is hiding out at " + name(mansion) + ". Get there before word does.", 0});
+        st.push_back({MissionType::Takedown, gas, -1, "The boss", who + "the boss is running. Last seen at " + name(gas) + ". Don't let that car leave town.", 14000, "suv"});
     } else {
         m.bigTitle = "Night Shift";
         st.push_back({MissionType::Steal, mansion, garage, "First car", who + "two cars, one parcel, one night. The first is parked at " + name(mansion) + ". Run it to " + name(garage) + ".", 0, "sports"});
         st.push_back({MissionType::Steal, club >= 0 ? club : site, docks, "Second car", who + "nice driving. Number two is behind " + name(club >= 0 ? club : site) + ". It goes on the boat at " + name(docks) + ".", 0, "suv"});
-        st.push_back({MissionType::Courier, docks, strip, "The parcel", who + "last one: the money for those cars. Pick it up at " + name(docks) + " and get it to " + name(strip) + " before the buyer changes his mind.", 12000});
+        st.push_back({MissionType::Courier, docks, strip, "The parcel", who + "last one: the money for those cars. Pick it up at " + name(docks) + " and get it to " + name(strip) + " before the buyer backs out.", 12000});
     }
     m.steps = st;
     m.step = -1;
@@ -331,8 +331,7 @@ Vehicle* Game::spawnRunner(vec3 around, const char* id) {
     v->occupied = true;
     DriverAI ai;
     ai.edge = ei; ai.from = from; ai.to = e.a == from ? e.b : e.a;
-    ai.cruise = 1.25f;
-    ai.panic = true; ai.panicTimer = 1e9f;
+    ai.cruise = 0.f; // engine running; updateMissions sends him off
     vehicles.back().ai = std::make_unique<DriverAI>(ai);
     vehicles.back().mission = true;
     v->health = 1100.f;
@@ -375,11 +374,13 @@ void Game::updateCrew(float dt, vec3 pp) {
         }
         if (id == mission.target) {
             // the mark runs for it; corners him and he fights
-            if (d < 9.f && sees) { copCombat(*c, d, pp, dt); continue; }
+            // ... or once he's out of breath
+            mission.fled += dt;
+            if (sees && (d < 9.f || (mission.fled > 25.f && d < 40.f))) { copCombat(*c, d, pp, dt); continue; }
             vec3 away = c->pos - pp; away.y = 0;
             away = glm::length(away) > 0.5f ? glm::normalize(away) : vec3(1, 0, 0);
             c->goal = c->pos + away * 20.f;
-            c->copMove = d < 25.f ? 3 : 1; // runs flat out only while someone is right behind him
+            c->copMove = d < 25.f && mission.fled < 25.f ? 3 : 1; // runs flat out only while someone is right behind him
             c->aiming = false; c->crouch = 0; c->tactic = TacNone;
             continue;
         }
@@ -476,7 +477,7 @@ void Game::updateMissions(float dt) {
                 if (t) { endMission(true, ""); return; }
                 endMission(false, m.targetName + " got away"); return;
             }
-            m.objective = m.alerted ? "Kill " + m.targetName + " before he escapes" : "Kill " + m.targetName + " (white shirt)";
+            m.objective = m.alerted ? "Kill " + m.targetName + " before they escape" : "Kill " + m.targetName + " (white shirt)";
             if (glm::length(t->pos - pp) > 200.f) { endMission(false, m.targetName + " got away"); return; }
         } else {
             m.objective = "Clear out " + m.crewName + ": " + std::to_string(m.crewAlive) + " left";
@@ -607,7 +608,7 @@ void Game::updateMissions(float dt) {
             m.objective = "Go to " + place.name;
             if (dPlace < 130.f) {
                 m.car = spawnRunner(pc, m.carId);
-                if (m.car) { m.stage = 1; m.markerOn = false; showToast(m.targetName + " is on the move!", 3.f); }
+                if (m.car) { m.stage = 1; m.markerOn = false; m.elapsed = 0; }
             }
             break;
         }
@@ -625,6 +626,16 @@ void Game::updateMissions(float dt) {
         float d = glm::length(m.car->position() - pp);
         m.objective = "Wreck " + m.targetName + "'s " + m.car->def.name + "  (" + std::to_string((int)d) + " m, condition " +
                       std::to_string((int)(saturate((m.car->health - 250.f) / 850.f) * 100)) + "%)";
+        if (!m.alerted) {
+            // about to leave: goes when the player gets close, does something, or takes too long
+            m.objective = "Get to " + m.targetName + "'s " + m.car->def.name + " before they leave  (" + std::to_string((int)d) + " m)";
+            if (d < (current ? 60.f : 28.f) || m.car->health < 1090.f || m.elapsed > 45.f) {
+                m.alerted = true; m.elapsed = 0;
+                for (auto& e : vehicles) if (e.v.get() == m.car && e.ai) { e.ai->cruise = 1.2f; e.ai->panic = true; e.ai->panicTimer = 1e9f; }
+                showToast(m.targetName + " is on the move!", 3.f);
+            }
+            break;
+        }
         m.escape = d > 260.f ? m.escape + dt : 0.f;
         if (m.escape > 8.f) { endMission(false, m.targetName + " got away"); return; }
         // the car has had it (wedged or on its roof): the driver gets out and runs

@@ -385,6 +385,7 @@ void Game::update(float dt) {
     if (a.timeSkip) hour += dt * 0.5f;
     hour = std::fmod(hour + dt * HOURS_PER_SECOND, 24.f);
     gameTime += dt;
+    if (opts.openPause && gameTime > 2.0) { opts.openPause = false; paused = true; menuIndex = 7; }
 
     updateBot(dt);
     updateShop(); // strips movement / combat input while the shop menu is open

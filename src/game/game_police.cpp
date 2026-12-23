@@ -509,6 +509,11 @@ void Game::policeDrive(PoliceUnit& u, float dt, VehicleInput& vi) {
         u.routeTimer -= dt;
         if (u.routeTimer <= 0 || u.route.empty()) {
             u.route = findRoute(p2, tgt);
+            // already nearer than the road network gets, with nothing in between (an airfield, a beach): don't turn back for the road
+            if (!u.route.empty() && glm::length(u.route.back() - tgt) > dist - 6.f) {
+                bool open = dist < 1.f || !physics.castRay(p + vec3(0, 0.6f, 0), vec3(tgt.x - p2.x, 0, tgt.y - p2.y) / dist, dist, true).hit;
+                if (open) u.route.clear();
+            }
             u.route.push_back(tgt);
             u.routeAt = 0;
             u.routeTimer = 2.f;

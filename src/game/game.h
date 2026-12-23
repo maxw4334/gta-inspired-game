@@ -23,6 +23,7 @@ struct GameStartOptions {
     bool inCar = false, autoDrive = false, autoRun = false, showMap = false, forceTouch = false, lowQuality = false, fly = false;
     bool bot = false, god = false; // --bot: a test bot plays the active job; --god: it can't die
     std::string testPlace;   // --place name: put the test mission there
+    bool openPause = false;
     bool noSave = false;     // debug switches in use: leave the saved game alone
     int testMission = -1;    // debug: start a mission of this type at once, next to its place
     float camDist = 0, camHeight = 0;
@@ -189,7 +190,7 @@ private:
         std::string title, brief, objective, targetName, crewName;
         const char* carId = "sports";
         uint32_t crew = 0xc03030;
-        float timer = -1, elapsed = 0, hold = 0, holdNeed = 10, losTimer = 0, crewHp = 0, escape = 0;
+        float timer = -1, elapsed = 0, hold = 0, holdNeed = 10, losTimer = 0, crewHp = 0, escape = 0, fled = 0;
         int crewAlive = 0, reward = 0, payout = 0, cp = 0;
         std::vector<uint32_t> enemies; uint32_t target = 0;
         Vehicle* car = nullptr;
