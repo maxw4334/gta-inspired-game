@@ -34,6 +34,7 @@ struct Ped {
     float crouch = 0;             // wanted crouch 0..1
     float tacticTimer = 0, coverSearch = 0, tackleCooldown = 0, blind = 0; // blind: seconds since this officer last saw the player
     int coverCycles = 0;
+    std::vector<vec2> path; size_t pathAt = 0; float repath = 0; // way round obstacles to the goal
     float diveT = -1, dive = 0;   // tackle lunge: time since it started (-1 none), pose 0..1
     bool aiming = false;
     float aimYaw = 0, fireTimer = 0, seenTimer = 0;
@@ -62,6 +63,7 @@ public:
     uint32_t spawnGang(vec3 pos, float yaw, int weapon, uint32_t shirt, float health = 100.f);
     Ped* find(uint32_t id);
     void remove(uint32_t id);
+    std::vector<CollisionBox> cars;     // parked / stopped vehicles near the player: people walk round them (set by the game)
     int killedThisFrame = 0;
     // people the player's car hit / killed this frame (for the wanted level)
     int runOverByPlayer = 0, runOverKilled = 0, copsRunOver = 0;

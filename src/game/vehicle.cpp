@@ -477,6 +477,14 @@ void Vehicle::resetUpright() {
     upsideDownTimer = 0;
 }
 
+void Vehicle::place(vec3 pos, float yaw) {
+    quat q = glm::angleAxis(yaw, vec3(0, 1, 0));
+    vec3 at = pos + vec3(0, def.clearance + bodyHalfH + 0.05f, 0);
+    phys.bodies().SetPositionAndRotation(body, toJR(at), toJ(q), EActivation::Activate);
+    phys.bodies().SetLinearAndAngularVelocity(body, Vec3::sZero(), Vec3::sZero());
+    curPos = prevPos = at; curRot = prevRot = q; lastVel = vec3(0); lastImpact = 0;
+}
+
 vec3 Vehicle::doorPosition() const { return curPos + curRot * vec3(def.size.x * 0.5f + 0.9f, -bodyHalfH, 0.2f); }
 
 InstanceData makeInstance(const mat4& m, dvec3 cam) {

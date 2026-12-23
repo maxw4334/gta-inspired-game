@@ -15,7 +15,7 @@ struct Options {
     std::string shotPath;
     int shotFrames = 0;
     int width = 0, height = 0;
-    bool validation = false, vsync = true, profile = false;
+    bool validation = false, vsync = true, profile = false, fast = false;
     GameStartOptions start;
 };
 
@@ -40,6 +40,10 @@ static Options parseArgs(int argc, char** argv) {
         else if (a == "--car") o.start.inCar = true;
         else if (a == "--drive") o.start.autoDrive = true;
         else if (a == "--run") o.start.autoRun = true;
+        else if (a == "--bot") o.start.bot = true;
+        else if (a == "--god") o.start.god = true;
+        else if (a == "--place") o.start.testPlace = next();
+        else if (a == "--fast") o.fast = true;   // step the game without drawing (all but the last frames before --shot)
         else if (a == "--mission") o.start.testMission = std::atoi(next().c_str());
         else if (a == "--vehicle") o.start.vehicleId = next();
         else if (a == "--steer") o.start.autoSteer = (float)std::atof(next().c_str());
@@ -127,7 +131,7 @@ int main(int argc, char** argv) {
             switch (e.type) {
             case SDL_EVENT_QUIT: running = false; break;
             case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED: vk.swapchainDirty = true; break;
-            case SDL_EVENT_WINDOW_FOCUS_LOST: if (opt.shotPath.empty()) game.onFocusLost(); break;
+            case SDL_EVENT_WINDOW_FOCUS_LOST: if (opt.shotPath.empty() && !opt.fast) game.onFocusLost(); break;
             case SDL_EVENT_WILL_ENTER_BACKGROUND: game.onFocusLost(); break;
             case SDL_EVENT_DID_ENTER_BACKGROUND:
                 paused = true; vk.destroySurface(); break;
@@ -148,7 +152,7 @@ int main(int argc, char** argv) {
         if (!mobile) vk.setVsync(g_settings.vsync);
         vk.pacing = g_settings.pacing;
         // FPS limiter: sleep until this frame's slot (SDL_DelayPrecise spins for the last bit).
-        if (g_settings.fpsLimit > 0 && opt.shotPath.empty()) {
+        if (g_settings.fpsLimit > 0 && opt.shotPath.empty() && !opt.fast) {
             Uint64 freq = SDL_GetPerformanceFrequency();
             Uint64 target = prevFrameStart + freq / (Uint64)g_settings.fpsLimit;
             Uint64 t = SDL_GetPerformanceCounter();
@@ -157,7 +161,7 @@ int main(int argc, char** argv) {
         Uint64 now = SDL_GetPerformanceCounter();
         float dt = (float)((now - last) / (double)SDL_GetPerformanceFrequency());
         last = now;
-        if (!opt.shotPath.empty()) dt = 1.f / 60.f; // deterministic captures
+        if (!opt.shotPath.empty() || opt.fast) dt = 1.f / 60.f; // deterministic captures
         dt = std::min(dt, 0.1f);
         input.finalize(dt);
         float realFrame = (float)((now - prevFrameStart) / (double)SDL_GetPerformanceFrequency() * 1000.0);
@@ -168,11 +172,15 @@ int main(int argc, char** argv) {
         double t1 = nowMs();
         g_prof.update = (float)(t1 - t0) - g_prof.physics - g_prof.stream;
         if (!opt.shotPath.empty() && frame == opt.shotFrames) renderer.requestScreenshot(opt.shotPath);
+        if (opt.fast && frame < opt.shotFrames - 20) { // simulation only
+            if (++frame >= opt.shotFrames && opt.shotPath.empty()) running = false;
+            continue;
+        }
         game.render();
         g_prof.render = (float)(nowMs() - t1) - g_prof.wait - g_prof.present;
         if (opt.profile && frame > 30) profLog.push_back(g_prof);
         frame++;
-        if (!opt.shotPath.empty() && frame > opt.shotFrames + 1) running = false;
+        if ((!opt.shotPath.empty() || opt.fast) && frame > opt.shotFrames + 1) running = false;
     }
     if (!profLog.empty()) {
         auto stat = [&](const char* name, float FrameProfile::*m) {

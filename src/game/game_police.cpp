@@ -493,7 +493,7 @@ void Game::policeDrive(PoliceUnit& u, float dt, VehicleInput& vi) {
 
     // speed
     float want;
-    if (!chasing) want = 17.f;
+    if (!chasing) want = u.cruise;
     else if (direct) {
         if (current && current->speed() > 5.f) want = current->speed() + 8.f + (dist > 20.f ? 10.f : 0.f); // run them down
         else want = clampf(dist * 0.9f - (current ? 8.f : 5.f), 0.f, 24.f);   // pull up near a stopped car / someone on foot

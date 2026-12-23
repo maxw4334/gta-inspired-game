@@ -32,7 +32,7 @@ bool World::init(Renderer& r, Physics& p, uint32_t seed) {
             p.addStaticBoxes(c.boxes);
             // free CPU copies
             c.terrain[0] = {}; c.terrain[1] = {}; c.main = {}; c.farMesh = {}; c.detail = {};
-            c.boxes.clear(); c.boxes.shrink_to_fit();
+            c.boxes.shrink_to_fit(); // kept: cover and foot pathfinding use them
         }
     p.addHeightfield(data.height, HM_N, HM_ORIGIN, HM_STEP);
     std::vector<uint16_t> half(data.height.size());

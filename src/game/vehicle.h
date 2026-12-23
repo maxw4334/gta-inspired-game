@@ -56,6 +56,7 @@ public:
     float tireSlip() const { return slip; }
     float throttleAmount() const { return appliedThrottle; }
     void resetUpright();
+    void place(vec3 pos, float yaw); // put it somewhere else, standing still
     vec3 doorPosition() const;  // where the driver gets in/out (left side)
     std::string debugWheels() const; // per-wheel contact / suspension info for diagnostics
     float bodyBottomOffset() const { return bodyHalfH; }

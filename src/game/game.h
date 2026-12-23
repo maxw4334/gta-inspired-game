@@ -21,6 +21,8 @@ struct GameStartOptions {
     bool hasPos = false; float x = 0, z = 0;
     float yaw = 0, pitch = -0.15f;
     bool inCar = false, autoDrive = false, autoRun = false, showMap = false, forceTouch = false, lowQuality = false, fly = false;
+    bool bot = false, god = false; // --bot: a test bot plays the active job; --god: it can't die
+    std::string testPlace;   // --place name: put the test mission there
     int testMission = -1;    // debug: start a mission of this type at once, next to its place
     float camDist = 0, camHeight = 0;
     bool camFixed = false; vec3 camPos{0}; // --campos x,y,z: fixed debug camera (uses --yaw/--pitch), spawn unaffected
@@ -116,6 +118,7 @@ private:
         vec3 wander{0}; float wanderTimer = 0;
         vec3 search{0}; float searchTimer = -1; // sweeping the roads around the last-seen point (<0: not yet)
         int weapon = 1;
+        float cruise = 17.f;                 // speed when not chasing
         // roadblock: parked across the road ahead of the player, officers out behind it, until the player is past
         bool block = false; vec3 blockPos{0}; vec2 blockDir{0}; float blockTimer = 0;
     };
@@ -166,7 +169,7 @@ private:
     void forceWanted(int stars, vec3 at);
 
     // missions (game_missions.cpp)
-    enum class MissionType : uint8_t { Hit, Steal, Robbery, Courier, Takedown, Turf };
+    enum class MissionType : uint8_t { Hit, Steal, Robbery, Courier, Takedown, Turf, Getaway };
     struct Contact { std::string name, intro; int landmark = -1; vec3 pos{0}; std::vector<MissionType> offers; int done = 0; };
     struct Mission {
         bool active = false;
@@ -187,7 +190,7 @@ private:
     Mission mission;
     std::vector<int> recentPlaces;
     MissionType lastMissionType = MissionType::Turf;
-    int missionsPassed = 0;
+    int missionsPassed = 0, missionsFailed = 0;
     float bannerTimer = -1, briefTimer = -1, contactCooldown = 0;
     bool bannerPassed = false;
     std::string bannerSub;
@@ -203,6 +206,16 @@ private:
     void updateCrew(float dt, vec3 pp);
     void renderMissionMarkers();
     void drawMissionHud(float W, float H, float s);
+
+    // test bot (game_bot.cpp)
+    PoliceUnit botUnit;                  // borrows the police cars' route following
+    bool botDriving = false, botBrake = false;
+    float botStuck = 0, botWall = 0;
+    vec3 botLast{0};
+    vec3 botFleeTo{0};
+    std::vector<vec2> botPath; size_t botPathAt = 0;
+    void updateBot(float dt);
+    vec3 botFlee(vec3 pp);
 
     struct ParkedSlot { bool spawned = false; };
     std::vector<ParkedSlot> slots;

@@ -321,7 +321,9 @@ void Game::updateCombat(float dt) {
         if (dv > 6.f && !v->wrecked) {
             // crashes dent and smoke a car; only a really violent one (or bullets/blasts) can set it alight
             float dmg = (dv - 6.f) * 16.f;
-            if (dv < 22.f) dmg = std::min(dmg, std::max(0.f, v->health - 300.f));
+            bool mark = mission.active && mission.type == MissionType::Takedown && v == mission.car;
+            if (mark) dmg *= 1.8f; // ramming the target of a takedown wears it down for real
+            else if (dv < 22.f) dmg = std::min(dmg, std::max(0.f, v->health - 300.f));
             if (dmg > 0) damageVehicle(v, dmg, v->position(), vec3(0));
         }
         if (v->burnTimer >= 0 && !v->wrecked) {

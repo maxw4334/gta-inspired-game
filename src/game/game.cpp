@@ -228,6 +228,7 @@ void Game::fixedStep(float dt) {
     if (current) {
         VehicleInput vi{a.throttle, a.brake, a.steer, a.handbrake};
         if (opts.autoDrive) { vi.throttle = 0.75f; vi.steer = gameTime > opts.autoSteerAt ? opts.autoSteer : 0.f; vi.brake = 0; }
+        if (opts.bot && botDriving) { if (botBrake) vi = {0, 1.f, 0, false}; else policeDrive(botUnit, dt, vi); }
         current->setInput(vi, dt);
     }
     // what AI drivers must avoid: every vehicle, the player and pedestrians on foot
@@ -333,6 +334,7 @@ void Game::update(float dt) {
     hour = std::fmod(hour + dt * HOURS_PER_SECOND, 24.f);
     gameTime += dt;
 
+    updateBot(dt);
     updateShop(); // strips movement / combat input while the shop menu is open
     if (bustedTimer >= 0) {
         Actions& m = input->a;
@@ -378,6 +380,13 @@ void Game::update(float dt) {
             vec3 vel = v->velocity();
             if (glm::length(vel) < 2.5f || glm::length(v->position() - pp) > 180.f) continue;
             pedObstacles.push_back({v->position(), v->rotation(), v->def.size * 0.5f, vel, v == current});
+        }
+        peds.cars.clear();
+        for (auto& e : vehicles) {
+            Vehicle* v = e.v.get();
+            if (v->speed() > 1.f || (v->rotation() * vec3(0, 1, 0)).y < 0.5f || glm::length(v->position() - pp) > 130.f) continue;
+            vec3 f = v->forward();
+            peds.cars.push_back({v->position(), v->def.size * 0.5f, glm::angleAxis(std::atan2(f.x, f.z), vec3(0, 1, 0))});
         }
         peds.update(dt, current ? current->position() : player.position(), vec3(cam.pos), cam.forward, !current, pedObstacles);
         // a car tearing along the sidewalk scatters people

@@ -1,5 +1,6 @@
 #include "game/peds.h"
 #include "game/vehicle.h"
+#include "game/footnav.h"
 #include <algorithm>
 
 static const uint32_t SKIN[] = {0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0x5c3a1e, 0xffdbac, 0xd1a17a};
@@ -338,10 +339,11 @@ void PedSystem::update(float dt, vec3 pp, vec3 camPos, vec3 camFwd, bool onFoot,
                 if (p.vel.y < 0) p.vel.y = 0;
                 p.vel.x *= std::exp(-5.f * dt); p.vel.z *= std::exp(-5.f * dt);
             }
-            p.fall = std::min(1.f, p.fall + dt * 3.5f);
             p.pose.speed = 0;
             p.timer += dt;
-            if (p.state == Ped::Down && p.timer > 3.f && glm::length(p.vel) < 0.5f) {
+            bool rising = p.state == Ped::Down && p.timer > 3.f && glm::length(p.vel) < 0.5f;
+            if (!rising) p.fall = std::min(1.f, p.fall + dt * 3.5f);
+            else {
                 p.fall -= dt * 2.f; // get up
                 if (p.fall <= 0) { p.fall = 0; if (p.cop || p.gang) p.state = Ped::Police; else startFlee(p, p.threat); }
             }
@@ -369,13 +371,31 @@ void PedSystem::update(float dt, vec3 pp, vec3 camPos, vec3 camFwd, bool onFoot,
                 spd = 0;
             }
             if (spd > 0 && d > 0.6f) {
+                // straight there if nothing is in the way, otherwise along a path round it
+                p.repath -= dt;
+                if (p.repath <= 0) {
+                    p.repath = rng.range(0.6f, 1.0f);
+                    vec3 eye = p.pos + vec3(0, 0.9f, 0);
+                    bool direct = !phys->castRay(eye, to / d, std::min(d, 90.f), true).hit &&
+                                  footnav::clearOf(cars, vec2(p.pos.x, p.pos.z), vec2(p.goal.x, p.goal.z), p.pos.y);
+                    p.path.clear(); p.pathAt = 0;
+                    if (!direct) footnav::path(*world, cars, p.pos, p.goal, p.path);
+                }
                 vec3 dir = to / d;
+                bool arrived = false;
+                if (!p.path.empty()) {
+                    while (p.pathAt < p.path.size() && glm::length(p.path[p.pathAt] - vec2(p.pos.x, p.pos.z)) < 0.45f) p.pathAt++;
+                    if (p.pathAt < p.path.size()) {
+                        vec2 q = p.path[p.pathAt] - vec2(p.pos.x, p.pos.z);
+                        d = glm::length(q); dir = vec3(q.x, 0, q.y) / std::max(d, 1e-3f);
+                    } else arrived = true; // as close as he can get
+                }
                 p.probe -= dt;
-                if (p.probe <= 0) {
+                if (p.probe <= 0 && p.path.empty()) {
                     p.probe = 0.2f;
                     RayHit w = phys->castRay(p.pos + vec3(0, 1.0f, 0), dir, 1.8f, true);
                     if (w.hit) {
-                        // slide along the wall: pick the side that points more toward the goal
+                        // no path yet: slide along the wall, on the side that points more toward the goal
                         vec3 n(w.normal.x, 0, w.normal.z);
                         if (glm::length(n) > 0.1f) {
                             n = glm::normalize(n);
@@ -385,10 +405,11 @@ void PedSystem::update(float dt, vec3 pp, vec3 camPos, vec3 camFwd, bool onFoot,
                         }
                     }
                 }
+                if (!p.path.empty()) p.timer = 0;
                 p.timer -= dt;
                 vec3 mv = p.timer > 0 ? vec3(p.vel.x, 0, p.vel.z) : dir * spd;
                 if (glm::length(mv) > 0.01f) mv = glm::normalize(mv) * std::min(spd, d / std::max(dt, 1e-4f));
-                p.pos += mv * dt;
+                if (!arrived) p.pos += mv * dt;
             }
             float g = groundAt(p);
             p.pos.y += (g - p.pos.y) * saturate(dt * 15.f);
@@ -442,6 +463,15 @@ void PedSystem::update(float dt, vec3 pp, vec3 camPos, vec3 camFwd, bool onFoot,
             if (p.state == Ped::Cross) g = std::max(g, groundAt(p));
             p.pos.y += (g - p.pos.y) * saturate(dt * 12.f);
             p.vel = (p.pos - prev) / std::max(dt, 1e-4f);
+        }
+        // out of any car he has ended up inside
+        for (auto& c : cars) {
+            vec3 l = glm::conjugate(c.rot) * (p.pos - c.center);
+            float px = c.half.x + 0.3f - std::fabs(l.x), pz = c.half.z + 0.3f - std::fabs(l.z);
+            if (px <= 0 || pz <= 0 || std::fabs(p.pos.y - c.center.y) > c.half.y + 1.f) continue;
+            vec3 out = px < pz ? vec3(l.x >= 0 ? px : -px, 0, 0) : vec3(0, 0, l.z >= 0 ? pz : -pz);
+            out = c.rot * out; out.y = 0;
+            p.pos += out;
         }
         // separation from other peds and the player
         if (onFoot) {

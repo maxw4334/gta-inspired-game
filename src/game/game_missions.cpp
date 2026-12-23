@@ -4,6 +4,7 @@
 // cover-and-peek combat as the police; hold-ups bring the police down on you afterwards.
 #include "game/game.h"
 #include "render/ui.h"
+#include "game/footnav.h"
 #include <algorithm>
 
 namespace {
@@ -39,6 +40,21 @@ void Game::initMissions() {
                 contacts.push_back(c);
                 break;
             }
+    if (getenv("BK_LOT_TRACE")) { // can a car parked at each place actually be driven out to a road?
+        for (size_t i = 0; i < world.data.landmarks.size(); i++) {
+            const Landmark& l = world.data.landmarks[i];
+            vec3 pc = placeCenter((int)i);
+            int ok = 0, bad = 0; std::string where;
+            for (auto& s : world.data.parking) {
+                if (glm::length(vec2(s.pos.x - pc.x, s.pos.z - pc.z)) > 30.f) continue;
+                std::vector<vec2> r; bool reached = false;
+                vec3 rp = world.nearestRoadPoint(s.pos);
+                footnav::path(world.data, {}, s.pos + vec3(0, 0.1f, 0), rp, r, 1.05f, &reached);
+                if (reached) ok++; else { bad++; char b[64]; snprintf(b, sizeof b, " (%.0f,%.0f)", s.pos.x, s.pos.z); where += b; }
+            }
+            LOGI("lot %-24s center %.0f,%.0f: %d ok, %d boxed in%s", l.name.c_str(), pc.x, pc.z, ok, bad, where.c_str());
+        }
+    }
 }
 
 // A place of one of the given kinds, not one used recently, not the contact's own. -1 if none exists.
@@ -52,6 +68,8 @@ int Game::pickPlace(std::initializer_list<LandmarkType> types, int avoid) {
     }
     if (pool.empty()) pool = fallback;
     if (pool.empty()) return -1;
+    if (!opts.testPlace.empty())
+        for (int i : fallback) if (world.data.landmarks[i].name.find(opts.testPlace) != std::string::npos) { opts.testPlace.clear(); return i; }
     return pool[aiRng.next() % pool.size()];
 }
 
@@ -163,7 +181,7 @@ void Game::endMission(bool passed, const std::string& why) {
         contacts[mission.contact].done++;
         missionsPassed++;
         if (audioOk) audio.params.cash++;
-    } else bannerSub = why;
+    } else { bannerSub = why; missionsFailed++; }
     LOGI("mission %s: %s", passed ? "passed" : "failed", bannerSub.c_str());
     mission = Mission{};
     contactCooldown = 6.f;
@@ -268,13 +286,14 @@ void Game::updateCrew(float dt, vec3 pp) {
             if (sees && (d < 16.f || (d < 40.f && aimingNow()))) mission.alerted = true;
             continue;
         }
-        if (id == mission.target && mission.type == MissionType::Hit) {
+        if (id == mission.target) {
             // the mark runs for it; corners him and he fights
             if (d < 9.f && sees) { copCombat(*c, d, pp, dt); continue; }
             vec3 away = c->pos - pp; away.y = 0;
             away = glm::length(away) > 0.5f ? glm::normalize(away) : vec3(1, 0, 0);
             c->goal = c->pos + away * 20.f;
-            c->copMove = 3; c->aiming = false; c->crouch = 0; c->tactic = TacNone;
+            c->copMove = d < 25.f ? 3 : 1; // runs flat out only while someone is right behind him
+            c->aiming = false; c->crouch = 0; c->tactic = TacNone;
             continue;
         }
         bool engaged = sees || (c->tactic != TacNone && c->blind < 5.f);
@@ -311,6 +330,12 @@ void Game::updateMissions(float dt) {
             if (current) exitVehicle();
             player.teleport(at, PI);
             camYaw = PI;
+            if (opts.bot) { // whoever plays this for real arrives in a car
+                vec3 rp = world.nearestRoadPoint(at);
+                RayHit rh = physics.castRay(rp + vec3(0, 10, 0), vec3(0, -1, 0), 30, true);
+                if (rh.hit) rp.y = rh.point.y;
+                spawnVehicle(*vehicleLib.get("sports"), rp + vec3(0, 0.15f, 0), PI * 0.5f, vec3(0.8f, 0.1f, 0.1f), -1);
+            }
         }
         return;
     }
@@ -334,6 +359,8 @@ void Game::updateMissions(float dt) {
     static const bool trace = getenv("BK_MISSION_TRACE") != nullptr;
     if (trace && (int)gameTime != (int)(gameTime - dt)) {
         LOGI("  [%.0f] mission stage=%d alerted=%d crew=%d timer=%.0f hp=%.0f stars=%d: %s", gameTime, mission.stage, (int)mission.alerted, mission.crewAlive, mission.timer, playerHealth, wantedStars, mission.objective.c_str());
+        LOGI("      player %.0f,%.1f,%.0f %s spd=%.1f carhp=%.0f marker=%.0f,%.0f d=%.0f mcar=%.0f,%.0f mhp=%.0f", pp.x, pp.y, pp.z, current ? current->def.id.c_str() : "foot", current ? current->speed() : glm::length(player.velocity), current ? current->health : 0.f,
+             mission.marker.x, mission.marker.z, glm::length(mission.marker - pp), missionCarAlive() ? mission.car->position().x : 0.f, mission.car ? mission.car->position().z : 0.f, mission.car ? mission.car->health : 0.f);
         for (uint32_t id : mission.enemies)
             if (Ped* c = peds.find(id); c && c->alive())
                 LOGI("      %s %u at %.1f,%.1f d=%.1f tac=%d crouch=%.1f hp=%.0f st=%d", id == mission.target ? "TARGET" : "crew", id, c->pos.x, c->pos.z, glm::length(c->pos - pp), (int)c->tactic, c->pose.crouch, c->health, (int)c->state);
@@ -462,7 +489,7 @@ void Game::updateMissions(float dt) {
                 }
                 m.route.push_back(dst.pos);
                 total += glm::length(vec2(dst.pos.x, dst.pos.z) - (r.empty() ? vec2(place.pos.x, place.pos.z) : r.back()));
-                m.timer = total / 15.f + 30.f;
+                m.timer = total / 14.f + 40.f;
                 m.cp = 0;
                 m.stage = 1;
                 showToast("Package collected - go!", 2.f);
@@ -487,16 +514,39 @@ void Game::updateMissions(float dt) {
             }
             break;
         }
+        if (m.stage == 2) {
+            // on foot: finish it
+            updateCrew(dt, pp);
+            Ped* t = peds.find(m.target);
+            if (t && !t->alive()) { endMission(true, ""); return; }
+            if (!t || glm::length(t->pos - pp) > 200.f) { endMission(false, m.targetName + " got away"); return; }
+            m.objective = m.targetName + " bailed out - finish it on foot";
+            break;
+        }
         if (!missionCarAlive()) { endMission(false, m.targetName + " got away"); return; }
         if (m.car->wrecked || m.car->burnTimer >= 0) { endMission(true, ""); return; }
         float d = glm::length(m.car->position() - pp);
-        m.objective = "Wreck " + m.targetName + "'s " + m.car->def.name + "  (" + std::to_string((int)d) + " m)";
+        m.objective = "Wreck " + m.targetName + "'s " + m.car->def.name + "  (" + std::to_string((int)d) + " m, condition " +
+                      std::to_string((int)(saturate((m.car->health - 250.f) / 850.f) * 100)) + "%)";
         m.escape = d > 260.f ? m.escape + dt : 0.f;
         if (m.escape > 8.f) { endMission(false, m.targetName + " got away"); return; }
+        // the car has had it (wedged or on its roof): the driver gets out and runs
+        m.hold = m.car->speed() < 1.5f && m.elapsed > 6.f ? m.hold + dt : 0.f;
+        if (m.hold > 5.f && d < 120.f) {
+            vec3 at = m.car->doorPosition();
+            RayHit g = physics.castRay(at + vec3(0, 2, 0), vec3(0, -1, 0), 8.f, true);
+            if (g.hit) at.y = g.point.y;
+            m.target = peds.spawnGang(at, 0, W_PISTOL, 0xf0f0f0, 130.f);
+            m.enemies.push_back(m.target);
+            for (auto& e : vehicles) if (e.v.get() == m.car) { e.ai.reset(); e.v->occupied = false; e.mission = false; }
+            m.car = nullptr;
+            m.stage = 2; m.alerted = true;
+            showToast(m.targetName + " is making a run for it!", 3.f);
+        }
         break;
     }
     }
-}
+    }
 
 // Glowing rings and light beams: contacts (yellow) when free, the current objective marker while on a job.
 void Game::renderMissionMarkers() {
