@@ -142,29 +142,58 @@ void PedSystem::spawnAround(vec3 pp, vec3 camPos, vec3 camFwd) {
         vec2 d = b - a;
         p.yaw = std::atan2(d.x, d.y);
         p.id = nextId++;
+        // now and then it's an officer walking the beat
+        int beat = 0;
+        for (auto& o : peds) if (o.cop && o.unit < 0 && o.alive()) beat++;
+        if (beat < (l.district == District::Downtown ? 3 : 2) && rng.chance(0.09f)) { dressCop(p); p.speed = 1.25f; }
         peds.push_back(p);
     }
 }
 
-uint32_t PedSystem::spawnCop(vec3 pos, float yaw, int weapon, int unit) {
-    Ped p;
-    p.pos = pos; p.yaw = yaw;
-    p.cop = true; p.state = Ped::Police;
-    p.id = nextId++;
-    p.weapon = weapon; p.unit = unit;
-    p.goal = pos;
+void PedSystem::dressCop(Ped& p) {
+    static const uint32_t COP_SKIN[] = {0xe0ac69, 0xc68642, 0x8d5524, 0xf1c27d, 0x5c3a1e};
+    p.cop = true;
+    p.weapon = 1;
     p.health = 120;
     p.hasCash = rng.chance(0.5f);
     p.scale = rng.range(0.97f, 1.06f);
-    static const uint32_t COP_SKIN[] = {0xe0ac69, 0xc68642, 0x8d5524, 0xf1c27d, 0x5c3a1e};
     p.outfit.skin = rgb(COP_SKIN[rng.next() % std::size(COP_SKIN)]);
     p.outfit.shirt = rgb(0x24365c);  // navy uniform
     p.outfit.pants = rgb(0x1a2238);
     p.outfit.shoes = rgb(0x101010);
     p.outfit.hair = rgb(0x141a2c);   // cap
     p.fireTimer = rng.range(0.6f, 1.4f);
+}
+
+uint32_t PedSystem::spawnCop(vec3 pos, float yaw, int weapon, int unit, bool swat) {
+    Ped p;
+    dressCop(p);
+    p.pos = pos; p.yaw = yaw;
+    p.state = Ped::Police;
+    p.id = nextId++;
+    p.weapon = weapon; p.unit = unit;
+    p.goal = pos;
+    if (swat) {
+        p.swat = true;
+        p.health = 220;
+        p.scale = rng.range(1.02f, 1.1f);
+        p.outfit.shirt = rgb(0x20242a); p.outfit.pants = rgb(0x1a1d22); p.outfit.hair = rgb(0x111316);
+        p.outfit.vest = true;
+    }
     peds.push_back(p);
     return p.id;
+}
+
+void PedSystem::resumeWalk(Ped& p) {
+    p.aiming = false; p.copMove = 0; p.tactic = 0; p.crouch = 0; p.pose.crouch = 0; p.pose.aim = 0; p.path.clear();
+    int li = loopAt(vec2(p.pos.x, p.pos.z), 25.f);
+    if (li < 0) { p.state = Ped::Police; return; } // nowhere to walk: stand by
+    const SidewalkLoop& l = world->sidewalks[li];
+    int best = 0; float bd = 1e9f;
+    for (int k = 0; k < 4; k++) { float d = glm::length(cornerPos(l, k) - vec2(p.pos.x, p.pos.z)); if (d < bd) { bd = d; best = k; } }
+    p.loop = li; p.corner = best; p.target = cornerPos(l, best, p.laneOff);
+    p.dir = rng.chance(0.5f) ? 1 : -1;
+    p.state = Ped::Walk;
 }
 
 uint32_t PedSystem::spawnGang(vec3 pos, float yaw, int weapon, uint32_t shirt, float health) {
@@ -219,7 +248,7 @@ void PedSystem::damage(int idx, float amount, vec3 impulse) {
     Ped& p = peds[idx];
     if (p.state == Ped::Dead) { p.vel += impulse * 0.3f; return; }
     p.health -= amount;
-    if (p.health <= 0 || amount > 35.f) {
+    if (p.health <= 0 || amount > (p.swat ? 75.f : 35.f)) {
         if (p.state != Ped::Down) { p.fallYaw = std::atan2(impulse.x, impulse.z); p.timer = 0; }
         p.vel = impulse;
         p.state = p.health <= 0 ? Ped::Dead : Ped::Down;
@@ -299,10 +328,18 @@ void PedSystem::update(float dt, vec3 pp, vec3 camPos, vec3 camFwd, bool onFoot,
             vec3 rel = p.pos + vec3(0, 0.9f, 0) - o.pos;
             if (glm::length(rel) > glm::length(o.half) + 1.5f) continue;
             vec3 local = glm::conjugate(o.rot) * rel;
-            vec3 lim = o.half + vec3(0.35f, 0.9f, 0.35f);
+            vec3 lim = o.half + vec3(0.25f, 0.9f, 0.25f);
             if (std::fabs(local.x) > lim.x || std::fabs(local.y) > lim.y || std::fabs(local.z) > lim.z) continue;
             float spd = glm::length(o.vel);
+            if (spd < 4.f && p.state != Ped::Down && p.state != Ped::Dead) {
+                // a nudge from a car at walking pace: stumble out of the way
+                vec3 aside = o.rot * vec3(local.x >= 0 ? 1.f : -1.f, 0, 0);
+                p.pos += vec3(aside.x, 0, aside.z) * std::min(lim.x - std::fabs(local.x) + 0.05f, 4.f * dt);
+                continue;
+            }
             bool wasUp = p.state != Ped::Down && p.state != Ped::Dead;
+            static const bool trace = getenv("BK_PED_TRACE") != nullptr;
+            if (trace && wasUp) LOGI("ped hit: state=%d ped speed %.1f car speed %.1f local=(%.1f,%.1f) at %.0f,%.0f onroad=%d", (int)p.state, glm::length(p.vel), spd, local.x, local.z, p.pos.x, p.pos.z, loopAt(vec2(p.pos.x, p.pos.z), 0.5f) < 0);
             vec3 push = o.vel * 1.05f + vec3(0, 1.5f + spd * 0.18f, 0);
             vec3 side = rel; side.y = 0;
             if (glm::length(side) > 0.01f) push += glm::normalize(side) * 2.f;
@@ -456,7 +493,22 @@ void PedSystem::update(float dt, vec3 pp, vec3 camPos, vec3 camFwd, bool onFoot,
             float d = glm::length(to);
             if (d < 0.35f) nextTarget(p);
             else {
-                vec2 step = to / d * std::min(d, p.speed * dt);
+                float pace = p.speed;
+                if (p.state == Ped::Cross)
+                    for (auto& o : obs) { // look before stepping out in front of a car; already in its way: run
+                        vec2 ov(o.vel.x, o.vel.z), rel(p.pos.x - o.pos.x, p.pos.z - o.pos.z);
+                        float os = glm::length(ov);
+                        if (os < 2.5f || std::fabs(o.pos.y - p.pos.y) > 3.f) continue;
+                        ov /= os;
+                        float ahead = glm::dot(rel, ov) - o.half.z, lat = rel.x * ov.y - rel.y * ov.x;
+                        if (ahead < -1.f || ahead > os * 2.4f + 2.f) continue;
+                        vec2 dir = to / d;
+                        float closing = -(dir.x * ov.y - dir.y * ov.x) * (lat > 0 ? 1.f : -1.f);
+                        float edge = o.half.x + 0.5f;
+                        if (std::fabs(lat) < edge) { pace = 4.6f; break; }
+                        if (closing > 0.2f && std::fabs(lat) < edge + 3.f) { pace = 0; break; }
+                    }
+                vec2 step = to / d * std::min(d, pace * dt);
                 p.pos.x += step.x; p.pos.z += step.y;
             }
             float g = p.state == Ped::Cross ? world->heightAt(p.pos.x, p.pos.z) + 0.04f : world->sidewalks[p.loop].y;

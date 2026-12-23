@@ -15,6 +15,9 @@ void Game::updateBot(float dt) {
     }
     if (current && current->health < 900.f && opts.god) current->health = 1400.f;
     vec3 pp = playerTargetPos();
+    // it drives in straight lines and can't really shake a pursuit: after a minute, call it lost
+    botWanted = wantedStars > 0 ? botWanted + dt : 0.f;
+    if (opts.god && botWanted > 60.f && mission.type != MissionType::Takedown) { LOGI("  bot: cops called off (cheat)"); clearWanted(nullptr); botWanted = 0; }
     vec3 goal = mission.markerOn ? mission.marker : placeCenter(mission.place);
     bool drive = false, ram = false;
     float stopAt = 1.5f;

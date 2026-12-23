@@ -3,7 +3,7 @@
 #include "render/renderer.h"
 #include <Jolt/Physics/Character/CharacterVirtual.h>
 
-struct Outfit { vec3 skin, shirt, pants, shoes, hair; };
+struct Outfit { vec3 skin, shirt, pants, shoes, hair; bool vest = false; }; // vest: body armour and a helmet
 
 // Procedurally animated humanoid built from boxes; shared by the player and (later) pedestrians.
 struct HumanPose {

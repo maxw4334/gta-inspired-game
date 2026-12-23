@@ -23,7 +23,7 @@ vec3 Game::muzzlePos() const {
 }
 
 void Game::hurtPlayer(float dmg) {
-    if (wastedTimer >= 0 || dmg <= 0) return;
+    if (wastedTimer >= 0 || dmg <= 0 || opts.god) return;
     float absorbed = std::min(playerArmor, dmg * 0.7f);
     playerArmor -= absorbed;
     playerHealth -= dmg - absorbed;
@@ -194,7 +194,7 @@ void Game::fireWeapon() {
             point = rayStart + dir * pd;
             float dmg = d.damage;
             // headshots: the top of a standing body
-            if (peds.peds[pi].fall < 0.2f && point.y - peds.peds[pi].pos.y > 1.45f * peds.peds[pi].scale) dmg *= 3.f;
+            if (peds.peds[pi].fall < 0.2f && point.y - peds.peds[pi].pos.y > 1.45f * peds.peds[pi].scale) dmg *= peds.peds[pi].swat ? 1.5f : 3.f; // helmets
             bool cop = peds.peds[pi].cop;
             peds.damage(pi, dmg, dir * d.impulse + vec3(0, 0.8f, 0));
             bool killed = peds.peds[pi].state == Ped::Dead;
@@ -209,7 +209,8 @@ void Game::fireWeapon() {
                 bool copCar = false;
                 for (auto& e : vehicles) if (e.v.get() == v && e.police) copCar = true;
                 if (copCar) reportCrime(12.f, 2, ppos);
-                damageVehicle(v, d.damage * 1.2f, point, dir);
+                bool prize = mission.active && mission.type == MissionType::Steal && v == mission.car; // the guards hide behind it
+                damageVehicle(v, d.damage * (prize ? 0.3f : 1.2f), point, dir);
                 physics.bodies().ActivateBody(v->bodyId());
                 v->applyImpulse(dir * d.damage * 6.f, point);
                 hitMarker = 0.12f;
@@ -401,11 +402,11 @@ void Game::drawCombatHud(float W, float H, float s) {
     if (bustedTimer >= 0) {
         float k = saturate((4.f - bustedTimer) / 1.f);
         ui::rect(0, 0, W, H, vec4(0.02f, 0.05f, 0.2f, 0.45f * k));
-        ui::text(W * 0.5f, H * 0.42f, "BUSTED", 110 * s, vec4(0.35f, 0.6f, 1.f, k), 1);
+        ui::text(W * 0.5f, H * 0.42f, "ARRESTED", 110 * s, vec4(0.35f, 0.6f, 1.f, k), 1);
     }
     if (wastedTimer >= 0) {
         float k = saturate((5.f - wastedTimer) / 1.5f);
         ui::rect(0, 0, W, H, vec4(0.25f, 0.02f, 0.02f, 0.45f * k));
-        ui::text(W * 0.5f, H * 0.42f, "WASTED", 110 * s, vec4(0.85f, 0.1f, 0.1f, k), 1);
+        ui::text(W * 0.5f, H * 0.42f, "FLATLINED", 110 * s, vec4(0.85f, 0.1f, 0.1f, k), 1);
     }
 }

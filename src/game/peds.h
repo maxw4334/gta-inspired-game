@@ -24,6 +24,7 @@ struct Ped {
     bool hasCash = true;
     // police officers (state Police): the game sets goal / copMove / aiming each frame; PedSystem moves them
     bool cop = false;
+    bool swat = false;            // tactical officer: armour, helmet, rifle
     bool gang = false;            // mission enemy: state Police, driven by the mission code, never flees
     uint32_t id = 0;
     vec3 goal{0};
@@ -59,7 +60,8 @@ public:
     void spawnFleeing(vec3 pos, vec3 from);
     int collectPickups(vec3 playerPos); // returns money collected this frame
     // police
-    uint32_t spawnCop(vec3 pos, float yaw, int weapon, int unit);
+    uint32_t spawnCop(vec3 pos, float yaw, int weapon, int unit, bool swat = false);
+    void resumeWalk(Ped& p);            // back onto the nearest sidewalk loop (an officer going back to the beat)
     uint32_t spawnGang(vec3 pos, float yaw, int weapon, uint32_t shirt, float health = 100.f);
     Ped* find(uint32_t id);
     void remove(uint32_t id);
@@ -83,6 +85,7 @@ private:
     float groundAt(const Ped& p) const;
     void spawnAround(vec3 playerPos, vec3 camPos, vec3 camFwd);
     Outfit randomOutfit();
+    void dressCop(Ped& p);
     void startFlee(Ped& p, vec3 from);
     void nextTarget(Ped& p);
 };

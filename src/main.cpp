@@ -21,6 +21,7 @@ struct Options {
 
 static Options parseArgs(int argc, char** argv) {
     Options o;
+    bool forceSave = false;
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
         auto next = [&]() { return i + 1 < argc ? std::string(argv[++i]) : std::string(); };
@@ -43,6 +44,7 @@ static Options parseArgs(int argc, char** argv) {
         else if (a == "--bot") o.start.bot = true;
         else if (a == "--god") o.start.god = true;
         else if (a == "--place") o.start.testPlace = next();
+        else if (a == "--save") forceSave = true; // use the saved game even in a test run
         else if (a == "--fast") o.fast = true;   // step the game without drawing (all but the last frames before --shot)
         else if (a == "--mission") o.start.testMission = std::atoi(next().c_str());
         else if (a == "--vehicle") o.start.vehicleId = next();
@@ -63,6 +65,9 @@ static Options parseArgs(int argc, char** argv) {
         else if (a == "--crowd") o.start.crowdTest = true;
         else if (a == "--simtime") o.start.simSeconds = (float)std::atof(next().c_str());
     }
+    o.start.noSave = !o.shotPath.empty() || o.fast || o.start.bot || o.start.god || o.start.testMission >= 0 || o.start.testWeapon >= 0 ||
+                     o.start.startWanted > 0 || o.start.openShop || o.start.autoDrive || o.start.autoRun;
+    if (forceSave) o.start.noSave = false;
     return o;
 }
 

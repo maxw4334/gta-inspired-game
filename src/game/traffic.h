@@ -15,10 +15,13 @@ struct DriverAI {
     bool panic = false;       // floor it (after being shot at / crashed into)
     float panicTimer = 0;
     bool enabled = true;
+    float blocked = 0;        // seconds held up by something in the way
+    float pass = 0;           // seconds left pulling out round a parked car
 };
 
 // Something the AI must not drive into.
-struct TrafficBody { vec3 pos; vec3 vel; float radius; const void* id; };
+// dir: which way it points (zero for people); halfW: half its width. parked: standing with nobody about to move it.
+struct TrafficBody { vec3 pos; vec3 vel; float radius; const void* id; vec2 dir{0}; float halfW = 0.4f; bool parked = false; };
 
 struct TrafficLane { vec2 a, b; float y0, y1; };
 
@@ -31,6 +34,8 @@ public:
     bool pickSpawn(vec3 p, vec3 camPos, vec3 camFwd, float rMin, float rMax, Rng& rng, vec3& pos, float& yaw, DriverAI& ai) const;
     // One fixed step of driving; writes throttle/brake/steer.
     void drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBody>& bodies, float dt, Rng& rng, float& throttle, float& brake, float& steer) const;
+    // Take up the lane closest to where the car is, going the way it points.
+    void join(const Vehicle& v, DriverAI& ai) const;
     int maxCars = 20;
     // police cars running with sirens this frame (traffic pulls over for them)
     std::vector<TrafficBody> sirens;

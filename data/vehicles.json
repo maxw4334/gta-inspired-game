@@ -32,6 +32,10 @@
     { "id": "police",  "name": "Interceptor",     "style": "police", "mass": 1700, "size": [1.9, 1.5, 5.0],
       "clearance": 0.30, "wheelRadius": 0.36, "wheelWidth": 0.27, "wheelbase": 2.95, "track": 1.62,
       "torque": 760, "maxRpm": 6500, "drive": "rwd", "maxSteer": 0.6, "suspFreq": 1.8, "grip": 1.5,
-      "colors": ["#f4f4f4"], "weight": 0 }
+      "colors": ["#f4f4f4"], "weight": 0 },
+    { "id": "swat",    "name": "Bulwark",         "style": "van", "mass": 3600, "size": [2.2, 2.45, 5.9],
+      "clearance": 0.42, "wheelRadius": 0.44, "wheelWidth": 0.30, "wheelbase": 3.5, "track": 1.82,
+      "torque": 1500, "maxRpm": 5200, "drive": "awd", "maxSteer": 0.6, "suspFreq": 1.7, "grip": 1.45,
+      "colors": ["#1b2027"], "weight": 0 }
   ]
 }

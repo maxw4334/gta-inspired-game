@@ -41,12 +41,12 @@ Working now:
   - Mercy General Hospital: treatment.
   - The Rusty Pelican on the keys: food and drink.
   - Sunset Motors: cars delivered to the curb.
-  - Pay 'n' Spray: drive up slowly to be repaired and resprayed for $150.
+  - Fresh Coat: drive up slowly to be repaired and resprayed for $150.
 - **Wanted levels and police:** a 1–5 star system.
   - Crimes need a witness: an officer or patrol car with line of sight, or a bystander nearby. Assaults, gunfire, hitting people with a car, carjacking, ramming police and attacking officers all raise heat, and killing a cop jumps straight to 3 stars.
   - Police units spawn out of sight and route to the player over the road graph with sirens and flashing light bars. They ram getaway cars, and officers get out to chase on foot.
   - At 1 star officers only fire if the player is armed and aiming or shooting; at 2 they also shoot at a getaway car; from 3 they shoot on sight. Accuracy settles in over a few seconds of eye contact and drops at range and against moving targets.
-  - Stars blink while the cops have lost sight of the player, and the level clears after 12–28 s unseen. Pay 'n' Spray clears it too, if no officer is watching.
+  - Stars blink while the cops have lost sight of the player, and the level clears after 12–28 s unseen. Fresh Coat clears it too, if no officer is watching.
   - BUSTED at 1–2 stars: officers sprint after a fleeing player and dive to tackle them, or cuff a player who stands still beside them. Released at Police HQ with a fine, minus every weapon but the pistol.
   - In a gunfight officers run to cover behind parked cars and building corners, crouch, pop up over the car or step out from the corner to fire a few shots, duck again, move up to closer cover after a few volleys, and find new cover when flanked. Crouched officers are harder to hit.
   - From 3 stars, roadblocks: two cruisers parked across the road ahead of a fleeing car, officers firing from behind them. From 4 stars a spike strip in front shreds the tyres (a respray fixes them).
@@ -148,7 +148,7 @@ adb install -r app/build/outputs/apk/release/app-release.apk
   - done: 1–5 star wanted system, line of sight, pursuit AI, officers on foot with cover and tackles, busted, roadblocks and spike strips, a police helicopter at 4+ stars;
   - still to do: SWAT vans at 5, regular patrols, fire and ambulance dispatch.
 - **M4 – Economy:**
-  - enterable shops (guns, ammo, health, clothes, cars), Pay 'n' Spray and safehouse saving;
+  - enterable shops (guns, ammo, health, clothes, cars), Fresh Coat and safehouse saving;
   - JSON save games.
 - **M5 – Story and polish:**
   - done: contacts and six procedural job types across the map's places, a graphics settings menu;

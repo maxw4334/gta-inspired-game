@@ -31,6 +31,15 @@ bool clearOf(const std::vector<CollisionBox>& boxes, vec2 a, vec2 b, float y) {
 }
 
 bool path(const WorldData& w, const std::vector<CollisionBox>& cars, vec3 from, vec3 to, std::vector<vec2>& out, float body, bool* reached) {
+    struct Timer { // debug: BK_NAV_TRACE reports how long searches take
+        double t0 = nowMs();
+        ~Timer() {
+            static const bool trace = getenv("BK_NAV_TRACE") != nullptr;
+            static double sum = 0, worst = 0; static int n = 0;
+            double ms = nowMs() - t0; sum += ms; worst = std::max(worst, ms);
+            if (trace && ++n % 50 == 0) LOGI("footnav: %d searches, avg %.2f ms, worst %.2f ms", n, sum / n, worst);
+        }
+    } timer;
     out.clear();
     if (reached) *reached = false;
     vec2 a(from.x, from.z), b(to.x, to.z);

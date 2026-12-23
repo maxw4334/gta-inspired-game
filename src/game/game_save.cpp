@@ -1,0 +1,106 @@
+// Progress: money, weapons, outfit, time of day and which jobs are done, kept in save.json next to the settings.
+// Saved after every job and purchase, when the game loses focus and on quitting.
+#include "game/game.h"
+#include <nlohmann/json.hpp>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+
+using nlohmann::json;
+
+static json col(vec3 c) { return json::array({c.x, c.y, c.z}); }
+static vec3 readCol(const json& j, vec3 d) {
+    if (!j.is_array() || j.size() != 3) return d;
+    for (auto& v : j) if (!v.is_number()) return d;
+    return vec3(j[0].get<float>(), j[1].get<float>(), j[2].get<float>());
+}
+
+void Game::saveProgress() {
+    if (!saveEnabled) return;
+    json j;
+    j["version"] = 1;
+    j["money"] = money;
+    j["armor"] = playerArmor;
+    j["hour"] = hour;
+    j["missionsPassed"] = missionsPassed;
+    json w = json::array();
+    for (int i = 1; i < W_COUNT; i++) w.push_back({{"owned", arsenal.owned[i]}, {"clip", arsenal.clip[i]}, {"reserve", arsenal.reserve[i]}});
+    j["weapons"] = w;
+    j["outfit"] = {{"shirt", col(player.outfit.shirt)}, {"pants", col(player.outfit.pants)}, {"shoes", col(player.outfit.shoes)}};
+    json cs = json::object();
+    for (auto& c : contacts) cs[c.name] = {{"done", c.done}, {"bigDone", c.bigDone}};
+    j["contacts"] = cs;
+    // written aside first, so a crash or a dead battery half-way can't destroy the old save
+    std::string path = userDataPath("save.json"), tmp = userDataPath("save.tmp");
+    {
+        std::ofstream f(tmp, std::ios::trunc);
+        if (!f) return;
+        f << j.dump(2);
+        f.flush();
+        if (!f) return;
+    }
+    std::error_code ec;
+    std::filesystem::rename(tmp, path, ec);
+    if (ec) LOGE("Could not write save.json: %s", ec.message().c_str());
+}
+
+void Game::loadProgress() {
+    if (!saveEnabled) return;
+    std::ifstream f(userDataPath("save.json"));
+    if (!f) return;
+    std::stringstream ss; ss << f.rdbuf();
+    json j = json::parse(ss.str(), nullptr, false);
+    if (j.is_discarded() || !j.is_object()) {
+        LOGE("save.json is damaged; starting fresh (kept as save.bad)");
+        f.close();
+        std::error_code ec;
+        std::filesystem::rename(userDataPath("save.json"), userDataPath("save.bad"), ec);
+        return;
+    }
+    try {
+        money = std::max(0, j.value("money", money));
+        playerArmor = clampf(j.value("armor", 0.f), 0.f, 100.f);
+        hour = clampf(j.value("hour", hour), 0.f, 23.99f);
+        missionsPassed = std::max(0, j.value("missionsPassed", 0));
+        if (j.contains("weapons") && j["weapons"].is_array())
+            for (int i = 1; i < W_COUNT && i - 1 < (int)j["weapons"].size(); i++) {
+                const json& w = j["weapons"][i - 1];
+                arsenal.owned[i] = w.value("owned", false);
+                arsenal.clip[i] = std::clamp(w.value("clip", 0), 0, WEAPONS[i].mag);
+                arsenal.reserve[i] = std::clamp(w.value("reserve", 0), 0, 9999);
+            }
+        if (j.contains("outfit")) {
+            const json& o = j["outfit"];
+            player.outfit.shirt = readCol(o.value("shirt", json()), player.outfit.shirt);
+            player.outfit.pants = readCol(o.value("pants", json()), player.outfit.pants);
+            player.outfit.shoes = readCol(o.value("shoes", json()), player.outfit.shoes);
+        }
+        if (j.contains("contacts"))
+            for (auto& c : contacts)
+                if (j["contacts"].contains(c.name)) {
+                    c.done = std::max(0, j["contacts"][c.name].value("done", 0));
+                    c.bigDone = j["contacts"][c.name].value("bigDone", false);
+                }
+    } catch (const json::exception& e) { LOGE("save.json: %s", e.what()); }
+    LOGI("Progress loaded: $%d, %d jobs done", money, missionsPassed);
+    showToast("Welcome back to Port Solace", 4.f);
+}
+
+void Game::newGame() {
+    if (mission.active) { releaseCrew(); mission = Mission{}; }
+    clearWanted(nullptr);
+    if (current) exitVehicle();
+    money = 2500; playerHealth = 100; playerArmor = 0; missionsPassed = missionsFailed = 0;
+    arsenal = Arsenal{};
+    arsenal.give(W_PISTOL, 48);
+    arsenal.select(W_PISTOL);
+    for (auto& c : contacts) { c.done = 0; c.bigDone = false; }
+    player.outfit = Player{}.outfit;
+    recentPlaces.clear();
+    hour = 18.2f;
+    player.teleport(world.data.spawnPos + vec3(0, 0.2f, 0), world.data.spawnYaw);
+    camYaw = world.data.spawnYaw;
+    saveProgress();
+    showToast("Welcome to Port Solace", 4.f);
+}

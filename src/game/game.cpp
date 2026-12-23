@@ -114,7 +114,38 @@ bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& o
     }
     audioOk = audio.init();
     showToast("Welcome to Port Solace", 4.f);
+    if (getenv("BK_ROAD_CHECK")) { // debug: run along every lane looking for anything solid or a step in the road
+        int bad = 0;
+        for (size_t ei = 0; ei < world.data.edges.size(); ei++) {
+            const RoadEdge& e = world.data.edges[ei];
+            for (int from : {e.a, e.b}) {
+                TrafficLane l = traffic.lane((int)ei, from);
+                float len = glm::length(l.b - l.a), lastY = -1e9f;
+                vec2 dir = (l.b - l.a) / std::max(len, 0.01f);
+                std::string what;
+                for (float s = 0; s < len && what.empty(); s += 1.f) {
+                    vec2 q = l.a + dir * s;
+                    float yy = lerpf(l.y0, l.y1, s / len);
+                    RayHit g2 = physics.castRay(vec3(q.x, yy + 3.f, q.y), vec3(0, -1, 0), 8.f, true);
+                    if (!g2.hit) { what = "hole"; }
+                    else {
+                        float y = g2.point.y;
+                        if (lastY > -1e8f && std::fabs(y - lastY) > 0.3f) what = "step " + std::to_string(y - lastY);
+                        lastY = y;
+                        for (float side : {-0.8f, 0.f, 0.8f}) {
+                            vec3 o = vec3(q.x, y + 0.7f, q.y) + vec3(-dir.y, 0, dir.x) * side;
+                            if (physics.castRay(o, vec3(dir.x, 0, dir.y), 1.f, true).hit) what = "blocked";
+                        }
+                    }
+                    if (!what.empty()) { bad++; LOGI("road check: lane of edge %zu (%s%s) at %.0f,%.0f: %s", ei, e.bridge ? "bridge " : "", e.type == RoadType::Dirt ? "dirt" : "road", q.x, q.y, what.c_str()); }
+                }
+            }
+        }
+        LOGI("road check: %d bad lanes of %zu", bad, world.data.edges.size() * 2);
+    }
     initMissions();
+    saveEnabled = !opts.noSave;
+    loadProgress();
     return true;
 }
 
@@ -130,7 +161,12 @@ void Game::streamVehicles() {
     // despawn far, unused vehicles
     for (size_t i = 0; i < vehicles.size();) {
         Vehicle* v = vehicles[i].v.get();
-        if (v != current && !vehicles[i].police && !vehicles[i].mission && glm::length(v->position() - pp) > despawnR) {
+        vec3 rel = v->position() - vec3(cam.pos);
+        float cd = glm::length(rel);
+        bool unseen = cd > 45.f && glm::dot(rel / std::max(cd, 0.1f), cam.forward) < 0.35f;
+        // hopelessly stuck or abandoned traffic is quietly tidied away once nobody is looking
+        bool stale = vehicles[i].ai && unseen && (!vehicles[i].ai->enabled || vehicles[i].ai->blocked > 25.f);
+        if (v != current && !vehicles[i].police && !vehicles[i].mission && (stale || glm::length(v->position() - pp) > despawnR)) {
             if (vehicles[i].slot >= 0) slots[vehicles[i].slot].spawned = false;
             vehicles.erase(vehicles.begin() + i);
         } else i++;
@@ -174,6 +210,7 @@ Vehicle* Game::nearestEnterable(float maxDist) {
     for (auto& e : vehicles) {
         if (e.v->speed() > 5.f) continue;
         float d = glm::length(e.v->position() - player.position());
+        if (e.v.get() == mission.car && d < maxDist) return mission.car; // the one the job is about
         if (d < bd) { bd = d; best = e.v.get(); }
     }
     return best;
@@ -219,6 +256,7 @@ void Game::exitVehicle() {
 }
 
 void Game::onFocusLost() {
+    saveProgress(); // on a phone this may be the last thing that runs
     if (!paused) { paused = true; menuIndex = 0; menuPage = 0; }
     input->setRelativeMouse(window, false);
 }
@@ -233,13 +271,19 @@ void Game::fixedStep(float dt) {
     }
     // what AI drivers must avoid: every vehicle, the player and pedestrians on foot
     trafficBodies.clear();
-    for (auto& e : vehicles) trafficBodies.push_back({e.v->position(), e.v->velocity(), e.v->def.size.z * 0.45f, e.v.get()});
+    for (auto& e : vehicles) {
+        vec3 f = e.v->forward();
+        vec2 f2(f.x, f.z);
+        bool driven = (e.ai && e.ai->enabled) || (e.police && e.v->occupied);
+        trafficBodies.push_back({e.v->position(), e.v->velocity(), e.v->def.size.z * 0.5f, e.v.get(), glm::length(f2) > 0.1f ? glm::normalize(f2) : vec2(0), e.v->def.size.x * 0.5f,
+                                 !driven && e.v->speed() < 0.4f});
+    }
     if (!current) trafficBodies.push_back({player.position(), player.velocity, 0.5f, &player});
     for (auto& p : peds.peds) if (p.state != Ped::Dead) trafficBodies.push_back({p.pos, p.vel, 0.45f, &p});
     traffic.sirens.clear();
     if (wantedStars > 0)
         for (auto& u : units)
-            if (u.car && u.inCar == 2 && u.mode == PoliceUnit::Chase) traffic.sirens.push_back({u.car->position(), u.car->velocity(), 1.f, u.car});
+            if (u.car && u.inCar == u.seats && u.mode == PoliceUnit::Chase) traffic.sirens.push_back({u.car->position(), u.car->velocity(), 1.f, u.car});
     for (auto& e : vehicles) {
         Vehicle* v = e.v.get();
         if (v != current) {
@@ -247,7 +291,14 @@ void Game::fixedStep(float dt) {
                 PoliceUnit* u = nullptr;
                 for (auto& pu : units) if (pu.car == v) u = &pu;
                 VehicleInput vi{0, 0, 0, true};
-                if (u && u->inCar == 2 && u->mode != PoliceUnit::OnFoot && (v->rotation() * vec3(0, 1, 0)).y > 0.5f) policeDrive(*u, dt, vi);
+                if (u && u->inCar == u->seats && u->mode != PoliceUnit::OnFoot && (v->rotation() * vec3(0, 1, 0)).y > 0.5f) {
+                    if (u->patrol && u->mode == PoliceUnit::Leave) { // on patrol: drives like everyone else
+                        if (u->lane.edge < 0) traffic.join(*v, u->lane);
+                        traffic.drive(u->lane, *v, trafficBodies, dt, aiRng, vi.throttle, vi.brake, vi.steer);
+                        vi.handbrake = false;
+                        u->lane.enabled = true; u->lane.stuck = 0;
+                    } else { u->lane = DriverAI{}; policeDrive(*u, dt, vi); }
+                }
                 v->setInput(vi, dt);
                 v->occupied = u && u->inCar > 0;
                 v->prePhysics(dt);
@@ -312,6 +363,7 @@ void Game::update(float dt) {
     if (paused) {
         const int N = pageItems();
         if (a.back && menuPage != 0) { menuPage = 0; menuIndex = 1; return; }
+        if (a.menuUp || a.menuDown || a.pausePressed) newGameConfirm = 0;
         if (a.menuUp) menuIndex = (menuIndex + N - 1) % N;
         if (a.menuDown) menuIndex = (menuIndex + 1) % N;
         if (a.confirm) pauseActivate(menuIndex, 1);
@@ -408,6 +460,8 @@ void Game::update(float dt) {
         int ai = 0, off = 0; float sp = 0;
         for (auto& e : vehicles) if (e.ai) { if (e.ai->enabled) { ai++; sp += e.v->speed(); } else off++; }
         int down = 0; for (auto& p : peds.peds) if (p.state == Ped::Dead || p.state == Ped::Down) down++;
+        int leaning = 0; for (auto& e : vehicles) if ((e.v->rotation() * vec3(0, 1, 0)).y < 0.88f && (e.v->rotation() * vec3(0, 1, 0)).y >= 0.5f) leaning++;
+        if (leaning) LOGI("  %d vehicles propped up at an angle", leaning);
         int flipped = 0; for (auto& e : vehicles) if ((e.v->rotation() * vec3(0, 1, 0)).y < 0.5f) flipped++;
         if (flipped) LOGI("  %d vehicles on their side or roof", flipped);
         int wrecks = 0, burning = 0; for (auto& e : vehicles) { wrecks += e.v->wrecked; burning += !e.v->wrecked && e.v->burnTimer >= 0; }
@@ -755,7 +809,7 @@ void Game::drawMinimap(float cx, float cy, float r, float alphaV) {
             float len = glm::length(sp);
             if (len > r * 0.95f) sp *= r * 0.95f / len;
             ui::circle(cx + sp.x, cy + sp.y, size + 2 * ui::scale(), vec4(0, 0, 0, 0.7f));
-            ui::circle(cx + sp.x, cy + sp.y, size, flip ? vec4(1, 0.15f, 0.2f, 1) : vec4(0.25f, 0.45f, 1, 1));
+            ui::circle(cx + sp.x, cy + sp.y, size, flip && wantedStars > 0 ? vec4(1, 0.15f, 0.2f, 1) : vec4(0.25f, 0.45f, 1, 1));
         };
         for (auto& u : units) if (u.car) blip(u.car->position(), 6 * ui::scale());
         for (auto& c : peds.peds) if (c.cop && c.alive()) blip(c.pos, 4 * ui::scale());
@@ -772,7 +826,7 @@ void Game::drawMinimap(float cx, float cy, float r, float alphaV) {
             ui::circle(cx + sp.x, cy + sp.y, size, col);
         };
         vec4 gold(1.f, 0.8f, 0.1f, 1.f), red(0.95f, 0.15f, 0.12f, 1.f);
-        if (!mission.active) { for (auto& c : contacts) dot(c.pos, 7 * ui::scale(), gold, true); }
+        if (!mission.active) { for (auto& c : contacts) dot(c.pos, 7 * ui::scale(), c.bigReady() ? vec4(1.f, 0.4f, 0.7f, 1.f) : gold, true); }
         else {
             if (mission.markerOn) dot(mission.marker, 8 * ui::scale(), gold, true);
             else if (mission.stage == 0) dot(world.data.landmarks[mission.place].pos, 8 * ui::scale(), gold, true);
@@ -945,6 +999,7 @@ std::string Game::pauseItemText(int i) const {
     case 4: return std::string("Frame pacing: ") + (!renderer->context()->presentWaitSupported ? "Not supported" : (g_settings.pacing ? "On" : "Off"));
     case 5: if (g_settings.fpsLimit) snprintf(buf, sizeof(buf), "FPS limit: %d", g_settings.fpsLimit); else snprintf(buf, sizeof(buf), "FPS limit: Off"); return buf;
     case 6: { static const char* wm[] = {"Dynamic", "Clear", "Rain", "Storm"}; return std::string("Weather: ") + wm[(int)weather.mode()]; }
+    case 7: return newGameConfirm ? "Erase saved progress? Press again" : "New game";
     default: return "Quit";
     }
 }
@@ -985,6 +1040,10 @@ void Game::pauseActivate(int i, int dir) {
         weather.setMode((WeatherMode)(((int)weather.mode() + n + dir) % n), vec2(pp.x, pp.z));
         return; // a testing switch, not saved
     }
+    case 7:
+        if (dir <= 0) { newGameConfirm = 0; return; }
+        if (!newGameConfirm) { newGameConfirm = 1; return; }
+        newGameConfirm = 0; newGame(); paused = false; return;
     default: if (dir > 0) wantsQuit = true; return;
     }
     g_settings.save();
@@ -1049,6 +1108,7 @@ void Game::drawPerfGraph(float x, float y, float w, float h) {
 }
 
 void Game::shutdown() {
+    saveProgress();
     audio.shutdown();
     vehicles.clear();
     current = nullptr;

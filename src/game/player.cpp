@@ -120,6 +120,13 @@ void drawHuman(Renderer& r, GpuMesh* cube, const mat4& root, const HumanPose& p,
     part(r, cube, torso * glm::translate(mat4(1.f), vec3(0, 0.6f, 0)), vec3(0.11f, 0.1f, 0.11f), o.skin, cam);
     part(r, cube, head * glm::translate(mat4(1.f), vec3(0, 0.07f, 0)), vec3(0.21f, 0.25f, 0.23f), o.skin, cam);
     part(r, cube, head * glm::translate(mat4(1.f), vec3(0, 0.19f, -0.02f)), vec3(0.23f, 0.07f, 0.25f), o.hair, cam);
+    if (o.vest) {
+        vec3 plate = o.shirt * 0.6f + vec3(0.012f);
+        part(r, cube, torso * glm::translate(mat4(1.f), vec3(0, 0.3f + breathe, 0)), vec3(0.46f, 0.42f, 0.32f), plate, cam);
+        part(r, cube, torso * glm::translate(mat4(1.f), vec3(0, 0.12f + breathe, 0.17f)), vec3(0.3f, 0.12f, 0.08f), plate * 1.5f, cam); // pouches
+        part(r, cube, head * glm::translate(mat4(1.f), vec3(0, 0.15f, -0.02f)), vec3(0.27f, 0.17f, 0.29f), o.hair, cam);
+        part(r, cube, head * glm::translate(mat4(1.f), vec3(0, 0.08f, 0.115f)), vec3(0.2f, 0.06f, 0.03f), vec3(0.02f, 0.025f, 0.03f), cam); // goggles
+    }
     // arms (side -1 is the right arm: the body faces +z, so its right is -x)
     float aimAng = -PI * 0.5f - p.aimPitch;
     for (int side = -1; side <= 1; side += 2) {

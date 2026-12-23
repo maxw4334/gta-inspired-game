@@ -23,6 +23,7 @@ struct GameStartOptions {
     bool inCar = false, autoDrive = false, autoRun = false, showMap = false, forceTouch = false, lowQuality = false, fly = false;
     bool bot = false, god = false; // --bot: a test bot plays the active job; --god: it can't die
     std::string testPlace;   // --place name: put the test mission there
+    bool noSave = false;     // debug switches in use: leave the saved game alone
     int testMission = -1;    // debug: start a mission of this type at once, next to its place
     float camDist = 0, camHeight = 0;
     bool camFixed = false; vec3 camPos{0}; // --campos x,y,z: fixed debug camera (uses --yaw/--pitch), spawn unaffected
@@ -38,7 +39,7 @@ struct GameStartOptions {
     int testWeapon = -1;                        // --weapon n: give everything, hold weapon n, aim and fire after 2 s (testing)                     // --crowd: spawn pedestrians close by (testing)
 };
 
-constexpr int PAUSE_ITEMS = 8, GRAPHICS_ITEMS = 8;
+constexpr int PAUSE_ITEMS = 9, GRAPHICS_ITEMS = 8;
 // Quality settings from the saved graphics options (mobile picks lighter defaults for "auto").
 QualitySettings qualityFromSettings(bool mobile);
 
@@ -90,7 +91,7 @@ private:
     bool audioOk = false;
     GpuMesh* cube = nullptr;
 
-    // shops (game_shops.cpp): walk-in landmarks with a counter, plus the drive-in Pay 'n' Spray
+    // shops (game_shops.cpp): walk-in landmarks with a counter, plus the drive-in Fresh Coat
     struct ShopItem { std::string label, note; int price; int kind; int arg; };
     std::vector<ShopItem> shopItems;
     int shopOpen = -1, shopSel = 0;   // landmark index of the open shop menu
@@ -110,7 +111,11 @@ private:
     // police and wanted level (game_police.cpp)
     struct PoliceUnit {
         Vehicle* car = nullptr;
-        uint32_t cops[2] = {0, 0};
+        uint32_t cops[4] = {0, 0, 0, 0};
+        int seats = 2;                       // crew size (SWAT vans carry four)
+        bool swat = false;
+        bool foot = false;                   // a beat officer who joined in: no car
+        bool patrol = false;                 // cruising the streets while nobody is wanted
         int inCar = 2;                       // officers still in the car
         enum Mode { Chase, OnFoot, Leave } mode = Chase;
         std::vector<vec2> route; size_t routeAt = 0; float routeTimer = 0;
@@ -118,6 +123,7 @@ private:
         vec3 wander{0}; float wanderTimer = 0;
         vec3 search{0}; float searchTimer = -1; // sweeping the roads around the last-seen point (<0: not yet)
         int weapon = 1;
+        DriverAI lane;                       // ordinary driving while on patrol
         float cruise = 17.f;                 // speed when not chasing
         // roadblock: parked across the road ahead of the player, officers out behind it, until the player is past
         bool block = false; vec3 blockPos{0}; vec2 blockDir{0}; float blockTimer = 0;
@@ -148,7 +154,9 @@ private:
     void updatePolice(float dt);
     void policeDrive(PoliceUnit& u, float dt, VehicleInput& vi);
     void copShoot(Ped& cop, float dist, float dt);
-    bool spawnPoliceUnit(vec3 pp);
+    bool spawnPoliceUnit(vec3 pp, bool swat = false, bool patrol = false);
+    void updateBeat(float dt);          // foot and car patrols, officers joining and leaving the chase
+    float patrolTimer = 6.f;
     void eraseVehicle(Vehicle* v);
     void policeCarTaken(Vehicle* v);
     void clearWanted(const char* msg);
@@ -170,7 +178,10 @@ private:
 
     // missions (game_missions.cpp)
     enum class MissionType : uint8_t { Hit, Steal, Robbery, Courier, Takedown, Turf, Getaway };
-    struct Contact { std::string name, intro; int landmark = -1; vec3 pos{0}; std::vector<MissionType> offers; int done = 0; };
+    static constexpr int BIG_JOB_AFTER = 3; // ordinary jobs for a contact before they offer their big one
+    struct Contact { std::string name, intro; int landmark = -1; vec3 pos{0}; std::vector<MissionType> offers; int done = 0; bool bigDone = false; bool bigReady() const { return done >= BIG_JOB_AFTER && !bigDone; } };
+    // one part of a multi-stage job
+    struct JobStep { MissionType type; int place = -1, dest = -1; std::string title, brief; int reward = 0; const char* carId = nullptr; };
     struct Mission {
         bool active = false;
         MissionType type = MissionType::Hit;
@@ -185,6 +196,10 @@ private:
         vec3 marker{0}; bool markerOn = false; float markerR = 4.f;
         std::vector<vec3> route;
         bool alerted = false;
+        // big jobs: several parts played one after another, paid out together at the end
+        std::vector<JobStep> steps; int step = 0, pot = 0;
+        std::string bigTitle;
+        bool lastStep() const { return step + 1 >= (int)steps.size(); }
     };
     std::vector<Contact> contacts;
     Mission mission;
@@ -197,6 +212,11 @@ private:
     void initMissions();
     void updateMissions(float dt);
     void startMission(int contact, int forceType = -1);
+    bool rollMission(Mission& m, int place = -1, int dest = -1); // fill in place, reward and brief for m.type
+    void beginMission(Mission& m);
+    void startBigJob(int contact);
+    bool nextStep();                    // on to the next part of a big job; false if there isn't one
+    void releaseCrew();
     void endMission(bool passed, const std::string& why);
     int pickPlace(std::initializer_list<LandmarkType> types, int avoid);
     vec3 placeCenter(int landmark) const;
@@ -207,10 +227,17 @@ private:
     void renderMissionMarkers();
     void drawMissionHud(float W, float H, float s);
 
+    // progress (game_save.cpp)
+    bool saveEnabled = true;            // off for test runs started with debug switches
+    void loadProgress();
+    void saveProgress();
+    void newGame();
+    int newGameConfirm = 0;
+
     // test bot (game_bot.cpp)
     PoliceUnit botUnit;                  // borrows the police cars' route following
     bool botDriving = false, botBrake = false;
-    float botStuck = 0, botWall = 0;
+    float botStuck = 0, botWall = 0, botWanted = 0;
     vec3 botLast{0};
     vec3 botFleeTo{0};
     std::vector<vec2> botPath; size_t botPathAt = 0;

@@ -39,6 +39,18 @@ static void buildCarMeshes(const VehicleDef& d, MeshBuilder& paint, MeshBuilder&
         for (float sx : {-1.f, 1.f})
             trim.addBox(vec3(sx * (W * 0.5f + 0.005f), yBelt + 0.35f, L * 0.5f - 1.0f), vec3(0.01f, 0.32f, 0.5f), glass, G);
         lights(y0 + 0.55f, L * 0.5f - 0.18f, -L * 0.5f + 0.0f, W * 0.36f);
+        if (d.id == "swat") {
+            // armoured van: light bar, ram bar, slab armour along the sides, rear doors
+            float rY = bh + 0.06f, cz = -L * 0.04f;
+            trim.addBox(vec3(-0.32f, rY, cz), vec3(0.3f, 0.07f, 0.13f), rgb(0x8a1018), MatParams(MAT_GLASS));
+            trim.addBox(vec3(0.32f, rY, cz), vec3(0.3f, 0.07f, 0.13f), rgb(0x10307a), MatParams(MAT_GLASS));
+            for (float yy : {0.25f, 0.6f}) trim.addBox(vec3(0, y0 + yy, L * 0.5f + 0.08f), vec3(W * 0.42f, 0.05f, 0.05f), rgb(0x50555c), MatParams(MAT_PAINT), 0.f, true);
+            for (float sx : {-1.f, 1.f}) {
+                trim.addBox(vec3(sx * (W * 0.5f + 0.012f), y0 + 0.5f, -L * 0.08f), vec3(0.02f, 0.3f, L * 0.36f), rgb(0x2a3038), MatParams(MAT_PAINT));
+                trim.addBox(vec3(sx * (W * 0.5f + 0.012f), yBelt + 0.42f, -L * 0.16f), vec3(0.015f, 0.13f, L * 0.2f), rgb(0xe8ecf0), MatParams(MAT_PAINT)); // white stripe
+            }
+            trim.addBox(vec3(0, 0.05f, -L * 0.5f - 0.005f), vec3(0.02f, bh * 0.8f, 0.01f), rgb(0x0a0c0e), MatParams());
+        }
     } else {
         // lower body with a tapered top edge
         paint.addPrism(vec3(0, y0, 0), W * 0.5f, L * 0.5f, yBelt - y0, W * 0.5f - 0.03f, L * 0.5f - 0.12f, 0, white, P);
@@ -303,7 +315,11 @@ Vehicle::Vehicle(Physics& p, const VehicleDef& d, vec3 pos, float yaw, vec3 col)
 
     Body* b = phys.system()->GetBodyLockInterfaceNoLock().TryGetBody(body);
     constraint = new VehicleConstraint(*b, vs);
-    constraint->SetVehicleCollisionTester(new VehicleCollisionTesterCastCylinder(Layers::MOVING, 0.05f));
+    // wheels roll on the world only: if they gripped other cars too, a crush of cars climbs over itself
+    static const SpecifiedObjectLayerFilter worldOnly(Layers::NON_MOVING);
+    auto* tester = new VehicleCollisionTesterCastCylinder(Layers::MOVING, 0.05f);
+    tester->SetObjectLayerFilter(&worldOnly);
+    constraint->SetVehicleCollisionTester(tester);
     constraint->SetNumStepsBetweenCollisionTestInactive(8);
     phys.system()->AddConstraint(constraint);
     phys.system()->AddStepListener(constraint);
@@ -378,7 +394,7 @@ void Vehicle::prePhysics(float dt) {
 
     // Arcade yaw assist: pull the body's yaw rate toward what the steering asks for, limited by a
     // generous lateral-acceleration budget (~2.2 g scaled by grip). Real tyre models understeer a lot at
-    // speed; this is the "GTA" layer on top. Only while the wheels are on the ground.
+    // speed; this is the arcade layer on top. Only while the wheels are on the ground.
     int grounded = 0;
     for (int i = 0; i < 4; i++) grounded += constraint->GetWheel(i)->HasContact() ? 1 : 0;
     if (occupied && grounded >= 3 && spd > 2.f) {

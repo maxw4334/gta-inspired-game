@@ -384,8 +384,8 @@ void buildParkingLot(BuildCtx& b, vec2 mn, vec2 mx) {
 }
 
 const char* LANDMARK_NAMES[] = {"Safehouse", "Police HQ", "Fire Station", "Mercy General Hospital", "Gulf Coast Arms",
-                                 "Threadline Clothing", "Sunset Motors", "Pay 'n' Spray Garage", "The Rusty Pelican",
-                                 "Gulf Gas", "Starlite Diner", "Club Neon", "Palm Court Motel", "First Leonida Bank",
+                                 "Threadline Clothing", "Sunset Motors", "Fresh Coat Auto", "The Rusty Pelican",
+                                 "Gulf Gas", "Starlite Diner", "Club Neon", "Palm Court Motel", "First Calusa Bank",
                                  "Meridian Tower Site", "Port Solace Docks", "Bayside Mansion", "Glades Airstrip"};
 
 // Hollow ground floor with a doorway in the +z face: exterior facade with a hole, inward-facing interior
@@ -1163,6 +1163,19 @@ void edgeTrim(const Gen& g, const RoadEdge& e, float& ta, float& tb) {
     ta = (A.degree >= 3 || A.degree == 1) && !A.bridge ? A.size * 0.5f : 0.f;
     tb = (B.degree >= 3 || B.degree == 1) && !B.bridge ? B.size * 0.5f : 0.f;
     if (A.degree == 1) ta = 0; if (B.degree == 1) tb = 0;
+    // a side road joining a bridge deck stops at the edge of the road that runs through
+    auto deckTrim = [&](int ni, vec2 out) {
+        const RoadNode& n = g.w.nodes[ni];
+        if (!n.bridge || n.degree < 3) return 0.f;
+        float hw = 0; bool through = false;
+        for (auto& o : g.w.edges) {
+            if (&o == &e || (o.a != ni && o.b != ni)) continue;
+            vec2 od = glm::normalize(g.w.nodes[o.a == ni ? o.b : o.a].pos - n.pos);
+            if (glm::dot(od, out) < -0.9f) through = true; else hw = std::max(hw, o.width * 0.5f);
+        }
+        return through ? 0.f : hw;
+    };
+    if (e.bridge) { ta = std::max(ta, deckTrim(e.a, dir)); tb = std::max(tb, deckTrim(e.b, -dir)); }
     // Where a boulevard runs straight through, it is not trimmed; side streets stop just under its edge.
     auto throughTrim = [&](const RoadNode& n) -> float {
         if (e.boulevard || g.corridors.empty()) return 0.f;
@@ -1189,6 +1202,17 @@ float edgeHeight(const Gen& g, const RoadEdge& e, float s) {
     float span = len - ta - tb;
     if (span < 0.5f) return lerpf(A.y, B.y, saturate(s / std::max(len, 1e-3f)));
     return lerpf(A.y, B.y, saturate((s - ta) / span));
+}
+
+// Is this spot on some road's surface (other than `self`)? Keeps lamps and trees out of the lanes.
+bool onRoad(const Gen& g, vec2 p, float pad, const RoadEdge* self = nullptr) {
+    for (auto& o : g.w.edges) {
+        if (&o == self) continue;
+        vec2 a = g.w.nodes[o.a].pos, ab = g.w.nodes[o.b].pos - a;
+        float t = clampf(glm::dot(p - a, ab) / std::max(glm::dot(ab, ab), 1e-3f), 0.f, 1.f);
+        if (glm::length(a + ab * t - p) < o.width * 0.5f + pad) return true;
+    }
+    return false;
 }
 
 void buildRoadEdge(Gen& g, const RoadEdge& e) {
@@ -1242,10 +1266,36 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
             mat3 R = glm::mat3_cast(q);
             vec3 deckC(mid.x, yc - 0.6f, mid.y);
             ch.main.addOrientedBox(deckC, vec3(hw + 0.6f, 0.58f, plen * 0.5f + 0.05f), R, rgb(0xb8b4aa), MatParams());
+            // side rails, left open wherever another road's deck joins this one
+            auto joined = [&](vec2 at) {
+                for (int ni : {e.a, e.b}) {
+                    const RoadNode& n = g.w.nodes[ni];
+                    if (n.degree < 3 || glm::length(at - n.pos) > 40.f) continue;
+                    for (auto& o : g.w.edges) {
+                        if (&o == &e || (o.a != ni && o.b != ni)) continue;
+                        vec2 od = g.w.nodes[o.a == ni ? o.b : o.a].pos - n.pos;
+                        float ol = glm::length(od); od /= std::max(ol, 1e-3f);
+                        vec2 r = at - n.pos;
+                        float along = glm::dot(r, od), lat = std::fabs(r.x * od.y - r.y * od.x);
+                        if (along > 0.05f && along < ol && lat < o.width * 0.5f + 0.1f) return true;
+                    }
+                }
+                return false;
+            };
             for (float s : {-1.f, 1.f}) {
-                vec3 rc = vec3(mid.x, yc + 0.5f, mid.y) + vec3(side.x, 0, side.y) * (s * (hw + 0.3f));
-                ch.main.addOrientedBox(rc, vec3(0.25f, 0.5f, plen * 0.5f + 0.05f), R, rgb(0xd0ccc4), MatParams());
-                ch.boxes.push_back({rc + vec3(0, 0.3f, 0), vec3(0.25f, 0.8f, plen * 0.5f), q});
+                int n = std::max(1, (int)std::ceil(plen / 0.5f)), start = -1;
+                for (int k = 0; k <= n; k++) {
+                    bool open = k == n || joined(glm::mix(p0, p1, (k + 0.5f) / n) + side * (s * (hw + 0.3f)));
+                    if (!open && start < 0) start = k;
+                    if (open && start >= 0) {
+                        float u0 = (float)start / n, u1 = (float)k / n, um = (u0 + u1) * 0.5f, half = plen * (u1 - u0) * 0.5f;
+                        vec2 m2 = glm::mix(p0, p1, um);
+                        vec3 rc = vec3(m2.x, lerpf(y0, y1, um) + 0.5f, m2.y) + vec3(side.x, 0, side.y) * (s * (hw + 0.3f));
+                        ch.main.addOrientedBox(rc, vec3(0.25f, 0.5f, half + 0.05f), R, rgb(0xd0ccc4), MatParams());
+                        ch.boxes.push_back({rc + vec3(0, 0.3f, 0), vec3(0.25f, 0.8f, half), q});
+                        start = -1;
+                    }
+                }
             }
             ch.boxes.push_back({deckC, vec3(hw + 0.6f, 0.58f, plen * 0.5f + 0.05f), q});
             // pillars where the deck is over water
@@ -1271,6 +1321,7 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
             float sideSign = (idx & 1) ? 1.f : -1.f;
             float off = hw + (hasSidewalk ? 1.0f : 1.5f);
             vec2 lp = p + side * (sideSign * off);
+            if (onRoad(g, lp, 0.3f, &e)) continue;
             float y = lerpf(ya, yb, s / segLen) + (hasSidewalk ? 0.15f : 0.f);
             ChunkData& ch = g.chunk(lp);
             addStreetLamp(ch.detail, vec3(lp.x, y, lp.y), -vec3(side.x, 0, side.y) * sideSign);
@@ -1988,11 +2039,14 @@ void generateWorld(WorldData& w, uint32_t seed) {
             if (y < 0.4f) continue;
             if (p.x > AS_MN.x - 25 && p.x < AS_MX.x + 25 && p.y > AS_MN.y - 25 && p.y < AS_MX.y + 25) continue;
             if (p.x > AS_MX.x - 10 && p.x < -1310 && p.y > -700 && p.y < -640) continue;
+            bool shack = r.chance(0.08f);
+            if (onRoad(g, p, shack ? 6.f : 1.5f)) continue;
             ChunkData& ch = w.chunkAt(p.x, p.y);
-            if (r.chance(0.08f)) {
+            if (shack) {
+                float turn = r.range(0, PI);
                 vec3 c = pick(r, PAL_INDUSTRIAL);
-                ch.main.addBoxSides(vec3(p.x, y + 1.8f, p.y), vec3(4, 1.8f, 3), c, MatParams(), rgb(0x7a6a5a), MatParams(MAT_ROOF), r.range(0, PI));
-                ch.boxes.push_back({vec3(p.x, y + 1.8f, p.y), vec3(4, 1.8f, 3), glm::angleAxis(0.f, vec3(0, 1, 0))});
+                ch.main.addBoxSides(vec3(p.x, y + 1.8f, p.y), vec3(4, 1.8f, 3), c, MatParams(), rgb(0x7a6a5a), MatParams(MAT_ROOF), turn);
+                ch.boxes.push_back({vec3(p.x, y + 1.8f, p.y), vec3(4, 1.8f, 3), glm::angleAxis(turn, vec3(0, 1, 0))});
             } else {
                 // cypress-like tree: trunk + stacked foliage blobs
                 float h = r.range(5, 11);
