@@ -148,7 +148,7 @@ void Game::updateHeli(float dt) {
             vec3 dir = glm::normalize(point - muzzle);
             if (hit) {
                 if (current) { damageVehicle(current, 40.f, point, dir); if (aiRng.chance(0.25f)) hurtPlayer(8.f); }
-                else hurtPlayer(aiRng.range(9.f, 14.f));
+                else hurtPlayer(aiRng.range(9.f, 14.f), dir * 2.5f);
             } else {
                 RayHit rh = physics.castRay(muzzle, dir, glm::length(point - muzzle) + 30.f, false, player.innerBody());
                 if (rh.hit) { point = rh.point; effects.impact(point, rh.normal, vehicleForBody(rh.body) != nullptr); }

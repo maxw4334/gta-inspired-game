@@ -2,6 +2,8 @@
 // Pedestrians: walk the sidewalk loops around blocks, cross at corners, flee from danger,
 // get knocked down by cars and can be killed (dropping cash). Kinematic (no physics bodies).
 #include "game/player.h"
+#include "game/ragdoll.h"
+#include <memory>
 #include "world/worldgen.h"
 
 // Something that can hit a pedestrian (vehicles), sampled once per frame by the game.
@@ -22,6 +24,11 @@ struct Ped {
     float health = 100, timer = 0, fall = 0, fallYaw = 0, panic = 0, probe = 0;
     vec3 threat{0};
     bool hasCash = true;
+    int rag = 0;                  // ragdoll handle while down
+    vec3 kick{0};                 // shove waiting to be passed to the ragdoll
+    float runOver = 0;            // cooldown between being driven over
+    vec3 body[3] = {};            // pelvis, chest, head while down (for hits and the blood)
+    std::shared_ptr<BonePose> rise; // the pose on the ground, while getting up
     // police officers (state Police): the game sets goal / copMove / aiming each frame; PedSystem moves them
     bool cop = false;
     bool swat = false;            // tactical officer: armour, helmet, rifle
@@ -46,9 +53,9 @@ struct Ped {
 
 class PedSystem {
 public:
-    void init(const WorldData* w, Physics* p, bool lowEnd);
+    void init(const WorldData* w, Physics* p, Ragdolls* r, bool lowEnd);
     void update(float dt, vec3 playerPos, vec3 camPos, vec3 camFwd, bool playerOnFoot, const std::vector<PedObstacle>& obstacles);
-    void render(Renderer& r, GpuMesh* cube, dvec3 cam) const;
+    void render(Renderer& r, GpuMesh* cube, dvec3 cam, float alpha) const;
     // Something scary happened (gunshot, explosion, crash): nearby peds flee.
     void alarm(vec3 at, float radius);
     // Hitscan: nearest ped hit by the ray within maxDist; returns index or -1 and the distance.
@@ -76,6 +83,8 @@ public:
 private:
     const WorldData* world = nullptr;
     Physics* phys = nullptr;
+    Ragdolls* rags = nullptr;
+    void dropRag(Ped& p);
     Rng rng{4711};
     int maxPeds = 40;
     float spawnTimer = 0;
@@ -84,7 +93,6 @@ private:
     int loopAt(vec2 p, float pad) const;
     float groundAt(const Ped& p) const;
     void spawnAround(vec3 playerPos, vec3 camPos, vec3 camFwd);
-    Outfit randomOutfit();
     void dressCop(Ped& p);
     void startFlee(Ped& p, vec3 from);
     void nextTarget(Ped& p);

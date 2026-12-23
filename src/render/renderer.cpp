@@ -13,6 +13,9 @@
 #include "shaders/tonemap.frag.h"
 #include "shaders/ui.vert.h"
 #include "shaders/ui.frag.h"
+#include "shaders/skin.vert.h"
+#include "shaders/skin.frag.h"
+#include "shaders/skinshadow.vert.h"
 #include "shaders/rain.vert.h"
 #include "shaders/rain.frag.h"
 
@@ -49,15 +52,16 @@ bool Renderer::init(VkContext* c, const QualitySettings& q) {
     si.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE;
     vkCreateSampler(d, &si, nullptr, &shadowSampler);
 
-    VkDescriptorSetLayoutBinding b[6]{};
+    VkDescriptorSetLayoutBinding b[7]{};
     b[0] = {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
     for (int i = 1; i < 6; i++) b[i] = {(uint32_t)i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+    b[6] = {6, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr};
     VkDescriptorSetLayoutCreateInfo lci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    lci.bindingCount = 6; lci.pBindings = b;
+    lci.bindingCount = 7; lci.pBindings = b;
     vkCreateDescriptorSetLayout(d, &lci, nullptr, &setLayout);
-    VkDescriptorPoolSize ps[2] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, FRAMES_IN_FLIGHT}, {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 5 * FRAMES_IN_FLIGHT}};
+    VkDescriptorPoolSize ps[3] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, FRAMES_IN_FLIGHT}, {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 5 * FRAMES_IN_FLIGHT}, {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, FRAMES_IN_FLIGHT}};
     VkDescriptorPoolCreateInfo pci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-    pci.maxSets = FRAMES_IN_FLIGHT; pci.poolSizeCount = 2; pci.pPoolSizes = ps;
+    pci.maxSets = FRAMES_IN_FLIGHT; pci.poolSizeCount = 3; pci.pPoolSizes = ps;
     vkCreateDescriptorPool(d, &pci, nullptr, &descPool);
     VkDescriptorSetLayout layouts[FRAMES_IN_FLIGHT];
     for (auto& l : layouts) l = setLayout;
@@ -66,6 +70,7 @@ bool Renderer::init(VkContext* c, const QualitySettings& q) {
     vkAllocateDescriptorSets(d, &ai, sets);
 
     for (int i = 0; i < FRAMES_IN_FLIGHT; i++) ubo[i] = ctx->createBuffer(sizeof(GlobalsUBO), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true);
+    for (int i = 0; i < FRAMES_IN_FLIGHT; i++) skinBuf[i] = ctx->createBuffer(sizeof(SkinInstance) * MAX_SKINS, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
 
     // Placeholder 1x1 textures until the world provides real ones.
     uint16_t h0 = floatToHalf(-50.f);
@@ -158,6 +163,7 @@ bool Renderer::createPipelines() {
     };
     meshLayout = layout(0, 0, true);
     shadowLayout = layout(64, VK_SHADER_STAGE_VERTEX_BIT, false);
+    skinShadowLayout = layout(64, VK_SHADER_STAGE_VERTEX_BIT, true);
     waterLayout = layout(16, VK_SHADER_STAGE_VERTEX_BIT, true);
     postLayout = layout(16, VK_SHADER_STAGE_FRAGMENT_BIT, true);
     uiLayout = layout(16, VK_SHADER_STAGE_VERTEX_BIT, true);
@@ -168,6 +174,7 @@ bool Renderer::createPipelines() {
     VkShaderModule skyV = SHADER(sky_vert), skyF = SHADER(sky_frag), waterV = SHADER(water_vert), waterF = SHADER(water_frag);
     VkShaderModule postV = SHADER(post_vert), toneF = SHADER(tonemap_frag), uiV = SHADER(ui_vert), uiF = SHADER(ui_frag);
     VkShaderModule rainV = SHADER(rain_vert), rainF = SHADER(rain_frag);
+    VkShaderModule skinV = SHADER(skin_vert), skinF = SHADER(skin_frag), skinSV = SHADER(skinshadow_vert);
 #undef SHADER
 
     std::vector<VkVertexInputBindingDescription> meshBind = {
@@ -199,6 +206,24 @@ bool Renderer::createPipelines() {
     s.depthClamp = f.depthClamp; // pancaking keeps casters behind the near plane
     s.depth = ctx->depthFormat; s.layout = shadowLayout;
     shadowPipe = buildPipeline(d, s);
+
+    {   // people: same vertex size, with joints and weights where the uv would be
+        PipeDesc k = p;
+        k.vs = skinV; k.fs = skinF;
+        k.bindings = {{0, sizeof(Vertex), VK_VERTEX_INPUT_RATE_VERTEX}, {1, 4, VK_VERTEX_INPUT_RATE_INSTANCE}};
+        k.attrs = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, pos)},
+                   {1, 0, VK_FORMAT_A2B10G10R10_UNORM_PACK32, offsetof(Vertex, normal)},
+                   {2, 0, VK_FORMAT_R8G8B8A8_UNORM, offsetof(Vertex, color)},
+                   {3, 0, VK_FORMAT_R8G8B8A8_UINT, offsetof(Vertex, uv)},
+                   {4, 0, VK_FORMAT_R8G8B8A8_UNORM, offsetof(Vertex, uv) + 4},
+                   {5, 0, VK_FORMAT_R8G8B8A8_UINT, offsetof(Vertex, params)},
+                   {6, 1, VK_FORMAT_R32_UINT, 0}};
+        skinPipe = buildPipeline(d, k);
+        PipeDesc ks = s;
+        ks.vs = skinSV; ks.layout = skinShadowLayout; ks.bindings = k.bindings;
+        ks.attrs = {k.attrs[0], k.attrs[3], k.attrs[4], k.attrs[6]};
+        skinShadowPipe = buildPipeline(d, ks);
+    }
 
     PipeDesc sk;
     sk.vs = skyV; sk.fs = skyF; sk.depthTest = true; sk.depthWrite = false; sk.depthOp = VK_COMPARE_OP_GREATER_OR_EQUAL;
@@ -232,8 +257,8 @@ bool Renderer::createPipelines() {
     rn.color = ctx->hdrFormat; rn.depth = ctx->depthFormat; rn.layout = rainLayout; rn.samples = sceneSamples;
     rainPipe = buildPipeline(d, rn);
 
-    for (auto m : {meshV, meshF, shadowV, skyV, skyF, waterV, waterF, postV, toneF, uiV, uiF, rainV, rainF}) vkDestroyShaderModule(d, m, nullptr);
-    return meshPipe && shadowPipe && skyPipe && waterPipe && tonemapPipe && uiPipe && rainPipe;
+    for (auto m : {meshV, meshF, shadowV, skyV, skyF, waterV, waterF, postV, toneF, uiV, uiF, rainV, rainF, skinV, skinF, skinSV}) vkDestroyShaderModule(d, m, nullptr);
+    return meshPipe && skinPipe && skinShadowPipe && shadowPipe && skyPipe && waterPipe && tonemapPipe && uiPipe && rainPipe;
 }
 
 bool Renderer::createTargets() {
@@ -263,10 +288,10 @@ uint32_t Renderer::maxMsaa() const {
 
 void Renderer::destroyPipelines() {
     VkDevice d = ctx->device;
-    for (auto p : {meshPipe, shadowPipe, skyPipe, waterPipe, tonemapPipe, uiPipe, rainPipe}) if (p) vkDestroyPipeline(d, p, nullptr);
-    for (auto l : {meshLayout, shadowLayout, waterLayout, postLayout, uiLayout, rainLayout}) if (l) vkDestroyPipelineLayout(d, l, nullptr);
-    meshPipe = shadowPipe = skyPipe = waterPipe = tonemapPipe = uiPipe = rainPipe = VK_NULL_HANDLE;
-    meshLayout = shadowLayout = waterLayout = postLayout = uiLayout = rainLayout = VK_NULL_HANDLE;
+    for (auto p : {meshPipe, skinPipe, skinShadowPipe, shadowPipe, skyPipe, waterPipe, tonemapPipe, uiPipe, rainPipe}) if (p) vkDestroyPipeline(d, p, nullptr);
+    for (auto l : {meshLayout, shadowLayout, skinShadowLayout, waterLayout, postLayout, uiLayout, rainLayout}) if (l) vkDestroyPipelineLayout(d, l, nullptr);
+    meshPipe = skinPipe = skinShadowPipe = shadowPipe = skyPipe = waterPipe = tonemapPipe = uiPipe = rainPipe = VK_NULL_HANDLE;
+    meshLayout = shadowLayout = skinShadowLayout = waterLayout = postLayout = uiLayout = rainLayout = VK_NULL_HANDLE;
 }
 
 void Renderer::applyQuality(const QualitySettings& nq) {
@@ -303,14 +328,15 @@ void Renderer::updateDescriptors() {
             {linearClamp, hdr.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
             {linearClamp, mapTex.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
             {linearClamp, weatherTex.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
-        VkWriteDescriptorSet w[6]{};
-        for (int k = 0; k < 6; k++) {
+        VkDescriptorBufferInfo si{skinBuf[i].buf, 0, VK_WHOLE_SIZE};
+        VkWriteDescriptorSet w[7]{};
+        for (int k = 0; k < 7; k++) {
             w[k].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             w[k].dstSet = sets[i]; w[k].dstBinding = k; w[k].descriptorCount = 1;
-            w[k].descriptorType = k == 0 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-            if (k == 0) w[k].pBufferInfo = &bi; else w[k].pImageInfo = &ii[k - 1];
+            w[k].descriptorType = k == 0 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : k == 6 ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            if (k == 0) w[k].pBufferInfo = &bi; else if (k == 6) w[k].pBufferInfo = &si; else w[k].pImageInfo = &ii[k - 1];
         }
-        vkUpdateDescriptorSets(ctx->device, 6, w, 0, nullptr);
+        vkUpdateDescriptorSets(ctx->device, 7, w, 0, nullptr);
     }
 }
 
@@ -345,6 +371,17 @@ GpuMesh* Renderer::createMesh(const MeshBuilder& mb) {
     m->center = (mb.bmin + mb.bmax) * 0.5f;
     m->radius = glm::length(mb.bmax - mb.bmin) * 0.5f;
     return m;
+}
+
+int Renderer::addSkin(const SkinInstance& s, vec3 c, float radius) {
+    if (skins.size() >= MAX_SKINS) return -1;
+    skins.push_back(s); skinBounds.push_back(vec4(c, radius));
+    return (int)skins.size() - 1;
+}
+
+void Renderer::drawSkin(GpuMesh* mesh, GpuMesh* shadowMesh, int skin) {
+    if (mesh) skinItems.push_back({mesh, (uint32_t)skin});
+    if (shadowMesh) skinShadowItems.push_back({shadowMesh, (uint32_t)skin});
 }
 
 void Renderer::destroyMesh(GpuMesh* m) {
@@ -404,7 +441,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
     double tw = nowMs();
     bool ok = ctx->beginFrame(cmd);
     g_prof.wait = (float)(nowMs() - tw);
-    if (!ok) { items.clear(); uiVerts.clear(); return false; }
+    if (!ok) { items.clear(); skins.clear(); skinBounds.clear(); skinItems.clear(); skinShadowItems.clear(); uiVerts.clear(); return false; }
 
     // Render targets follow the swapchain size.
     uint32_t wantW = std::max(1u, (uint32_t)(ctx->swapExtent.width * quality.renderScale));
@@ -536,6 +573,46 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
     }
     vmaFlushAllocation(ctx->allocator, instanceBuf[fi].alloc, 0, VK_WHOLE_SIZE);
 
+    // ---- People: bones into the storage buffer, one instance index per part drawn ----
+    std::vector<Batch> skinBatches, skinShadowBatches;
+    if (!skins.empty()) {
+        memcpy(skinBuf[fi].mapped, skins.data(), skins.size() * sizeof(SkinInstance));
+        vmaFlushAllocation(ctx->allocator, skinBuf[fi].alloc, 0, VK_WHOLE_SIZE);
+        uint32_t want = (uint32_t)(skinItems.size() + skinShadowItems.size()) + 16;
+        if (want > skinIndexCapacity) {
+            skinIndexCapacity = std::max(want * 2, 4096u);
+            for (auto& b : skinIndexBuf) { ctx->deferDestroy(b); b = ctx->createBuffer(skinIndexCapacity * 4, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, true); }
+        }
+        auto* ids = (uint32_t*)skinIndexBuf[fi].mapped;
+        uint32_t k = 0;
+        auto fill = [&](std::vector<SkinItem>& list, std::vector<Batch>& out, auto&& keep) {
+            std::sort(list.begin(), list.end(), [](const SkinItem& a, const SkinItem& b) { return a.mesh < b.mesh; });
+            for (auto& it : list) {
+                if (!keep(skinBounds[it.skin])) continue;
+                ids[k] = it.skin;
+                if (!out.empty() && out.back().mesh == it.mesh) out.back().count++; else out.push_back({it.mesh, k, 1});
+                k++;
+            }
+        };
+        fill(skinItems, skinBatches, [&](vec4 b) {
+            vec4 clip = vp * vec4(vec3(b), 1.f);
+            float lim = clip.w + b.w * 2.5f;
+            return clip.w >= -b.w && std::fabs(clip.x) <= lim && std::fabs(clip.y) <= lim;
+        });
+        fill(skinShadowItems, skinShadowBatches, [&](vec4 b) { return glm::length(vec3(b)) < std::min(quality.shadowDistance, 110.f); });
+        vmaFlushAllocation(ctx->allocator, skinIndexBuf[fi].alloc, 0, VK_WHOLE_SIZE);
+    }
+    auto drawSkins = [&](const std::vector<Batch>& batches) {
+        for (auto& b : batches) {
+            VkBuffer vbs[2] = {b.mesh->vbuf.buf, skinIndexBuf[fi].buf};
+            VkDeviceSize offs[2] = {0, 0};
+            vkCmdBindVertexBuffers(cmd, 0, 2, vbs, offs);
+            vkCmdBindIndexBuffer(cmd, b.mesh->ibuf.buf, 0, VK_INDEX_TYPE_UINT32);
+            vkCmdDrawIndexed(cmd, b.mesh->indexCount, b.count, 0, 0, b.first);
+            drawCalls++; trianglesDrawn += (uint64_t)b.mesh->indexCount / 3 * b.count;
+        }
+    };
+
     auto drawBatches = [&](const std::vector<Batch>& batches) {
         for (auto& b : batches) {
             VkBuffer vbs[2] = {b.mesh->vbuf.buf, instanceBuf[fi].buf};
@@ -563,14 +640,21 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
         ri.renderArea = {{0, 0}, {shadowMap.w, shadowMap.h}}; ri.layerCount = 1; ri.pDepthAttachment = &da;
         vkCmdBeginRendering(cmd, &ri);
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, shadowPipe);
-        vkCmdSetDepthBias(cmd, 1.5f, 0.f, 2.0f);
         for (int c = 0; c < 2; c++) {
             VkViewport v{(float)(c * quality.shadowSize), 0, (float)quality.shadowSize, (float)quality.shadowSize, 0, 1};
             VkRect2D sc{{(int)(c * quality.shadowSize), 0}, {quality.shadowSize, quality.shadowSize}};
             vkCmdSetViewport(cmd, 0, 1, &v); vkCmdSetScissor(cmd, 0, 1, &sc);
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, shadowPipe);
+            vkCmdSetDepthBias(cmd, 1.5f, 0.f, 2.0f);
             vkCmdPushConstants(cmd, shadowLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, 64, &shadowVP[c]);
             drawBatches(shadowBatches);
+            if (!skinShadowBatches.empty()) {
+                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, skinShadowPipe);
+                vkCmdSetDepthBias(cmd, 1.5f, 0.f, 2.0f);
+                vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, skinShadowLayout, 0, 1, &sets[fi], 0, nullptr);
+                vkCmdPushConstants(cmd, skinShadowLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, 64, &shadowVP[c]);
+                drawSkins(skinShadowBatches);
+            }
         }
         vkCmdEndRendering(cmd);
     }
@@ -614,6 +698,11 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, meshPipe);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, meshLayout, 0, 1, &sets[fi], 0, nullptr);
         drawBatches(mainBatches);
+        if (!skinBatches.empty()) {
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, skinPipe);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, meshLayout, 0, 1, &sets[fi], 0, nullptr);
+            drawSkins(skinBatches);
+        }
 
         // Ocean: grid follows the camera, snapped so the vertices do not swim.
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, waterPipe);
@@ -697,7 +786,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
                             VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 0);
     ctx->endFrame();
     if (shot) finishScreenshot();
-    items.clear();
+    items.clear(); skins.clear(); skinBounds.clear(); skinItems.clear(); skinShadowItems.clear();
     uiVerts.clear();
     return true;
 }
@@ -740,7 +829,7 @@ void Renderer::shutdown() {
     ctx->destroyImage(shadowMap); ctx->destroyImage(heightTex); ctx->destroyImage(mapTex); ctx->destroyImage(weatherTex);
     for (auto& b : weatherStaging) ctx->destroyBuffer(b);
     if (waterGrid) { ctx->destroyBuffer(waterGrid->vbuf); ctx->destroyBuffer(waterGrid->ibuf); delete waterGrid; }
-    for (int i = 0; i < FRAMES_IN_FLIGHT; i++) { ctx->destroyBuffer(ubo[i]); ctx->destroyBuffer(instanceBuf[i]); ctx->destroyBuffer(uiBuf[i]); }
+    for (int i = 0; i < FRAMES_IN_FLIGHT; i++) { ctx->destroyBuffer(ubo[i]); ctx->destroyBuffer(instanceBuf[i]); ctx->destroyBuffer(uiBuf[i]); ctx->destroyBuffer(skinBuf[i]); ctx->destroyBuffer(skinIndexBuf[i]); }
     destroyPipelines();
     vkDestroyDescriptorPool(d, descPool, nullptr);
     vkDestroyDescriptorSetLayout(d, setLayout, nullptr);

@@ -583,8 +583,10 @@ void Game::copShoot(Ped& c, float dist, float dt) {
     if (c.fireTimer > 0 || c.pose.aim < 0.7f) return;
     bool rifle = c.weapon == W_RIFLE, smg = c.weapon == W_SMG || rifle;
     c.fireTimer = rifle ? aiRng.range(0.22f, 0.55f) : (smg ? aiRng.range(0.18f, 0.4f) : aiRng.range(0.7f, 1.3f));
-    vec3 f(std::sin(c.yaw), 0, std::cos(c.yaw)), right(-f.z, 0, f.x);
-    vec3 muzzle = c.pos + vec3(0, 1.45f * c.scale, 0) + right * 0.27f + f * 0.7f;
+    c.pose.recoil = 1.f;
+    HumanPose hold = c.pose;
+    hold.aim = 1; hold.weapon = c.weapon;
+    vec3 muzzle = humanMuzzle(glm::scale(glm::rotate(glm::translate(mat4(1.f), c.pos), c.yaw, vec3(0, 1, 0)), vec3(c.scale)), skeleton(c.outfit.female), hold);
     vec3 target = playerTargetPos() + vec3(0, current ? 0.6f : 1.1f, 0);
     float pspd = current ? current->speed() : glm::length(vec2(player.velocity.x, player.velocity.z));
     // accuracy settles in over the first few seconds an officer has eyes on the player
@@ -599,7 +601,7 @@ void Game::copShoot(Ped& c, float dist, float dt) {
             damageVehicle(current, rifle ? 26.f : (smg ? 18.f : 28.f), point, dir);
             if (aiRng.chance(0.2f)) hurtPlayer(smg ? 4.f : 6.f);
         } else {
-            hurtPlayer(rifle ? aiRng.range(5.f, 9.f) : smg ? aiRng.range(4.f, 7.f) : aiRng.range(6.f, 10.f));
+            hurtPlayer(rifle ? aiRng.range(5.f, 9.f) : smg ? aiRng.range(4.f, 7.f) : aiRng.range(6.f, 10.f), dir * 2.2f);
         }
     } else {
         RayHit h = physics.castRay(muzzle, dir, glm::length(point - muzzle) + 25.f, false, player.innerBody());

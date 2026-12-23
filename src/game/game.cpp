@@ -56,6 +56,7 @@ bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& o
         MeshBuilder mb; mb.addBox(vec3(0), vec3(0.5f), vec3(1), MatParams(), 0, true);
         cube = renderer->createMesh(mb);
     }
+    initHumans(*renderer, opt.lowQuality);
     slots.resize(world.data.parking.size());
     effects.init(*renderer);
     arsenal.give(W_PISTOL, 48);
@@ -63,7 +64,8 @@ bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& o
         for (int w = 1; w < W_COUNT; w++) arsenal.give(w, 300);
         arsenal.select(opt.testWeapon);
     }
-    peds.init(&world.data, &physics, opt.lowQuality);
+    ragdolls.init(&physics);
+    peds.init(&world.data, &physics, &ragdolls, opt.lowQuality);
     if (opt.crowdTest) peds.spawnMin = 0.f;
     traffic.init(&world.data, opt.lowQuality);
 
@@ -331,8 +333,17 @@ void Game::fixedStep(float dt) {
         player.fixedUpdate(dt, mv, a.sprint, jumpQueued && wastedTimer < 0, aimingNow(), camYaw);
         jumpQueued = false;
     }
+    if (wastedTimer >= 0 && !current && !playerRag) { // the player drops where they stood
+        BonePose bp;
+        solveHuman(skeleton(player.outfit.female), player.pose, bp);
+        playerRag = ragdolls.spawn(bp, player.position() + vec3(0, 0.02f, 0), glm::angleAxis(player.yaw, vec3(0, 1, 0)), 1.f, player.outfit.female, player.velocity, playerKick);
+        if (!playerRag) playerRag = -1;
+        playerKick = vec3(0);
+    }
+    if (opts.lineup == 5) renderLineup(true);
     double tp = nowMs();
     physics.step(dt);
+    ragdolls.postStep(dt);
     g_prof.physics += (float)(nowMs() - tp); g_prof.physSteps++;
     for (auto& e : vehicles) e.v->postPhysics();
 }
@@ -593,10 +604,11 @@ void Game::updateCamera(float dt) {
         }
     } else {
         vec3 p = player.interpPosition(alpha);
+        if (BonePose bp; playerRag > 0 && ragdolls.pose(playerRag, alpha, bp)) p = bp.b[B_PELVIS].p - vec3(0, 0.75f, 0);
         pivot = p + vec3(0, 1.55f + 0.08f * aimBlend, 0);
         dist = lerpf(camDist, 2.5f, aimBlend);
         fovBoost += (0.f - fovBoost) * expDecay(2.f, dt);
-        if (firstPerson) {
+        if (firstPerson && wastedTimer < 0) {
             cam.pos = dvec3(p + vec3(0, 1.68f, 0) + vec3(std::sin(player.yaw), 0, std::cos(player.yaw)) * 0.12f);
             cam.forward = vec3(std::sin(camYaw) * std::cos(camPitch), std::sin(camPitch), std::cos(camYaw) * std::cos(camPitch));
             cam.fovY = 1.15f; cam.nearZ = 0.05f;
@@ -621,6 +633,11 @@ void Game::updateCamera(float dt) {
         want = opts.camPos;
         f = vec3(std::sin(opts.yaw) * std::cos(opts.pitch), std::sin(opts.pitch), std::cos(opts.yaw) * std::cos(opts.pitch));
     }
+    if (opts.lineup > 0) { // in front of the people, looking at them
+        vec3 b = player.position(), pf(std::sin(opts.yaw), 0, std::cos(opts.yaw));
+        want = b - pf * opts.lineupCam.x + vec3(0, opts.lineupCam.y, 0) + vec3(-pf.z, 0, pf.x) * opts.lineupCam.z;
+        f = glm::normalize(pf + vec3(0, std::sin(opts.pitch), 0));
+    }
     static const bool watchHeli = getenv("BK_WATCH_HELI") != nullptr; // debug: look up at the police helicopter
     if (watchHeli && heli.active) {
         vec3 pp = playerTargetPos();
@@ -637,6 +654,58 @@ void Game::updateCamera(float dt) {
     cam.forward = glm::normalize(f);
     cam.fovY = 0.96f + fovBoost - 0.22f * aimBlend;
     cam.nearZ = 0.15f;
+}
+
+// Debug (--lineup N): people side by side. 1 outfits, 2 walk to sprint, 3 weapons and actions, 4 the outfits again walking,
+// 5 knocked down (ragdolls), 6 police, SWAT and gangs.
+void Game::renderLineup(bool spawnOnly) {
+    vec3 base = player.position(), f(std::sin(player.yaw), 0, std::cos(player.yaw)), rt(-f.z, 0, f.x);
+    int n = opts.lineup == 3 ? 10 : 9;
+    Rng r(opts.seedPeople);
+    static int dolls[10] = {};
+    const bool draw = !spawnOnly;
+    for (int i = 0; i < n; i++) {
+        HumanPose p; p.seed = i * 0.77f; p.time = (float)gameTime;
+        Outfit o = opts.lineup == 1 || opts.lineup >= 4 ? randomPerson(r) : player.outfit;
+        if (opts.lineup == 2) { static const float V[] = {0, 1.3f, 1.3f, 1.3f, 3.f, 5.2f, 5.2f, 7.6f, 7.6f}; p.move = vec2(0, V[i]); p.phase = i * 1.1f; }
+        if (opts.lineup == 4) { p.move = vec2(0, 1.35f); p.phase = (float)gameTime * 2 * PI * 1.35f / strideLength(1.35f) + i; }
+        if (opts.lineup == 3) {
+            if (i < 4) { p.weapon = i + 1; p.aim = 1; }
+            if (i == 4) p.weapon = 4;
+            if (i == 5) { p.weapon = 1; p.aim = 1; p.crouch = 1; }
+            if (i == 6) { p.weapon = 4; p.crouch = 1; }
+            if (i == 7) p.punch = 0.45f;
+            if (i == 8) p.handsUp = 1;
+            if (i == 9) p.airborne = 1;
+        }
+        if (opts.lineup == 6) {
+            static Outfit crew[10];
+            static bool made = false;
+            if (!made) {
+                made = true;
+                std::vector<Ped> keep = peds.peds;
+                static const uint32_t COL[] = {0xb03030, 0x30a050, 0x7a3aa0};
+                for (int k = 0; k < n; k++) {
+                    uint32_t id = k < 6 ? peds.spawnCop(vec3(0), 0, k < 4 ? 1 : 4, -1, k >= 4) : peds.spawnGang(vec3(0), 0, 2, COL[k - 6], 100);
+                    crew[k] = peds.find(id)->outfit;
+                }
+                peds.peds = keep;
+            }
+            o = crew[i];
+            p.weapon = i < 4 ? 0 : (i < 6 ? W_RIFLE : W_SMG); p.twoHanded = true;
+        }
+        vec3 at = base + rt * ((i - (n - 1) * 0.5f) * opts.lineupGap);
+        mat4 root = glm::translate(mat4(1.f), at) * glm::rotate(mat4(1.f), player.yaw + opts.lineupTurn, vec3(0, 1, 0));
+        if (opts.lineup == 5) {
+            static const vec3 K[] = {{0, 0.8f, -2.5f}, {0, 0.8f, 2.5f}, {3, 1, 0}, {0, 3, -9}, {0, 4, 9}, {0, 0, 0}, {1, 7, -3}, {-2, 0.5f, 1}, {0, 2.5f, -14}};
+            if (i > 3) p.move = vec2(0, 1.35f), p.phase = (float)i;
+            quat q = glm::angleAxis(player.yaw + opts.lineupTurn, vec3(0, 1, 0));
+            BonePose bp;
+            if (!dolls[i]) { solveHuman(skeleton(o.female), p, bp); dolls[i] = ragdolls.spawn(bp, at + vec3(0, 0.02f, 0), q, 1.f, o.female, q * vec3(0, 0, p.move.y), q * K[i]); }
+            if (draw && ragdolls.pose(dolls[i], 1.f, bp)) { drawHumanPosed(*renderer, mat4(1.f), bp, p, o, cam.pos); continue; }
+        }
+        if (draw) drawHuman(*renderer, root, p, o, cam.pos);
+    }
 }
 
 void Game::render() {
@@ -664,8 +733,9 @@ void Game::render() {
     world.submit(*renderer, cam.pos, renderer->quality);
     bool lights = L.cityLights > 0.3f;
     for (auto& v : vehicles) v.v->render(*renderer, vehicleLib.wheelMesh, cam.pos, alpha, v.v.get() == current ? lights : (lights && v.v->occupied));
-    peds.render(*renderer, cube, cam.pos);
+    peds.render(*renderer, cube, cam.pos, alpha);
     renderClerks();
+    if (opts.lineup > 0) renderLineup();
     effects.render(*renderer, cube, cam.pos);
     for (auto& g : grenades) {
         mat4 m = glm::translate(mat4(1.f), g.pos) * glm::rotate(mat4(1.f), g.spin, glm::normalize(vec3(1, 0.3f, 0.2f))) * glm::scale(mat4(1.f), vec3(0.09f, 0.12f, 0.09f));
@@ -680,12 +750,16 @@ void Game::render() {
     renderSirens(L);
     renderHeli(L);
     renderMissionMarkers();
-    if (!current && (!firstPerson || wastedTimer >= 0)) {
+    if (!opts.lineup && !current && (!firstPerson || wastedTimer >= 0)) {
         vec3 p = player.interpPosition(alpha);
         mat4 root = glm::translate(mat4(1.f), p) * glm::rotate(mat4(1.f), player.interpYaw(alpha), vec3(0, 1, 0));
         if (bustedTimer >= 0 && bustTackled) root = glm::translate(mat4(1.f), p + vec3(0, 0.14f, 0)) * glm::rotate(mat4(1.f), player.yaw, vec3(0, 1, 0)) * glm::rotate(mat4(1.f), PI * 0.5f * saturate((4.f - bustedTimer) * 4.f), vec3(1, 0, 0));
         if (wastedTimer >= 0) root = glm::translate(mat4(1.f), p + vec3(0, 0.14f, 0)) * glm::rotate(mat4(1.f), player.yaw, vec3(0, 1, 0)) * glm::rotate(mat4(1.f), -PI * 0.5f * saturate((5.f - wastedTimer) * 3.f), vec3(1, 0, 0));
-        drawHuman(*renderer, cube, root, player.pose, player.outfit, cam.pos);
+        if (BonePose bp; playerRag > 0 && ragdolls.pose(playerRag, alpha, bp)) {
+            HumanPose limp = player.pose;
+            limp.weapon = 0; limp.time = -1.f;
+            drawHumanPosed(*renderer, mat4(1.f), bp, limp, player.outfit, cam.pos);
+        } else drawHuman(*renderer, root, player.pose, player.outfit, cam.pos);
     }
     drawLightning();
     Headlight head;
@@ -1111,9 +1185,11 @@ void Game::drawPerfGraph(float x, float y, float w, float h) {
 void Game::shutdown() {
     saveProgress();
     audio.shutdown();
+    ragdolls.clear();
     vehicles.clear();
     current = nullptr;
     player.shutdown();
+    shutdownHumans(*renderer);
     vehicleLib.destroy(*renderer);
     renderer->destroyMesh(cube);
     world.destroy(*renderer);

@@ -23,6 +23,7 @@ struct GameStartOptions {
     bool inCar = false, autoDrive = false, autoRun = false, showMap = false, forceTouch = false, lowQuality = false, fly = false;
     bool bot = false, god = false; // --bot: a test bot plays the active job; --god: it can't die
     std::string testPlace;   // --place name: put the test mission there
+    int lineup = 0; float lineupGap = 0.9f, lineupTurn = 0; vec3 lineupCam{5.5f, 1.3f, 0}; uint64_t seedPeople = 5;
     bool openPause = false;
     bool noSave = false;     // debug switches in use: leave the saved game alone
     int testMission = -1;    // debug: start a mission of this type at once, next to its place
@@ -65,6 +66,9 @@ private:
     Player player;
     Audio audio;
     Weather weather;
+    Ragdolls ragdolls;
+    int playerRag = 0;        // the player's body while wasted
+    vec3 playerKick{0};       // what knocked them down
     PedSystem peds;
     TrafficSystem traffic;
     Rng aiRng{2024};
@@ -85,7 +89,7 @@ private:
     void explode(vec3 pos, float power, Vehicle* source);
     void damageVehicle(Vehicle* v, float dmg, vec3 at, vec3 dir);
     void explodeVehicle(Vehicle* v);
-    void hurtPlayer(float dmg);
+    void hurtPlayer(float dmg, vec3 kick = vec3(0));
     void respawnAtHospital();
     Vehicle* vehicleForBody(JPH::BodyID id);
     void drawCombatHud(float W, float H, float s);
@@ -106,6 +110,7 @@ private:
     bool updateShop();                // true while the shop menu has the controls
     void updateGarage(float dt);
     void renderClerks();
+    void renderLineup(bool spawnOnly = false);
     void drawShop(float W, float H, float s);
     void drawShopPrompt(float W, float H, float s);
 
@@ -238,7 +243,7 @@ private:
     // test bot (game_bot.cpp)
     PoliceUnit botUnit;                  // borrows the police cars' route following
     bool botDriving = false, botBrake = false;
-    float botStuck = 0, botWall = 0, botWanted = 0;
+    float botStuck = 0, botWall = 0, botWanted = 0; float botBlocked = 0;
     vec3 botLast{0};
     vec3 botFleeTo{0};
     std::vector<vec2> botPath; size_t botPathAt = 0;

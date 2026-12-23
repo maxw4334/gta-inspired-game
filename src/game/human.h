@@ -1,0 +1,98 @@
+#pragma once
+// People: skeleton, procedural animation, generated body / clothing meshes and the draw call.
+// Body frame: faces +z, up +y, so the body's LEFT is +x and its RIGHT is -x.
+#include "core/common.h"
+#include "render/renderer.h"
+
+enum Bone : uint8_t {
+    B_PELVIS, B_SPINE, B_CHEST, B_NECK, B_HEAD,
+    B_CLAV_L, B_UARM_L, B_FARM_L, B_TWIST_L, B_HAND_L, B_FING1_L, B_FING2_L, B_THUMB_L,
+    B_CLAV_R, B_UARM_R, B_FARM_R, B_TWIST_R, B_HAND_R, B_FING1_R, B_FING2_R, B_THUMB_R,
+    B_THIGH_L, B_SHIN_L, B_FOOT_L, B_TOE_L,
+    B_THIGH_R, B_SHIN_R, B_FOOT_R, B_TOE_R,
+    BONE_COUNT
+};
+static_assert(BONE_COUNT <= MAX_SKIN_BONES, "skin instance size");
+
+struct Xf { vec3 p{0}; quat q{1, 0, 0, 0}; };
+inline Xf operator*(const Xf& a, const Xf& b) { return {a.p + a.q * b.p, a.q * b.q}; }
+inline Xf inverse(const Xf& a) { quat i = glm::conjugate(a.q); return {i * -a.p, i}; }
+
+// Joint transforms. Limb bones run along their local -y; identity rotation = standing with the arms hanging.
+struct BonePose { Xf b[BONE_COUNT]; Xf gun; };
+
+// Proportions and the bind pose the meshes are built in (arms and legs spread so parts don't touch).
+struct Skeleton {
+    float shoulderX, shoulderY, hipX, hipY;
+    float upperArm, foreArm, thigh, shin, ankleH;
+    float pelvisY, spineY, chestY, neckY, headY;
+    float armSpread, legSpread;
+    Xf bind[BONE_COUNT];
+    void build();
+};
+const Skeleton& skeleton(bool female);
+
+enum Top : uint8_t { TOP_TEE, TOP_SHIRT, TOP_HOODIE, TOP_TANK, TOP_JACKET, TOP_POLO, TOP_FLORAL, TOP_STRIPED, TOP_UNIFORM, TOP_TACTICAL, TOP_SUIT, TOP_SCRUBS };
+enum Bottom : uint8_t { BOT_JEANS, BOT_SLACKS, BOT_SHORTS, BOT_SKIRT };
+enum Shoe : uint8_t { SHOE_SNEAKER, SHOE_BOOT, SHOE_DRESS };
+enum Hair : uint8_t { HAIR_NONE, HAIR_BUZZ, HAIR_SHORT, HAIR_QUIFF, HAIR_CURLY, HAIR_AFRO, HAIR_LONG, HAIR_BOB, HAIR_PONY, HAIR_BUN };
+enum Hat : uint8_t { HAT_NONE, HAT_CAP, HAT_POLICE, HAT_HELMET, HAT_BEANIE };
+
+struct Outfit {
+    vec3 skin{0.7f}, shirt{1}, pants{0.2f}, shoes{1}, hair{0.1f};
+    bool vest = false; // body armour
+    bool female = false;
+    uint8_t face = 0;  // 0..2
+    uint8_t top = TOP_TEE, bottom = BOT_JEANS, shoe = SHOE_SNEAKER, hairStyle = HAIR_SHORT, hat = HAT_NONE;
+    bool shades = false, goggles = false;
+    float beard = 0;      // 0..1 stubble to full
+    float build = 0;      // -1 slim .. 1 heavy
+    vec3 shirt2{0.95f}, hatColor{0.1f}, eyes{0.25f, 0.15f, 0.08f};
+};
+
+struct HumanPose {
+    float phase = 0;      // gait cycle, 2*pi = one stride (two steps)
+    float speed = 0;      // m/s
+    float airborne = 0;   // 0..1
+    float time = 0;
+    float aim = 0;        // 0..1 weapon raised
+    float aimPitch = 0;   // radians, + up
+    int weapon = 0;       // WeaponId held (0 = fists / nothing)
+    float punch = 0;      // 0..1 punch / throw progress
+    bool twoHanded = false;
+    float crouch = 0;     // 0..1
+    // smoothed by advance()
+    vec2 move{0};         // velocity in the body frame (x = left, y = forward)
+    vec2 accel{0};        // leaning into speed changes
+    float bank = 0;       // leaning into turns
+    float lastYaw = 0; bool hasYaw = false;
+    float land = 0, wasAir = 0; // knees absorb a landing
+    float recoil = 0;     // 1 at the shot, decays
+    float hit = 0;        // flinch, decays
+    float reload = -1;    // 0..1 while reloading
+    float lookYaw = 0, lookPitch = 0; // head, relative to the body
+    float handsUp = 0;    // 0..1 surrender
+    float dive = 0;       // 0..1 flat tackle
+    float seed = 0;       // makes people differ
+    uint8_t trait = 0;    // 0 nothing, 1 on the phone, 2 brisk arms, 3 hands in pockets
+    int punchArm = 0;
+
+    // Moves the gait and the smoothed state on. vel is world space.
+    void advance(float dt, vec3 vel, float yaw);
+};
+
+void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& out);
+// Where the gun's muzzle is in world space for this pose.
+vec3 humanMuzzle(const mat4& root, const Skeleton& sk, const HumanPose& p);
+float muzzleLength(int weapon);
+float strideLength(float speed);
+
+// Someone off the street.
+Outfit randomPerson(Rng& r);
+// Meshes are generated once at start-up (needs the renderer).
+void initHumans(Renderer& r, bool lowEnd);
+void shutdownHumans(Renderer& r);
+GpuMesh* poolMesh(); // an uneven flat puddle, about 1 m across
+void drawHuman(Renderer& r, const mat4& root, const HumanPose& pose, const Outfit& o, dvec3 cam);
+// Same, with the bones already worked out in the root's space (ragdolls).
+void drawHumanPosed(Renderer& r, const mat4& root, const BonePose& bones, const HumanPose& pose, const Outfit& o, dvec3 cam);

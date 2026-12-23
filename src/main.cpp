@@ -51,6 +51,11 @@ static Options parseArgs(int argc, char** argv) {
         else if (a == "--steer") o.start.autoSteer = (float)std::atof(next().c_str());
         else if (a == "--camdist") o.start.camDist = (float)std::atof(next().c_str());
         else if (a == "--camheight") o.start.camHeight = (float)std::atof(next().c_str());
+        else if (a == "--lineup" && i + 1 < argc) o.start.lineup = atoi(argv[++i]);
+        else if (a == "--lineupturn" && i + 1 < argc) o.start.lineupTurn = (float)atof(argv[++i]) * PI / 180.f;
+        else if (a == "--lineupcam" && i + 1 < argc) sscanf(argv[++i], "%f,%f,%f", &o.start.lineupCam.x, &o.start.lineupCam.y, &o.start.lineupCam.z);
+        else if (a == "--lineupgap" && i + 1 < argc) o.start.lineupGap = (float)atof(argv[++i]);
+        else if (a == "--peopleseed" && i + 1 < argc) o.start.seedPeople = (uint64_t)atoi(argv[++i]);
         else if (a == "--pause") o.start.openPause = true;
         else if (a == "--map") o.start.showMap = true;
         else if (a == "--touch") o.start.forceTouch = true;

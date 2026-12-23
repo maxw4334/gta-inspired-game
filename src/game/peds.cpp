@@ -3,13 +3,6 @@
 #include "game/footnav.h"
 #include <algorithm>
 
-static const uint32_t SKIN[] = {0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0x5c3a1e, 0xffdbac, 0xd1a17a};
-static const uint32_t SHIRT[] = {0xe8e2d0, 0x2c3a55, 0xd04040, 0x40a0d0, 0xf0c040, 0x50b070, 0xff80b0, 0x303030,
-                                 0xf6f6f6, 0x9050c0, 0xff9040, 0x20c0c0, 0x8a6a4a};
-static const uint32_t PANTS[] = {0x2c3a55, 0x303030, 0xc8b890, 0x5a5a60, 0x3a5a8a, 0xe8e0d0, 0x6a4a30};
-static const uint32_t SHOES[] = {0xf0f0f0, 0x202020, 0x6a4a30, 0xd04040};
-static const uint32_t HAIR[] = {0x2a1e16, 0x101010, 0x6a4a2a, 0xd8c070, 0xa04020, 0x909090};
-
 static float densityFor(District d) {
     switch (d) {
     case District::Downtown: return 1.0f;
@@ -21,20 +14,9 @@ static float densityFor(District d) {
     }
 }
 
-void PedSystem::init(const WorldData* w, Physics* p, bool lowEnd) {
-    world = w; phys = p;
+void PedSystem::init(const WorldData* w, Physics* p, Ragdolls* r, bool lowEnd) {
+    world = w; phys = p; rags = r;
     maxPeds = lowEnd ? 24 : 48;
-}
-
-Outfit PedSystem::randomOutfit() {
-    auto pick = [&](const uint32_t* a, size_t n) { return rgb(a[rng.next() % n]); };
-    Outfit o;
-    o.skin = pick(SKIN, std::size(SKIN));
-    o.shirt = pick(SHIRT, std::size(SHIRT));
-    o.pants = pick(PANTS, std::size(PANTS));
-    o.shoes = pick(SHOES, std::size(SHOES));
-    o.hair = rng.chance(0.15f) ? o.skin : pick(HAIR, std::size(HAIR));
-    return o;
 }
 
 vec2 PedSystem::cornerPos(const SidewalkLoop& l, int k, float off) const {
@@ -135,9 +117,11 @@ void PedSystem::spawnAround(vec3 pp, vec3 camPos, vec3 camFwd) {
         p.target = b;
         p.speed = rng.range(1.05f, 1.6f);
         p.scale = rng.range(0.92f, 1.08f);
-        p.outfit = randomOutfit();
+        p.outfit = randomPerson(rng);
         p.pose.phase = rng.range(0, 6.28f);
-        p.pose.time = rng.range(0, 10);
+        p.pose.time = rng.range(0, 10); p.pose.seed = rng.range(0, 10);
+        if (rng.chance(0.14f)) p.pose.trait = 1; else if (rng.chance(0.2f)) p.pose.trait = 2; else if (rng.chance(0.12f)) p.pose.trait = 3;
+        if (p.outfit.female) p.scale *= 0.94f;
         p.hasCash = rng.chance(0.8f);
         vec2 d = b - a;
         p.yaw = std::atan2(d.x, d.y);
@@ -151,17 +135,21 @@ void PedSystem::spawnAround(vec3 pp, vec3 camPos, vec3 camFwd) {
 }
 
 void PedSystem::dressCop(Ped& p) {
-    static const uint32_t COP_SKIN[] = {0xe0ac69, 0xc68642, 0x8d5524, 0xf1c27d, 0x5c3a1e};
     p.cop = true;
     p.weapon = 1;
     p.health = 120;
     p.hasCash = rng.chance(0.5f);
     p.scale = rng.range(0.97f, 1.06f);
-    p.outfit.skin = rgb(COP_SKIN[rng.next() % std::size(COP_SKIN)]);
-    p.outfit.shirt = rgb(0x24365c);  // navy uniform
-    p.outfit.pants = rgb(0x1a2238);
-    p.outfit.shoes = rgb(0x101010);
-    p.outfit.hair = rgb(0x141a2c);   // cap
+    p.outfit = randomPerson(rng);
+    p.outfit.build = clampf(p.outfit.build, -0.4f, 0.9f);
+    p.outfit.top = TOP_UNIFORM; p.outfit.bottom = BOT_SLACKS; p.outfit.shoe = SHOE_BOOT;
+    p.outfit.shirt = rgb(0x2c4068);  // navy uniform
+    p.outfit.pants = rgb(0x1c2438);
+    p.outfit.shoes = rgb(0x121214);
+    p.outfit.hat = HAT_POLICE; p.outfit.hatColor = rgb(0x18203a); p.outfit.shirt2 = rgb(0xc0a040);
+    p.outfit.shades = rng.chance(0.35f);
+    if (p.outfit.hairStyle == HAIR_LONG || p.outfit.hairStyle == HAIR_AFRO || p.outfit.hairStyle == HAIR_BOB) p.outfit.hairStyle = HAIR_PONY;
+    p.pose.trait = 0; p.pose.seed = rng.range(0, 10);
     p.fireTimer = rng.range(0.6f, 1.4f);
 }
 
@@ -177,7 +165,8 @@ uint32_t PedSystem::spawnCop(vec3 pos, float yaw, int weapon, int unit, bool swa
         p.swat = true;
         p.health = 220;
         p.scale = rng.range(1.02f, 1.1f);
-        p.outfit.shirt = rgb(0x20242a); p.outfit.pants = rgb(0x1a1d22); p.outfit.hair = rgb(0x111316);
+        p.outfit.shirt = rgb(0x20242a); p.outfit.pants = rgb(0x1a1d22); p.outfit.hatColor = rgb(0x1c2026);
+        p.outfit.top = TOP_TACTICAL; p.outfit.hat = HAT_HELMET; p.outfit.goggles = true; p.outfit.shades = false;
         p.outfit.vest = true;
     }
     peds.push_back(p);
@@ -206,13 +195,19 @@ uint32_t PedSystem::spawnGang(vec3 pos, float yaw, int weapon, uint32_t shirt, f
     p.health = health;
     p.hasCash = true;
     p.scale = rng.range(0.95f, 1.07f);
-    static const uint32_t SKIN[] = {0xe0ac69, 0xc68642, 0x8d5524, 0xf1c27d, 0x5c3a1e, 0xffdbac};
+    p.outfit = randomPerson(rng);
+    p.outfit.shirt2 = rgb(0x18181a);
+    static const uint8_t TOPS[] = {TOP_TEE, TOP_TANK, TOP_HOODIE, TOP_TEE, TOP_JACKET};
+    p.outfit.top = TOPS[rng.next() % 5];
+    p.outfit.bottom = BOT_JEANS; p.outfit.shoe = rng.chance(0.6f) ? SHOE_SNEAKER : SHOE_BOOT;
+    p.pose.seed = rng.range(0, 10);
     static const uint32_t PANTS[] = {0x1a1a1a, 0x2a3a5a, 0x4a4a4a, 0x3a2a1a};
-    p.outfit.skin = rgb(SKIN[rng.next() % std::size(SKIN)]);
     p.outfit.shirt = rgb(shirt);
     p.outfit.pants = rgb(PANTS[rng.next() % std::size(PANTS)]);
     p.outfit.shoes = rgb(rng.chance(0.5f) ? 0xf0f0f0 : 0x101010);
-    p.outfit.hair = rng.chance(0.4f) ? rgb(shirt) * 0.8f : rgb(0x1a1410); // bandana in the crew colour, or hair
+    p.outfit.hat = rng.chance(0.5f) ? (rng.chance(0.6f) ? HAT_CAP : HAT_BEANIE) : HAT_NONE; // in the crew colour
+    p.outfit.hatColor = p.outfit.hat ? rgb(shirt) * 0.8f : rgb(0x121214);
+    if (p.outfit.hairStyle == HAIR_AFRO && p.outfit.hat) p.outfit.hairStyle = HAIR_BUZZ;
     p.fireTimer = rng.range(0.6f, 1.4f);
     peds.push_back(p);
     return p.id;
@@ -223,14 +218,20 @@ Ped* PedSystem::find(uint32_t id) {
     return nullptr;
 }
 
+void PedSystem::dropRag(Ped& p) {
+    if (p.rag) rags->release(p.rag);
+    p.rag = 0;
+}
+
 void PedSystem::remove(uint32_t id) {
+    if (Ped* p = find(id)) dropRag(*p);
     peds.erase(std::remove_if(peds.begin(), peds.end(), [&](const Ped& p) { return p.id == id; }), peds.end());
 }
 
 void PedSystem::spawnFleeing(vec3 pos, vec3 from) {
     Ped p;
     p.pos = pos;
-    p.outfit = randomOutfit();
+    p.outfit = randomPerson(rng);
     p.scale = rng.range(0.95f, 1.05f);
     p.loop = loopAt(vec2(pos.x, pos.z), 30.f);
     p.id = nextId++;
@@ -246,11 +247,13 @@ void PedSystem::alarm(vec3 at, float radius) {
 void PedSystem::damage(int idx, float amount, vec3 impulse) {
     if (idx < 0 || idx >= (int)peds.size()) return;
     Ped& p = peds[idx];
-    if (p.state == Ped::Dead) { p.vel += impulse * 0.3f; return; }
+    if (p.state == Ped::Dead) { p.kick += impulse * 0.35f; return; }
     p.health -= amount;
+    p.pose.hit = 1.f;
     if (p.health <= 0 || amount > (p.swat ? 75.f : 35.f)) {
         if (p.state != Ped::Down) { p.fallYaw = std::atan2(impulse.x, impulse.z); p.timer = 0; }
-        p.vel = impulse;
+        if (p.state != Ped::Down) p.vel = p.vel * 0.7f + vec3(0, std::max(impulse.y * 0.3f, 0.f), 0);
+        p.kick += impulse;
         p.state = p.health <= 0 ? Ped::Dead : Ped::Down;
         p.timer = 0;
         p.diveT = -1; p.dive = 0; p.pose.crouch = 0; p.crouch = 0;
@@ -278,15 +281,25 @@ void PedSystem::explosion(vec3 at, float radius, float dmg) {
 
 int PedSystem::raycast(vec3 from, vec3 dir, float maxDist, float& dist) const {
     int best = -1; dist = maxDist;
+    for (int pass = 0; pass < 2 && best < 0; pass++) // bodies on the ground don't shield the living
     for (size_t i = 0; i < peds.size(); i++) {
         const Ped& p = peds[i];
-        if (glm::length(p.pos - from) > maxDist + 3.f) continue;
+        if ((p.state == Ped::Dead) != (pass == 1) || glm::length(p.pos - from) > maxDist + 3.f) continue;
         // body as three spheres along its (possibly tilted) axis
-        float fa = p.fall > 0 ? -p.fall * PI * 0.5f : p.dive * PI * 0.46f;
-        vec3 axis = glm::angleAxis(p.fall > 0 ? p.fallYaw : p.yaw, vec3(0, 1, 0)) * (glm::angleAxis(fa, vec3(1, 0, 0)) * vec3(0, 1, 0));
+        if (p.rag) {
+            for (vec3 c : p.body) {
+                vec3 oc = from - c;
+                float b = glm::dot(oc, dir), disc = b * b - glm::dot(oc, oc) + 0.22f * 0.22f;
+                if (disc < 0) continue;
+                float t = -b - std::sqrt(disc);
+                if (t > 0 && t < dist) { dist = t; best = (int)i; }
+            }
+            continue;
+        }
+        vec3 axis = glm::angleAxis(p.yaw, vec3(0, 1, 0)) * (glm::angleAxis(p.dive * PI * 0.46f, vec3(1, 0, 0)) * vec3(0, 1, 0));
         float low = 1.f - 0.42f * p.pose.crouch; // crouched behind cover: a smaller, lower target
         for (float h : {0.35f, 0.95f, 1.5f}) {
-            vec3 c = p.pos + axis * (h * p.scale * low) + vec3(0, 0.12f * std::max(p.fall, p.dive), 0);
+            vec3 c = p.pos + axis * (h * p.scale * low) + vec3(0, 0.12f * p.dive, 0);
             vec3 oc = from - c;
             float b = glm::dot(oc, dir), cc = glm::dot(oc, oc) - 0.33f * 0.33f;
             float disc = b * b - cc;
@@ -321,6 +334,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 camPos, vec3 camFwd, bool onFoot,
 
     for (auto& p : peds) {
         p.pose.time += dt;
+        p.runOver -= dt;
         // ---- vehicles hitting peds
         for (auto& o : obs) {
             float relSpeed = glm::length(o.vel - p.vel);
@@ -338,6 +352,8 @@ void PedSystem::update(float dt, vec3 pp, vec3 camPos, vec3 camFwd, bool onFoot,
                 continue;
             }
             bool wasUp = p.state != Ped::Down && p.state != Ped::Dead;
+            if (!wasUp && p.runOver > 0) continue; // the ragdoll is already being pushed by the car itself
+            p.runOver = 0.6f;
             static const bool trace = getenv("BK_PED_TRACE") != nullptr;
             if (trace && wasUp) LOGI("ped hit: state=%d ped speed %.1f car speed %.1f local=(%.1f,%.1f) at %.0f,%.0f onroad=%d", (int)p.state, glm::length(p.vel), spd, local.x, local.z, p.pos.x, p.pos.z, loopAt(vec2(p.pos.x, p.pos.z), 0.5f) < 0);
             vec3 push = o.vel * 1.05f + vec3(0, 1.5f + spd * 0.18f, 0);
@@ -349,7 +365,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 camPos, vec3 camFwd, bool onFoot,
                 p.timer = 0;
                 p.diveT = -1; p.dive = 0; p.pose.crouch = 0; p.crouch = 0;
             }
-            p.vel = push;
+            if (wasUp) { p.vel = push; p.kick = vec3(0); }
             float dmg = (spd - 2.5f) * (wasUp ? 9.f : 2.f);
             p.health -= dmg;
             if (wasUp && o.driven && !p.gang) { runOverByPlayer++; if (p.cop) copsRunOver++; }
@@ -363,26 +379,50 @@ void PedSystem::update(float dt, vec3 pp, vec3 camPos, vec3 camFwd, bool onFoot,
         }
 
         if (p.state == Ped::Down || p.state == Ped::Dead) {
-            p.vel.y -= 9.81f * dt;
-            vec3 hv(p.vel.x, 0, p.vel.z);
-            if (glm::length(hv) > 0.5f) {
-                RayHit w = phys->castRay(p.pos + vec3(0, 0.5f, 0), glm::normalize(hv), glm::length(hv) * dt + 0.3f, true);
-                if (w.hit) { p.vel.x *= -0.3f; p.vel.z *= -0.3f; }
-            }
-            p.pos += p.vel * dt;
-            float g = groundAt(p);
-            if (p.pos.y <= g) {
-                p.pos.y = g;
-                if (p.vel.y < 0) p.vel.y = 0;
-                p.vel.x *= std::exp(-5.f * dt); p.vel.z *= std::exp(-5.f * dt);
-            }
-            p.pose.speed = 0;
+            p.pose.move = vec2(0); p.pose.speed = 0; p.pose.aim = 0; p.pose.airborne = 0;
             p.timer += dt;
-            bool rising = p.state == Ped::Down && p.timer > 3.f && glm::length(p.vel) < 0.5f;
-            if (!rising) p.fall = std::min(1.f, p.fall + dt * 3.5f);
-            else {
-                p.fall -= dt * 2.f; // get up
-                if (p.fall <= 0) { p.fall = 0; if (p.cop || p.gang) p.state = Ped::Police; else startFlee(p, p.threat); }
+            if (!p.rag && !p.rise) { // goes limp from whatever they were doing
+                BonePose bp;
+                solveHuman(skeleton(p.outfit.female), p.pose, bp);
+                quat q = glm::angleAxis(p.yaw, vec3(0, 1, 0));
+                if (p.dive > 0) q = q * glm::angleAxis(p.dive * PI * 0.46f, vec3(1, 0, 0));
+                p.rag = rags->spawn(bp, p.pos + vec3(0, 0.03f + 0.16f * p.dive, 0), q, p.scale, p.outfit.female, p.vel, p.kick);
+                p.kick = vec3(0); p.fall = 1;
+            }
+            if (p.rag) {
+                if (glm::length(p.kick) > 0.1f) { rags->push(p.rag, p.kick); p.kick = vec3(0); }
+                p.body[0] = rags->point(p.rag, B_PELVIS);
+                p.body[1] = rags->point(p.rag, B_CHEST) + vec3(0, 0.05f, 0);
+                p.body[2] = rags->point(p.rag, B_HEAD);
+                p.vel = rags->velocity(p.rag);
+                p.pos = vec3(p.body[0].x, p.body[0].y - 0.1f, p.body[0].z);
+                p.pos.y = std::min(p.pos.y, groundAt(p) + 3.f);
+                if (p.state == Ped::Down && p.timer > 2.6f && rags->resting(p.rag)) {
+                    // up again: keep the pose they were lying in and blend out of it
+                    auto from = std::make_shared<BonePose>();
+                    rags->pose(p.rag, 1.f, *from);
+                    vec3 along = p.body[2] - p.body[0];
+                    bool faceDown = (from->b[B_CHEST].q * vec3(0, 0, 1)).y < 0;
+                    if (!faceDown) along = -along;
+                    p.yaw = std::atan2(along.x, along.z);
+                    p.pos.y = groundAt(p);
+                    // into the space they are about to be drawn in
+                    Xf root{p.pos / p.scale, glm::angleAxis(p.yaw, vec3(0, 1, 0))}, inv = inverse(root);
+                    for (auto& b : from->b) b = inv * b;
+                    from->gun = inv * from->gun;
+                    p.rise = from;
+                    dropRag(p);
+                    p.pose.hasYaw = false;
+                }
+            } else {
+                p.vel = vec3(0);
+                p.pos.y += (groundAt(p) - p.pos.y) * saturate(dt * 12.f);
+                p.fall -= dt / 1.35f;
+                p.pose.crouch = smoothstepf(0.0f, 0.55f, p.fall);
+                if (p.fall <= 0) {
+                    p.fall = 0; p.rise.reset(); p.pose.crouch = 0;
+                    if (p.cop || p.gang) p.state = Ped::Police; else startFlee(p, p.threat);
+                }
             }
             continue;
         }
@@ -455,7 +495,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 camPos, vec3 camFwd, bool onFoot,
             p.pose.aim += ((p.aiming ? 1.f : 0.f) - p.pose.aim) * saturate(dt * 8.f);
             p.pose.weapon = p.weapon;
             p.pose.twoHanded = p.weapon == 2 || p.weapon == 4;
-            p.pose.aimPitch = 0;
+            { vec3 t = pp - p.pos; p.pose.aimPitch = clampf(std::atan2(t.y, std::max(glm::length(vec2(t.x, t.z)), 0.5f)), -0.7f, 0.7f); }
             if (p.aiming) p.yaw += wrapAngle(p.aimYaw - p.yaw) * expDecay(12.f, dt);
         } else if (p.state == Ped::Flee) {
             p.panic -= dt;
@@ -537,8 +577,17 @@ void PedSystem::update(float dt, vec3 pp, vec3 camPos, vec3 camFwd, bool onFoot,
             float ty = std::atan2(mv.x, mv.z);
             p.yaw += wrapAngle(ty - p.yaw) * expDecay(10.f, dt);
         }
-        p.pose.speed = p.diveT >= 0 ? 0.f : hs;
-        p.pose.phase += hs * dt * (hs > 6 ? 1.55f : 1.85f);
+        p.pose.dive = p.dive;
+        p.pose.advance(dt, p.diveT >= 0 ? vec3(0) : mv / std::max(dt, 1e-4f), p.yaw);
+        // people glance at whoever is close by
+        vec3 tp = pp - p.pos;
+        float td = glm::length(tp), want = 0, wantP = 0;
+        if (td < 5.f && td > 0.4f && p.state != Ped::Flee) {
+            float rel = wrapAngle(std::atan2(tp.x, tp.z) - p.yaw);
+            if (std::fabs(rel) < 1.25f) { want = clampf(rel, -1.f, 1.f); wantP = 0; }
+        }
+        p.pose.lookYaw += (want - p.pose.lookYaw) * expDecay(5.f, dt);
+        p.pose.lookPitch += (wantP - p.pose.lookPitch) * expDecay(5.f, dt);
     }
     // ped–ped separation (cheap n^2; n is small)
     for (size_t i = 0; i < peds.size(); i++)
@@ -556,34 +605,51 @@ void PedSystem::update(float dt, vec3 pp, vec3 camPos, vec3 camFwd, bool onFoot,
             }
         }
     // despawn far / old bodies
-    peds.erase(std::remove_if(peds.begin(), peds.end(), [&](const Ped& p) {
+    peds.erase(std::remove_if(peds.begin(), peds.end(), [&](Ped& p) {
         float d = glm::length(p.pos - pp);
-        return d > (p.cop || p.gang ? 260.f : 145.f) || (p.state == Ped::Dead && p.timer > 90.f) || p.pos.y < -5.f;
+        bool gone = d > (p.cop || p.gang ? 260.f : 145.f) || (p.state == Ped::Dead && p.timer > 90.f) || p.pos.y < -5.f;
+        if (gone) dropRag(p);
+        return gone;
     }), peds.end());
 }
 
-void PedSystem::render(Renderer& r, GpuMesh* cube, dvec3 cam) const {
+void PedSystem::render(Renderer& r, GpuMesh* cube, dvec3 cam, float alpha) const {
     vec3 c(cam);
     for (auto& p : peds) {
         float d = glm::length(p.pos - c);
         if (d > 160.f) continue;
-        mat4 root = glm::translate(mat4(1.f), p.pos + vec3(0, 0.14f * p.fall, 0));
-        float yaw = p.fall > 0 ? p.fallYaw : p.yaw;
-        root = glm::rotate(root, yaw, vec3(0, 1, 0));
-        if (p.fall > 0) root = glm::rotate(root, -p.fall * PI * 0.5f, vec3(1, 0, 0));
-        else if (p.dive > 0) root = glm::rotate(glm::translate(root, vec3(0, 0.16f * p.dive, 0)), p.dive * PI * 0.46f, vec3(1, 0, 0));
-        root = glm::scale(root, vec3(p.scale));
-        drawHuman(r, cube, root, p.pose, p.outfit, cam);
-        if (p.state == Ped::Dead && p.timer > 0.6f) {
+        HumanPose pose = p.pose;
+        pose.weapon = p.aiming || p.state == Ped::Police ? p.weapon : 0;
+        BonePose bp;
+        if (p.rag && rags->pose(p.rag, alpha, bp)) {
+            pose.weapon = 0;
+            if (p.state == Ped::Dead) pose.time = -1.f; // eyes shut
+            drawHumanPosed(r, glm::scale(mat4(1.f), vec3(rags->scale(p.rag))), bp, pose, p.outfit, cam);
+        } else {
+            mat4 root = glm::rotate(glm::translate(mat4(1.f), p.pos), p.yaw, vec3(0, 1, 0));
+            if (p.dive > 0) root = glm::rotate(glm::translate(root, vec3(0, 0.16f * p.dive, 0)), p.dive * PI * 0.46f, vec3(1, 0, 0));
+            root = glm::scale(root, vec3(p.scale));
+            solveHuman(skeleton(p.outfit.female), pose, bp);
+            if (p.rise) {
+                float k = smoothstepf(1.f, 0.35f, p.fall);
+                for (int i = 0; i < BONE_COUNT; i++) {
+                    quat a = p.rise->b[i].q;
+                    if (glm::dot(a, bp.b[i].q) < 0) a = -a;
+                    bp.b[i] = {glm::mix(p.rise->b[i].p, bp.b[i].p, k), glm::slerp(a, bp.b[i].q, k)};
+                }
+            }
+            drawHumanPosed(r, root, bp, pose, p.outfit, cam);
+        }
+        if (p.state == Ped::Dead && p.timer > 0.6f && p.rag) {
             // blood pool spreading under the body
-            float k = std::min(1.f, (p.timer - 0.6f) / 6.f);
-            vec3 bp = p.pos + glm::angleAxis(p.fallYaw, vec3(0, 1, 0)) * vec3(0, 0, -0.8f);
-            mat4 m = glm::translate(mat4(1.f), vec3(bp.x, p.pos.y + 0.02f, bp.z)) * glm::rotate(mat4(1.f), p.fallYaw, vec3(0, 1, 0)) *
-                     glm::scale(mat4(1.f), vec3(0.5f + 0.9f * k, 0.01f, 0.8f + 1.0f * k));
+            float k = std::min(1.f, (p.timer - 0.6f) / 7.f);
+            float gy = p.body[1].y - 0.14f;
+            mat4 m = glm::translate(mat4(1.f), vec3(p.body[1].x, gy, p.body[1].z)) * glm::rotate(mat4(1.f), p.pose.seed, vec3(0, 1, 0)) *
+                     glm::scale(mat4(1.f), vec3(0.2f + 0.45f * std::sqrt(k)));
             InstanceData inst = makeInstance(m, cam);
-            inst.color = vec4(0.25f, 0.01f, 0.01f, 1);
+            inst.color = vec4(0.10f, 0.004f, 0.004f, 1);
             inst.params.y = MAT_PAINT + 1; // glossy
-            r.draw(cube, inst, false);
+            r.draw(poolMesh(), inst, false);
         }
     }
     for (auto& pk : pickups) {

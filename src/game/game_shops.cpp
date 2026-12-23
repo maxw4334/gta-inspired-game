@@ -6,28 +6,36 @@
 namespace {
 enum ShopKind { K_WEAPON, K_AMMO, K_ARMOR, K_HEAL, K_DRINK, K_OUTFIT, K_CAR, K_LEAVE };
 
-struct OutfitDef { const char* name; int price; uint32_t shirt, pants, shoes; };
+struct OutfitDef { const char* name; int price; uint32_t shirt, pants, shoes, shirt2; uint8_t top, bottom, shoe; };
 const OutfitDef OUTFITS[] = {
-    {"Original look",     0,   0xe8e2d0, 0x2c3a55, 0xf0f0f0},
-    {"Beach casual",      120, 0x2fa59a, 0xc8b48a, 0xf4f4f4},
-    {"Street hoodie",     200, 0x222226, 0x3a4a6a, 0xc02020},
-    {"Neon nights",       350, 0xff3fa0, 0x1a1a22, 0xf0f0f0},
-    {"Linen suit",        550, 0xe6dcc4, 0xe6dcc4, 0x6a4a30},
-    {"Midnight business", 800, 0x1c2438, 0x1c2438, 0x101010},
+    {"Original look",     0,   0xe8e2d0, 0x2c3a55, 0xf0f0f0, 0xf2f2f0, TOP_TEE, BOT_JEANS, SHOE_SNEAKER},
+    {"Beach casual",      120, 0x2fa59a, 0xc8b48a, 0xf4f4f4, 0xf2efe6, TOP_FLORAL, BOT_SHORTS, SHOE_SNEAKER},
+    {"Street hoodie",     200, 0x222226, 0x3a4a6a, 0xc02020, 0xf0f0f0, TOP_HOODIE, BOT_JEANS, SHOE_SNEAKER},
+    {"Neon nights",       350, 0xff3fa0, 0x1a1a22, 0xf0f0f0, 0x18181c, TOP_JACKET, BOT_JEANS, SHOE_SNEAKER},
+    {"Linen suit",        550, 0xe6dcc4, 0xe6dcc4, 0x6a4a30, 0xf4f4f0, TOP_SUIT, BOT_SLACKS, SHOE_DRESS},
+    {"Midnight business", 800, 0x1c2438, 0x1c2438, 0x101010, 0xe8ecf2, TOP_SUIT, BOT_SLACKS, SHOE_DRESS},
 };
 
 struct CarPrice { const char* id; int price; };
 const CarPrice CARS[] = {{"sedan", 3500}, {"van", 5000}, {"pickup", 6500}, {"suv", 9000}, {"muscle", 14000}, {"sports", 24000}};
 
-Outfit clerkOutfit(LandmarkType t) {
-    switch (t) {
-    case LandmarkType::GunShop:   return {rgb(0xb07850), rgb(0x4a5a3a), rgb(0x3a3a3a), rgb(0x2a2018), rgb(0x3a3028)};
-    case LandmarkType::Hospital:  return {rgb(0x8a5a3c), rgb(0x8ad0d0), rgb(0x8ad0d0), rgb(0xf0f0f0), rgb(0x1a1410)};
-    case LandmarkType::Clothes:   return {rgb(0xe0b090), rgb(0x202022), rgb(0x202022), rgb(0x101010), rgb(0xc8a060)};
-    case LandmarkType::Bar:       return {rgb(0x6a4028), rgb(0xf4f0e8), rgb(0x1a1a1a), rgb(0x1a1a1a), rgb(0x101010)};
-    case LandmarkType::CarDealer: return {rgb(0xd0a080), rgb(0x30406a), rgb(0x30406a), rgb(0x2a1e16), rgb(0x5a4030)};
-    default:                      return {rgb(0xc68e6a), rgb(0xe8e2d0), rgb(0x2c3a55), rgb(0xf0f0f0), rgb(0x2a1e16)};
+// The same person behind the same counter every time, dressed for the job.
+Outfit clerkOutfit(const Landmark& l) {
+    Rng r((uint64_t)((int)l.type * 7919 + (int)(l.pos.x * 3.f) + 5));
+    Outfit o = randomPerson(r);
+    o.hat = HAT_NONE; o.shades = false; o.bottom = BOT_SLACKS; o.shoe = SHOE_DRESS;
+    auto wear = [&](uint8_t top, uint32_t shirt, uint32_t shirt2, uint32_t pants, uint32_t shoes) {
+        o.top = top; o.shirt = rgb(shirt); o.shirt2 = rgb(shirt2); o.pants = rgb(pants); o.shoes = rgb(shoes);
+    };
+    switch (l.type) {
+    case LandmarkType::GunShop:   wear(TOP_POLO, 0x4a5a3a, 0xe0d8c0, 0x3a3a3a, 0x2a2018); o.shoe = SHOE_BOOT; o.hat = HAT_CAP; o.hatColor = rgb(0x3a4a2c); break;
+    case LandmarkType::Hospital:  wear(TOP_SCRUBS, 0x8ad0d0, 0xf0f0f0, 0x8ad0d0, 0xf0f0f0); o.shoe = SHOE_SNEAKER; break;
+    case LandmarkType::Clothes:   wear(TOP_JACKET, 0x202022, 0xe58aa6, 0x202022, 0x101010); break;
+    case LandmarkType::Bar:       wear(TOP_SHIRT, 0xf4f0e8, 0x1a1a1a, 0x1a1a1a, 0x1a1a1a); break;
+    case LandmarkType::CarDealer: wear(TOP_SUIT, 0x30406a, 0xf2f2f0, 0x30406a, 0x2a1e16); break;
+    default: break;
     }
+    return o;
 }
 
 bool inRect(vec3 p, vec2 mn, vec2 mx) { return p.x > mn.x && p.x < mx.x && p.z > mn.y && p.z < mx.y; }
@@ -88,7 +96,7 @@ void Game::buildShopItems() {
         break;
     case LandmarkType::Clothes:
         for (int i = 0; i < (int)(sizeof(OUTFITS) / sizeof(OUTFITS[0])); i++) {
-            bool wearing = glm::length(player.outfit.shirt - rgb(OUTFITS[i].shirt)) < 0.01f && glm::length(player.outfit.pants - rgb(OUTFITS[i].pants)) < 0.01f;
+            bool wearing = glm::length(player.outfit.shirt - rgb(OUTFITS[i].shirt)) < 0.01f && glm::length(player.outfit.pants - rgb(OUTFITS[i].pants)) < 0.01f && player.outfit.top == OUTFITS[i].top;
             shopItems.push_back({OUTFITS[i].name, wearing ? "wearing" : "", OUTFITS[i].price, K_OUTFIT, i});
         }
         break;
@@ -128,6 +136,7 @@ void Game::shopBuy(int i) {
     case K_OUTFIT: {
         const OutfitDef& o = OUTFITS[it.arg];
         player.outfit.shirt = rgb(o.shirt); player.outfit.pants = rgb(o.pants); player.outfit.shoes = rgb(o.shoes);
+        player.outfit.shirt2 = rgb(o.shirt2); player.outfit.top = o.top; player.outfit.bottom = o.bottom; player.outfit.shoe = o.shoe;
         showToast(std::string("Changed into: ") + o.name, 1.5f);
         break;
     }
@@ -218,7 +227,7 @@ void Game::renderClerks() {
         vec3 pp = player.position();
         if (!current && glm::length(pp - l.clerk) < 8.f) yaw = std::atan2(pp.x - l.clerk.x, pp.z - l.clerk.z) * 0.6f;
         mat4 root = glm::translate(mat4(1.f), l.clerk) * glm::rotate(mat4(1.f), yaw, vec3(0, 1, 0));
-        drawHuman(*renderer, cube, root, pose, clerkOutfit(l.type), cam.pos);
+        drawHuman(*renderer, root, pose, clerkOutfit(l), cam.pos);
     }
 }
 

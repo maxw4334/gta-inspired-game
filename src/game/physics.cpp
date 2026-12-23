@@ -19,9 +19,20 @@ namespace BPL { constexpr BroadPhaseLayer NON_MOVING(0); constexpr BroadPhaseLay
 class ObjectLayerPairFilterImpl final : public ObjectLayerPairFilter {
 public:
     bool ShouldCollide(ObjectLayer a, ObjectLayer b) const override {
-        if (a == Layers::NON_MOVING) return b == Layers::MOVING;
+        if (a == Layers::NON_MOVING) return b != Layers::NON_MOVING;
+        if (a == Layers::RAGDOLL) return b == Layers::NON_MOVING || b == Layers::MOVING;
+        if (b == Layers::RAGDOLL) return a == Layers::MOVING;
         return true;
     }
+};
+// A body under a car must not trip the car up: ragdolls feel cars, cars don't feel ragdolls.
+class SoftBodies final : public ContactListener {
+    static void scale(const Body& a, const Body& b, ContactSettings& s) {
+        if (a.GetObjectLayer() == Layers::RAGDOLL && b.GetObjectLayer() == Layers::MOVING) s.mInvMassScale2 = s.mInvInertiaScale2 = 0.f;
+        if (b.GetObjectLayer() == Layers::RAGDOLL && a.GetObjectLayer() == Layers::MOVING) s.mInvMassScale1 = s.mInvInertiaScale1 = 0.f;
+    }
+    void OnContactAdded(const Body& a, const Body& b, const ContactManifold&, ContactSettings& s) override { scale(a, b, s); }
+    void OnContactPersisted(const Body& a, const Body& b, const ContactManifold&, ContactSettings& s) override { scale(a, b, s); }
 };
 class BPLayerInterfaceImpl final : public BroadPhaseLayerInterface {
 public:
@@ -44,6 +55,7 @@ struct Physics::Impl {
     BPLayerInterfaceImpl bpl;
     ObjectVsBroadPhaseLayerFilterImpl ovb;
     ObjectLayerPairFilterImpl olp;
+    SoftBodies soft;
 };
 
 Physics::Physics() = default;
@@ -59,6 +71,7 @@ bool Physics::init() {
     jobs = std::make_unique<JobSystemThreadPool>(cMaxPhysicsJobs, cMaxPhysicsBarriers, std::min(threads, 6));
     sys = std::make_unique<PhysicsSystem>();
     sys->Init(65536, 0, 65536, 16384, impl->bpl, impl->ovb, impl->olp);
+    sys->SetContactListener(&impl->soft);
     sys->SetGravity(toJ(gravity));
     return true;
 }
@@ -103,6 +116,13 @@ public:
 };
 }
 
+namespace {
+class NoRagdolls final : public ObjectLayerFilter {
+public:
+    bool ShouldCollide(ObjectLayer l) const override { return l != Layers::RAGDOLL; }
+};
+}
+
 RayHit Physics::castRay(vec3 from, vec3 dir, float maxDist, bool staticOnly, BodyID ignore) {
     RayHit out;
     RRayCast ray(toJR(from), toJ(dir * maxDist));
@@ -110,7 +130,7 @@ RayHit Physics::castRay(vec3 from, vec3 dir, float maxDist, bool staticOnly, Bod
     SpecifiedBroadPhaseLayerFilter bpStatic(BPL::NON_MOVING);
     SpecifiedObjectLayerFilter olStatic(Layers::NON_MOVING);
     BroadPhaseLayerFilter bpAll;
-    ObjectLayerFilter olAll;
+    NoRagdolls olAll;
     IgnoreBodyFilter bf; bf.ignore = ignore;
     bool hit = sys->GetNarrowPhaseQuery().CastRay(ray, res,
         staticOnly ? (const BroadPhaseLayerFilter&)bpStatic : bpAll,

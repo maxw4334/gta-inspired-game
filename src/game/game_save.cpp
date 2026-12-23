@@ -27,7 +27,8 @@ void Game::saveProgress() {
     json w = json::array();
     for (int i = 1; i < W_COUNT; i++) w.push_back({{"owned", arsenal.owned[i]}, {"clip", arsenal.clip[i]}, {"reserve", arsenal.reserve[i]}});
     j["weapons"] = w;
-    j["outfit"] = {{"shirt", col(player.outfit.shirt)}, {"pants", col(player.outfit.pants)}, {"shoes", col(player.outfit.shoes)}};
+    j["outfit"] = {{"shirt", col(player.outfit.shirt)}, {"pants", col(player.outfit.pants)}, {"shoes", col(player.outfit.shoes)}, {"shirt2", col(player.outfit.shirt2)},
+                   {"top", player.outfit.top}, {"bottom", player.outfit.bottom}, {"shoe", player.outfit.shoe}};
     json cs = json::object();
     for (auto& c : contacts) cs[c.name] = {{"done", c.done}, {"bigDone", c.bigDone}};
     j["contacts"] = cs;
@@ -75,6 +76,10 @@ void Game::loadProgress() {
             player.outfit.shirt = readCol(o.value("shirt", json()), player.outfit.shirt);
             player.outfit.pants = readCol(o.value("pants", json()), player.outfit.pants);
             player.outfit.shoes = readCol(o.value("shoes", json()), player.outfit.shoes);
+            player.outfit.shirt2 = readCol(o.value("shirt2", json()), player.outfit.shirt2);
+            player.outfit.top = (uint8_t)std::clamp(o.value("top", (int)player.outfit.top), 0, (int)TOP_SCRUBS);
+            player.outfit.bottom = (uint8_t)std::clamp(o.value("bottom", (int)player.outfit.bottom), 0, (int)BOT_SHORTS);
+            player.outfit.shoe = (uint8_t)std::clamp(o.value("shoe", (int)player.outfit.shoe), 0, (int)SHOE_DRESS);
         }
         if (j.contains("contacts"))
             for (auto& c : contacts)

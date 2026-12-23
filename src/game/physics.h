@@ -11,7 +11,9 @@
 namespace Layers {
 constexpr JPH::ObjectLayer NON_MOVING = 0;
 constexpr JPH::ObjectLayer MOVING = 1;
-constexpr JPH::ObjectLayer NUM = 2;
+constexpr JPH::ObjectLayer RAGDOLL = 2; // limp bodies: hit the world and cars, not each other or people on foot
+constexpr JPH::ObjectLayer PERSON = 3;  // the player's body
+constexpr JPH::ObjectLayer NUM = 4;
 }
 
 inline JPH::Vec3 toJ(vec3 v) { return JPH::Vec3(v.x, v.y, v.z); }

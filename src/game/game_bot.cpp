@@ -120,6 +120,12 @@ void Game::updateBot(float dt) {
         a.aim = true;
         a.fire = glm::dot(glm::normalize(to), glm::normalize(cam.forward)) > 0.9995f;
         (void)from;
+        // the gun line starts at the shoulder: step sideways when a corner blocks it but not the view
+        vec3 d = glm::normalize(to);
+        if (!lineOfSight(vec3(cam.pos) + d * std::max(0.f, glm::dot(pp + vec3(0, 1.4f, 0) - vec3(cam.pos), d)), shootAt)) {
+            botBlocked += dt;
+            if (botBlocked > 0.8f) { a.move = vec2(std::fmod(botBlocked, 6.f) < 3.4f ? -1.f : 1.f, 0.3f); a.aim = a.fire = false; return; }
+        } else botBlocked = 0;
         if (glm::length(shootAt - pp) < 30.f) { if (mission.type != MissionType::Robbery) return; }
     }
     if (dist > stopAt) {

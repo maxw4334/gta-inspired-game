@@ -9,6 +9,15 @@ struct GpuMesh {
     float radius = 0;
 };
 
+// One person: bone matrices (3x4 rows, camera-relative), colours and a few numbers. Mirrors shaders/skin.glsl.
+constexpr int MAX_SKIN_BONES = 32;
+struct SkinInstance {
+    vec4 bones[MAX_SKIN_BONES * 3];
+    vec4 palette[8];
+    vec4 params[2];
+};
+constexpr uint32_t MAX_SKINS = 192;
+
 struct Lighting {
     vec3 sunDir{0, 1, 0};
     vec3 sunColor{1};
@@ -83,6 +92,9 @@ public:
 
     // Per-frame submission. Instances are camera-relative.
     void draw(GpuMesh* mesh, const InstanceData& inst, bool castShadow = true);
+    // People: add the skeleton once, then draw any number of parts with it. relCenter / radius bound the whole person.
+    int addSkin(const SkinInstance& s, vec3 relCenter, float radius); // -1 when full
+    void drawSkin(GpuMesh* mesh, GpuMesh* shadowMesh, int skin);
     std::vector<UIVertex>& ui() { return uiVerts; }
 
     // Records and presents a frame. Returns false if nothing was drawn.
@@ -108,15 +120,22 @@ private:
     VkDescriptorSet sets[FRAMES_IN_FLIGHT]{};
     VkPipelineLayout meshLayout = VK_NULL_HANDLE, shadowLayout = VK_NULL_HANDLE, waterLayout = VK_NULL_HANDLE,
                      postLayout = VK_NULL_HANDLE, uiLayout = VK_NULL_HANDLE;
-    VkPipeline meshPipe = VK_NULL_HANDLE, shadowPipe = VK_NULL_HANDLE, skyPipe = VK_NULL_HANDLE,
+    VkPipeline meshPipe = VK_NULL_HANDLE, skinPipe = VK_NULL_HANDLE, skinShadowPipe = VK_NULL_HANDLE, shadowPipe = VK_NULL_HANDLE, skyPipe = VK_NULL_HANDLE,
                waterPipe = VK_NULL_HANDLE, tonemapPipe = VK_NULL_HANDLE, uiPipe = VK_NULL_HANDLE,
                rainPipe = VK_NULL_HANDLE;
-    VkPipelineLayout rainLayout = VK_NULL_HANDLE;
+    VkPipelineLayout rainLayout = VK_NULL_HANDLE, skinShadowLayout = VK_NULL_HANDLE;
     VkSampler linearClamp = VK_NULL_HANDLE, shadowSampler = VK_NULL_HANDLE;
 
     Buffer ubo[FRAMES_IN_FLIGHT];
     Buffer instanceBuf[FRAMES_IN_FLIGHT];
     Buffer uiBuf[FRAMES_IN_FLIGHT];
+    Buffer skinBuf[FRAMES_IN_FLIGHT];      // SkinInstance[MAX_SKINS]
+    Buffer skinIndexBuf[FRAMES_IN_FLIGHT]; // per-instance vertex data: which skin
+    uint32_t skinIndexCapacity = 0;
+    std::vector<SkinInstance> skins;
+    std::vector<vec4> skinBounds;
+    struct SkinItem { GpuMesh* mesh; uint32_t skin; };
+    std::vector<SkinItem> skinItems, skinShadowItems;
     size_t instanceCapacity = 0, uiCapacity = 0;
 
     Image hdr, hdrMsaa, depth, shadowMap, heightTex, mapTex, weatherTex;
