@@ -32,6 +32,9 @@ Working now:
   - Wind that bends palms, rougher sea with whitecaps, lightning bolts and flashes, thunder delayed by distance, and less grip on wet roads.
   - A weather radar on the full map.
 - **City layout:** irregular block sizes, merged superblocks and Coral Way, a diagonal boulevard with a planted median that cuts across the grid. Bridges ramp smoothly onto the deck.
+- **People:** smooth skinned bodies with faces, hands, hair, hats and layered clothes, generated in code when the game starts. Nobody on the street is an exact copy of anyone else.
+  - Animation: walking, jogging and sprinting with planted feet, weapon holds and reloads with the left hand on the gun, crouching, punches, flinches, surrender, and heads that turn to look.
+  - Ragdolls: anyone knocked down goes limp, tumbles and settles, then gets up from the position they landed in.
 - **Pedestrians:** up to 48 people walk the sidewalks in both directions, look before crossing at corners, flee from gunfire, speeding cars and explosions, and can be knocked down or killed. Dropped cash can be picked up.
 - **Traffic:** up to 20 AI cars follow the road graph in the right-hand lane, keep their distance, give way at junctions, go round parked cars, brake for people stepping out, panic and speed off when shot at, and can be carjacked.
 - **Weapons:** fists, pistol, SMG, shotgun, assault rifle and grenades, with aiming, reloads, recoil, tracers, muzzle flashes that light the scene, headshots and ragdoll-style knock-downs. Cars take damage, catch fire and explode. Health, body armor, a FLATLINED screen and a hospital respawn.
@@ -152,7 +155,7 @@ Debug environment variables print traces to the log: `BK_MISSION_TRACE`, `BK_POL
 ## Roadmap
 
 - **M2 – Life:**
-  - pedestrians with procedural animation and ragdolls, plus traffic AI on the road graph;
+  - pedestrians and traffic AI on the road graph;
   - weapons (pistol, SMG, shotgun, rifle, grenades) and melee;
   - explosions and vehicle damage.
 - **Weather, still to do:** volumetric storm towers, drops on the camera in first person, splashes from tyres, and rain kept out from under bridges and roofs.

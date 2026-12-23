@@ -254,6 +254,7 @@ void PedSystem::damage(int idx, float amount, vec3 impulse) {
         if (p.state != Ped::Down) { p.fallYaw = std::atan2(impulse.x, impulse.z); p.timer = 0; }
         if (p.state != Ped::Down) p.vel = p.vel * 0.7f + vec3(0, std::max(impulse.y * 0.3f, 0.f), 0);
         p.kick += impulse;
+        p.rise.reset(); // hit again while getting up: down they go
         p.state = p.health <= 0 ? Ped::Dead : Ped::Down;
         p.timer = 0;
         p.diveT = -1; p.dive = 0; p.pose.crouch = 0; p.crouch = 0;

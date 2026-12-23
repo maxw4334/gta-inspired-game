@@ -341,6 +341,12 @@ void Game::fixedStep(float dt) {
         playerKick = vec3(0);
     }
     if (opts.lineup == 5) renderLineup(true);
+    static const bool knock = getenv("BK_KNOCK") != nullptr; // debug: everyone nearby is bowled over after a second
+    if (static bool done = false; knock && !done && gameTime > 1.0) {
+        done = true;
+        for (size_t i = 0; i < peds.peds.size(); i++)
+            if (glm::length(peds.peds[i].pos - player.position()) < 30.f) peds.damage((int)i, i % 4 == 0 ? 500.f : 40.f, glm::angleAxis((float)i, vec3(0, 1, 0)) * vec3(0, 2.f, 7.f));
+    }
     double tp = nowMs();
     physics.step(dt);
     ragdolls.postStep(dt);
@@ -646,6 +652,12 @@ void Game::updateCamera(float dt) {
         want = pp - d * 9.f + vec3(0, 2.5f, 0);
         f = glm::normalize(heli.pos - want);
     }
+    static const bool watchFall = getenv("BK_KNOCK") != nullptr; // debug: follow the first person bowled over
+    if (watchFall) {
+        static uint32_t id = 0;
+        for (auto& p : peds.peds) if (!id && p.state == Ped::Down) id = p.id;
+        if (Ped* p = peds.find(id)) { want = p->pos + vec3(2.6f, 2.0f, 2.2f); f = glm::normalize(p->pos + vec3(0, 0.6f, 0) - want); }
+    }
     if (shake > 0.001f) {
         float t = (float)gameTime;
         f += right * (std::sin(t * 61.f) * 0.02f * shake) + vec3(0, std::sin(t * 47.f + 1.f) * 0.02f * shake, 0);
@@ -832,7 +844,7 @@ void Game::drawHud(const Lighting& L) {
             ui::rect(bx - 220 * s, by + 104 * s, 220 * s * rf, 8 * s, rf > 0.85f ? vec4(1, 0.3f, 0.3f, 0.9f) : vec4(1, 0.4f, 0.75f, 0.9f));
         } else if (counterNear(player.position()) >= 0 || shopOpen >= 0) {
             drawShopPrompt(W, H, s);
-        } else if (Vehicle* v = nearestEnterable(4.5f)) {
+        } else if (Vehicle* v = wastedTimer < 0 ? nearestEnterable(4.5f) : nullptr) {
             std::string msg = std::string("Press ") + buttonName("enter") + " to drive the " + v->def.name;
             if (input->lastDevice == InputDevice::Touch) msg = "Tap ENTER to drive the " + v->def.name;
             ui::rect(W * 0.5f - ui::textWidth(msg.c_str(), 22 * s) * 0.5f - 18 * s, H * 0.7f - 12 * s, ui::textWidth(msg.c_str(), 22 * s) + 36 * s, 46 * s, vec4(0, 0, 0, 0.5f));
@@ -1189,6 +1201,7 @@ void Game::shutdown() {
     vehicles.clear();
     current = nullptr;
     player.shutdown();
+    effects.destroy(*renderer);
     shutdownHumans(*renderer);
     vehicleLib.destroy(*renderer);
     renderer->destroyMesh(cube);
