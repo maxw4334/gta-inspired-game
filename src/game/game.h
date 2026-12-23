@@ -17,6 +17,7 @@
 struct SDL_Window;
 
 struct GameStartOptions {
+    uint64_t seed = 0; // debug: vary the crowd, police and aim (0 = the usual)
     float hour = 18.2f;
     bool hasPos = false; float x = 0, z = 0;
     float yaw = 0, pitch = -0.15f;

@@ -250,7 +250,10 @@ void PedSystem::damage(int idx, float amount, vec3 impulse) {
     if (p.state == Ped::Dead) { p.kick += impulse * 0.35f; return; }
     p.health -= amount;
     p.pose.hit = 1.f;
-    if (p.health <= 0 || amount > (p.swat ? 75.f : 35.f)) {
+    p.fireTimer = std::max(p.fireTimer, p.swat ? 0.08f : 0.15f); // staggered: the next shot has to wait
+    if (p.state == Ped::Down && p.health > 0) { p.kick += impulse * 0.35f; return; }
+    if (p.health <= 0 || amount > 75.f || glm::length(impulse) > 6.5f || (amount > 20.f && !p.swat && rng.chance(0.3f))) {
+        // a bullet they survive staggers them and sometimes drops them; blasts and cars always bowl them over
         if (p.state != Ped::Down) { p.fallYaw = std::atan2(impulse.x, impulse.z); p.timer = 0; }
         if (p.state != Ped::Down) p.vel = p.vel * 0.7f + vec3(0, std::max(impulse.y * 0.3f, 0.f), 0);
         p.kick += impulse;
@@ -290,7 +293,7 @@ int PedSystem::raycast(vec3 from, vec3 dir, float maxDist, float& dist) const {
         if (p.rag) {
             for (vec3 c : p.body) {
                 vec3 oc = from - c;
-                float b = glm::dot(oc, dir), disc = b * b - glm::dot(oc, oc) + 0.22f * 0.22f;
+                float b = glm::dot(oc, dir), disc = b * b - glm::dot(oc, oc) + 0.27f * 0.27f;
                 if (disc < 0) continue;
                 float t = -b - std::sqrt(disc);
                 if (t > 0 && t < dist) { dist = t; best = (int)i; }

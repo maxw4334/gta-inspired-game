@@ -53,6 +53,7 @@ struct Ped {
 
 class PedSystem {
 public:
+    void seed(uint64_t s) { rng = Rng(s); }
     void init(const WorldData* w, Physics* p, Ragdolls* r, bool lowEnd);
     void update(float dt, vec3 playerPos, vec3 camPos, vec3 camFwd, bool playerOnFoot, const std::vector<PedObstacle>& obstacles);
     void render(Renderer& r, GpuMesh* cube, dvec3 cam, float alpha) const;

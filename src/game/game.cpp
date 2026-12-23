@@ -67,6 +67,7 @@ bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& o
     ragdolls.init(&physics);
     peds.init(&world.data, &physics, &ragdolls, opt.lowQuality);
     if (opt.crowdTest) peds.spawnMin = 0.f;
+    if (opt.seed) { aiRng = Rng(opt.seed * 7919); peds.seed(opt.seed * 104729); }
     traffic.init(&world.data, opt.lowQuality);
 
     vec3 spawn = world.data.spawnPos;

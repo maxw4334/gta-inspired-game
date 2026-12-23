@@ -199,6 +199,7 @@ void Game::fireWeapon() {
             float dmg = d.damage;
             // headshots: the top of a standing body
             if (peds.peds[pi].fall < 0.2f && point.y - peds.peds[pi].pos.y > 1.45f * peds.peds[pi].scale) dmg *= peds.peds[pi].swat ? 1.5f : 3.f; // helmets
+            else if (peds.peds[pi].gang) dmg *= 0.65f; // crews shrug off body shots: aim for the head
             bool cop = peds.peds[pi].cop;
             peds.damage(pi, dmg, dir * d.impulse + vec3(0, 0.8f, 0));
             bool killed = peds.peds[pi].state == Ped::Dead;

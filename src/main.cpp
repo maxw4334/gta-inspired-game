@@ -59,6 +59,7 @@ static Options parseArgs(int argc, char** argv) {
         else if (a == "--pause") o.start.openPause = true;
         else if (a == "--map") o.start.showMap = true;
         else if (a == "--touch") o.start.forceTouch = true;
+        else if (a == "--seed" && i + 1 < argc) o.start.seed = strtoull(argv[++i], nullptr, 10);
         else if (a == "--low") o.start.lowQuality = true;
         else if (a == "--fly") o.start.fly = true;
         else if (a == "--campos") { std::string s = next(); vec3& c = o.start.camPos; o.start.camFixed = sscanf(s.c_str(), "%f,%f,%f", &c.x, &c.y, &c.z) == 3; }
