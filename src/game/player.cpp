@@ -27,6 +27,16 @@ void Player::init(Physics& p, vec3 pos, float yw) {
 
 void Player::shutdown() { character = nullptr; }
 
+HumanPose Player::poseAt(float a) const {
+    HumanPose p = pose;
+    const HumanPose& q = prevPose;
+    if (p.phase >= q.phase && p.phase - q.phase < 1.5f) p.phase = lerpf(q.phase, p.phase, a);
+    p.move = glm::mix(q.move, p.move, a); p.accel = glm::mix(q.accel, p.accel, a);
+    p.bank = lerpf(q.bank, p.bank, a); p.airborne = lerpf(q.airborne, p.airborne, a); p.land = lerpf(q.land, p.land, a);
+    p.time = lerpf(q.time, p.time, a);
+    return p;
+}
+
 float Player::interpYaw(float a) const { return prevYaw + wrapAngle(yaw - prevYaw) * a; }
 
 void Player::teleport(vec3 pos, float yw) {
@@ -43,7 +53,7 @@ void Player::setEnabled(bool on) {
 
 void Player::fixedUpdate(float dt, vec2 move, bool sprint, bool jump, bool strafe, float faceYaw) {
     if (!enabled) return;
-    prevPos = curPos; prevYaw = yaw;
+    prevPos = curPos; prevYaw = yaw; prevPose = pose;
     float mag = std::min(1.f, glm::length(move));
     float speed = mag < 0.5f ? mag * 2.f * 2.2f : lerpf(2.2f, 5.2f, (mag - 0.5f) * 2.f);
     if (sprint && mag > 0.3f && !strafe) speed = 7.6f;
@@ -87,7 +97,9 @@ void Player::fixedUpdate(float dt, vec2 move, bool sprint, bool jump, bool straf
     airTime = grounded ? 0.f : airTime + dt;
     pose.airborne += ((airTime > 0.08f ? 1.f : 0.f) - pose.airborne) * saturate(10 * dt); // ignore a step off a kerb
     pose.time += dt;
-    pose.advance(dt, velocity, yaw);
+    // from the ground covered, not the speed asked for: legs stop when a wall does the stopping
+    vec3 went = (curPos - prevPos) / dt;
+    pose.advance(dt, glm::length(vec2(went.x, went.z)) < 12.f ? went : velocity, yaw);
     // fell out of the world (e.g. into deep water): put back on land is handled by the game
 }
 

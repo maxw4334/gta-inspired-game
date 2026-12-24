@@ -392,9 +392,10 @@ void Game::update(float dt) {
             float s = e.height / 1080.f;
             for (int i = 0; i < N; i++) {
                 float y = e.height * 0.27f + i * 64 * s;
-                if (std::fabs(a.pointerPos.y - y - 16 * s) < 32 * s && std::fabs(a.pointerPos.x - e.width * 0.5f) < 300 * s) {
+                float dx = a.pointerPos.x - e.width * 0.5f;
+                if (std::fabs(a.pointerPos.y - y - 14 * s) < 32 * s && std::fabs(dx) < 500 * s) {
                     menuIndex = i;
-                    pauseActivate(i, 1);
+                    pauseActivate(i, isSetting(i) && dx < 0 ? -1 : 1); // the left half of a setting lowers it, the right half raises it
                 }
             }
         }
@@ -679,8 +680,9 @@ void Game::renderLineup(bool spawnOnly) {
     const bool draw = !spawnOnly;
     for (int i = 0; i < n; i++) {
         HumanPose p; p.seed = i * 0.77f; p.time = (float)gameTime;
-        Outfit o = opts.lineup == 1 || opts.lineup >= 4 ? randomPerson(r) : player.outfit;
+        Outfit o = opts.lineup == 1 || (opts.lineup >= 4 && opts.lineup < 13) ? randomPerson(r) : player.outfit;
         if (opts.lineup == 2) { static const float V[] = {0, 1.3f, 1.3f, 1.3f, 3.f, 5.2f, 5.2f, 7.6f, 7.6f}; p.move = vec2(0, V[i]); p.phase = i * 1.1f; }
+        if (opts.lineup >= 13) { p.move = vec2(0, opts.lineup * 0.1f); p.phase = i * 2 * PI / 8.f; } // N/10 m/s, one whole stride
         if (opts.lineup == 4) { p.move = vec2(0, 1.35f); p.phase = (float)gameTime * 2 * PI * 1.35f / strideLength(1.35f) + i; }
         if (opts.lineup == 3) {
             if (i < 4) { p.weapon = i + 1; p.aim = 1; }
@@ -772,7 +774,7 @@ void Game::render() {
             HumanPose limp = player.pose;
             limp.weapon = 0; limp.time = -1.f;
             drawHumanPosed(*renderer, mat4(1.f), bp, limp, player.outfit, cam.pos);
-        } else drawHuman(*renderer, root, player.pose, player.outfit, cam.pos);
+        } else drawHuman(*renderer, root, player.poseAt(alpha), player.outfit, cam.pos);
     }
     drawLightning();
     Headlight head;
@@ -1076,6 +1078,7 @@ std::string Game::pauseItemText(int i) const {
         case 4: snprintf(buf, sizeof(buf), "Field of view: %+d", g_settings.fovOffset); return g_settings.fovOffset ? buf : "Field of view: Default";
         case 5: return std::string("Bloom: ") + (g_settings.bloom ? "On" : "Off");
         case 6: return std::string("Vignette: ") + (g_settings.vignette ? "On" : "Off");
+        case 7: return "Reset to defaults";
         default: return "Back";
         }
     }
@@ -1104,6 +1107,13 @@ void Game::pauseActivate(int i, int dir) {
         case 4: g_settings.fovOffset = std::clamp(g_settings.fovOffset + dir * 5, -10, 25); break;
         case 5: g_settings.bloom = !g_settings.bloom; break;
         case 6: g_settings.vignette = !g_settings.vignette; break;
+        case 7: { // back to this device's defaults
+            if (dir <= 0) return;
+            Settings d;
+            g_settings.antiAliasing = d.antiAliasing; g_settings.renderScale = d.renderScale; g_settings.shadows = d.shadows;
+            g_settings.viewDistance = d.viewDistance; g_settings.fovOffset = d.fovOffset; g_settings.bloom = d.bloom; g_settings.vignette = d.vignette;
+            break;
+        }
         default: if (dir > 0) { menuPage = 0; menuIndex = 1; } return;
         }
         renderer->applyQuality(qualityFromSettings(mobileDevice));
@@ -1148,12 +1158,17 @@ void Game::drawPause() {
         bool sel = i == menuIndex;
         if (sel) ui::rect(sc.x * 0.5f - 300 * s, y - 14 * s, 600 * s, 56 * s, vec4(1, 0.3f, 0.6f, 0.35f));
         std::string t = pauseItemText(i);
-        bool setting = menuPage == 1 ? i < GRAPHICS_ITEMS - 1 : (i >= 2 && i <= 6);
-        if (sel && setting) t = "< " + t + " >";
+        if (isSetting(i)) // buttons for fingers and the mouse; the whole left / right half of the row works too
+            for (float side : {-1.f, 1.f}) {
+                float bx = sc.x * 0.5f + side * 440 * s, by = y + 14 * s;
+                ui::rect(bx - 44 * s, by - 28 * s, 88 * s, 56 * s, vec4(1, 0.35f, 0.65f, sel ? 0.55f : 0.28f));
+                ui::rect(bx - 13 * s, by - 2.5f * s, 26 * s, 5 * s, vec4(1));
+                if (side > 0) ui::rect(bx - 2.5f * s, by - 13 * s, 5 * s, 26 * s, vec4(1));
+            }
         ui::text(sc.x * 0.5f, y, t.c_str(), 28 * s, sel ? vec4(1, 1, 1, 1) : vec4(0.8f, 0.8f, 0.85f, 1), 1);
     }
-    const char* hint = menuPage == 1 ? "Left/right changes a setting; it applies at once and is saved. Back / Esc returns."
-                                     : "Left/right changes a setting. Settings are saved automatically.";
+    const char* hint = menuPage == 1 ? "The buttons (or left/right) change a setting. It applies at once and is saved."
+                                     : "The buttons (or left/right) change a setting. Settings are saved automatically.";
     ui::text(sc.x * 0.5f, sc.y * 0.9f, hint, 18 * s, vec4(0.7f, 0.7f, 0.8f, 0.8f), 1);
 }
 

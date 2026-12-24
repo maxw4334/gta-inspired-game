@@ -86,6 +86,7 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& out);
 vec3 humanMuzzle(const mat4& root, const Skeleton& sk, const HumanPose& p);
 float muzzleLength(int weapon);
 float strideLength(float speed);
+float dutyFactor(float speed);
 
 // Someone off the street.
 Outfit randomPerson(Rng& r);
