@@ -21,6 +21,7 @@ struct InstanceData {
 enum Material : uint8_t {
     MAT_DEFAULT = 0, MAT_FACADE = 1, MAT_ROAD = 2, MAT_TERRAIN = 3, MAT_GLASS = 4,
     MAT_EMISSIVE = 5, MAT_PAINT = 6, MAT_FOLIAGE = 7, MAT_SIDEWALK = 8, MAT_NEON = 9, MAT_ROOF = 10,
+    MAT_WINDOW = 20, MAT_SKID = 21, MAT_PUFF = 22, // see-through: Renderer::drawTrans only
 };
 
 struct MatParams {

@@ -32,6 +32,7 @@ struct GameStartOptions {
     bool camFixed = false; vec3 camPos{0}; // --campos x,y,z: fixed debug camera (uses --yaw/--pitch), spawn unaffected
     float simSeconds = 0;
     std::string vehicleId = "sports"; // --vehicle id (for --car)
+    float autoSlide = 0;     // --slide t: pull the handbrake for t seconds when --steer kicks in
     float autoSteerAt = 3.f; // --steerat t: when --steer kicks in
     float autoSteer = 0; // --steer s: auto-drive steers s (-1..1, + = right) after 3 s (handling tests)
     WeatherMode weather = WeatherMode::Dynamic; // --weather dynamic|clear|rain|storm
@@ -263,6 +264,7 @@ private:
     bool firstPerson = false;
     CameraView cam;
     float fovBoost = 0;
+    const Vehicle* camCar = nullptr; float camFwd = 0, camSurge = 0; // driving camera: last car, speed and smoothed acceleration
 
     // state
     float hour = 18.2f;

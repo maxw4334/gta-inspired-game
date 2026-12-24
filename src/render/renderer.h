@@ -92,6 +92,8 @@ public:
 
     // Per-frame submission. Instances are camera-relative.
     void draw(GpuMesh* mesh, const InstanceData& inst, bool castShadow = true);
+    // See-through surfaces (materials 20 window, 21 tyre mark, 22 puff): blended after everything solid, far to near.
+    void drawTrans(GpuMesh* mesh, const InstanceData& inst);
     // People: add the skeleton once, then draw any number of parts with it. relCenter / radius bound the whole person.
     int addSkin(const SkinInstance& s, vec3 relCenter, float radius); // -1 when full
     void drawSkin(GpuMesh* mesh, GpuMesh* shadowMesh, int skin);
@@ -122,7 +124,7 @@ private:
                      postLayout = VK_NULL_HANDLE, uiLayout = VK_NULL_HANDLE;
     VkPipeline meshPipe = VK_NULL_HANDLE, skinPipe = VK_NULL_HANDLE, skinShadowPipe = VK_NULL_HANDLE, shadowPipe = VK_NULL_HANDLE, skyPipe = VK_NULL_HANDLE,
                waterPipe = VK_NULL_HANDLE, tonemapPipe = VK_NULL_HANDLE, uiPipe = VK_NULL_HANDLE,
-               rainPipe = VK_NULL_HANDLE;
+               rainPipe = VK_NULL_HANDLE, transPipe = VK_NULL_HANDLE;
     VkPipelineLayout rainLayout = VK_NULL_HANDLE, skinShadowLayout = VK_NULL_HANDLE;
     VkSampler linearClamp = VK_NULL_HANDLE, shadowSampler = VK_NULL_HANDLE;
 
@@ -148,7 +150,7 @@ private:
     float waterLevel = 0, heightOrigin = -2048.f, heightSize = 4096.f;
 
     struct DrawItem { GpuMesh* mesh; InstanceData inst; bool shadow; };
-    std::vector<DrawItem> items;
+    std::vector<DrawItem> items, transItems;
     std::vector<UIVertex> uiVerts;
     std::string screenshotPath;
 

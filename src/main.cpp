@@ -51,6 +51,7 @@ static Options parseArgs(int argc, char** argv) {
         else if (a == "--vehicle") o.start.vehicleId = next();
         else if (a == "--drivetest") o.driveTest = next(); // handling numbers for one car (or "all"), no window
         else if (a == "--steer") o.start.autoSteer = (float)std::atof(next().c_str());
+        else if (a == "--slide") o.start.autoSlide = (float)std::atof(next().c_str());
         else if (a == "--camdist") o.start.camDist = (float)std::atof(next().c_str());
         else if (a == "--camheight") o.start.camHeight = (float)std::atof(next().c_str());
         else if (a == "--lineup" && i + 1 < argc) o.start.lineup = atoi(argv[++i]);

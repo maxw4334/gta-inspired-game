@@ -18,6 +18,7 @@
 #include "shaders/skinshadow.vert.h"
 #include "shaders/rain.vert.h"
 #include "shaders/rain.frag.h"
+#include "shaders/trans.frag.h"
 
 struct GlobalsUBO {
     mat4 viewProj, invViewProj, shadowMat[2];
@@ -102,7 +103,7 @@ struct PipeDesc {
     std::vector<VkVertexInputBindingDescription> bindings;
     std::vector<VkVertexInputAttributeDescription> attrs;
     VkCullModeFlags cull = VK_CULL_MODE_NONE;
-    bool depthTest = false, depthWrite = false, blend = false, depthBias = false, depthClamp = false;
+    bool depthTest = false, depthWrite = false, blend = false, premul = false, depthBias = false, depthClamp = false;
     VkCompareOp depthOp = VK_COMPARE_OP_GREATER_OR_EQUAL;
     VkFormat color = VK_FORMAT_UNDEFINED, depth = VK_FORMAT_UNDEFINED;
     VkPipelineLayout layout = VK_NULL_HANDLE;
@@ -130,7 +131,7 @@ static VkPipeline buildPipeline(VkDevice d, const PipeDesc& p) {
     cb.colorWriteMask = 0xf;
     if (p.blend) {
         cb.blendEnable = VK_TRUE;
-        cb.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA; cb.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA; cb.colorBlendOp = VK_BLEND_OP_ADD;
+        cb.srcColorBlendFactor = p.premul ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_SRC_ALPHA; cb.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA; cb.colorBlendOp = VK_BLEND_OP_ADD;
         cb.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE; cb.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA; cb.alphaBlendOp = VK_BLEND_OP_ADD;
     }
     VkPipelineColorBlendStateCreateInfo cbs{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
@@ -173,7 +174,7 @@ bool Renderer::createPipelines() {
     VkShaderModule meshV = SHADER(mesh_vert), meshF = SHADER(mesh_frag), shadowV = SHADER(shadow_vert);
     VkShaderModule skyV = SHADER(sky_vert), skyF = SHADER(sky_frag), waterV = SHADER(water_vert), waterF = SHADER(water_frag);
     VkShaderModule postV = SHADER(post_vert), toneF = SHADER(tonemap_frag), uiV = SHADER(ui_vert), uiF = SHADER(ui_frag);
-    VkShaderModule rainV = SHADER(rain_vert), rainF = SHADER(rain_frag);
+    VkShaderModule rainV = SHADER(rain_vert), rainF = SHADER(rain_frag), transF = SHADER(trans_frag);
     VkShaderModule skinV = SHADER(skin_vert), skinF = SHADER(skin_frag), skinSV = SHADER(skinshadow_vert);
 #undef SHADER
 
@@ -197,6 +198,11 @@ bool Renderer::createPipelines() {
     const VkSampleCountFlagBits sceneSamples = (VkSampleCountFlagBits)quality.msaa;
     p.color = ctx->hdrFormat; p.depth = ctx->depthFormat; p.layout = meshLayout; p.samples = sceneSamples;
     meshPipe = buildPipeline(d, p);
+    {
+        PipeDesc t = p;
+        t.fs = transF; t.cull = VK_CULL_MODE_NONE; t.depthWrite = false; t.blend = t.premul = true;
+        transPipe = buildPipeline(d, t);
+    }
 
     PipeDesc s;
     s.vs = shadowV; s.bindings = meshBind;
@@ -257,8 +263,8 @@ bool Renderer::createPipelines() {
     rn.color = ctx->hdrFormat; rn.depth = ctx->depthFormat; rn.layout = rainLayout; rn.samples = sceneSamples;
     rainPipe = buildPipeline(d, rn);
 
-    for (auto m : {meshV, meshF, shadowV, skyV, skyF, waterV, waterF, postV, toneF, uiV, uiF, rainV, rainF, skinV, skinF, skinSV}) vkDestroyShaderModule(d, m, nullptr);
-    return meshPipe && skinPipe && skinShadowPipe && shadowPipe && skyPipe && waterPipe && tonemapPipe && uiPipe && rainPipe;
+    for (auto m : {meshV, meshF, shadowV, skyV, skyF, waterV, waterF, postV, toneF, uiV, uiF, rainV, rainF, transF, skinV, skinF, skinSV}) vkDestroyShaderModule(d, m, nullptr);
+    return meshPipe && skinPipe && skinShadowPipe && shadowPipe && skyPipe && waterPipe && tonemapPipe && uiPipe && rainPipe && transPipe;
 }
 
 bool Renderer::createTargets() {
@@ -288,9 +294,9 @@ uint32_t Renderer::maxMsaa() const {
 
 void Renderer::destroyPipelines() {
     VkDevice d = ctx->device;
-    for (auto p : {meshPipe, skinPipe, skinShadowPipe, shadowPipe, skyPipe, waterPipe, tonemapPipe, uiPipe, rainPipe}) if (p) vkDestroyPipeline(d, p, nullptr);
+    for (auto p : {meshPipe, skinPipe, skinShadowPipe, shadowPipe, skyPipe, waterPipe, tonemapPipe, uiPipe, rainPipe, transPipe}) if (p) vkDestroyPipeline(d, p, nullptr);
     for (auto l : {meshLayout, shadowLayout, skinShadowLayout, waterLayout, postLayout, uiLayout, rainLayout}) if (l) vkDestroyPipelineLayout(d, l, nullptr);
-    meshPipe = skinPipe = skinShadowPipe = shadowPipe = skyPipe = waterPipe = tonemapPipe = uiPipe = rainPipe = VK_NULL_HANDLE;
+    meshPipe = skinPipe = skinShadowPipe = shadowPipe = skyPipe = waterPipe = tonemapPipe = uiPipe = rainPipe = transPipe = VK_NULL_HANDLE;
     meshLayout = shadowLayout = skinShadowLayout = waterLayout = postLayout = uiLayout = rainLayout = VK_NULL_HANDLE;
 }
 
@@ -422,6 +428,10 @@ void Renderer::setWeatherMap(const uint8_t* rgba, uint32_t n, float origin, floa
     weatherDirty = true;
 }
 
+void Renderer::drawTrans(GpuMesh* mesh, const InstanceData& inst) {
+    if (mesh) transItems.push_back({mesh, inst, false});
+}
+
 void Renderer::draw(GpuMesh* mesh, const InstanceData& inst, bool castShadow) {
     if (mesh) items.push_back({mesh, inst, castShadow});
 }
@@ -441,7 +451,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
     double tw = nowMs();
     bool ok = ctx->beginFrame(cmd);
     g_prof.wait = (float)(nowMs() - tw);
-    if (!ok) { items.clear(); skins.clear(); skinBounds.clear(); skinItems.clear(); skinShadowItems.clear(); uiVerts.clear(); return false; }
+    if (!ok) { items.clear(); transItems.clear(); skins.clear(); skinBounds.clear(); skinItems.clear(); skinShadowItems.clear(); uiVerts.clear(); return false; }
 
     // Render targets follow the swapchain size.
     uint32_t wantW = std::max(1u, (uint32_t)(ctx->swapExtent.width * quality.renderScale));
@@ -532,7 +542,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
 
     // ---- Build instance buffer, sorted by mesh for batching ----
     std::sort(items.begin(), items.end(), [](const DrawItem& a, const DrawItem& b) { return a.mesh < b.mesh; });
-    size_t need = items.size() * 2 + 16;
+    size_t need = items.size() * 2 + transItems.size() + 16;
     if (need > instanceCapacity || !instanceBuf[fi].buf) {
         size_t cap = std::max<size_t>(need * 2, 8192);
         for (auto& b : instanceBuf) { ctx->deferDestroy(b); b = ctx->createBuffer(cap * sizeof(InstanceData), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, true); }
@@ -540,7 +550,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
     }
     auto* inst = (InstanceData*)instanceBuf[fi].mapped;
     struct Batch { GpuMesh* mesh; uint32_t first, count; };
-    std::vector<Batch> mainBatches, shadowBatches;
+    std::vector<Batch> mainBatches, shadowBatches, transBatches;
     uint32_t n = 0;
     // main pass: frustum-cull per item against the view-projection
     auto visible = [&](const DrawItem& it) {
@@ -570,6 +580,22 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         if (!shadowBatches.empty() && shadowBatches.back().mesh == items[i].mesh) shadowBatches.back().count++;
         else shadowBatches.push_back({items[i].mesh, n, 1});
         n++;
+    }
+    if (!transItems.empty()) { // far to near, so nearer glass and smoke cover what is behind them
+        std::vector<std::pair<float, uint32_t>> order;
+        for (uint32_t i = 0; i < transItems.size(); i++) {
+            const DrawItem& it = transItems[i];
+            if (!visible(it)) continue;
+            vec3 lc = it.mesh->center;
+            order.push_back({glm::length(vec3(it.inst.row0.w + glm::dot(vec3(it.inst.row0), lc), it.inst.row1.w + glm::dot(vec3(it.inst.row1), lc), it.inst.row2.w + glm::dot(vec3(it.inst.row2), lc))), i});
+        }
+        std::sort(order.begin(), order.end(), [](auto& a, auto& b) { return a.first > b.first; });
+        for (auto& [d, i] : order) {
+            inst[n] = transItems[i].inst;
+            if (!transBatches.empty() && transBatches.back().mesh == transItems[i].mesh) transBatches.back().count++;
+            else transBatches.push_back({transItems[i].mesh, n, 1});
+            n++;
+        }
     }
     vmaFlushAllocation(ctx->allocator, instanceBuf[fi].alloc, 0, VK_WHOLE_SIZE);
 
@@ -721,6 +747,12 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, meshLayout, 0, 1, &sets[fi], 0, nullptr);
         vkCmdDraw(cmd, 3, 1, 0, 0);
 
+        if (!transBatches.empty()) {
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, transPipe);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, meshLayout, 0, 1, &sets[fi], 0, nullptr);
+            drawBatches(transBatches);
+        }
+
         // Rain streaks in a box that wraps around the camera.
         uint32_t drops = (uint32_t)(saturate(L.rain) * L.rainVisible * quality.rainDrops);
         if (drops > 50) {
@@ -786,7 +818,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
                             VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 0);
     ctx->endFrame();
     if (shot) finishScreenshot();
-    items.clear(); skins.clear(); skinBounds.clear(); skinItems.clear(); skinShadowItems.clear();
+    items.clear(); transItems.clear(); skins.clear(); skinBounds.clear(); skinItems.clear(); skinShadowItems.clear();
     uiVerts.clear();
     return true;
 }

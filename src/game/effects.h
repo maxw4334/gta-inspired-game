@@ -1,7 +1,8 @@
 #pragma once
-// Stylized combat effects drawn with the shared cube / sphere meshes: muzzle flashes, tracers, sparks,
-// dust, blood, smoke, explosions and burning wrecks. Also yields one dynamic point light per frame.
+// Muzzle flashes, tracers, sparks, dust, blood, smoke, explosions, burning wrecks, tyre smoke and tyre marks.
+// Smoke and flames are soft camera-facing puffs. Also yields one dynamic point light per frame.
 #include "render/renderer.h"
+#include <unordered_map>
 
 class Effects {
 public:
@@ -19,12 +20,16 @@ public:
     void explosion(vec3 pos, float size);
     void fire(vec3 pos, float life, float size);
     void smoke(vec3 pos, float size);
+    void tyreSmoke(vec3 pos, vec3 vel, float amount, bool dust); // from a tyre dragged over tarmac, or dirt thrown up
+    // Tyre marks: one call per wheel per step. key tells the wheels apart; amount 0 lifts the pen.
+    void skid(uint64_t key, vec3 at, vec3 normal, float width, float amount);
 
 private:
     struct Particle {
         vec3 pos, vel, color;
         float life, maxLife, size, grow, emissive, gravity, drag;
         bool sphere;
+        float seed = 0, density = 1;
     };
     struct Tracer { vec3 a, b; float life; };
     struct Light { vec3 pos, color; float radius, life, maxLife; };
@@ -33,7 +38,13 @@ private:
     std::vector<Tracer> tracers;
     std::vector<Light> lights;
     std::vector<Fire> fires;
+    struct Mark { vec3 a, b, n; float w, alpha, age; };
+    struct Pen { vec3 last; float alpha; uint32_t tick; };
+    std::vector<Mark> marks; size_t markAt = 0;
+    std::unordered_map<uint64_t, Pen> pens;
+    uint32_t tick = 0;
+    GpuMesh *puffMesh = nullptr, *markMesh = nullptr;
     GpuMesh* sphereMesh = nullptr;
     Rng rng{77};
-    void add(const Particle& p) { if (parts.size() < 1500) parts.push_back(p); }
+    void add(Particle p) { p.seed = rng.f(); if (parts.size() < 1500) parts.push_back(p); }
 };

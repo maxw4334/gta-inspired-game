@@ -80,7 +80,8 @@ public:
     bool playerDriving = false; // the player's car rights itself after a while upside down; others stay on their roof
     float tumble = 0;           // seconds left in which the anti-tip assist is off (after big hits and blasts)
     float sideTimer = 0;        // resting on its side
-    float gripScale = 1.f;    // < 1 on wet roads
+    float gripScale = 1.f;    // < 1 on wet roads and loose ground
+    bool offRoad = false;     // on sand, grass or dirt
     float lastImpact = 0;     // magnitude of the latest sudden velocity change (for rumble)
     // damage: bullets / crashes / blasts lower health; below 25% the engine burns and the car explodes
     float health = 1400.f;

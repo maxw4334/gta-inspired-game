@@ -38,6 +38,7 @@ bool World::init(Renderer& r, Physics& p, uint32_t seed) {
     std::vector<uint16_t> half(data.height.size());
     for (size_t i = 0; i < half.size(); i++) half[i] = toHalf(data.height[i]);
     r.setHeightmap(half, HM_N, HM_ORIGIN, HM_N * HM_STEP, WATER_LEVEL);
+    buildRoadCells();
     r.setMapImage(data.mapImage, WorldData::MAP_RES, WorldData::MAP_RES);
     LOGI("World generated in %llu ms, uploaded in %llu ms, %zu full-detail triangles",
          (unsigned long long)(t1 - t0), (unsigned long long)(SDL_GetTicks() - t1), tris);
@@ -71,6 +72,43 @@ void World::submit(Renderer& r, dvec3 cam, const QualitySettings& q) {
             else r.draw(g.farMesh, inst, false);
             if (d < 380.f * std::max(scale, 0.6f)) r.draw(g.detail, inst, d < q.shadowDistance * 0.7f);
         }
+}
+
+static constexpr float ROAD_CELL = 64.f;
+static constexpr int ROAD_N = (int)(2 * WORLD_HALF / ROAD_CELL);
+
+void World::buildRoadCells() {
+    roadCells.assign(ROAD_N * ROAD_N, {});
+    for (size_t i = 0; i < data.edges.size(); i++) {
+        const RoadEdge& e = data.edges[i];
+        if (e.type == RoadType::Dirt) continue;
+        vec2 a = data.nodes[e.a].pos, b = data.nodes[e.b].pos;
+        int steps = std::max(1, (int)(glm::length(b - a) / 16.f));
+        for (int k = 0; k <= steps; k++) {
+            vec2 q = glm::mix(a, b, k / (float)steps);
+            for (int dz = -1; dz <= 1; dz++)
+                for (int dx = -1; dx <= 1; dx++) {
+                    int x = (int)((q.x + dx * 16.f + WORLD_HALF) / ROAD_CELL), z = (int)((q.y + dz * 16.f + WORLD_HALF) / ROAD_CELL);
+                    if (x < 0 || z < 0 || x >= ROAD_N || z >= ROAD_N) continue;
+                    auto& c = roadCells[z * ROAD_N + x];
+                    if (c.empty() || c.back() != i) c.push_back((uint16_t)i);
+                }
+        }
+    }
+}
+
+bool World::paved(vec2 p) const {
+    int x = (int)((p.x + WORLD_HALF) / ROAD_CELL), z = (int)((p.y + WORLD_HALF) / ROAD_CELL);
+    if (x < 0 || z < 0 || x >= ROAD_N || z >= ROAD_N || roadCells.empty()) return false;
+    for (uint16_t i : roadCells[z * ROAD_N + x]) {
+        const RoadEdge& e = data.edges[i];
+        vec2 a = data.nodes[e.a].pos, ab = data.nodes[e.b].pos - a;
+        float t = saturate(glm::dot(p - a, ab) / std::max(glm::dot(ab, ab), 1e-3f));
+        if (glm::length(a + ab * t - p) < e.width * 0.5f + 4.f) return true;
+    }
+    for (auto& l : data.landmarks) if (l.type == LandmarkType::Airstrip && p.x > l.areaMn.x && p.x < l.areaMx.x && p.y > l.areaMn.y && p.y < l.areaMx.y) return true;
+    District d = data.districtAt(p.x, p.y);
+    return d == District::Downtown || d == District::Midtown || d == District::Industrial;
 }
 
 vec3 World::nearestRoadPoint(vec3 p) const {

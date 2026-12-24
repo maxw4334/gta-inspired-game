@@ -268,7 +268,7 @@ void Game::fixedStep(float dt) {
     const Actions& a = input->a;
     if (current) {
         VehicleInput vi{a.throttle, a.brake, a.steer, a.handbrake};
-        if (opts.autoDrive) { vi.throttle = 0.75f; vi.steer = gameTime > opts.autoSteerAt ? opts.autoSteer : 0.f; vi.brake = 0; }
+        if (opts.autoDrive) { vi.throttle = 0.75f; vi.steer = gameTime > opts.autoSteerAt ? opts.autoSteer : 0.f; vi.brake = 0; vi.handbrake = opts.autoSlide > 0 && gameTime > opts.autoSteerAt && gameTime < opts.autoSteerAt + opts.autoSlide; }
         if (opts.bot && botDriving) { if (botBrake) vi = {0, 1.f, 0, false}; else policeDrive(botUnit, dt, vi); }
         current->setInput(vi, dt);
     }
@@ -352,7 +352,23 @@ void Game::fixedStep(float dt) {
     physics.step(dt);
     ragdolls.postStep(dt);
     g_prof.physics += (float)(nowMs() - tp); g_prof.physSteps++;
-    for (auto& e : vehicles) e.v->postPhysics();
+    for (auto& e : vehicles) {
+        Vehicle& v = *e.v;
+        v.postPhysics();
+        // tyres dragged over the ground: marks on tarmac, smoke when it's hard, dirt thrown up off the road
+        vec3 vp = v.position();
+        if (v.speed() < 1.f && v.throttleAmount() < 0.5f) continue;
+        if (glm::length(vp - vec3(cam.pos)) > 90.f) continue;
+        bool wet = weather.wetnessAt(vec2(vp.x, vp.z)) > 0.4f;
+        for (int i = 0; i < 4; i++) {
+            const WheelState& w = v.wheel(i);
+            float s = w.contact ? w.slide : 0.f;
+            if (!v.offRoad) effects.skid((uint64_t)(uintptr_t)&v * 4 + i, w.point, w.normal, v.def.wheelWidth * 0.9f, s > 0.2f ? saturate((s - 0.1f) * (wet ? 0.35f : 0.9f)) : 0.f);
+            float roll = v.offRoad ? saturate((v.speed() - 6.f) / 20.f) * 0.5f : 0.f;
+            float puff = std::max(v.offRoad ? s : saturate((s - 0.45f) * 1.8f) * (wet ? 0.3f : 1.f), roll);
+            if (w.contact && puff > 0.05f && aiRng.chance(dt * (8.f + 26.f * puff))) effects.tyreSmoke(w.point, v.velocity(), puff, v.offRoad);
+        }
+    }
 }
 
 void Game::update(float dt) {
@@ -517,7 +533,9 @@ void Game::update(float dt) {
     }
     for (auto& v : vehicles) {
         vec3 vp = v.v->position();
-        v.v->gripScale = (1.f - 0.25f * weather.wetnessAt(vec2(vp.x, vp.z))) * (v.v->flatTyres ? 0.42f : 1.f);
+        if (v.v->speed() > 1.f || v.v.get() == current) v.v->offRoad = !world.paved(vec2(vp.x, vp.z));
+        bool chunky = v.v->def.style == "suv" || v.v->def.style == "pickup"; // these don't mind sand and grass
+        v.v->gripScale = (1.f - 0.25f * weather.wetnessAt(vec2(vp.x, vp.z))) * (v.v->flatTyres ? 0.42f : 1.f) * (v.v->offRoad ? (chunky ? 0.94f : 0.8f) : 1.f);
     }
     for (size_t i = 0; i < weather.thunder.size();) {
         auto& t = weather.thunder[i];
@@ -592,15 +610,29 @@ void Game::updateCamera(float dt) {
         vec3 f = q * vec3(0, 0, 1);
         float carYaw = std::atan2(f.x, f.z);
         float spd = current->speed();
+        vec3 vel = current->velocity();
+        // how hard the car is speeding up or braking, smoothed: the camera hangs back, then catches up
+        float fwd = current->forwardSpeed();
+        if (camCar != current) { camCar = current; camFwd = fwd; camSurge = 0; }
+        float acc = dt > 1e-5f ? clampf((fwd - camFwd) / dt, -14.f, 10.f) : 0.f;
+        camFwd = fwd;
+        camSurge += (acc - camSurge) * expDecay(3.f, dt);
         if (lookIdle > 1.0f && spd > 2.f) {
+            // in a slide, look between where the nose points and where the car is actually going
             float target = carYaw;
-            if (current->forwardSpeed() < -3.f) target = carYaw; // keep looking forward when reversing
-            camYaw += wrapAngle(target - camYaw) * expDecay(2.8f, dt);
-            camPitch += (-0.2f - camPitch) * expDecay(1.5f, dt);
+            if (fwd > 3.f) target += clampf(wrapAngle(std::atan2(vel.x, vel.z) - carYaw), -0.9f, 0.9f) * 0.55f * saturate((spd - 4.f) / 6.f);
+            // eases in after the player lets go of the look stick; tighter at speed so fast corners stay in view
+            float follow = lerpf(2.4f, 4.2f, saturate(spd / 35.f)) * saturate((lookIdle - 1.0f) * 1.5f);
+            camYaw += wrapAngle(target - camYaw) * expDecay(follow, dt);
+            float slope = std::asin(clampf(f.y, -0.5f, 0.5f)); // follow the road up and down ramps
+            camPitch += (lerpf(-0.19f, -0.13f, saturate(spd / 45.f)) + slope * 0.6f - camPitch) * expDecay(1.8f, dt);
         }
-        pivot = p + vec3(0, current->def.size.y * 0.45f + 0.9f, 0);
-        dist = camDist + saturate(spd / 50.f) * 1.8f;
-        fovBoost += (saturate((spd - 15.f) / 40.f) * 0.18f - fovBoost) * expDecay(2.f, dt);
+        pivot = p + vec3(0, current->def.size.y * 0.5f + 0.72f, 0);
+        dist = camDist + current->def.size.z * 0.5f - 2.3f + saturate(spd / 50.f) * 0.9f + camSurge * 0.07f;
+        fovBoost += (saturate((spd - 10.f) / 45.f) * 0.24f - fovBoost) * expDecay(2.f, dt);
+        // a little shudder from rough ground and from real speed
+        float buzz = (current->offRoad ? saturate(spd / 18.f) * 0.022f : 0.f) + saturate((spd - 38.f) / 25.f) * 0.008f;
+        if (buzz > 0 && !paused) pivot += vec3(std::sin((float)gameTime * 41.f), std::sin((float)gameTime * 53.f + 1.f), std::sin((float)gameTime * 47.f + 2.f)) * buzz;
         if (firstPerson) {
             vec3 seat = p + q * vec3(0.38f, current->def.size.y * 0.5f - current->def.clearance * 0.5f - 0.05f, 0.1f);
             if (lookIdle > 0.4f) { camYaw += wrapAngle(carYaw - camYaw) * expDecay(6.f, dt); camPitch += (-0.05f - camPitch) * expDecay(4.f, dt); }
