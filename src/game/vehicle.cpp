@@ -186,7 +186,7 @@ static void buildWheelMesh(MeshBuilder& mb) {
     }
 }
 
-bool VehicleLibrary::load(Renderer& r) {
+bool VehicleLibrary::loadDefs() {
     std::string text;
     if (!loadGameFile("data/vehicles.json", text)) { LOGE("Missing data/vehicles.json"); return false; }
     auto j = nlohmann::json::parse(text, nullptr, false);
@@ -199,20 +199,30 @@ bool VehicleLibrary::load(Renderer& r) {
         d.clearance = v.value("clearance", 0.3f); d.wheelRadius = v.value("wheelRadius", 0.34f); d.wheelWidth = v.value("wheelWidth", 0.24f);
         d.wheelbase = v.value("wheelbase", 2.75f); d.track = v.value("track", 1.58f);
         d.torque = v.value("torque", 450.f); d.maxRpm = v.value("maxRpm", 6000.f); d.drive = v.value("drive", "fwd");
-        d.maxSteer = v.value("maxSteer", 0.6f); d.suspFreq = v.value("suspFreq", 1.6f); d.grip = v.value("grip", 1.3f);
+        d.maxSteer = v.value("maxSteer", 0.6f); d.suspFreq = v.value("suspFreq", 1.6f); d.grip = v.value("grip", 1.2f);
+        d.comHeight = v.value("comHeight", 0.45f); d.comForward = v.value("comForward", 0.05f); d.suspDamp = v.value("suspDamp", 0.5f);
+        d.antiRoll = v.value("antiRoll", 6.f); d.topSpeed = v.value("topSpeed", 50.f); d.rearGrip = v.value("rearGrip", 1.05f);
+        d.tailGrip = v.value("tailGrip", 0.75f); d.stability = v.value("stability", 1.6f);
         d.weight = v.value("weight", 1);
         for (auto& c : v["colors"]) d.colors.push_back(parseHex(c.get<std::string>()));
         if (d.colors.empty()) d.colors.push_back(vec3(0.8f));
+        defs.push_back(d);
+    }
+    LOGI("Loaded %zu vehicle types", defs.size());
+    return !defs.empty();
+}
+
+bool VehicleLibrary::load(Renderer& r) {
+    if (!loadDefs()) return false;
+    for (auto& d : defs) {
         MeshBuilder p, t;
         buildCarMeshes(d, p, t);
         d.paintMesh = r.createMesh(p);
         d.trimMesh = r.createMesh(t);
-        defs.push_back(d);
     }
     MeshBuilder w; buildWheelMesh(w);
     wheelMesh = r.createMesh(w);
-    LOGI("Loaded %zu vehicle types", defs.size());
-    return !defs.empty();
+    return true;
 }
 
 void VehicleLibrary::destroy(Renderer& r) {
@@ -252,55 +262,70 @@ Vehicle::Vehicle(Physics& p, const VehicleDef& d, vec3 pos, float yaw, vec3 col)
     ConvexHullShapeSettings hull(pts, 0.04f);
     ShapeSettings::ShapeResult hr = hull.Create();
     RefConst<Shape> base = hr.IsValid() ? hr.Get() : RefConst<Shape>(new BoxShape(Vec3(bx, bodyHalfH, bz), 0.05f));
-    // Centre of mass below the floor, near the axle line: arcade-stable, resists rolling over in hard turns.
-    RefConst<Shape> shape = OffsetCenterOfMassShapeSettings(Vec3(0, -bodyHalfH - 0.14f, 0.05f), base).Create().Get();
+    // Centre of mass at its own height above the road: this is what makes the body lean in corners, dive under
+    // braking and squat under power. Lower than a real car's, so it takes a kerb or a crash to tip one over.
+    RefConst<Shape> shape = OffsetCenterOfMassShapeSettings(Vec3(0, -bodyHalfH - d.clearance + d.comHeight, d.comForward), base).Create().Get();
     quat q = glm::angleAxis(yaw, vec3(0, 1, 0));
     vec3 start = pos + vec3(0, d.clearance + bodyHalfH + 0.05f, 0);
     BodyCreationSettings bcs(shape, toJR(start), toJ(q), EMotionType::Dynamic, Layers::MOVING);
     bcs.mOverrideMassProperties = EOverrideMassProperties::CalculateInertia;
     bcs.mMassPropertiesOverride.mMass = d.mass;
     bcs.mFriction = 0.5f;
-    bcs.mLinearDamping = 0.05f;
-    bcs.mAngularDamping = 0.3f;
+    bcs.mLinearDamping = 0.f; // air drag and rolling resistance are applied in prePhysics
+    bcs.mAngularDamping = 0.15f;
     body = phys.bodies().CreateAndAddBody(bcs, EActivation::DontActivate);
 
     VehicleConstraintSettings vs;
     vs.mMaxPitchRollAngle = JPH_PI; // no limit: a car that goes over lands on its roof instead of hanging at 80 degrees
     float attachY = -bodyHalfH + d.wheelRadius + 0.1f;
-    float restLen = d.clearance + 0.1f;
+    float restLen = d.clearance + 0.1f;                                   // wheel position when standing still
+    float sag = 9.81f / std::pow(2.f * PI * d.suspFreq, 2.f);             // how far the car's weight squeezes the springs
     float fz = d.wheelbase * 0.5f, hx = d.track * 0.5f;
+    // brakes: enough for the tyres' grip and a little over, most of it at the front
+    float brakeTorque = d.mass * 9.81f * d.grip * (d.drive == "awd" ? 1.6f : 1.12f) * d.wheelRadius;
     vec3 wp[4] = {{hx, attachY, fz}, {-hx, attachY, fz}, {hx, attachY, -fz}, {-hx, attachY, -fz}};
     for (int i = 0; i < 4; i++) {
         WheelSettingsWV* w = new WheelSettingsWV;
+        bool front = i < 2;
         w->mPosition = toJ(wp[i]);
         w->mRadius = d.wheelRadius; w->mWidth = d.wheelWidth;
-        w->mSuspensionMinLength = std::max(0.05f, restLen - 0.22f);
-        w->mSuspensionMaxLength = restLen + 0.18f;
+        w->mSuspensionMinLength = std::max(0.05f, restLen - 0.13f);
+        w->mSuspensionMaxLength = restLen + sag;
         w->mSuspensionSpring.mFrequency = d.suspFreq;
-        w->mSuspensionSpring.mDamping = 0.6f;
-        w->mMaxSteerAngle = i < 2 ? d.maxSteer : 0.f;
-        w->mMaxHandBrakeTorque = i < 2 ? 0.f : 5000.f;
-        w->mMaxBrakeTorque = 2200.f;
-        // Arcade grip: scale the friction curves
+        w->mSuspensionSpring.mDamping = d.suspDamp;
+        w->mMaxSteerAngle = front ? d.maxSteer : 0.f;
+        w->mMaxHandBrakeTorque = front ? 0.f : 6000.f;
+        w->mMaxBrakeTorque = brakeTorque * 0.5f * (front ? 0.64f : 0.36f);
+        // Sideways grip builds with the slip angle, peaks, then falls away gently: past the peak the car is sliding.
+        // The rear peaks sooner and holds a touch more, which keeps the car settled until it is provoked.
+        float peak = front ? 7.0f : 5.5f, mu = d.grip * (front ? 1.f : d.rearGrip);
         w->mLateralFriction.Clear();
-        w->mLateralFriction.AddPoint(0, 0); w->mLateralFriction.AddPoint(3, 1.2f * d.grip); w->mLateralFriction.AddPoint(20, d.grip); w->mLateralFriction.AddPoint(90, d.grip * 0.85f);
+        w->mLateralFriction.AddPoint(0, 0); w->mLateralFriction.AddPoint(peak * 0.5f, 0.68f * mu); w->mLateralFriction.AddPoint(peak, mu);
+        w->mLateralFriction.AddPoint(peak * 2.2f, 0.95f * mu); w->mLateralFriction.AddPoint(35, 0.82f * mu); w->mLateralFriction.AddPoint(90, 0.78f * mu);
         w->mLongitudinalFriction.Clear();
-        w->mLongitudinalFriction.AddPoint(0, 0); w->mLongitudinalFriction.AddPoint(0.06f, 1.25f * d.grip); w->mLongitudinalFriction.AddPoint(1, d.grip);
+        w->mLongitudinalFriction.AddPoint(0, 0); w->mLongitudinalFriction.AddPoint(0.08f, 1.05f * d.grip); w->mLongitudinalFriction.AddPoint(0.3f, d.grip); w->mLongitudinalFriction.AddPoint(1, 0.85f * d.grip);
         vs.mWheels.push_back(w);
     }
     // Note: Jolt treats +X as the wheel's left in this layout; front-left is index 0.
+    // Jolt adds the bar's impulse to the spring solver as a velocity, which makes it many times stiffer than the number
+    // says. Undo that, so antiRoll is what it claims to be: N/m for each kg of car.
+    float omega = 2.f * PI * d.suspFreq, corner = d.mass * 0.28f, dtStep = 1.f / 60.f;
+    float arb = d.antiRoll * d.mass / (dtStep * (2.f * corner * d.suspDamp * omega + dtStep * corner * omega * omega));
     vs.mAntiRollBars.resize(2);
-    vs.mAntiRollBars[0].mLeftWheel = 0; vs.mAntiRollBars[0].mRightWheel = 1; vs.mAntiRollBars[0].mStiffness = 8000.f;
-    vs.mAntiRollBars[1].mLeftWheel = 2; vs.mAntiRollBars[1].mRightWheel = 3; vs.mAntiRollBars[1].mStiffness = 7000.f;
+    vs.mAntiRollBars[0].mLeftWheel = 0; vs.mAntiRollBars[0].mRightWheel = 1; vs.mAntiRollBars[0].mStiffness = arb * 1.15f;
+    vs.mAntiRollBars[1].mLeftWheel = 2; vs.mAntiRollBars[1].mRightWheel = 3; vs.mAntiRollBars[1].mStiffness = arb * 0.85f;
 
     WheeledVehicleControllerSettings* c = new WheeledVehicleControllerSettings;
     c->mEngine.mMaxTorque = d.torque;
     c->mEngine.mMaxRPM = d.maxRpm;
     c->mEngine.mMinRPM = 900.f;
-    c->mTransmission.mMode = ETransmissionMode::Auto;
-    c->mTransmission.mShiftUpRPM = d.maxRpm * 0.82f;
-    c->mTransmission.mShiftDownRPM = d.maxRpm * 0.35f;
-    c->mTransmission.mClutchStrength = 10.f;
+    c->mTransmission.mMode = ETransmissionMode::Manual; // shiftGears() decides
+    c->mTransmission.mClutchStrength = d.torque * 0.12f; // a firm bite: about 80 rpm of slip at full pull
+    c->mTransmission.mGearRatios = {3.1f, 2.05f, 1.48f, 1.14f, 0.9f};
+    c->mTransmission.mReverseGearRatios = {-3.2f};
+    // final drive: top gear reaches the top speed a little before the engine runs out of revs
+    finalDrive = (d.maxRpm * 0.92f * 2.f * PI / 60.f) * d.wheelRadius / (d.topSpeed * 0.9f);
+    c->mEngine.mInertia = 0.35f;
     if (d.drive == "awd") {
         c->mDifferentials.resize(2);
         c->mDifferentials[0].mLeftWheel = 0; c->mDifferentials[0].mRightWheel = 1; c->mDifferentials[0].mEngineTorqueRatio = 0.45f;
@@ -310,7 +335,8 @@ Vehicle::Vehicle(Physics& p, const VehicleDef& d, vec3 pos, float yaw, vec3 col)
         bool front = d.drive == "fwd";
         c->mDifferentials[0].mLeftWheel = front ? 0 : 2; c->mDifferentials[0].mRightWheel = front ? 1 : 3;
     }
-    c->mDifferentialLimitedSlipRatio = 1.6f;
+    for (auto& diff : c->mDifferentials) { diff.mDifferentialRatio = finalDrive; diff.mLimitedSlipRatio = 1.25f; }
+    c->mDifferentialLimitedSlipRatio = 1.3f;
     vs.mController = c;
 
     Body* b = phys.system()->GetBodyLockInterfaceNoLock().TryGetBody(body);
@@ -323,11 +349,18 @@ Vehicle::Vehicle(Physics& p, const VehicleDef& d, vec3 pos, float yaw, vec3 col)
     constraint->SetNumStepsBetweenCollisionTestInactive(8);
     phys.system()->AddConstraint(constraint);
     phys.system()->AddStepListener(constraint);
-    // Wet roads: scale the tyres' friction budget (gripScale is set from the weather each frame).
+    // A tyre has one budget of grip to share between turning and driving/braking. The shares are softened from the
+    // real thing: braking still leaves some steering, and only the handbrake takes nearly everything from the rear.
+    constraint->SetCombineFriction([](uint, float&, float&, const Body&, const SubShapeID&) {}); // tyre figures are the grip on the road
     static_cast<WheeledVehicleController*>(constraint->GetController())->SetTireMaxImpulseCallback(
-        [this](uint, float& outLong, float& outLat, float suspImpulse, float longFriction, float latFriction, float, float, float) {
+        [this](uint i, float& outLong, float& outLat, float suspImpulse, float longFriction, float latFriction, float longSlip, float, float) {
+            if (braking && !(handbrakeOn && i >= 2)) longFriction = 1.05f * def.grip; // anti-lock: keep each tyre at its best
             outLong = longFriction * suspImpulse * gripScale;
-            outLat = latFriction * suspImpulse * gripScale;
+            float used = std::fabs(constraint->GetWheel(i)->GetLongitudinalLambda()) / std::max(outLong, 1e-3f);
+            float left = std::sqrt(std::max(0.f, 1.f - used * used));
+            float keep = i < 2 ? 0.8f : (handbrakeOn ? 0.30f : braking ? 0.88f : def.tailGrip);
+            if (i >= 2 && !handbrakeOn && !braking && longSlip < 0.12f) keep = std::max(keep, 0.85f); // tail only goes once the wheels spin up
+            outLat = latFriction * suspImpulse * gripScale * std::max(left, keep);
         });
 
     curPos = prevPos = start;
@@ -351,19 +384,52 @@ float Vehicle::rpm() const {
     auto* c = static_cast<const WheeledVehicleController*>(constraint->GetController());
     return c->GetEngine().GetCurrentRPM();
 }
-int Vehicle::gear() const {
-    auto* c = static_cast<const WheeledVehicleController*>(constraint->GetController());
-    return c->GetTransmission().GetCurrentGear();
-}
+int Vehicle::gear() const { return gearNow; }
 
 void Vehicle::setInput(const VehicleInput& in, float dt) {
     input = in;
-    // keyboard-friendly steering: rate-limited, faster return to centre
+    // Keyboard-friendly steering: the wheel takes a moment to turn, a little longer at speed, and returns quicker.
     float target = clampf(in.steer, -1, 1);
-    // Fast enough that a keyboard tap feels immediate (~0.15 s to full lock), with a quicker return to centre.
-    float rate = (std::fabs(target) < std::fabs(steerSmoothed) || target * steerSmoothed < 0) ? 9.f : 6.5f;
+    float k = saturate((speed() - 8.f) / 30.f);
+    float rate = (std::fabs(target) < std::fabs(steerSmoothed) || target * steerSmoothed < 0) ? lerpf(9.f, 7.f, k) : lerpf(6.5f, 4.2f, k);
     steerSmoothed += clampf(target - steerSmoothed, -rate * dt, rate * dt);
 }
+
+// The gearbox: changes on road speed and throttle, so it kicks down when you floor it, holds a gear while pulling, and
+// is not confused by wheelspin. The clutch slips a little pulling away and lets go for a moment during a change.
+void Vehicle::shiftGears(float forwardIn, float dt) {
+    auto* c = static_cast<WheeledVehicleController*>(constraint->GetController());
+    auto& t = c->GetTransmission();
+    float road = std::fabs(forwardSpeed()), thr = std::fabs(forwardIn);
+    auto revs = [&](int g) { return road / def.wheelRadius * 9.55f * finalDrive * t.mGearRatios[g - 1]; };
+    int g = gearNow, top = (int)t.mGearRatios.size();
+    if (forwardIn < -0.01f) g = -1;
+    else if (forwardIn > 0.01f && g < 1) g = 1;
+    else if (g > 0) {
+        thrSmooth += (thr - thrSmooth) * expDecay(thr > thrSmooth ? 10.f : 2.5f, dt);
+        shiftWait = std::max(0.f, shiftWait - dt);
+        if (shiftWait <= 0) {
+            if (g < top && (revs(g) > def.maxRpm * lerpf(0.50f, 0.90f, thrSmooth) || (rpm() > def.maxRpm * 0.97f && revs(g) > def.maxRpm * 0.62f))) { g++; shiftWait = 0.45f; }
+            else if (g > 1 && revs(g - 1) < def.maxRpm * lerpf(0.36f, 0.56f, thrSmooth)) { g--; shiftWait = 0.25f; }
+        }
+        if (thr < 0.01f && road < 1.5f) g = 1;
+    }
+    if (g != gearNow) { shiftTime = gearNow > 0 && g > 0 ? 0.2f : 0.f; gearNow = g; }
+    shiftTime = std::max(0.f, shiftTime - dt);
+    float clutch = shiftTime > 0.08f ? 0.f : 1.f - shiftTime / 0.16f;
+    clutch *= saturate(0.3f + road / 5.f);
+    if (thr < 0.01f && road < 2.5f) clutch = 0; // standing still: no creep
+    t.Set(gearNow, clutch);
+}
+
+// The most the front wheels turn at this speed: what the tyres can use and no more. Past that a car just ploughs on.
+float Vehicle::steerLimit() const {
+    float v = std::max(std::fabs(forwardSpeed()), 1.f);
+    float useful = std::atan(def.wheelbase * def.grip * gripScale * 9.81f / (v * v)) + 0.105f;
+    return std::min(def.maxSteer, useful);
+}
+
+float Vehicle::steerFor(float wheelAngle) const { return clampf(wheelAngle / steerLimit(), -1.f, 1.f); }
 
 void Vehicle::applyImpulse(vec3 impulse, vec3 at) {
     phys.bodies().AddImpulse(body, toJ(impulse), toJR(at));
@@ -385,36 +451,59 @@ void Vehicle::prePhysics(float dt) {
     }
     braking = brakeIn > 0.05f || (input.brake > 0.05f && fwdSpeed > 0.5f);
     appliedThrottle = std::fabs(forwardIn);
-    // speed-sensitive steering keeps highway driving stable
-    float steer = steerSmoothed * lerpf(1.f, 0.55f, saturate((spd - 6.f) / 40.f));
-    auto* c = static_cast<WheeledVehicleController*>(constraint->GetController());
-    // Jolt: positive "right" input steers to the right
-    c->SetDriverInput(forwardIn, steer, brakeIn, input.handbrake ? 1.f : 0.f);
-    if (occupied && (forwardIn != 0 || std::fabs(steer) > 0.01f || brakeIn > 0 || input.handbrake)) bi.ActivateBody(body);
-
-    // Arcade yaw assist: pull the body's yaw rate toward what the steering asks for, limited by a
-    // generous lateral-acceleration budget (~2.2 g scaled by grip). Real tyre models understeer a lot at
-    // speed; this is the arcade layer on top. Only while the wheels are on the ground.
+    handbrakeOn = input.handbrake;
     int grounded = 0;
     for (int i = 0; i < 4; i++) grounded += constraint->GetWheel(i)->HasContact() ? 1 : 0;
-    if (occupied && grounded >= 3 && spd > 2.f) {
-        float L = def.wheelbase;
-        float fwd = std::max(std::fabs(fwdSpeed), 0.1f);
-        float kinematic = fwd * std::tan(def.maxSteer) / L;        // full-lock geometric yaw rate
-        float aLat = 19.f * (def.grip / 1.4f) * gripScale;
-        // proportional to stick/key steering (not the speed-reduced wheel angle), capped by grip
-        float want = std::min(kinematic, aLat / fwd) * std::fabs(steerSmoothed) * (steerSmoothed > 0 ? -1.f : 1.f) * (fwdSpeed < 0 ? -1.f : 1.f);
-        if (std::fabs(steerSmoothed) < 0.02f) want = 0;
-        vec3 w = fromJ(bi.GetAngularVelocity(body));
+
+    // slide angle: where it is going against where it points, + = travelling to the right of the nose
+    vec3 rightDir = curRot * vec3(-1, 0, 0);
+    float side = glm::dot(v, rightDir);
+    float slide = spd > 3.f && fwdSpeed > -0.5f * spd ? std::atan2(side, fwdSpeed) : 0.f;
+    // hold on to "this is a deliberate slide" for a moment after the handbrake, or while the power keeps the tail out
+    if (input.handbrake && spd > 4.f) drift = 1.f;
+    else if (drift > 0 && input.throttle > 0.4f && std::fabs(slide) > 0.12f) drift = std::max(0.f, drift - dt * 0.35f);
+    else drift = std::max(0.f, drift - dt * 1.6f);
+
+    float limit = steerLimit();
+    if (input.handbrake) limit = std::max(limit, std::min(def.maxSteer, 0.42f));
+    float angle = steerSmoothed * limit; // + = right
+    // In a slide the wheels turn toward where the car is going, as hands on a wheel would let them. Steering into it adds to that.
+    if (std::fabs(slide) > 0.05f && grounded >= 2) {
+        float over = slide - 0.05f * (slide > 0 ? 1.f : -1.f);
+        angle += over * (input.handbrake ? 0.15f : 0.75f);
+    }
+    angle = clampf(angle, -def.maxSteer, def.maxSteer);
+    auto* c = static_cast<WheeledVehicleController*>(constraint->GetController());
+    shiftGears(forwardIn, dt);
+    // Traction help: no more pull than the driven tyres can put down, going by the weight on them right now. Tame cars
+    // stay just inside it; the muscle car is let well past, so it can light up its rear tyres.
+    if (forwardIn != 0) {
+        float load = 0;
+        for (int i = 0; i < 4; i++)
+            if (!((def.drive == "fwd" && i >= 2) || (def.drive == "rwd" && i < 2)) && constraint->GetWheel(i)->HasContact())
+                load += constraint->GetWheel(i)->GetSuspensionLambda() / std::max(dt, 1e-4f);
+        float most = std::max(load, def.mass * 1.5f) * def.grip * gripScale * lerpf(1.7f, 0.98f, saturate((def.tailGrip - 0.58f) / 0.24f));
+        float ratio = std::fabs(c->GetTransmission().GetCurrentRatio()) * finalDrive;
+        float pull = def.torque * ratio / def.wheelRadius * std::fabs(forwardIn);
+        if (pull > most) forwardIn *= most / pull;
+    }
+    // Jolt: positive "right" input steers to the right
+    c->SetDriverInput(forwardIn, angle / def.maxSteer, brakeIn, input.handbrake ? 1.f : 0.f);
+    if (occupied && (forwardIn != 0 || std::fabs(steerSmoothed) > 0.01f || brakeIn > 0 || input.handbrake)) bi.ActivateBody(body);
+
+    // Stability help: the tyres do the turning, this only takes the sharp edges off. It damps the yaw toward what the
+    // front wheels ask for, and past a certain slide angle holds the tail so a slide is caught instead of a spin.
+    if (occupied && grounded >= 3 && spd > 3.f) {
+        float w = bi.GetAngularVelocity(body).GetY();       // + = turning left
         float Iyaw = def.mass * (def.size.z * def.size.z + def.size.x * def.size.x) / 12.f;
-        float gain = std::fabs(steerSmoothed) < 0.02f ? 2.5f : 6.f; // also damps leftover spin when you let go
-        float torque = Iyaw * gain * (want - w.y);
-        if (input.handbrake) torque *= 0.35f; // let handbrake turns slide
-        bi.AddTorque(body, toJ(vec3(0, torque, 0)));
-        // Keep the car going where it points: bleed off a share of sideways velocity (tyres alone are too slidey).
-        vec3 right = curRot * vec3(1, 0, 0);
-        float lat = glm::dot(v, right);
-        if (!input.handbrake) bi.AddForce(body, toJ(-right * lat * def.mass * 1.4f));
+        float cap = def.grip * gripScale * 9.81f / std::max(spd, 4.f);
+        float want = clampf(-fwdSpeed * std::tan(steerSmoothed * limit) / def.wheelbase, -cap, cap);
+        float acc = (want - w) * lerpf(def.stability * lerpf(1.6f, 3.f, saturate((spd - 12.f) / 25.f)), 0.35f, drift);
+        if (input.handbrake) acc = (-steerSmoothed * 2.1f * saturate((spd - 3.f) / 7.f) - w) * 2.2f; // swings round at a steady rate
+        float hold = input.handbrake ? 1.35f : lerpf(0.14f, 0.7f, drift); // slide angle allowed before the tail is held
+        float over = std::max(0.f, std::fabs(slide) - hold) * (slide > 0 ? 1.f : -1.f);
+        acc += clampf(-over * 16.f, -7.f, 7.f);             // nose is left of the travel direction (slide > 0): turn it right
+        bi.AddTorque(body, toJ(vec3(0, Iyaw * clampf(acc, -8.f, 8.f), 0)));
     }
 
     // Anti-tip: resist body roll while any wheel touches the ground (the moment a car starts to go over is
@@ -430,10 +519,10 @@ void Vehicle::prePhysics(float dt) {
         float Iroll = def.mass * (def.size.y * def.size.y + def.size.x * def.size.x) / 12.f;
         vec3 w = fromJ(bi.GetAngularVelocity(body));
         float rollRate = glm::dot(w, fwdDir);
-        float excess = std::fabs(roll) > 0.05f ? roll - 0.05f * (roll > 0 ? 1.f : -1.f) : 0.f;
+        float excess = std::fabs(roll) > 0.14f ? roll - 0.14f * (roll > 0 ? 1.f : -1.f) : 0.f; // normal lean is left alone
         float gain = grounded >= 3 ? 40.f : 60.f; // two wheels in the air: pull harder
         // positive torque about +fwd swings +up toward -flatRight, i.e. reduces positive roll
-        float rollTorque = clampf(Iroll * (gain * excess - 7.f * rollRate), -Iroll * 45.f, Iroll * 45.f);
+        float rollTorque = clampf(Iroll * (gain * excess - (excess != 0.f ? 7.f : 0.6f) * rollRate), -Iroll * 45.f, Iroll * 45.f);
         bi.AddTorque(body, toJ(fwdDir * rollTorque));
     }
     // Lying on its side: tip it the rest of the way (back onto the wheels, or onto the roof if past 90 degrees).
@@ -449,10 +538,13 @@ void Vehicle::prePhysics(float dt) {
         }
     }
 
-    // aerodynamic drag + downforce, applied only while moving
+    // Air drag (set so the engine runs out of push at the car's top speed), rolling resistance, a little downforce.
     if (spd > 0.5f && bi.IsActive(body)) {
-        vec3 drag = -v * spd * 0.38f;
-        vec3 down = vec3(0, -1, 0) * spd * spd * 0.9f;
+        float power = def.torque * 0.85f * def.maxRpm * 0.85f / 9.55f;
+        float cd = power / (def.topSpeed * def.topSpeed * def.topSpeed) * 0.93f;
+        vec3 drag = -v * (spd * cd);
+        if (grounded) drag -= v / spd * def.mass * (0.13f + (appliedThrottle < 0.05f && spd > 2.f ? 0.55f : 0.f)); // and engine braking off the throttle
+        vec3 down = vec3(0, -1, 0) * spd * spd * (grounded ? 0.8f : 0.f);
         bi.AddForce(body, toJ(drag + down));
     }
     // upside-down recovery, for the player's car only (and R / D-pad up any time); others stay on their roof
@@ -480,7 +572,19 @@ void Vehicle::postPhysics() {
         }
         wheelLocal[i] = bodyInv * m;
         auto* w = static_cast<const WheelWV*>(constraint->GetWheel(i));
-        if (w->HasContact()) maxSlip = std::max({maxSlip, std::fabs(w->mLateralSlip) * 1.2f, std::fabs(w->mLongitudinalSlip) * 0.6f});
+        WheelState& ws = wheels[i];
+        ws.contact = w->HasContact();
+        ws.slide = 0;
+        if (ws.contact) {
+            RVec3 cp = w->GetContactPosition(); ws.point = vec3(cp.GetX(), cp.GetY(), cp.GetZ()); ws.normal = fromJ(w->GetContactNormal());
+            vec3 pv = fromJ(phys.bodies().GetPointVelocity(body, cp));
+            float along = glm::dot(pv, fromJ(w->GetContactLongitudinal())), across = glm::dot(pv, fromJ(w->GetContactLateral()));
+            float spin = w->GetAngularVelocity() * def.wheelRadius - along;       // tread speed over the road
+            // m/s of rubber dragged across the road, less what a rolling tyre does anyway
+            float scrub = std::sqrt(spin * spin + across * across) - 1.2f - 0.1f * glm::length(pv);
+            ws.slide = saturate(scrub / 4.f);
+        }
+        maxSlip = std::max(maxSlip, ws.slide);
     }
     slip = maxSlip;
 }
@@ -532,11 +636,14 @@ void Vehicle::render(Renderer& r, GpuMesh* wheelMesh, dvec3 cam, float alpha, bo
 std::string Vehicle::debugWheels() const {
     std::string out;
     char buf[160];
+    RVec3 com = phys.bodies().GetCenterOfMassPosition(body);
+    snprintf(buf, sizeof(buf), " com=%.3f above road", (float)com.GetY() - wheels[0].point.y);
+    out = buf;
     for (int i = 0; i < 4; i++) {
         const Wheel* w = constraint->GetWheel(i);
         RMat44 wt = constraint->GetWheelWorldTransform(i, Vec3::sAxisY(), Vec3::sAxisX());
-        snprintf(buf, sizeof(buf), " w%d[c=%d len=%.3f centerY=%.3f contactY=%.3f]", i, (int)w->HasContact(), w->GetSuspensionLength(),
-                 (float)wt.GetTranslation().GetY(), w->HasContact() ? (float)w->GetContactPosition().GetY() : -99.f);
+        snprintf(buf, sizeof(buf), " w%d[c=%d len=%.3f centerY=%.3f load=%.0f side=%.0f contactY=%.3f]", i, (int)w->HasContact(), w->GetSuspensionLength(),
+                 (float)wt.GetTranslation().GetY(), w->GetSuspensionLambda() * 60.f, w->GetLateralLambda() * 60.f, w->HasContact() ? (float)w->GetContactPosition().GetY() : -99.f);
         out += buf;
     }
     return out;

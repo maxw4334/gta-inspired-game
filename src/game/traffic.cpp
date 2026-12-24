@@ -162,16 +162,11 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
     vec2 right(-fwd.y, fwd.x);
     vec2 tr = target - p2;
     float ang = std::atan2(glm::dot(tr, right), std::max(glm::dot(tr, fwd), 0.1f));
-    steer = clampf(ang / v.def.maxSteer * 1.4f, -1.f, 1.f);
-    // Drivers don't corner at the car's limit: cap the steering so the arcade yaw assist asks for at most ~0.65 g.
-    {
-        float fs = std::max(std::fabs(v.forwardSpeed()), 0.1f);
-        float kin = fs * std::tan(v.def.maxSteer) / v.def.wheelbase * fs; // lateral accel at full lock (geometric)
-        float grip = 19.f * (v.def.grip / 1.4f) * v.gripScale;          // what the assist allows at full stick
-        float atFull = std::min(kin, grip);
-        float cap = atFull > 7.5f ? 7.5f / atFull : 1.f;
-        steer = clampf(steer, -cap, cap);
-    }
+    // Wheel angle for an arc through the target, never asking for more than about 0.6 g: drivers don't corner at the car's limit.
+    float dist = std::max(glm::length(tr), 2.f), vf = std::max(std::fabs(v.forwardSpeed()), 1.f);
+    float wheel = std::atan(2.f * v.def.wheelbase * std::sin(clampf(ang, -1.5f, 1.5f)) / dist) * 1.15f;
+    float calm = std::atan(v.def.wheelbase * 6.f * v.gripScale / (vf * vf)) + 0.02f;
+    steer = v.steerFor(clampf(wheel, -calm, calm));
 
     // ---- speed
     const RoadEdge& E = world->edges[ai.edge];

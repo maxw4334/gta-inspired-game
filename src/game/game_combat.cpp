@@ -332,6 +332,7 @@ void Game::updateCombat(float dt) {
     // vehicle damage from crashes, burning engines
     for (auto& e : vehicles) {
         Vehicle* v = e.v.get();
+        if (getenv("BK_CRASH_TRACE") && v == current && v->lastImpact > 4.f) LOGI("  crash t=%.1f %.1f g at %.0f,%.1f,%.0f speed %.1f vy %.1f health %.0f %s", gameTime, v->lastImpact, v->position().x, v->position().y, v->position().z, v->speed(), v->velocity().y, v->health, v->debugWheels().c_str());
         float dv = v->lastImpact * 9.81f / 60.f; // m/s of sudden velocity change this step
         if (dv > 6.f && !v->wrecked) {
             // crashes dent and smoke a car; only a really violent one (or bullets/blasts) can set it alight

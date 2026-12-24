@@ -7,12 +7,13 @@
 #include "render/renderer.h"
 #include "platform/input.h"
 #include "game/game.h"
+#include "game/drivetest.h"
 #include "core/settings.h"
 #include <cstring>
 #include <algorithm>
 
 struct Options {
-    std::string shotPath;
+    std::string shotPath, driveTest;
     int shotFrames = 0;
     int width = 0, height = 0;
     bool validation = false, vsync = true, profile = false, fast = false;
@@ -48,6 +49,7 @@ static Options parseArgs(int argc, char** argv) {
         else if (a == "--fast") o.fast = true;   // step the game without drawing (all but the last frames before --shot)
         else if (a == "--mission") o.start.testMission = std::atoi(next().c_str());
         else if (a == "--vehicle") o.start.vehicleId = next();
+        else if (a == "--drivetest") o.driveTest = next(); // handling numbers for one car (or "all"), no window
         else if (a == "--steer") o.start.autoSteer = (float)std::atof(next().c_str());
         else if (a == "--camdist") o.start.camDist = (float)std::atof(next().c_str());
         else if (a == "--camheight") o.start.camHeight = (float)std::atof(next().c_str());
@@ -88,6 +90,14 @@ static int fatal(SDL_Window* window, const char* what) {
 
 int main(int argc, char** argv) {
     Options opt = parseArgs(argc, argv);
+    if (!opt.driveTest.empty()) {
+        Physics phys; phys.init();
+        VehicleLibrary lib;
+        if (lib.loadDefs()) runDriveTest(phys, lib, opt.driveTest);
+        phys.shutdown();
+        return 0;
+    }
+
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
     SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_AUDIO)) {

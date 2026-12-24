@@ -533,7 +533,7 @@ void Game::policeDrive(PoliceUnit& u, float dt, VehicleInput& vi) {
     vec2 right(-fwd.y, fwd.x);
     vec2 tr = aim - p2;
     float ang = std::atan2(glm::dot(tr, right), glm::dot(tr, fwd));
-    float steer = clampf(ang / v.def.maxSteer * 1.6f, -1.f, 1.f);
+    float steer = v.steerFor(clampf(ang, -1.5f, 1.5f) * 1.1f);
 
     // speed
     float want;
@@ -544,6 +544,23 @@ void Game::policeDrive(PoliceUnit& u, float dt, VehicleInput& vi) {
     } else want = u.searchTimer >= 0 ? 15.f : 31.f; // cruise while searching
     want = std::min(want, std::max(6.f, 33.f - std::fabs(ang) * 32.f));         // slow for corners
     if (std::fabs(ang) > 1.6f && !direct) want = std::min(want, 6.f);
+    // brake in time for the turns coming up on the route
+    if (!direct) {
+        vec2 at = p2, in = fwd;
+        float gone = 0;
+        for (size_t k = u.routeAt; k + 1 < u.route.size() && gone < 90.f; k++) {
+            vec2 leg = u.route[k] - at, next = u.route[k + 1] - u.route[k];
+            float l = glm::length(leg), ln = glm::length(next);
+            gone += l;
+            if (l > 6.f) in = leg / l;
+            if (ln > 6.f) {
+                float turn = std::acos(clampf(glm::dot(in, next / ln), -1.f, 1.f));
+                float corner = lerpf(30.f, 8.f, saturate(turn / 1.4f)) * std::sqrt(v.def.grip * v.gripScale / 1.2f);
+                want = std::min(want, std::sqrt(corner * corner + 2.f * 6.f * std::max(0.f, gone - 12.f)));
+            }
+            at = u.route[k];
+        }
+    }
     // don't plough through traffic at full speed (push past slowly instead)
     for (auto& b : trafficBodies) {
         if (b.id == &v || (current && b.id == current)) continue;
@@ -558,7 +575,7 @@ void Game::policeDrive(PoliceUnit& u, float dt, VehicleInput& vi) {
         vec2 pass = p2 + fwd * std::max(ahead + 6.f, 10.f) + right * (latSide * 3.6f);
         vec2 tp = pass - p2;
         float pang = std::atan2(glm::dot(tp, right), glm::dot(tp, fwd));
-        steer = clampf(pang / v.def.maxSteer * 1.6f, -1.f, 1.f);
+        steer = v.steerFor(clampf(pang, -1.5f, 1.5f) * 1.1f);
         want = std::min(want, std::max(8.f, theirs + 6.f));
     }
     float fs = v.forwardSpeed();

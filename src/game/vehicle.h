@@ -9,7 +9,12 @@ struct VehicleDef {
     float mass = 1400;
     vec3 size{1.85f, 1.45f, 4.7f}; // width, height, length
     float clearance = 0.3f, wheelRadius = 0.34f, wheelWidth = 0.24f, wheelbase = 2.75f, track = 1.58f;
-    float torque = 450, maxRpm = 6000, maxSteer = 0.6f, suspFreq = 1.6f, grip = 1.3f;
+    float torque = 450, maxRpm = 6000, maxSteer = 0.6f, suspFreq = 1.6f, suspDamp = 0.5f;
+    float grip = 1.2f;        // the tyres' grip on a dry road, in g
+    float rearGrip = 1.05f;   // rear tyres against front: above 1 pushes wide, below 1 swings the tail
+    float tailGrip = 0.75f;   // sideways grip left at the rear when power spins the wheels
+    float comHeight = 0.45f, comForward = 0.05f; // centre of mass: above the road, ahead of the middle
+    float antiRoll = 6.f, topSpeed = 50.f, stability = 1.6f;
     std::string drive = "fwd";
     std::vector<vec3> colors;
     int weight = 1;
@@ -20,6 +25,7 @@ struct VehicleDef {
 
 class VehicleLibrary {
 public:
+    bool loadDefs();         // the numbers only (no graphics)
     bool load(Renderer& r);
     void destroy(Renderer& r);
     const VehicleDef* get(const std::string& id) const;
@@ -30,6 +36,8 @@ public:
 
 // Camera-relative instance from a world matrix.
 InstanceData makeInstance(const mat4& m, dvec3 cam);
+
+struct WheelState { bool contact = false; float slide = 0; vec3 point{0}, normal{0, 1, 0}; }; // slide: 0 rolling .. 1 scrubbing hard
 
 struct VehicleInput { float throttle = 0, brake = 0, steer = 0; bool handbrake = false; };
 
@@ -54,6 +62,9 @@ public:
     float rpm() const;
     int gear() const;
     float tireSlip() const { return slip; }
+    const WheelState& wheel(int i) const { return wheels[i]; }
+    float steerLimit() const;                 // most the front wheels turn at this speed (radians)
+    float steerFor(float wheelAngle) const;   // stick position that gives this wheel angle, for the AI drivers
     float throttleAmount() const { return appliedThrottle; }
     void resetUpright();
     void place(vec3 pos, float yaw); // put it somewhere else, standing still
@@ -86,6 +97,11 @@ private:
     float steerSmoothed = 0;
     float appliedThrottle = 0;
     float slip = 0;
+    float drift = 0;           // 1 = sliding on purpose (handbrake), fades out
+    bool handbrakeOn = false;
+    void shiftGears(float forwardIn, float dt);
+    int gearNow = 1; float shiftWait = 0, shiftTime = 0, thrSmooth = 0, finalDrive = 3.4f;
+    WheelState wheels[4];
     vec3 prevPos{0}, curPos{0};
     quat prevRot{1, 0, 0, 0}, curRot{1, 0, 0, 0};
     vec3 lastVel{0};
