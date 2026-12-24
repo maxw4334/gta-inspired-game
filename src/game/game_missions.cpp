@@ -587,7 +587,7 @@ void Game::updateMissions(float dt) {
             }
         } else {
             vec3 cp = m.route[m.cp];
-            m.marker = cp; m.markerOn = true; m.markerR = m.cp + 1 == (int)m.route.size() ? 6.f : 9.f;
+            m.marker = cp; m.markerOn = true; m.markerR = m.cp + 1 == (int)m.route.size() ? 12.f : 9.f; // the drop is a yard with parked trucks on it: anywhere close will do
             m.objective = m.cp + 1 == (int)m.route.size() ? "Deliver the package to " + dst.name : "Checkpoint " + std::to_string(m.cp + 1) + " of " + std::to_string(m.route.size() - 1);
             if (glm::length(vec2(cp.x - pp.x, cp.z - pp.z)) < m.markerR) {
                 if (audioOk) audio.playUI(Sfx::Cash);

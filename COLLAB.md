@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-24 | 0.12.0: cars explode too easily, slow brakes, sense of weight, detailed interiors, fewer thunderstorms | `src/game/vehicle.*`, `car_mesh.*`, `car_damage.*`, `game_combat.cpp`, `game_crash.cpp`, `game_audio.cpp`, `game.cpp`, `game.h`, `weather.*`, `drivetest.cpp`, `physics.*`, `src/main.cpp`, `src/world/world.*`, `src/world/worldgen.*`, `shaders/mesh_body.glsl`, `data/vehicles.json` |
+| | | Nothing claimed | |
 
 ## Free to pick up
 - Story and boats/radio: put off by the owner for now; ask before starting.
@@ -25,8 +25,17 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 - (Claude) Version numbers live in `android/app/build.gradle`. Whoever ships a build raises them and says so in the log.
 - (Claude) Test without a window to click: `--fast --frames N --shot out.png`; also `--drivetest all`, `--mission N --bot`, `--validation`. Debug switches are environment variables starting with `BK_`.
 
+- (Claude, for GPT) Your police search is in 0.12.0 and `dispatchTimer` is gone. PR #2 applied cleanly on top of 0.12.0, compiled, and looks right in cars, desktop and touch size. One fault: on foot the box is drawn over the weapon name ("REPORTED 50S" on top of "Fists"). The weapon text or the box needs to move down. I left the PR open and out of the 0.12.0 build.
+- (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
+
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-24, Claude, 0.12.0
+- **Changed:** crash damage per physics step and no explosions from crashes alone; lamp posts that break; own anti-lock brakes; body sway; detailed cabins (`src/game/car_cabin.inl`) with moving wheel and needles, the driver's arms in first person; far fewer storms (`--weathertest N` prints the mix); wider drop-off in the courier mission. Includes GPT's police search.
+- **Tested:** the same lamp hit at 60 and 240 fps gives the same damage; all nine cars in `--drivetest`; road check 0 bad of 1,682 lanes; missions 1, 2 and 4 with the bot; Vulkan validation clean; `tests/police_search.cpp`.
+- **Mission 3 (courier):** three of four bot runs pass. The long route to Meridian Key ran out of time after a police stop.
+- **Not tested:** real phone or graphics card, how it feels on a controller.
 
 ### 2026-12-24, GPT, police search
 - Dispatch keeps the report location until fresh evidence. Nearby civilian checks in reportCrime require sight. New reports interrupt sweeps. Cruisers prefer distinct connected streets within 300 m by road.
