@@ -6,6 +6,7 @@
 // player at 1-2 stars. Breaking line of sight with every officer for long enough loses the cops, as does a
 // Fresh Coat they didn't see you enter.
 #include "game/game.h"
+#include "game/police_search.h"
 #include "render/ui.h"
 #include <algorithm>
 #include <queue>
@@ -288,16 +289,25 @@ void Game::reportCrime(float heat, int minStars, vec3 at, bool copMustSee) {
     // or a bystander who calls it in
     if (!witnessed && !copMustSee)
         for (auto& p : peds.peds)
-            if (!p.cop && p.alive() && p.state != Ped::Down && glm::length(p.pos - at) < 38.f) { witnessed = true; break; }
+            if (!p.cop && p.alive() && p.state != Ped::Down && glm::length(p.pos - at) < 38.f &&
+                lineOfSight(p.pos + vec3(0, 1.6f, 0), at + vec3(0, 1.2f, 0))) { witnessed = true; break; }
     if (!witnessed && wantedStars == 0) return;
     int before = wantedStars;
     wantedHeat += heat;
     int stars = std::max(wantedStars, minStars);
     for (int s = 5; s >= 1; s--) if (wantedHeat >= STAR_HEAT[s]) { stars = std::max(stars, s); break; }
     wantedStars = std::min(stars, 5);
-    if (wantedStars > 0 && before == 0) { lastSeenPos = at; unseenTime = 0; unitSpawnTimer = 1.f; wantedSpotted = false; dispatchTimer = 6.f; }
+    if (wantedStars > 0 && before == 0) { lastSeenPos = at; unseenTime = 0; unitSpawnTimer = 1.f; wantedSpotted = false; }
     if (wantedStars > before) wantedHeat = std::max(wantedHeat, STAR_HEAT[wantedStars]);
-    if (witnessed) { lastSeenPos = playerTargetPos(); unseenTime = std::min(unseenTime, 2.f); }
+    if (witnessed) {
+        if (!copsSeePlayer)
+            for (auto& u : units) if (u.mode == PoliceUnit::Chase) {
+                u.searchTimer = -1.f;
+                u.routeTimer = 0.f;
+            }
+        lastSeenPos = copsSeePlayer ? playerTargetPos() : at;
+        unseenTime = std::min(unseenTime, 2.f);
+    }
 }
 
 // Stars that don't depend on anyone seeing it (a hold-up's alarm, a car alarm).
@@ -305,7 +315,7 @@ void Game::forceWanted(int stars, vec3 at) {
     int before = wantedStars;
     wantedStars = std::max(wantedStars, std::min(stars, 5));
     wantedHeat = std::max(wantedHeat, STAR_HEAT[wantedStars]);
-    if (before == 0 && wantedStars > 0) { lastSeenPos = at; unseenTime = 0; unitSpawnTimer = 1.f; wantedSpotted = false; dispatchTimer = 6.f; }
+    if (before == 0 && wantedStars > 0) { lastSeenPos = at; unseenTime = 0; unitSpawnTimer = 1.f; wantedSpotted = false; }
 }
 
 void Game::clearWanted(const char* msg) {
@@ -489,14 +499,15 @@ void Game::policeDrive(PoliceUnit& u, float dt, VehicleInput& vi) {
         if (u.searchTimer < 0 && (dist < 22.f || (routeDone && dist < 90.f))) u.searchTimer = 0.f;
         if (u.searchTimer >= 0) {
             u.searchTimer -= dt;
-            if (u.searchTimer <= 0 || glm::length(vec2(u.search.x, u.search.z) - p2) < 15.f) {
+            if (u.searchTimer <= 0 || (u.searchTimer < 13.f && glm::length(vec2(u.search.x, u.search.z) - p2) < 15.f)) {
                 vec2 ls(lastSeenPos.x, lastSeenPos.z), pick = ls;
-                const auto& N = world.data.nodes;
-                for (int tries = 0; tries < 24 && !N.empty(); tries++) {
-                    const RoadNode& n = N[aiRng.range(0.f, (float)N.size() - 0.01f)];
-                    float d = glm::length(n.pos - ls);
-                    if (d > 40.f && d < 130.f && glm::length(n.pos - p2) > 30.f) { pick = n.pos; break; }
-                }
+                int node = police_search::target(world.data, nearestNode(p2), p2, ls, [&](vec2 street) {
+                    for (const auto& other : units)
+                        if (&other != &u && other.mode == PoliceUnit::Chase && other.searchTimer > 0 &&
+                            glm::length(vec2(other.search.x, other.search.z) - street) < 35.f) return true;
+                    return false;
+                });
+                if (node >= 0) pick = world.data.nodes[node].pos;
                 u.search = vec3(pick.x, 0, pick.y);
                 u.searchTimer = 14.f;
                 u.routeTimer = 0;
@@ -691,10 +702,7 @@ void Game::updatePolice(float dt) {
         else {
             unseenTime += dt;
             if (!wantedSpotted) {
-                // units are still on their way: dispatch keeps passing on where the player was reported,
-                // and the stars only time out if nobody finds them for a long while
-                dispatchTimer -= dt;
-                if (dispatchTimer <= 0) { dispatchTimer = 6.f; lastSeenPos = pp; for (auto& u : units) u.routeTimer = 0; }
+                // Keep the reported location until another witness or officer updates it.
                 if (unseenTime > 50.f + 10.f * wantedStars) clearWanted("The cops gave up looking");
             } else if (unseenTime > loseTime(wantedStars)) clearWanted("You lost the cops");
         }

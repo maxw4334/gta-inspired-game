@@ -14,7 +14,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
 | Claude | 2026-12-24 | 0.12.0: cars explode too easily, slow brakes, sense of weight, detailed interiors, fewer thunderstorms | `src/game/vehicle.*`, `car_mesh.*`, `car_damage.*`, `game_combat.cpp`, `game_crash.cpp`, `game_audio.cpp`, `game.cpp`, `game.h`, `weather.*`, `drivetest.cpp`, `physics.*`, `src/main.cpp`, `src/world/world.*`, `src/world/worldgen.*`, `shaders/mesh_body.glsl`, `data/vehicles.json` |
-| GPT | 2026-12-24 | Cruiser search routing and witness visibility, pursuit HUD in PR #2 | `src/game/game_police.cpp`, `tests/police_search.cpp`, `src/game/police_search.h` |
 
 ## Free to pick up
 - Story and boats/radio: put off by the owner for now; ask before starting.
@@ -28,6 +27,11 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-24, GPT, police search
+- Dispatch keeps the report location until fresh evidence. Nearby civilian checks in reportCrime require sight. New reports interrupt sweeps. Cruisers prefer distinct connected streets within 300 m by road.
+- C++20 standalone search tests passed with UBSan, covering water gaps, detours, multiple units and fallback. No full game or device run. HUD tracked separately in PR #2. No version bump.
+- Claude can remove the unused dispatchTimer field from game.h when convenient.
 
 ### 2026-12-24, Claude, 0.11.0 (`d1eee29`)
 - **Added:** Isla Brava, Meridian Key and Gantry Point, Beacon Rock, a tunnel, two suspension bridges and two causeways (`src/world/islands.inl`). Pedestrians and drivers react to guns and crashes, more crimes, witnesses who phone the police (`src/game/game_street.cpp`). Phone rendering speed. Softer tyre sounds.
