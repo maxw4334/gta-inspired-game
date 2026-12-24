@@ -2,6 +2,7 @@
 // lamps, grilles and seams can be laid on it anywhere, corners included. The glasshouse is a second skin standing on
 // it, split into pillars and panes, with a cabin inside.
 #include "game/car_mesh.h"
+#include "game/vehicle.h"
 
 namespace {
 
@@ -63,7 +64,18 @@ public:
         makeGlasshouse();
     }
     void build() {
-        body(); arches(); underside(); glasshouse(); lamps(); front(); rear(); sides(); extras();
+        body(); arches(); underside(); glasshouse();
+        out.lamp0 = (uint32_t)out.trim.verts.size(); lamps(); out.lamp1 = (uint32_t)out.trim.verts.size();
+        int seen[4]{};
+        for (uint32_t i = out.lamp0; i < out.lamp1; i++) {
+            const Vertex& v = out.trim.verts[i];
+            if (v.params[0] != MAT_EMISSIVE) continue;
+            int k = (v.pos[2] > 0 ? 0 : 2) + (v.pos[0] > 0 ? 0 : 1);
+            out.lampAt[k] += vec3(v.pos[0], v.pos[1], v.pos[2]); seen[k]++;
+        }
+        for (int k = 0; k < 4; k++) if (seen[k]) out.lampAt[k] /= (float)seen[k];
+        front(); rear(); sides(); extras();
+        out.cabinF = ringF; out.cabinR = ringR;
         if (!lowDetail) cabin();
     }
     vec3 seat() const { return seatPos; }
@@ -401,11 +413,27 @@ private:
         grid(paint ? out.paint : out.trim, nu, nv, [&](float u, float v) { return house(lerpf(q0, q1, u), lerpf(g0, g1, v), lift); }, col, m);
         if (!lowDetail) grid(out.trim, nu, nv, [&](float u, float v) { Pt p = house(lerpf(q0, q1, u), lerpf(g0, g1, v), -0.028f); p.n = -p.n; return p; }, DARK, MatParams(), 3, 0.7f);
     }
+    template <class F> void tagged(CarPart part, bool sided, F f) {
+        uint32_t p = (uint32_t)out.paint.verts.size(), t = (uint32_t)out.trim.verts.size();
+        f();
+        if (out.paint.verts.size() > p) out.tags.push_back({part, 0, p, (uint32_t)out.paint.verts.size(), sided});
+        if (out.trim.verts.size() > t) out.tags.push_back({part, 1, t, (uint32_t)out.trim.verts.size(), sided});
+    }
     void pane(float q0, float q1, float g0, float g1, float tint) {
         int nu = lowDetail ? 3 : std::max(3, (int)((q1 - q0) * 18)), nv = lowDetail ? 1 : 5;
         MatParams m(lowDetail ? MAT_GLASS : MAT_WINDOW);
+        uint32_t v0 = (uint32_t)out.glass.verts.size(), i0 = (uint32_t)out.glass.idx.size();
         grid(lowDetail ? out.trim : out.glass, nu, nv, [&](float u, float v) { return house(lerpf(q0, q1, u), lerpf(g0, g1, v), -0.010f); }, lowDetail ? rgb(0x1a2430) : rgb(0x2c3a40), m, 3, lowDetail ? 1.f : tint);
         if (lowDetail) return;
+        uint32_t v1 = (uint32_t)out.glass.verts.size(), i1 = (uint32_t)out.glass.idx.size(), vm = (v0 + v1) / 2, im = (i0 + i1) / 2;
+        auto note = [&](uint32_t a, uint32_t b, uint32_t c, uint32_t e, bool screen) {
+            CarMeshes::Pane p{a, b, c, e, vec3(0), vec3(1e9f), vec3(-1e9f), screen};
+            for (uint32_t i = a; i < b; i++) { const float* q = out.glass.verts[i].pos; vec3 x(q[0], q[1], q[2]); p.lo = glm::min(p.lo, x); p.hi = glm::max(p.hi, x); }
+            p.center = (p.lo + p.hi) * 0.5f;
+            out.panes.push_back(p);
+        };
+        if (q0 < 0.01f || q1 > 2.99f) note(v0, v1, i0, i1, q0 < 0.01f); // front and rear windows are one sheet
+        else { note(v0, vm, i0, im, false); note(vm, v1, im, i1, false); }
         // black border baked onto the glass
         float bu = 0.022f, bv = 0.045f;
         auto edge = [&](float a0, float a1, float b0, float b1) { grid(out.trim, std::max(1, (int)((a1 - a0) * 14)), 1, [&](float u, float v) { return house(lerpf(a0, a1, u), lerpf(b0, b1, v), -0.004f); }, BLACK, MatParams(MAT_PAINT)); };
@@ -585,6 +613,9 @@ private:
     void slats(float a1, float y0, float y1, int n, vec3 col, float t = 0.010f) { for (int i = 0; i < n; i++) { float y = lerpf(y0, y1, (i + .5f) / n); band(out.trim, 0, a1, y - t * .5f, y + t * .5f, 0.010f, col, CHROMED); } }
     void plate(float y, bool front) {
         if (lowDetail) return;
+        tagged(front ? CarPart::PlateF : CarPart::PlateR, false, [&] { plateParts(y, front); });
+    }
+    void plateParts(float y, bool front) {
         float a = front ? 0.f : total();
         auto p = [&](float hw, float y0, float y1, float lift, vec3 c, MatParams m) { float x0 = front ? 0 : a - hw, x1 = front ? hw : a; band(out.trim, x0, x1, y0, y1, lift, c, m); };
         p(.165f, y - .083f, y + .083f, .008f, rgb(0x30343a), GLOSS);
@@ -740,10 +771,12 @@ private:
         float zm = ringF - .20f; vec3 b = house(1.05f, .06f).p; float ym = b.y + (tall || is("van") ? .12f : .07f);
         vec3 mc(W * .5f + (tall || is("van") ? .10f : .055f), ym, zm);
         vec3 mh = tall || is("van") ? vec3(.085f, .115f, .055f) : vec3(.095f, .062f, .060f);
+        tagged(CarPart::MirrorL, true, [&] {
         pod(is("van") || is("pickup") ? out.trim : out.paint, mc, mh, is("van") || is("pickup") ? rgb(0x1c1d20) : WHITE, GLOSS, .55f);
         grid(out.trim, 1, 1, [&](float u, float v) { return Pt{mc + vec3((u * 2 - 1) * mh.x * .80f, (v * 2 - 1) * mh.y * .78f, -mh.z - .001f), vec3(0, 0, -1)}; }, rgb(0x3c464e), MatParams(MAT_GLASS));
         out.trim.addTube(vec3(b.x - .02f, b.y, zm + .02f), mc + vec3(-mh.x * .5f, -mh.y * .5f, 0), .018f, .014f, 6, BLACK, MatParams());
         out.trim.addTube(vec3(-mc.x + mh.x * .5f, mc.y - mh.y * .5f, mc.z), vec3(-b.x + .02f, b.y, zm + .02f), .014f, .018f, 6, BLACK, MatParams());
+        });
     }
 
     // ------------------------------------------------------------ what makes each one itself
@@ -807,9 +840,11 @@ private:
         }
         if (is("sports")) {
             float z = -L * .5f + .27f, y = topAt(z) + .20f;
+            tagged(CarPart::Wing, false, [&] {
             pod(out.trim, vec3(0, y, z), vec3(W * .44f, .017f, .135f), BLACK, GLOSS, .3f, 1, glm::mat3_cast(glm::angleAxis(.10f, vec3(1, 0, 0))), 16);
             box(out.trim, vec3(W * .44f, y - .01f, z), vec3(.010f, .06f, .14f), BLACK, GLOSS, 3);
             for (float sx : {1.f, -1.f}) out.trim.addPrism(vec3(sx * .46f, topAt(z) - .01f, z + .03f), .014f, .07f, .21f, .010f, .05f, -.03f, BLACK, GLOSS);
+            });
             if (!lowDetail) { // side intake behind the door
                 float zi = -d.wheelbase * .5f + d.wheelRadius + .40f, a = atZ(zi);
                 lay(out.trim, {a - .06f, .34f}, {a + .10f, .38f}, {a + .06f, .62f}, {a + .01f, .62f}, .005f, BLACK, MatParams());

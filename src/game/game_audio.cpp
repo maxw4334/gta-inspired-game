@@ -146,7 +146,6 @@ void Game::updateAudio(float dt) {
         e.crashQuiet = 0.22f;
         if (dv > 4.f) {
             audio.play(Sfx::Crash, v.position(), 0.5f + 0.6f * saturate((dv - 4.f) / 10.f), 1.08f - 0.16f * saturate(v.def.mass / 3500.f));
-            if (dv > 7.f) audio.play(Sfx::Glass, v.position(), 0.8f);
         } else audio.play(Sfx::Bump, v.position(), 0.25f + 0.75f * saturate((dv - 0.9f) / 3.f));
     }
 

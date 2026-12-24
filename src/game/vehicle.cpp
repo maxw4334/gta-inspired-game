@@ -1,5 +1,6 @@
 #include "game/vehicle.h"
 #include "game/car_mesh.h"
+#include "game/car_damage.h"
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
 #include <Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.h>
@@ -41,14 +42,48 @@ bool VehicleLibrary::loadDefs() {
     return !defs.empty();
 }
 
+// The pieces that can come off, as meshes of their own.
+static void loadParts(Renderer& r, VehicleDef& d) {
+    const CarMeshes& c = *d.nearSource;
+    for (int p = 0; p < (int)CarPart::COUNT; p++) {
+        MeshBuilder out;
+        for (auto& t : c.tags) {
+            if ((int)t.part != p && !(t.sided && (int)t.part + 1 == p)) continue;
+            const MeshBuilder& src = t.mesh == 0 ? c.paint : c.trim;
+            std::map<uint32_t, uint32_t> remap;
+            auto mine = [&](uint32_t i) { return i >= t.v0 && i < t.v1 && (!t.sided || (src.verts[i].pos[0] > 0) == ((int)t.part == p)); };
+            for (size_t k = 0; k + 2 < src.idx.size(); k += 3) {
+                if (!mine(src.idx[k]) || !mine(src.idx[k + 1]) || !mine(src.idx[k + 2])) continue;
+                for (int j = 0; j < 3; j++) {
+                    uint32_t i = src.idx[k + j];
+                    auto it = remap.find(i);
+                    if (it == remap.end()) {
+                        it = remap.emplace(i, (uint32_t)out.verts.size()).first; out.verts.push_back(src.verts[i]);
+                        vec3 q(src.verts[i].pos[0], src.verts[i].pos[1], src.verts[i].pos[2]); out.bmin = glm::min(out.bmin, q); out.bmax = glm::max(out.bmax, q);
+                    }
+                    out.idx.push_back(it->second);
+                }
+            }
+        }
+        if (out.empty()) continue;
+        vec3 m = (out.bmin + out.bmax) * 0.5f;
+        for (auto& v : out.verts) for (int j = 0; j < 3; j++) v.pos[j] -= m[j];
+        out.bmin -= m; out.bmax -= m;
+        d.partAt[p] = m; d.partMesh[p] = r.createMesh(out);
+    }
+}
+
 bool VehicleLibrary::load(Renderer& r) {
     if (!loadDefs()) return false;
     double t0 = nowMs(); size_t tris = 0;
     for (auto& d : defs) {
-        CarMeshes full, cheap;
+        d.nearSource = std::make_shared<CarMeshes>(); d.farSource = std::make_shared<CarMeshes>();
+        CarMeshes &full = *d.nearSource, &cheap = *d.farSource;
         buildCar(d, full, cheap, d.seat, d.seatDrop, d.lightBar);
         d.paintMesh = r.createMesh(full.paint); d.trimMesh = r.createMesh(full.trim); d.glassMesh = r.createMesh(full.glass);
         d.farPaint = r.createMesh(cheap.paint); d.farTrim = r.createMesh(cheap.trim);
+        d.cabinF = full.cabinF; d.cabinR = full.cabinR; d.deckLow = -(d.size.y - d.clearance) * 0.5f + 0.12f;
+        loadParts(r, d);
         tris += (full.paint.idx.size() + full.trim.idx.size() + full.glass.idx.size()) / 3;
         d.wheelStyle = d.id == "swat" || d.style == "suv" || d.style == "pickup" ? (int)WheelStyle::Truck : d.style == "sports" ? (int)WheelStyle::Sport
                      : d.style == "muscle" ? (int)WheelStyle::Muscle : d.style == "sedan" ? (int)WheelStyle::Alloy : (int)WheelStyle::Steel;
@@ -61,6 +96,7 @@ bool VehicleLibrary::load(Renderer& r) {
 
 void VehicleLibrary::destroy(Renderer& r) {
     for (auto& d : defs) for (GpuMesh* m : {d.paintMesh, d.trimMesh, d.glassMesh, d.farPaint, d.farTrim}) r.destroyMesh(m);
+    for (auto& d : defs) for (GpuMesh* m : d.partMesh) r.destroyMesh(m);
     for (auto& w : wheelMesh) for (auto*& m : w) { r.destroyMesh(m); m = nullptr; }
     defs.clear();
 }
@@ -204,6 +240,10 @@ Vehicle::Vehicle(Physics& p, const VehicleDef& d, vec3 pos, float yaw, vec3 col)
     prevPos = curPos; prevRot = curRot;
 }
 
+int Vehicle::bendBudget = 0;
+CarDamage& Vehicle::damage() { if (!dmg) dmg = std::make_unique<CarDamage>(def); return *dmg; }
+void Vehicle::repair() { dmg.reset(); health = 1400.f; flatTyres = false; burnTimer = -1.f; }
+
 Vehicle::~Vehicle() {
     phys.system()->RemoveStepListener(constraint);
     phys.system()->RemoveConstraint(constraint);
@@ -307,6 +347,7 @@ void Vehicle::prePhysics(float dt) {
         float over = slide - 0.05f * (slide > 0 ? 1.f : -1.f);
         angle += over * (input.handbrake ? 0.15f : 0.75f);
     }
+    if (dmg) { angle += dmg->steerPull * saturate(spd / 6.f); if (forwardIn > 0) forwardIn *= 1.f - 0.42f * dmg->engineWear; } // a crash leaves its mark
     angle = clampf(angle, -def.maxSteer, def.maxSteer);
     auto* c = static_cast<WheeledVehicleController*>(constraint->GetController());
     shiftGears(forwardIn, dt);
@@ -460,19 +501,23 @@ void Vehicle::render(Renderer& r, const VehicleLibrary& lib, dvec3 cam, float al
     InstanceData paintI = makeInstance(bodyM, cam);
     paintI.color = vec4(glm::pow(paint, vec3(2.2f)), 1);
     paintI.params.w = (inside ? 8.f : 0.f) + (wrecked ? 16.f : 0.f);     // seen from the driver's seat: don't fade what is close to the eye
-    r.draw(full ? def.paintMesh : def.farPaint, paintI, false);
-    r.drawShadow(def.farPaint, paintI); // the simple model is plenty for a shadow
-    r.drawShadow(def.farTrim, paintI);
+    if (dmg && dist < 120.f) dmg->update(r, bendBudget);
+    bool own = dmg && dmg->ready();
+    GpuMesh *farP = own ? dmg->mesh(3) : def.farPaint, *farT = own ? dmg->mesh(4) : def.farTrim;
+    r.draw(full ? own ? dmg->mesh(0) : def.paintMesh : farP, paintI, false);
+    r.drawShadow(farP, paintI); // the simple model is plenty for a shadow
+    r.drawShadow(farT, paintI);
     InstanceData trimI = makeInstance(bodyM, cam);
     // lamps: x brake/tail, z headlights, w bits: 1 reversing, 2 left and 4 right indicator (lit half of the time)
     bool blink = std::fmod(time * 1.45f + (float)((uintptr_t)this >> 6 & 15) / 16.f, 1.f) < 0.5f;
     int w = (appliedReverse && occupied ? 1 : 0) + (blink && (signal > 0 || hazard) ? 2 : 0) + (blink && (signal < 0 || hazard) ? 4 : 0) + (inside ? 8 : 0);
     trimI.params = wrecked ? vec4(0) : vec4(braking && occupied ? 1.f : headlights ? 0.3f : 0.03f, 0, headlights ? 1.f : 0.f, (float)w);
     if (wrecked) trimI.color = vec4(vec3(0.12f), 1);
-    r.draw(full ? def.trimMesh : def.farTrim, trimI, false);
-    if (full && !wrecked) r.drawTrans(def.glassMesh, makeInstance(bodyM, cam)); // a burnt-out car has lost its windows
+    r.draw(full ? own ? dmg->mesh(1) : def.trimMesh : farT, trimI, false);
+    if (full && !wrecked) r.drawTrans(own ? dmg->mesh(2) : def.glassMesh, makeInstance(bodyM, cam)); // a burnt-out car has lost its windows
     for (int i = 0; i < 4; i++) {
         mat4 wm = bodyM * wheelLocal[i];
+        if (dmg && dmg->bent[i] > 0) wm = wm * glm::mat4_cast(glm::angleAxis(dmg->bent[i] * (i & 1 ? 1.f : -1.f), glm::normalize(vec3(glm::inverse(mat3(wheelLocal[i])) * vec3(0, 0.45f, 0.9f)))));
         wm = wm * glm::scale(mat4(1.f), vec3(def.wheelRadius, def.wheelWidth, def.wheelRadius));
         InstanceData wi = makeInstance(wm, cam);
         if (wrecked) wi.color = vec4(vec3(0.2f), 1);

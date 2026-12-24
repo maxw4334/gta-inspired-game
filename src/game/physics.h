@@ -26,6 +26,9 @@ struct CollisionBox;
 
 struct RayHit { bool hit = false; float fraction = 1; vec3 point{0}; vec3 normal{0, 1, 0}; JPH::BodyID body; };
 
+// Two solid things touching this step (cars against cars or the world). Normal: from a toward b.
+struct Touch { JPH::BodyID a, b; vec3 p[8]; int n = 0; vec3 normal{0}; float speed = 0, slide = 0; bool fresh = false; };
+
 class Physics {
 public:
     Physics();
@@ -33,6 +36,7 @@ public:
     bool init();
     void shutdown();
     void step(float dt);
+    void takeContacts(std::vector<Touch>& out); // since the last call
 
     void addHeightfield(const std::vector<float>& h, int n, float origin, float step);
     void addStaticBoxes(const std::vector<CollisionBox>& boxes);

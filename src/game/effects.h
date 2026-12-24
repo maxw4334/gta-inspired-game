@@ -2,6 +2,7 @@
 // Muzzle flashes, tracers, sparks, dust, blood, smoke, explosions, burning wrecks, tyre smoke and tyre marks.
 // Smoke and flames are soft camera-facing puffs. Also yields one dynamic point light per frame.
 #include "render/renderer.h"
+#include <functional>
 #include <unordered_map>
 
 class Effects {
@@ -22,7 +23,12 @@ public:
     void smoke(vec3 pos, float size);
     void tyreSmoke(vec3 pos, vec3 vel, float amount, bool dust); // from a tyre dragged over tarmac, or dirt thrown up
     // Tyre marks: one call per wheel per step. key tells the wheels apart; amount 0 lifts the pen.
+    void shards(vec3 pos, vec3 vel, vec3 out, int n, vec3 color, float size); // broken glass, chips of plastic: they lie about for a while
+    void crash(vec3 pos, vec3 out, vec3 vel, vec3 paint, float power);
+    void steam(vec3 pos, vec3 vel, float amount);
     void skid(uint64_t key, vec3 at, vec3 normal, float width, float amount);
+
+    std::function<float(vec3)> ground; // height of whatever is under a point
 
 private:
     struct Particle {
@@ -30,6 +36,7 @@ private:
         float life, maxLife, size, grow, emissive, gravity, drag;
         bool sphere;
         float seed = 0, density = 1;
+        bool chip = false; float floor = -1e9f;   // flat bit that bounces on the ground
     };
     struct Tracer { vec3 a, b; float life; };
     struct Light { vec3 pos, color; float radius, life, maxLife; };
@@ -46,5 +53,5 @@ private:
     GpuMesh *puffMesh = nullptr, *markMesh = nullptr;
     GpuMesh* sphereMesh = nullptr;
     Rng rng{77};
-    void add(Particle p) { p.seed = rng.f(); if (parts.size() < 1500) parts.push_back(p); }
+    void add(Particle p) { p.seed = rng.f(); if (parts.size() < 2200) parts.push_back(p); }
 };

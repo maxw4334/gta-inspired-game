@@ -1,6 +1,8 @@
 #pragma once
 #include "game/physics.h"
 #include "render/renderer.h"
+#include "game/car_mesh.h"
+#include <memory>
 #include <Jolt/Physics/Vehicle/VehicleConstraint.h>
 #include <map>
 
@@ -27,6 +29,11 @@ struct VehicleDef {
     vec3 seat{0.38f, 0, 0};   // the driver's hips, in body space
     float seatDrop = 0.3f;    // hips above the cabin floor
     vec3 lightBar{0};         // middle of the police light bar, in body space
+    float cabinF = 0.8f, cabinR = -1.f, deckLow = -0.4f; // the cabin's ends, and a little above the bottom edge of the body
+    // kept in memory so that a crashed car can have its own bent copy
+    std::shared_ptr<CarMeshes> nearSource, farSource;
+    GpuMesh* partMesh[(int)CarPart::COUNT]{};  // parts lying in the road, centred on themselves
+    vec3 partAt[(int)CarPart::COUNT]{};
 };
 
 class VehicleLibrary {
@@ -42,6 +49,8 @@ public:
 
 // Camera-relative instance from a world matrix.
 InstanceData makeInstance(const mat4& m, dvec3 cam);
+
+class CarDamage;
 
 struct WheelState { bool contact = false; float slide = 0; vec3 point{0}, normal{0, 1, 0}; }; // slide: 0 rolling .. 1 scrubbing hard
 
@@ -98,6 +107,10 @@ public:
     float burnTimer = -1.f;
     bool flatTyres = false;   // ran over a police spike strip: little grip until repaired
     void applyImpulse(vec3 impulse, vec3 at);
+    CarDamage& damage();                 // made on first use
+    const CarDamage* damaged() const { return dmg.get(); }
+    void repair();
+    static int bendBudget;               // dents that may still be worked into meshes this frame
 
 private:
     Physics& phys;
@@ -118,4 +131,5 @@ private:
     vec3 lastVel{0};
     mat4 wheelLocal[4];
     float bodyHalfH = 0.5f;
+    std::unique_ptr<CarDamage> dmg;
 };

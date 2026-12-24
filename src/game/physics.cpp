@@ -1,4 +1,5 @@
 #include "game/physics.h"
+#include <mutex>
 #include "world/worldgen.h"
 #include <Jolt/RegisterTypes.h>
 #include <Jolt/Core/Factory.h>
@@ -31,8 +32,26 @@ class SoftBodies final : public ContactListener {
         if (a.GetObjectLayer() == Layers::RAGDOLL && b.GetObjectLayer() == Layers::MOVING) s.mInvMassScale2 = s.mInvInertiaScale2 = 0.f;
         if (b.GetObjectLayer() == Layers::RAGDOLL && a.GetObjectLayer() == Layers::MOVING) s.mInvMassScale1 = s.mInvInertiaScale1 = 0.f;
     }
-    void OnContactAdded(const Body& a, const Body& b, const ContactManifold&, ContactSettings& s) override { scale(a, b, s); }
-    void OnContactPersisted(const Body& a, const Body& b, const ContactManifold&, ContactSettings& s) override { scale(a, b, s); }
+    void note(const Body& a, const Body& b, const ContactManifold& m, bool fresh) {
+        auto solid = [](const Body& x) { return x.GetObjectLayer() == Layers::MOVING || x.GetObjectLayer() == Layers::NON_MOVING; };
+        if (!solid(a) || !solid(b) || m.mRelativeContactPointsOn1.empty()) return;
+        RVec3 at = m.GetWorldSpaceContactPointOn1(0);
+        vec3 rel = fromJ(a.GetPointVelocity(at) - b.GetPointVelocity(at)), n = fromJ(m.mWorldSpaceNormal);
+        Touch c;
+        c.speed = glm::dot(rel, n); c.slide = glm::length(rel - n * c.speed); c.fresh = fresh;
+        if (c.speed < 1.2f && c.slide < 2.f) return;
+        c.a = a.GetID(); c.b = b.GetID(); c.normal = n;
+        // the points furthest apart matter most: take them evenly from the outline
+        int k = (int)m.mRelativeContactPointsOn1.size(); c.n = std::min(k, 8);
+        for (int i = 0; i < c.n; i++) { RVec3 q = m.GetWorldSpaceContactPointOn1((uint)(i * k / c.n)); c.p[i] = vec3(q.GetX(), q.GetY(), q.GetZ()); }
+        std::lock_guard<std::mutex> l(lock); // called from several threads at once
+        if (contacts.size() < 256) contacts.push_back(c);
+    }
+    void OnContactAdded(const Body& a, const Body& b, const ContactManifold& m, ContactSettings& s) override { scale(a, b, s); note(a, b, m, true); }
+    void OnContactPersisted(const Body& a, const Body& b, const ContactManifold& m, ContactSettings& s) override { scale(a, b, s); note(a, b, m, false); }
+    std::mutex lock;
+public:
+    std::vector<Touch> contacts;
 };
 class BPLayerInterfaceImpl final : public BroadPhaseLayerInterface {
 public:
@@ -81,6 +100,8 @@ void Physics::shutdown() {
     UnregisterTypes();
     delete Factory::sInstance; Factory::sInstance = nullptr;
 }
+
+void Physics::takeContacts(std::vector<Touch>& out) { out.clear(); out.swap(impl->soft.contacts); }
 
 void Physics::step(float dt) { sys->Update(dt, 1, tempAlloc.get(), jobs.get()); }
 

@@ -5,6 +5,7 @@
 struct GpuMesh {
     Buffer vbuf, ibuf;
     uint32_t indexCount = 0;
+    bool sharedIndices = false; // the index buffer belongs to another mesh
     vec3 center{0};   // bounding sphere in mesh space
     float radius = 0;
 };
@@ -59,7 +60,7 @@ struct CameraView {
     float nearZ = 0.15f;
 };
 
-struct Headlight { bool on = false; vec3 relPos{0}; vec3 dir{0, 0, -1}; };
+struct Headlight { bool on = false; float power = 1.f; vec3 relPos{0}; vec3 dir{0, 0, -1}; };
 
 // Vertex for the 2D overlay (HUD, touch controls, minimap).
 struct UIVertex { float x, y, u, v, tu, tv; uint8_t col[4]; uint8_t mode[4]; };
@@ -87,6 +88,8 @@ public:
 
     GpuMesh* createMesh(const MeshBuilder& mb);
     void destroyMesh(GpuMesh* m);
+    GpuMesh* shareMesh(const GpuMesh* m);                                 // same triangles, vertices of its own (updateVertices)
+    void updateVertices(GpuMesh* m, const std::vector<Vertex>& v);        // no waiting: the old ones go once the GPU is done with them
 
     void setHeightmap(const std::vector<uint16_t>& halfHeights, uint32_t n, float origin, float size, float waterLevel);
     void setMapImage(const std::vector<uint32_t>& rgba, uint32_t w, uint32_t h);

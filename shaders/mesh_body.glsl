@@ -43,6 +43,7 @@ void main() {
     float spec = 0.0, gloss = 16.0;
     vec3 emissive = vec3(0.0);
     uint mat = vParams.x;
+    float worn = 0.0; // paint that has lost its shine
     float night = g.worldInfo.w; // city lights factor
     vec4 wx = weatherAt(world.xz);
     float up = smoothstep(0.35, 0.9, n.y);
@@ -121,6 +122,16 @@ void main() {
         float face = max(dot(n, V), 0.0);
         if (camDist < 9.0) albedo *= 1.0 + (hash12(floor(vLocal.xz * 900.0) + floor(vLocal.y * 900.0)) - 0.5) * 0.10 * (1.0 - camDist / 9.0);
         albedo *= mix(0.72, 1.06, face);
+        if (vParams.z == 77u && (vUV.x > 0.01 || vUV.y > 0.01)) { // crashed: scraped to primer and metal, crumpled paint gone dull
+            vec2 q = abs(vNormal.x) > 0.6 ? vLocal.zy : abs(vNormal.y) > 0.6 ? vLocal.xz : vLocal.xy;
+            float fine = noise2(vec2(q.x * 7.0, q.y * 130.0)), streak = fine * 0.6 + noise2(vec2(q.x * 3.0, q.y * 22.0)) * 0.4;
+            float primer = smoothstep(0.0, 0.16, vUV.x * 1.05 - streak), metal = smoothstep(0.0, 0.14, vUV.x * 0.85 - streak);
+            float crackle = (1.0 - smoothstep(0.0, 0.05, abs(noise2(q * 19.0 + 5.0) - 0.5))) * smoothstep(0.35, 0.9, vUV.y) * smoothstep(0.45, 0.7, noise2(q * 5.0));
+            albedo = mix(albedo, mix(albedo * 0.45, vec3(0.16), 0.55), max(primer * 0.9, crackle * 0.55));
+            albedo = mix(albedo, vec3(0.34, 0.35, 0.37) * (0.7 + 0.6 * fine), metal);
+            albedo *= 1.0 - 0.45 * vUV.y * noise2(q * 6.0);
+            worn = clamp(max(primer * 0.85, vUV.y * 0.45), 0.0, 0.9);
+        }
     } else if (mat == MAT_EMISSIVE) {
         // vParams.y: 1 = always on, 2 = only at night, 3 = brake/tail (instance driven)
         float on = vParams.y == 2u ? night : 1.0;
@@ -202,19 +213,19 @@ void main() {
         float line = smoothstep(-0.04, 0.10, R.y);
         // a darker band where buildings and trees stand against the sky
         vec3 env = mix(ground, skyColor(vec3(R.x, max(R.y, 0.03), R.z), false) * mix(0.55, 1.0, smoothstep(0.05, 0.45, R.y)), line);
-        refl = env * coat * mix(0.4, 1.0, ao);
-        specular += g.sunColor.rgb * pow(max(dot(n, H), 0.0), 900.0) * 18.0 * sh * g.sunDir.w * ndl;
+        refl = env * coat * mix(0.4, 1.0, ao) * (1.0 - worn);
+        specular += (1.0 - worn) * g.sunColor.rgb * pow(max(dot(n, H), 0.0), 900.0) * 18.0 * sh * g.sunDir.w * ndl;
     }
 #endif
 
     // Player headlights (spot light)
     vec3 head = vec3(0.0);
-    if (g.headlightPos.w > 0.5) {
+    if (g.headlightPos.w > 0.1) {
         vec3 toP = vRel - g.headlightPos.xyz;
         float d = length(toP);
         vec3 ld = toP / max(d, 0.001);
         float cone = smoothstep(g.headlightDir.w, g.headlightDir.w + 0.08, dot(ld, g.headlightDir.xyz));
-        head = vec3(1.0, 0.92, 0.8) * cone * max(dot(n, -ld), 0.0) * 60.0 / (d * d + 4.0);
+        head = vec3(1.0, 0.92, 0.8) * g.headlightPos.w * cone * max(dot(n, -ld), 0.0) * 60.0 / (d * d + 4.0);
         // glare off wet tarmac
         vec3 hh = normalize(-ld + V);
         specular += vec3(1.0, 0.92, 0.8) * cone * spec * pow(max(dot(n, hh), 0.0), gloss) * (gloss + 8.0) / 8.0 * 1.5 / (d * d * 0.05 + 1.0) * wet;

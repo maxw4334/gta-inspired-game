@@ -1,7 +1,20 @@
 #pragma once
-#include "game/vehicle.h"
+#include "render/mesh.h"
+#include <vector>
 
-struct CarMeshes { MeshBuilder paint, trim, glass; };
+struct VehicleDef;
+enum class CarPart : uint8_t { MirrorL, MirrorR, PlateF, PlateR, Wing, COUNT }; // what can come off
+struct CarMeshes {
+    MeshBuilder paint, trim, glass;
+    // for crash damage: which vertices belong to what
+    struct Tag { CarPart part; int mesh; uint32_t v0, v1; bool sided; };  // sided: the +x half is this part, the other half the next
+    struct Pane { uint32_t v0, v1, i0, i1; vec3 center{0}, lo{0}, hi{0}; bool windscreen; };
+    std::vector<Tag> tags;
+    std::vector<Pane> panes;
+    uint32_t lamp0 = 0, lamp1 = 0;    // range in trim
+    vec3 lampAt[4]{};                 // front left, front right, rear left, rear right
+    float cabinF = 0, cabinR = 0;     // where the cabin starts and ends, body space z
+};
 enum class WheelStyle : uint8_t { Alloy, Sport, Muscle, Truck, Steel, COUNT };
 // Full detail and a cheap version for the distance. seat: where the driver's hips are, in body space (left side, +x); seatDrop: their height above the floor.
 void buildCar(const VehicleDef& d, CarMeshes& near_, CarMeshes& far_, vec3& seat, float& seatDrop, vec3& lightBar);

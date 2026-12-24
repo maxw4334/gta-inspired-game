@@ -1,5 +1,6 @@
 // Combat: weapons, grenades, explosions, vehicle damage, player health and death.
 #include "game/game.h"
+#include "game/car_damage.h"
 #include "render/ui.h"
 #include <algorithm>
 
@@ -61,8 +62,15 @@ void Game::damageVehicle(Vehicle* v, float dmg, vec3 at, vec3 dir) {
     for (auto& e : vehicles)
         if (e.v.get() == v && e.ai && e.ai->enabled && !e.ai->panic) { e.ai->panic = true; e.ai->panicTimer = 10.f; }
     if (v->health < 250.f && v->burnTimer < 0) v->burnTimer = aiRng.range(10.f, 16.f); // time to get clear
+    if (glm::length(dir) > 0.5f) {
+        std::vector<DamageEvent> ev;
+        quat inv = glm::conjugate(v->rotation());
+        vec3 p = inv * (at - v->position()), d = inv * dir;
+        if (dmg < 200.f) v->damage().bullet(p - d * 3.f, d, ev); // through a window?
+        else { vec3 q = -d * glm::length(v->def.size) * 0.3f; v->damage().hit(&q, 1, d, std::min(9.f, dmg / 55.f), ev); }
+        if (!ev.empty()) crashEvents(*v, ev);
+    }
     if (v->health <= 0) explodeVehicle(v);
-    (void)at; (void)dir;
 }
 
 void Game::explodeVehicle(Vehicle* v) {
@@ -70,6 +78,7 @@ void Game::explodeVehicle(Vehicle* v) {
     v->wrecked = true;
     v->health = 0;
     v->burnTimer = -1;
+    { std::vector<DamageEvent> ev; v->damage().blast(ev); crashEvents(*v, ev); }
     v->paint = v->paint * 0.1f + vec3(0.03f);
     v->occupied = false;
     for (auto& e : vehicles) if (e.v.get() == v && e.ai) e.ai->enabled = false;

@@ -1,4 +1,5 @@
 #include "game/game.h"
+#include "game/car_damage.h"
 #include "game/sky.h"
 #include "render/ui.h"
 #include <SDL3/SDL.h>
@@ -58,6 +59,7 @@ bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& o
     }
     initHumans(*renderer, opt.lowQuality);
     slots.resize(world.data.parking.size());
+    effects.ground = [this](vec3 p) { RayHit h = physics.castRay(p + vec3(0, 0.3f, 0), vec3(0, -1, 0), 12.f, true); return h.hit ? h.point.y : p.y - 50.f; };
     effects.init(*renderer);
     arsenal.give(W_PISTOL, 48);
     if (opt.testWeapon >= 0) {
@@ -364,6 +366,19 @@ void Game::fixedStep(float dt) {
     physics.step(dt);
     ragdolls.postStep(dt);
     g_prof.physics += (float)(nowMs() - tp); g_prof.physSteps++;
+    updateCrashes(dt);
+    if (static bool dented = false; !dented && current && gameTime > 0.3) { // debug: BK_CRASH="x,z,dirx,dirz,speed,halfwidth;..." dents the player's car
+        dented = true;
+        std::vector<DamageEvent> ev;
+        if (const char* c = getenv("BK_CRASH"))
+            for (; c && *c; c = strchr(c, ';') ? strchr(c, ';') + 1 : nullptr) {
+                float x, z, dx, dz, sp, w;
+                if (sscanf(c, "%f,%f,%f,%f,%f,%f", &x, &z, &dx, &dz, &sp, &w) != 6) break;
+                vec3 h = current->def.size * 0.5f, dir = glm::normalize(vec3(dx, 0, dz)), at(x * h.x, -0.2f, z * h.z), t(std::fabs(dir.z) > 0.6f ? w : 0.f, 0, std::fabs(dir.z) > 0.6f ? 0.f : w), pts[2] = {at - t, at + t};
+                current->damage().hit(pts, 2, dir, sp, ev);
+            }
+        if (!ev.empty()) crashEvents(*current, ev);
+    }
     for (auto& e : vehicles) {
         Vehicle& v = *e.v;
         v.postPhysics();
@@ -821,7 +836,9 @@ void Game::render() {
     }
     world.submit(*renderer, cam.pos, renderer->quality, tight || indoors);
     bool lights = L.cityLights > 0.3f;
+    Vehicle::bendBudget = 3;
     for (auto& v : vehicles) v.v->render(*renderer, vehicleLib, cam.pos, alpha, v.v.get() == current ? lights : (lights && v.v->occupied), (float)gameTime, v.v.get() == current && firstPerson);
+    renderDebris();
     renderCrews();
     peds.render(*renderer, cube, cam.pos, alpha);
     renderClerks();
@@ -856,7 +873,8 @@ void Game::render() {
     if (current && lights) {
         quat q = current->interpRotation(alpha);
         vec3 p = current->interpPosition(alpha);
-        head.on = true;
+        int out = current->damaged() ? current->damaged()->lampsBroken() : 0;
+        head.on = out < 2; head.power = out ? 0.5f : 1.f;
         head.relPos = vec3(dvec3(p + q * vec3(0, 0.1f, current->def.size.z * 0.5f)) - cam.pos);
         head.dir = q * glm::normalize(vec3(0, -0.12f, 1));
     }

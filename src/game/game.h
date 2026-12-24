@@ -93,6 +93,14 @@ private:
     void explode(vec3 pos, float power, Vehicle* source);
     void damageVehicle(Vehicle* v, float dmg, vec3 at, vec3 dir);
     void explodeVehicle(Vehicle* v);
+    // crashes (game_crash.cpp)
+    struct Debris { GpuMesh* mesh = nullptr; vec3 pos{0}, vel{0}, spin{0}, color{1}; quat rot{1, 0, 0, 0}; float age = 0; bool still = false; };
+    std::vector<Debris> debris;
+    std::vector<Touch> touches;
+    double lastGlass = -1;
+    void updateCrashes(float dt);
+    void crashEvents(Vehicle& v, const std::vector<struct DamageEvent>& ev);
+    void renderDebris();
     void hurtPlayer(float dmg, vec3 kick = vec3(0));
     void respawnAtHospital();
     Vehicle* vehicleForBody(JPH::BodyID id);

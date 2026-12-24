@@ -65,6 +65,39 @@ void Effects::tyreSmoke(vec3 pos, vec3 vel, float amount, bool dust) {
     add(p);
 }
 
+void Effects::shards(vec3 pos, vec3 vel, vec3 out, int n, vec3 color, float size) {
+    for (int i = 0; i < n; i++) {
+        vec3 v = vel * rng.range(0.4f, 0.9f) + out * rng.range(0.3f, 3.2f) + vec3(rng.range(-1.6f, 1.6f), rng.range(0.2f, 2.8f), rng.range(-1.6f, 1.6f));
+        float life = rng.range(7.f, 14.f);
+        Particle p{pos + vec3(rng.range(-0.3f, 0.3f), rng.range(-0.15f, 0.15f), rng.range(-0.3f, 0.3f)), v, color * rng.range(0.7f, 1.25f), life, life, size * rng.range(0.5f, 1.5f), 0, 0, 9.8f, 0.4f, false};
+        p.chip = true;
+        add(p);
+    }
+}
+
+void Effects::crash(vec3 pos, vec3 out, vec3 vel, vec3 paint, float power) {
+    int k = 6 + (int)(26 * power);
+    for (int i = 0; i < k; i++) { // sparks
+        vec3 v = out * rng.range(1.f, 6.f) + vel * rng.range(0.f, 0.5f) + vec3(rng.range(-4, 4), rng.range(0, 5), rng.range(-4, 4));
+        float life = rng.range(0.2f, 0.65f);
+        add({pos + vec3(rng.range(-0.3f, 0.3f), rng.range(-0.2f, 0.2f), rng.range(-0.3f, 0.3f)), v, vec3(1.f, 0.72f, 0.32f), life, life, 0.024f, 0, 6.f, 9.8f, 0.8f, false});
+    }
+    shards(pos, vel, out, 4 + (int)(12 * power), paint * 0.8f, 0.035f);
+    shards(pos, vel, out, 4 + (int)(14 * power), vec3(0.06f), 0.05f); // black plastic
+    for (int i = 0; i < 2 + (int)(5 * power); i++) {
+        float life = rng.range(0.7f, 1.4f);
+        Particle p{pos, out * rng.range(0.4f, 1.6f) + vec3(rng.range(-1, 1), rng.range(0.1f, 0.9f), rng.range(-1, 1)), vec3(0.55f, 0.52f, 0.48f), life, life, 0.3f, 1.1f, 0, 0.1f, 2.f, true};
+        p.density = 0.35f; add(p);
+    }
+}
+
+void Effects::steam(vec3 pos, vec3 vel, float amount) {
+    float life = rng.range(0.9f, 1.7f);
+    Particle p{pos, vel * 0.55f + vec3(rng.range(-0.3f, 0.3f), rng.range(1.1f, 2.f), rng.range(-0.3f, 0.3f)), vec3(0.88f), life, life, 0.22f, 0.9f, 0, -0.5f, 1.1f, true};
+    p.density = 0.22f + 0.3f * amount;
+    add(p);
+}
+
 void Effects::skid(uint64_t key, vec3 at, vec3 n, float width, float amount) {
     auto it = pens.find(key);
     if (amount <= 0.02f) { if (it != pens.end()) pens.erase(it); return; }
@@ -121,6 +154,10 @@ void Effects::update(float dt) {
         p.vel.y -= p.gravity * dt;
         p.vel *= std::exp(-p.drag * dt);
         p.pos += p.vel * dt;
+        if (p.chip && ground) {
+            if (p.floor < -1e8f) p.floor = ground(p.pos);
+            if (p.pos.y < p.floor + 0.012f) { p.pos.y = p.floor + 0.012f; p.vel = std::fabs(p.vel.y) < 0.5f ? vec3(0) : vec3(p.vel.x * 0.55f, -p.vel.y * 0.3f, p.vel.z * 0.55f); }
+        }
         p.size += p.grow * dt;
     }
     parts.erase(std::remove_if(parts.begin(), parts.end(), [](const Particle& p) { return p.life <= 0; }), parts.end());
@@ -182,7 +219,12 @@ void Effects::render(Renderer& r, GpuMesh* cube, dvec3 cam) const {
             r.drawTrans(puffMesh, pi);
             continue;
         }
-        mat4 m = glm::translate(mat4(1.f), p.pos) * glm::scale(mat4(1.f), vec3(sz));
+        mat4 m = glm::translate(mat4(1.f), p.pos);
+        if (p.chip) { // spinning while it flies, flat once it lies
+            if (away > 45.f) continue;
+            bool lying = p.vel.y == 0.f;
+            m = m * glm::mat4_cast(glm::angleAxis(p.seed * 40.f + (lying ? 0.f : p.life * 11.f), lying ? vec3(0, 1, 0) : glm::normalize(vec3(p.seed - 0.5f, 0.4f, std::fmod(p.seed * 7.f, 1.f) - 0.5f)))) * glm::scale(mat4(1.f), vec3(sz * std::min(1.f, p.life), sz * 0.22f, sz * (0.5f + p.seed * 0.8f) * std::min(1.f, p.life)));
+        } else m = m * glm::scale(mat4(1.f), vec3(sz));
         InstanceData inst = makeInstance(m, cam);
         float fade = p.emissive > 0 ? k : 1.f;
         vec3 col = p.emissive > 0 ? glm::mix(vec3(0.25f, 0.05f, 0.02f), p.color, k * k) : p.color; // fire cools as it fades

@@ -37,6 +37,19 @@ void main() {
         vec3 body = vColor.rgb * (g.ambientSky.rgb * 0.6 + sun * max(dot(n, L), 0.0) * sh * 0.2);
         col = body * tint + refl * fres + sun * s * sh * fres;
         col += pointLightAt(vRel, n) * 0.04;
+        if (vParams.z == 1u) { // crazed: cracks run out from the blow with rings between them. uv: metres from it
+            float r = length(vUV), px = length(fwidth(vUV)) * 0.8, th = atan(vUV.y, vUV.x) / 6.2832 + 0.5;
+            float ray = th * 23.0 + (noise2(vec2(r * 4.0, th * 40.0)) - 0.5) * 0.8;
+            float ring = r * 14.0 + (noise2(vec2(floor(ray) * 1.7, r * 2.0)) - 0.5) * 1.6;
+            float d1 = abs(fract(ray) - 0.5) * 6.2832 * r / 23.0, d2 = abs(fract(ring) - 0.5) / 14.0;
+            float w = 0.0014;
+            float c1 = (1.0 - smoothstep(w, w + px, d1)) * min(1.0, w * 1.6 / px + 0.10), c2 = (1.0 - smoothstep(w, w + px, d2)) * min(1.0, w * 1.6 / px + 0.06);
+            float crack = max(c1 * (1.0 - smoothstep(0.35, 1.3, r)), c2 * (1.0 - smoothstep(0.15, 0.75, r)) * step(0.35, noise2(vec2(floor(ray) * 3.7, floor(ring) * 5.1))));
+            crack = max(crack, (1.0 - smoothstep(0.02, 0.10, r)) * 0.8);
+            vec3 white = vec3(0.55) * (g.ambientSky.rgb + sun * 0.35 * sh);
+            col = mix(col, white, crack * 0.85); a = max(a, crack * 0.85);
+            a = clamp(a + 0.10 * (1.0 - smoothstep(0.2, 0.9, r)), 0.0, 1.0);
+        }
         if (length(vRel) < 1.2) { a *= 0.6; col *= 0.6; } // first person: look through it
     } else if (vParams.x == MAT_SKID) {
         float across = 1.0 - smoothstep(0.55, 1.0, abs(vUV.x));

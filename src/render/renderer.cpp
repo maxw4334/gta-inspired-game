@@ -436,8 +436,24 @@ void Renderer::drawSkin(GpuMesh* mesh, GpuMesh* shadowMesh, int skin) {
 
 void Renderer::destroyMesh(GpuMesh* m) {
     if (!m) return;
-    ctx->deferDestroy(m->vbuf); ctx->deferDestroy(m->ibuf);
+    ctx->deferDestroy(m->vbuf);
+    if (!m->sharedIndices) ctx->deferDestroy(m->ibuf);
     delete m;
+}
+
+GpuMesh* Renderer::shareMesh(const GpuMesh* o) {
+    auto* m = new GpuMesh(*o);
+    m->vbuf = {}; m->sharedIndices = true;
+    return m;
+}
+
+void Renderer::updateVertices(GpuMesh* m, const std::vector<Vertex>& v) {
+    Buffer b = ctx->createBuffer(v.size() * sizeof(Vertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, true);
+    if (!b.buf) return;
+    memcpy(b.mapped, v.data(), v.size() * sizeof(Vertex));
+    vmaFlushAllocation(ctx->allocator, b.alloc, 0, VK_WHOLE_SIZE);
+    ctx->deferDestroy(m->vbuf);
+    m->vbuf = b;
 }
 
 void Renderer::setHeightmap(const std::vector<uint16_t>& h, uint32_t n, float origin, float size, float wl) {
@@ -609,7 +625,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
     u.fogColor = vec4(L.horizon, L.fogFalloff);
     u.skyZenith = vec4(L.zenith, L.clouds);
     u.moonDir = vec4(L.moonDir, L.moonIntensity);
-    u.headlightPos = vec4(head.relPos, head.on ? 1.f : 0.f);
+    u.headlightPos = vec4(head.relPos, head.on ? head.power : 0.f);
     u.headlightDir = vec4(glm::normalize(head.dir), std::cos(0.42f));
     u.params = vec4(1.f / (quality.shadowSize * 2.f), quality.cascade0 * 0.9f, quality.shadowDistance * 0.95f, L.wetness);
     u.worldInfo = vec4(heightOrigin, heightSize, waterLevel, L.cityLights);

@@ -200,9 +200,7 @@ void Game::updateGarage(float dt) {
         if (money < 150) { showToast("Fresh Coat: $150. Come back with cash.", 2.5f); return; }
         bool hot = wantedStars > 0;
         money -= 150;
-        current->health = 1400.f;
-        current->flatTyres = false;
-        current->burnTimer = -1.f;
+        current->repair();
         Rng r((uint64_t)(gameTime * 977) + 3);
         const auto& cols = current->def.colors;
         vec3 np = current->paint;
