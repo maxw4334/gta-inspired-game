@@ -98,7 +98,7 @@ void Game::updateAudio(float dt) {
         c.rpm = v.rpm(); c.load = v.throttleAmount(); c.speed = v.speed();
         c.slip = v.speed() > 1.5f || v.throttleAmount() > 0.6f ? saturate(v.tireSlip()) : 0.f;
         c.wet = saturate(weather.wetnessAt(vec2(c.pos.x, c.pos.z)));
-        c.kind = engineFor(v.def); c.offRoad = v.offRoad;
+        c.kind = engineFor(v.def); c.offRoad = v.offRoad; c.scrape = v.scraping;
     };
     engineDelay = std::max(0.f, engineDelay - dt);
     if (current && !current->wrecked) { fill(s.cars[0], *current); s.cars[0].engineOn = engineDelay <= 0 || a.throttle > 0.2f; }
@@ -144,9 +144,10 @@ void Game::updateAudio(float dt) {
         float dv = v.lastImpact * 9.81f / 60.f; // m/s lost in an instant
         if (dv < 0.9f || e.crashQuiet > 0 || glm::length(v.position() - ear) > 250.f) continue;
         e.crashQuiet = 0.22f;
-        if (dv > 4.f) {
-            audio.play(Sfx::Crash, v.position(), 0.5f + 0.6f * saturate((dv - 4.f) / 10.f), 1.08f - 0.16f * saturate(v.def.mass / 3500.f));
-        } else audio.play(Sfx::Bump, v.position(), 0.25f + 0.75f * saturate((dv - 0.9f) / 3.f));
+        float deep = 1.06f - 0.14f * saturate(v.def.mass / 3500.f);
+        if (dv > 9.f) audio.play(Sfx::Smash, v.position(), 0.65f + 0.5f * saturate((dv - 9.f) / 12.f), deep);
+        else if (dv > 3.5f) audio.play(Sfx::Crash, v.position(), 0.5f + 0.6f * saturate((dv - 3.5f) / 6.f), deep);
+        else audio.play(Sfx::Bump, v.position(), 0.25f + 0.75f * saturate((dv - 0.9f) / 3.f));
     }
 
     // ---- feet

@@ -746,7 +746,7 @@ void Game::updatePolice(float dt) {
                 if (trace) LOGI("spike strip hit at %.0f,%.0f", cp.x, cp.y);
                 current->flatTyres = true;
                 showToast("Spike strip! Your tyres are shredded - a respray shop can fix them", 4.f);
-                if (audioOk) { audio.play(Sfx::Bump, current->position()); audio.play(Sfx::Punch, current->position(), 1.f, 0.7f); }
+                if (audioOk) { audio.play(Sfx::TyrePop, current->position()); later(0.11f, Sfx::TyrePop, current->position(), 0.8f); }
                 input->rumble(0.5f, 0.7f, 400);
             }
         }

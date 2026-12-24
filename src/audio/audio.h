@@ -8,8 +8,8 @@
 #include <thread>
 
 enum class Sfx : uint8_t {
-    Pistol, Smg, Shotgun, Rifle, Click, ReloadMag, ReloadPistol, ReloadShell, Rack, Whiz, Explosion, ThunderNear, ThunderFar,
-    Wave, DoorOpen, DoorClose, CarStart, Handbrake, Crash, Bump, Glass, HitMetal, HitStone, Punch, Fall, Step, StepSoft, Cash,
+    Pistol, Smg, Shotgun, Rifle, Click, ReloadMag, ReloadPistol, ReloadShell, Rack, Whiz, Explosion, ThunderNear, ThunderMid, ThunderFar,
+    Wave, DoorOpen, DoorClose, CarStart, Handbrake, Crash, Smash, TyrePop, Bump, Glass, HitMetal, HitStone, Punch, Fall, Step, StepSoft, Cash,
     COUNT
 };
 
@@ -19,7 +19,7 @@ struct CarSound {              // one running car near the listener
     uint64_t key = 0;          // which car (0 = none); a slot fades out before it takes on another
     vec3 pos{0}, vel{0};
     float rpm = 0, load = 0, speed = 0, slip = 0; // slip 0..1: tyres dragged sideways or spinning
-    float wet = 0;
+    float wet = 0, scrape = 0;     // scrape 0..1: bodywork dragged along something
     EngineKind kind = EngineKind::Four;
     bool offRoad = false, engineOn = true;
 };

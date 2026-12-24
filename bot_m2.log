@@ -1,0 +1,191 @@
+Breakaway starting (Linux)
+GPU: llvmpipe (LLVM 20.1.2, 256 bits) (Vulkan 1.4.335)
+Present-wait frame pacing: not available
+Swapchain 320x180, 4 images, present mode 2
+Coral Way (479,-1217)->(-597,-31), 16 crossings
+  mid crossing at -106,-572
+World: 397 road nodes, 649 edges, 236 blocks, 18 landmarks, 2663 parking spots
+  Palm Court Motel           door -766,-540 counter 0.0,0.0
+  Gulf Gas                   door -766,-177 counter 0.0,0.0
+  Port Solace Docks          door -536,-1777 counter 0.0,0.0
+  Starlite Diner             door -547,-784 counter 0.0,0.0
+  Mercy General Hospital     door -536,-290 (walk-in) counter -536.0,-305.3
+  Fresh Coat Auto            door -286,-1022 counter 0.0,0.0
+  Meridian Tower Site        door -286,-541 counter 0.0,0.0
+  First Calusa Bank          door -173,-663 counter 0.0,0.0
+  Police HQ                  door -39,-400 counter 0.0,0.0
+  Club Neon                  door 73,-400 counter 0.0,0.0
+  Fire Station               door 369,-784 counter 0.0,0.0
+  Sunset Motors              door 320,-178 (walk-in) counter 319.5,-195.3
+  Gulf Coast Arms            door 430,-540 (walk-in) counter 429.5,-552.3
+  Bayside Mansion            door 1144,-660 counter 0.0,0.0
+  Threadline Clothing        door 1144,-554 (walk-in) counter 1143.5,-566.3
+  Safehouse                  door 1234,-760 counter 0.0,0.0
+  The Rusty Pelican          door 915,1520 (walk-in) counter 915.0,1508.7
+  Glades Airstrip            door -1420,-670 counter 0.0,0.0
+World generated in 390 ms, uploaded in 106 ms, 1520115 full-detail triangles
+Loaded 9 vehicle types
+Cars built in 103 ms, 22361 triangles each on average
+People: 58 parts in 4625 ms on 4 threads, 1277396 / 390416 / 113232 / 36074 triangles by detail level, 908327 vertices
+Spawn at 1234.0 2.00 -755.5
+ALSA lib confmisc.c:855:(parse_card) cannot find card '0'
+ALSA lib conf.c:5208:(_snd_config_evaluate) function snd_func_card_inum returned error: No such file or directory
+ALSA lib confmisc.c:422:(snd_func_concat) error evaluating strings
+ALSA lib conf.c:5208:(_snd_config_evaluate) function snd_func_concat returned error: No such file or directory
+ALSA lib confmisc.c:1342:(snd_func_refer) error evaluating name
+ALSA lib conf.c:5208:(_snd_config_evaluate) function snd_func_refer returned error: No such file or directory
+ALSA lib conf.c:5731:(snd_config_expand) Evaluate error: No such file or directory
+ALSA lib pcm.c:2721:(snd_pcm_open_noupdate) Unknown PCM default
+ALSA lib confmisc.c:855:(parse_card) cannot find card '0'
+ALSA lib conf.c:5208:(_snd_config_evaluate) function snd_func_card_id returned error: No such file or directory
+ALSA lib confmisc.c:422:(snd_func_concat) error evaluating strings
+ALSA lib conf.c:5208:(_snd_config_evaluate) function snd_func_concat returned error: No such file or directory
+ALSA lib confmisc.c:1342:(snd_func_refer) error evaluating name
+ALSA lib conf.c:5208:(_snd_config_evaluate) function snd_func_refer returned error: No such file or directory
+ALSA lib conf.c:5731:(snd_config_expand) Evaluate error: No such file or directory
+ALSA lib pcm.c:2721:(snd_pcm_open_noupdate) Unknown PCM dmix
+ALSA lib confmisc.c:855:(parse_card) cannot find card '0'
+ALSA lib conf.c:5208:(_snd_config_evaluate) function snd_func_card_id returned error: No such file or directory
+ALSA lib confmisc.c:422:(snd_func_concat) error evaluating strings
+ALSA lib conf.c:5208:(_snd_config_evaluate) function snd_func_concat returned error: No such file or directory
+ALSA lib confmisc.c:1342:(snd_func_refer) error evaluating name
+ALSA lib conf.c:5208:(_snd_config_evaluate) function snd_func_refer returned error: No such file or directory
+ALSA lib conf.c:5731:(snd_config_expand) Evaluate error: No such file or directory
+ALSA lib pcm.c:2721:(snd_pcm_open_noupdate) Unknown PCM dmix:0
+ALSA lib confmisc.c:855:(parse_card) cannot find card '0'
+ALSA lib conf.c:5208:(_snd_config_evaluate) function snd_func_card_id returned error: No such file or directory
+ALSA lib confmisc.c:422:(snd_func_concat) error evaluating strings
+ALSA lib conf.c:5208:(_snd_config_evaluate) function snd_func_concat returned error: No such file or directory
+ALSA lib confmisc.c:1342:(snd_func_refer) error evaluating name
+ALSA lib conf.c:5208:(_snd_config_evaluate) function snd_func_refer returned error: No such file or directory
+ALSA lib conf.c:5731:(snd_config_expand) Evaluate error: No such file or directory
+ALSA lib pcm.c:2721:(snd_pcm_open_noupdate) Unknown PCM dmix:0,0
+ALSA lib confmisc.c:165:(snd_config_get_card) Cannot get card index for 0
+ALSA lib confmisc.c:165:(snd_config_get_card) Cannot get card index for 0
+ALSA lib confmisc.c:165:(snd_config_get_card) Cannot get card index for 0
+Cannot connect to server socket err = No such file or directory
+Cannot connect to server request channel
+jack server is not running or cannot be started
+JackShmReadWritePtr::~JackShmReadWritePtr - Init not done for -1, skipping unlock
+JackShmReadWritePtr::~JackShmReadWritePtr - Init not done for -1, skipping unlock
+Audio: 48000 Hz
+mission: Hold-up: Starlite Diner at Starlite Diner
+  [2] mission stage=0 alerted=0 crew=0 timer=-1 hp=100 stars=0: Go to Starlite Diner on foot
+      player -547,2.5,-777 foot spd=5.4 carhp=0 marker=-547,-784 d=7 mcar=0,0 mhp=0
+  [3] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Hold the place up - stay close and keep your gun out
+      player -547,2.6,-783 foot spd=5.2 carhp=0 marker=-547,-784 d=2 mcar=0,0 mhp=0
+  [4] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Hold the place up - stay close and keep your gun out
+      player -547,2.6,-783 foot spd=0.5 carhp=0 marker=-547,-784 d=2 mcar=0,0 mhp=0
+  [5] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Hold the place up - stay close and keep your gun out
+      player -547,2.6,-783 foot spd=0.5 carhp=0 marker=-547,-784 d=2 mcar=0,0 mhp=0
+t=5 peds=28 (0 down) traffic=11 (avg 6.5 m/s, 0 gave up) vehicles=73 money=2500
+  [6] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Hold the place up - stay close and keep your gun out
+      player -547,2.6,-783 foot spd=0.5 carhp=0 marker=-547,-784 d=2 mcar=0,0 mhp=0
+  [7] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=1: Hold the place up - stay close and keep your gun out
+      player -547,2.6,-783 foot spd=0.5 carhp=0 marker=-547,-784 d=2 mcar=0,0 mhp=0
+  [8] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=1: Hold the place up - stay close and keep your gun out
+      player -547,2.6,-783 foot spd=0.5 carhp=0 marker=-547,-784 d=2 mcar=0,0 mhp=0
+  [9] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=1: Hold the place up - stay close and keep your gun out
+      player -547,2.6,-783 foot spd=0.5 carhp=0 marker=-547,-784 d=2 mcar=0,0 mhp=0
+  [10] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=1: Hold the place up - stay close and keep your gun out
+      player -547,2.6,-783 foot spd=0.5 carhp=0 marker=-547,-784 d=2 mcar=0,0 mhp=0
+  police: 1 stars, 2 units, 2 officers on foot, nearest car 80 m, seen=1 unseen=0.0s health=100 busted=-1.0
+t=10 peds=48 (0 down) traffic=20 (avg 8.2 m/s, 0 gave up) vehicles=83 money=2500
+  [11] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=1: Hold the place up - stay close and keep your gun out
+      player -547,2.6,-783 foot spd=0.5 carhp=0 marker=-547,-784 d=2 mcar=0,0 mhp=0
+  [12] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=1: Hold the place up - stay close and keep your gun out
+      player -547,2.6,-783 foot spd=0.5 carhp=0 marker=-547,-784 d=2 mcar=0,0 mhp=0
+  [13] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=1: Hold the place up - stay close and keep your gun out
+      player -547,2.6,-783 foot spd=0.5 carhp=0 marker=-547,-784 d=2 mcar=0,0 mhp=0
+  [14] mission stage=2 alerted=0 crew=0 timer=-1 hp=100 stars=2: Lose the cops
+      player -545,2.6,-783 foot spd=7.6 carhp=0 marker=-547,-784 d=3 mcar=0,0 mhp=0
+  [15] mission stage=2 alerted=0 crew=0 timer=-1 hp=100 stars=2: Lose the cops
+      player -537,2.7,-785 foot spd=7.6 carhp=0 marker=-547,-784 d=10 mcar=0,0 mhp=0
+  police: 2 stars, 3 units, 2 officers on foot, nearest car 29 m, seen=1 unseen=0.0s health=100 busted=-1.0
+t=15 peds=48 (0 down) traffic=20 (avg 9.0 m/s, 0 gave up) vehicles=84 money=2500
+  [16] mission stage=2 alerted=0 crew=0 timer=-1 hp=100 stars=2: Lose the cops
+      player -534,2.7,-791 foot spd=5.2 carhp=0 marker=-547,-784 d=14 mcar=0,0 mhp=0
+  [17] mission stage=2 alerted=0 crew=0 timer=-1 hp=100 stars=2: Lose the cops
+      player -531,3.5,-797 muscle spd=1.8 carhp=1400 marker=-547,-784 d=21 mcar=0,0 mhp=0
+  [18] mission stage=2 alerted=0 crew=0 timer=-1 hp=100 stars=2: Lose the cops
+      player -529,3.5,-801 muscle spd=6.4 carhp=1400 marker=-547,-784 d=24 mcar=0,0 mhp=0
+  [19] mission stage=2 alerted=0 crew=0 timer=-1 hp=100 stars=2: Lose the cops
+      player -527,3.5,-807 muscle spd=5.7 carhp=1400 marker=-547,-784 d=30 mcar=0,0 mhp=0
+  [20] mission stage=2 alerted=0 crew=0 timer=-1 hp=100 stars=2: Lose the cops
+      player -526,3.5,-811 muscle spd=4.4 carhp=1400 marker=-547,-784 d=34 mcar=0,0 mhp=0
+  police: 2 stars, 3 units, 2 officers on foot, nearest car 32 m, seen=1 unseen=0.0s health=100 busted=-1.0
+t=20 peds=48 (0 down) traffic=20 (avg 7.9 m/s, 0 gave up) vehicles=84 money=2500
+  [21] mission stage=2 alerted=0 crew=0 timer=-1 hp=100 stars=2: Lose the cops
+      player -521,3.5,-813 muscle spd=6.3 carhp=1400 marker=-547,-784 d=39 mcar=0,0 mhp=0
+  [22] mission stage=2 alerted=0 crew=0 timer=-1 hp=100 stars=2: Lose the cops
+      player -514,3.5,-808 muscle spd=11.1 carhp=1400 marker=-547,-784 d=40 mcar=0,0 mhp=0
+  [23] mission stage=2 alerted=0 crew=0 timer=-1 hp=100 stars=2: Lose the cops
+      player -513,3.5,-805 muscle spd=0.5 carhp=1313 marker=-547,-784 d=40 mcar=0,0 mhp=0
+  [24] mission stage=2 alerted=0 crew=0 timer=-1 hp=100 stars=2: Lose the cops
+      player -513,3.5,-805 muscle spd=0.0 carhp=1313 marker=-547,-784 d=40 mcar=0,0 mhp=0
+  [25] mission stage=2 alerted=0 crew=0 timer=-1 hp=100 stars=2: Lose the cops
+      player -514,3.5,-805 muscle spd=3.5 carhp=1313 marker=-547,-784 d=39 mcar=0,0 mhp=0
+  police: 2 stars, 3 units, 2 officers on foot, nearest car 13 m, seen=1 unseen=0.0s health=100 busted=-1.0
+t=25 peds=48 (0 down) traffic=20 (avg 8.7 m/s, 0 gave up) vehicles=84 money=2500
+  [26] mission stage=2 alerted=0 crew=0 timer=-1 hp=100 stars=2: Lose the cops
+      player -518,3.5,-807 muscle spd=2.1 carhp=1313 marker=-547,-784 d=37 mcar=0,0 mhp=0
+  [27] mission stage=2 alerted=0 crew=0 timer=-1 hp=100 stars=2: Lose the cops
+      player -517,3.5,-806 muscle spd=3.4 carhp=1313 marker=-547,-784 d=37 mcar=0,0 mhp=0
+  [28] mission stage=2 alerted=0 crew=0 timer=-1 hp=100 stars=2: Lose the cops
+      player -513,3.4,-805 muscle spd=1.3 carhp=1313 marker=-547,-784 d=40 mcar=0,0 mhp=0
+  [29] mission stage=2 alerted=0 crew=0 timer=-1 hp=100 stars=2: Lose the cops
+      player -513,3.5,-805 muscle spd=0.0 carhp=1313 marker=-547,-784 d=40 mcar=0,0 mhp=0
+  bot: car stuck at -513,-805, moved to the road at -472,-758
+  [30] mission stage=2 alerted=0 crew=0 timer=-1 hp=100 stars=2: Lose the cops
+      player -472,3.3,-758 muscle spd=1.5 carhp=1313 marker=-547,-784 d=79 mcar=0,0 mhp=0
+  police: 2 stars, 3 units, 4 officers on foot, nearest car 75 m, seen=0 unseen=0.7s health=100 busted=-1.0
+t=30 peds=40 (1 down) traffic=20 (avg 9.5 m/s, 0 gave up) vehicles=84 money=2500
+  [31] mission stage=2 alerted=0 crew=0 timer=-1 hp=100 stars=2: Lose the cops
+      player -472,3.3,-761 muscle spd=3.8 carhp=1313 marker=-547,-784 d=78 mcar=0,0 mhp=0
+  [32] mission stage=2 alerted=0 crew=0 timer=-1 hp=100 stars=2: Lose the cops
+      player -472,3.3,-763 muscle spd=0.8 carhp=1313 marker=-547,-784 d=78 mcar=0,0 mhp=0
+  [33] mission stage=2 alerted=0 crew=0 timer=-1 hp=100 stars=2: Lose the cops
+      player -472,3.3,-760 muscle spd=5.4 carhp=1313 marker=-547,-784 d=79 mcar=0,0 mhp=0
+  [34] mission stage=2 alerted=0 crew=0 timer=-1 hp=100 stars=2: Lose the cops
+      player -472,3.3,-752 muscle spd=9.9 carhp=1313 marker=-547,-784 d=82 mcar=0,0 mhp=0
+  [35] mission stage=2 alerted=0 crew=0 timer=-1 hp=100 stars=2: Lose the cops
+      player -471,3.3,-740 muscle spd=14.0 carhp=1313 marker=-547,-784 d=88 mcar=0,0 mhp=0
+  police: 2 stars, 3 units, 3 officers on foot, nearest car 89 m, seen=0 unseen=1.0s health=100 busted=-1.0
+t=35 peds=47 (0 down) traffic=20 (avg 8.7 m/s, 0 gave up) vehicles=84 money=2500
+  [36] mission stage=2 alerted=0 crew=0 timer=-1 hp=100 stars=2: Lose the cops
+      player -471,3.3,-723 muscle spd=18.8 carhp=1313 marker=-547,-784 d=97 mcar=0,0 mhp=0
+  [37] mission stage=2 alerted=0 crew=0 timer=-1 hp=100 stars=2: Lose the cops
+      player -471,3.3,-703 muscle spd=21.8 carhp=1313 marker=-547,-784 d=111 mcar=0,0 mhp=0
+  [38] mission stage=2 alerted=0 crew=0 timer=-1 hp=100 stars=2: Lose the cops
+      player -471,3.3,-680 muscle spd=23.4 carhp=1313 marker=-547,-784 d=129 mcar=0,0 mhp=0
+  [39] mission stage=2 alerted=0 crew=0 timer=-1 hp=100 stars=2: Lose the cops
+      player -471,3.3,-657 muscle spd=23.5 carhp=1313 marker=-547,-784 d=149 mcar=0,0 mhp=0
+  [40] mission stage=2 alerted=0 crew=0 timer=-1 hp=100 stars=2: Lose the cops
+      player -471,3.3,-633 muscle spd=23.5 carhp=1313 marker=-547,-784 d=170 mcar=0,0 mhp=0
+  police: 2 stars, 3 units, 3 officers on foot, nearest car 177 m, seen=0 unseen=6.0s health=100 busted=-1.0
+t=40 peds=37 (0 down) traffic=20 (avg 7.7 m/s, 0 gave up) vehicles=70 money=2500
+  [41] mission stage=2 alerted=0 crew=0 timer=-1 hp=100 stars=2: Lose the cops
+      player -470,3.3,-610 muscle spd=23.5 carhp=1313 marker=-547,-784 d=191 mcar=0,0 mhp=0
+  [42] mission stage=2 alerted=0 crew=0 timer=-1 hp=100 stars=2: Lose the cops
+      player -470,3.3,-586 muscle spd=23.5 carhp=1313 marker=-547,-784 d=213 mcar=0,0 mhp=0
+  [43] mission stage=2 alerted=0 crew=0 timer=-1 hp=100 stars=2: Lose the cops
+      player -470,3.3,-563 muscle spd=23.5 carhp=1313 marker=-547,-784 d=235 mcar=0,0 mhp=0
+  [44] mission stage=2 alerted=0 crew=0 timer=-1 hp=100 stars=2: Lose the cops
+      player -471,3.3,-539 muscle spd=23.5 carhp=1313 marker=-547,-784 d=257 mcar=0,0 mhp=0
+  [45] mission stage=2 alerted=0 crew=0 timer=-1 hp=100 stars=2: Lose the cops
+      player -471,3.3,-516 muscle spd=23.5 carhp=1313 marker=-547,-784 d=280 mcar=0,0 mhp=0
+  police: 2 stars, 3 units, 2 officers on foot, nearest car 167 m, seen=0 unseen=11.0s health=100 busted=-1.0
+t=45 peds=25 (0 down) traffic=20 (avg 7.6 m/s, 0 gave up) vehicles=71 money=2500
+  [46] mission stage=2 alerted=0 crew=0 timer=-1 hp=100 stars=2: Lose the cops
+      player -470,3.3,-492 muscle spd=23.5 carhp=1313 marker=-547,-784 d=302 mcar=0,0 mhp=0
+  [47] mission stage=2 alerted=0 crew=0 timer=-1 hp=100 stars=2: Lose the cops
+      player -470,3.3,-469 muscle spd=23.5 carhp=1313 marker=-547,-784 d=325 mcar=0,0 mhp=0
+  [48] mission stage=2 alerted=0 crew=0 timer=-1 hp=100 stars=2: Lose the cops
+      player -470,3.3,-445 muscle spd=23.5 carhp=1313 marker=-547,-784 d=348 mcar=0,0 mhp=0
+  [49] mission stage=2 alerted=0 crew=0 timer=-1 hp=100 stars=2: Lose the cops
+      player -470,3.3,-421 muscle spd=23.5 carhp=1313 marker=-547,-784 d=371 mcar=0,0 mhp=0
+  [50] mission stage=2 alerted=0 crew=0 timer=-1 hp=100 stars=2: Lose the cops
+      player -471,3.3,-398 muscle spd=23.5 carhp=1313 marker=-547,-784 d=394 mcar=0,0 mhp=0
+  police: 2 stars, 2 units, 3 officers on foot, nearest car 135 m, seen=0 unseen=16.0s health=100 busted=-1.0
+t=50 peds=38 (0 down) traffic=20 (avg 7.2 m/s, 0 gave up) vehicles=71 money=2500
+mission passed: +$1800

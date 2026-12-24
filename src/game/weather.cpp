@@ -160,7 +160,7 @@ void Weather::strike(StormCell& c, vec3 listener) {
     flashT = 0;
     strikePos = vec3(p.x, ground, p.y);
     if (bolt) { boltTime = 0.5f; boltSeed = rng.next(); }
-    thunder.push_back({dist / 343.f, saturate(1.1f - dist / 11000.f) * (bolt ? 1.f : 0.7f), dist < 1300.f});
+    thunder.push_back({dist / 343.f, saturate(1.1f - dist / 11000.f) * (bolt ? 1.f : 0.7f), dist < 1100.f ? 0 : dist < 4200.f ? 1 : 2});
 }
 
 void Weather::update(float dt, float hour, vec3 listener) {

@@ -18,7 +18,7 @@ struct StormCell {
 
 constexpr float CLOUD_BASE_H = 1100.f; // lightning starts here (below the 1500 m cloud layer the shaders draw)
 
-struct ThunderEvent { float delay, volume; bool close; };
+struct ThunderEvent { float delay, volume; int range; }; // range 0 right here, 1 a mile or two off, 2 far away
 
 class Weather {
 public:

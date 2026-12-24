@@ -19,6 +19,7 @@ Working now:
 - **Rendering:**
   - Vulkan 1.3 (dynamic rendering, sync2), volk and VMA, with a reversed-Z infinite projection and camera-relative coordinates.
   - Two-cascade shadows and an HDR pipeline with ACES tonemapping.
+  - Automatic render scale (the default on phones): the resolution follows the GPU's load to hold 60 fps. The frame-rate line on phones shows GPU time by stage.
   - Procedural facade windows that light up at night, and lamp light pools on the streets.
   - Gerstner-wave ocean with depth colour and foam, and a physically based sky with a 48-minute day/night cycle, moon and stars.
 - **Physics:** Jolt.
@@ -28,11 +29,12 @@ Working now:
   - Curved bodies with panel gaps, trim, lamps and number plates; see-through windows over a full interior (seats, dash, steering wheel, mirrors), and a different wheel for each kind of car.
   - The driver and passengers are visible: hands turn the wheel, and officers ride in police cars. A carjacked driver is the same person who gets out and runs.
   - Brake, tail, reversing and headlamps; traffic signals before turning. Paint has a clear coat that reflects the sky. Burnt-out cars are matt and lose their glass.
+  - Crash damage: bodywork bends where it is hit, bonnets fold, paint scrapes to bare metal, lamps and windows break, windscreens craze, mirrors and plates come off, and a hard front hit costs power and pulls the steering. Fresh Coat repairs it.
   - Simpler models take over in the distance (65 m on PC, 32 m on phones).
   - First person sits at the driver's eyes, inside the modelled cabin.
 - **Audio:** recordings placed in the world, plus live models for what never stops changing.
   - Gunshots, explosions, crashes, glass, doors, reloads, footsteps, surf, rain, thunder, traffic and the helicopter are recordings (`data/sounds`, credits in `CREDITS.txt`). They pan, dull and arrive late with distance.
-  - Engines are modelled from each cylinder firing into a ringing exhaust: four, six, V8, sports and diesel all sound different, and the nearest five other cars are heard with Doppler.
+  - Engines mix recordings of real ones with a model of each cylinder firing into a ringing exhaust: four, six, V8, sports and diesel all sound different, and the nearest five other cars are heard with Doppler.
   - Echo follows the walls around the listener, from a tight alley to open marsh. Bullets crack past, and loud blasts push the background down.
 - **Weather:** regional and dynamic.
   - Showers and thunderstorms form offshore upwind or pop up over land on humid afternoons, drift across the islands and the city with the steering wind, then decay. It can pour on the keys while downtown stays dry.

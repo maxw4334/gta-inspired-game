@@ -1,0 +1,295 @@
+Breakaway starting (Linux)
+GPU: llvmpipe (LLVM 20.1.2, 256 bits) (Vulkan 1.4.335)
+Present-wait frame pacing: not available
+Swapchain 320x180, 4 images, present mode 2
+Coral Way (479,-1217)->(-597,-31), 16 crossings
+  mid crossing at -106,-572
+World: 397 road nodes, 649 edges, 236 blocks, 18 landmarks, 2663 parking spots
+  Palm Court Motel           door -766,-540 counter 0.0,0.0
+  Gulf Gas                   door -766,-177 counter 0.0,0.0
+  Port Solace Docks          door -536,-1777 counter 0.0,0.0
+  Starlite Diner             door -547,-784 counter 0.0,0.0
+  Mercy General Hospital     door -536,-290 (walk-in) counter -536.0,-305.3
+  Fresh Coat Auto            door -286,-1022 counter 0.0,0.0
+  Meridian Tower Site        door -286,-541 counter 0.0,0.0
+  First Calusa Bank          door -173,-663 counter 0.0,0.0
+  Police HQ                  door -39,-400 counter 0.0,0.0
+  Club Neon                  door 73,-400 counter 0.0,0.0
+  Fire Station               door 369,-784 counter 0.0,0.0
+  Sunset Motors              door 320,-178 (walk-in) counter 319.5,-195.3
+  Gulf Coast Arms            door 430,-540 (walk-in) counter 429.5,-552.3
+  Bayside Mansion            door 1144,-660 counter 0.0,0.0
+  Threadline Clothing        door 1144,-554 (walk-in) counter 1143.5,-566.3
+  Safehouse                  door 1234,-760 counter 0.0,0.0
+  The Rusty Pelican          door 915,1520 (walk-in) counter 915.0,1508.7
+  Glades Airstrip            door -1420,-670 counter 0.0,0.0
+World generated in 479 ms, uploaded in 145 ms, 1520115 full-detail triangles
+Loaded 9 vehicle types
+Cars built in 183 ms, 22361 triangles each on average
+People: 58 parts in 4500 ms on 4 threads, 1277396 / 390416 / 113232 / 36074 triangles by detail level, 908327 vertices
+Spawn at 1234.0 2.00 -755.5
+ALSA lib confmisc.c:855:(parse_card) cannot find card '0'
+ALSA lib conf.c:5208:(_snd_config_evaluate) function snd_func_card_inum returned error: No such file or directory
+ALSA lib confmisc.c:422:(snd_func_concat) error evaluating strings
+ALSA lib conf.c:5208:(_snd_config_evaluate) function snd_func_concat returned error: No such file or directory
+ALSA lib confmisc.c:1342:(snd_func_refer) error evaluating name
+ALSA lib conf.c:5208:(_snd_config_evaluate) function snd_func_refer returned error: No such file or directory
+ALSA lib conf.c:5731:(snd_config_expand) Evaluate error: No such file or directory
+ALSA lib pcm.c:2721:(snd_pcm_open_noupdate) Unknown PCM default
+ALSA lib confmisc.c:855:(parse_card) cannot find card '0'
+ALSA lib conf.c:5208:(_snd_config_evaluate) function snd_func_card_id returned error: No such file or directory
+ALSA lib confmisc.c:422:(snd_func_concat) error evaluating strings
+ALSA lib conf.c:5208:(_snd_config_evaluate) function snd_func_concat returned error: No such file or directory
+ALSA lib confmisc.c:1342:(snd_func_refer) error evaluating name
+ALSA lib conf.c:5208:(_snd_config_evaluate) function snd_func_refer returned error: No such file or directory
+ALSA lib conf.c:5731:(snd_config_expand) Evaluate error: No such file or directory
+ALSA lib pcm.c:2721:(snd_pcm_open_noupdate) Unknown PCM dmix
+ALSA lib confmisc.c:855:(parse_card) cannot find card '0'
+ALSA lib conf.c:5208:(_snd_config_evaluate) function snd_func_card_id returned error: No such file or directory
+ALSA lib confmisc.c:422:(snd_func_concat) error evaluating strings
+ALSA lib conf.c:5208:(_snd_config_evaluate) function snd_func_concat returned error: No such file or directory
+ALSA lib confmisc.c:1342:(snd_func_refer) error evaluating name
+ALSA lib conf.c:5208:(_snd_config_evaluate) function snd_func_refer returned error: No such file or directory
+ALSA lib conf.c:5731:(snd_config_expand) Evaluate error: No such file or directory
+ALSA lib pcm.c:2721:(snd_pcm_open_noupdate) Unknown PCM dmix:0
+ALSA lib confmisc.c:855:(parse_card) cannot find card '0'
+ALSA lib conf.c:5208:(_snd_config_evaluate) function snd_func_card_id returned error: No such file or directory
+ALSA lib confmisc.c:422:(snd_func_concat) error evaluating strings
+ALSA lib conf.c:5208:(_snd_config_evaluate) function snd_func_concat returned error: No such file or directory
+ALSA lib confmisc.c:1342:(snd_func_refer) error evaluating name
+ALSA lib conf.c:5208:(_snd_config_evaluate) function snd_func_refer returned error: No such file or directory
+ALSA lib conf.c:5731:(snd_config_expand) Evaluate error: No such file or directory
+ALSA lib pcm.c:2721:(snd_pcm_open_noupdate) Unknown PCM dmix:0,0
+ALSA lib confmisc.c:165:(snd_config_get_card) Cannot get card index for 0
+ALSA lib confmisc.c:165:(snd_config_get_card) Cannot get card index for 0
+ALSA lib confmisc.c:165:(snd_config_get_card) Cannot get card index for 0
+Cannot connect to server socket err = No such file or directory
+Cannot connect to server request channel
+jack server is not running or cannot be started
+JackShmReadWritePtr::~JackShmReadWritePtr - Init not done for -1, skipping unlock
+JackShmReadWritePtr::~JackShmReadWritePtr - Init not done for -1, skipping unlock
+Audio: 48000 Hz
+mission: Takedown: Tony Kane at Gulf Gas
+  [2] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (79 m)
+      player -764,2.5,-168 foot spd=7.6 carhp=0 marker=-766,-177 d=10 mcar=-707,-223 mhp=1100
+  [3] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (85 m)
+      player -770,2.5,-170 foot spd=6.0 carhp=0 marker=-766,-177 d=8 mcar=-707,-229 mhp=1100
+  [4] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (97 m)
+      player -778,3.4,-171 sedan spd=0.5 carhp=1400 marker=-766,-177 d=13 mcar=-707,-238 mhp=1100
+  [5] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (108 m)
+      player -780,3.4,-170 sedan spd=3.1 carhp=1400 marker=-766,-177 d=15 mcar=-707,-251 mhp=1100
+t=5 peds=15 (0 down) traffic=9 (avg 8.3 m/s, 0 gave up) vehicles=41 money=2500
+  [6] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (125 m)
+      player -781,3.4,-165 sedan spd=6.5 carhp=1400 marker=-766,-177 d=18 mcar=-707,-267 mhp=1100
+  [7] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (139 m)
+      player -775,3.4,-162 sedan spd=7.5 carhp=1400 marker=-766,-177 d=17 mcar=-707,-284 mhp=1100
+  [8] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (151 m)
+      player -766,3.4,-163 sedan spd=10.2 carhp=1400 marker=-766,-177 d=14 mcar=-707,-302 mhp=1100
+  [9] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (163 m)
+      player -754,3.4,-163 sedan spd=14.0 carhp=1400 marker=-766,-177 d=18 mcar=-706,-320 mhp=1100
+  [10] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (177 m)
+      player -738,3.4,-164 sedan spd=17.5 carhp=1400 marker=-766,-177 d=31 mcar=-705,-339 mhp=1100
+  police: 0 stars, 1 units, 2 officers on foot, nearest car 182 m, seen=1 unseen=0.0s health=100 busted=-1.0
+t=10 peds=41 (0 down) traffic=15 (avg 6.6 m/s, 0 gave up) vehicles=49 money=2500
+  [11] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (193 m)
+      player -722,3.4,-165 sedan spd=13.4 carhp=1400 marker=-766,-177 d=46 mcar=-703,-358 mhp=1100
+  [12] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (212 m)
+      player -713,3.4,-165 sedan spd=5.9 carhp=1400 marker=-766,-177 d=55 mcar=-701,-377 mhp=1100
+  [13] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (232 m)
+      player -708,3.4,-164 sedan spd=3.1 carhp=1400 marker=-766,-177 d=60 mcar=-698,-396 mhp=1100
+  [14] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (249 m)
+      player -704,3.4,-164 sedan spd=5.1 carhp=1400 marker=-766,-177 d=64 mcar=-694,-413 mhp=1100
+  [15] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (256 m)
+      player -699,3.5,-165 sedan spd=5.5 carhp=1400 marker=-766,-177 d=69 mcar=-693,-422 mhp=1100
+  police: 0 stars, 1 units, 2 officers on foot, nearest car 136 m, seen=1 unseen=0.0s health=100 busted=-1.0
+t=15 peds=46 (0 down) traffic=20 (avg 7.5 m/s, 0 gave up) vehicles=59 money=2500
+  [16] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (255 m)
+      player -696,3.6,-168 sedan spd=6.1 carhp=1400 marker=-766,-177 d=71 mcar=-693,-423 mhp=1100
+  [17] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (244 m)
+      player -696,3.6,-176 sedan spd=9.6 carhp=1400 marker=-766,-177 d=70 mcar=-693,-420 mhp=1100
+  [18] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (225 m)
+      player -697,3.6,-187 sedan spd=10.7 carhp=1400 marker=-766,-177 d=70 mcar=-694,-411 mhp=1100
+  [19] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (204 m)
+      player -697,3.5,-194 sedan spd=0.0 carhp=1324 marker=-766,-177 d=72 mcar=-694,-398 mhp=1100
+  [20] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (197 m)
+      player -697,3.5,-194 sedan spd=0.0 carhp=1324 marker=-766,-177 d=72 mcar=-694,-391 mhp=1100
+  police: 0 stars, 1 units, 2 officers on foot, nearest car 119 m, seen=1 unseen=0.0s health=100 busted=-1.0
+t=20 peds=48 (0 down) traffic=20 (avg 7.5 m/s, 0 gave up) vehicles=60 money=2500
+  [21] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (198 m)
+      player -697,3.6,-192 sedan spd=3.6 carhp=1324 marker=-766,-177 d=71 mcar=-694,-391 mhp=1100
+  [22] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (207 m)
+      player -697,3.6,-187 sedan spd=4.8 carhp=1324 marker=-766,-177 d=71 mcar=-694,-395 mhp=1100
+  [23] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (215 m)
+      player -697,3.6,-186 sedan spd=0.3 carhp=1324 marker=-766,-177 d=70 mcar=-694,-401 mhp=1100
+  [24] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (224 m)
+      player -697,3.6,-187 sedan spd=3.3 carhp=1324 marker=-766,-177 d=71 mcar=-693,-412 mhp=1100
+  [25] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (233 m)
+      player -697,3.6,-192 sedan spd=6.4 carhp=1324 marker=-766,-177 d=71 mcar=-693,-426 mhp=1100
+  police: 0 stars, 1 units, 2 officers on foot, nearest car 103 m, seen=1 unseen=0.0s health=100 busted=-1.0
+t=25 peds=48 (0 down) traffic=20 (avg 8.0 m/s, 0 gave up) vehicles=60 money=2500
+  bot: car stuck at -697,-194, moved to the road at -704,-178
+  [26] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (263 m)
+      player -704,3.4,-179 sedan spd=2.4 carhp=1305 marker=-766,-177 d=63 mcar=-693,-442 mhp=1100
+  [27] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (276 m)
+      player -704,3.4,-183 sedan spd=6.6 carhp=1305 marker=-766,-177 d=63 mcar=-694,-459 mhp=1100
+  [28] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (286 m)
+      player -704,3.4,-191 sedan spd=9.6 carhp=1305 marker=-766,-177 d=64 mcar=-694,-477 mhp=1100
+  [29] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (293 m)
+      player -704,3.4,-202 sedan spd=13.1 carhp=1305 marker=-766,-177 d=67 mcar=-694,-496 mhp=1100
+  [30] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (297 m)
+      player -704,3.4,-217 sedan spd=16.1 carhp=1305 marker=-766,-177 d=74 mcar=-696,-514 mhp=1100
+  police: 0 stars, 1 units, 2 officers on foot, nearest car 127 m, seen=0 unseen=0.0s health=100 busted=-1.0
+t=30 peds=48 (0 down) traffic=20 (avg 7.6 m/s, 0 gave up) vehicles=66 money=2500
+  [31] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (298 m)
+      player -704,3.4,-235 sedan spd=19.0 carhp=1305 marker=-766,-177 d=85 mcar=-697,-533 mhp=1100
+  [32] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (296 m)
+      player -704,3.4,-255 sedan spd=21.2 carhp=1305 marker=-766,-177 d=100 mcar=-699,-551 mhp=1100
+  [33] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (292 m)
+      player -704,3.4,-277 sedan spd=23.1 carhp=1305 marker=-766,-177 d=118 mcar=-702,-569 mhp=1100
+  [34] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (286 m)
+      player -705,3.4,-301 sedan spd=24.8 carhp=1305 marker=-766,-177 d=139 mcar=-706,-588 mhp=1100
+  [35] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (279 m)
+      player -705,3.4,-327 sedan spd=26.7 carhp=1305 marker=-766,-177 d=162 mcar=-711,-606 mhp=1100
+  police: 0 stars, 1 units, 2 officers on foot, nearest car 221 m, seen=0 unseen=0.0s health=100 busted=-1.0
+t=35 peds=39 (0 down) traffic=20 (avg 6.5 m/s, 0 gave up) vehicles=70 money=2500
+  [36] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (270 m)
+      player -705,3.4,-354 sedan spd=28.0 carhp=1305 marker=-766,-177 d=188 mcar=-714,-624 mhp=1100
+  [37] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (255 m)
+      player -704,3.4,-380 sedan spd=14.2 carhp=1246 marker=-766,-177 d=212 mcar=-715,-635 mhp=1100
+  [38] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (244 m)
+      player -703,3.4,-394 sedan spd=15.3 carhp=1246 marker=-766,-177 d=226 mcar=-715,-638 mhp=1100
+  [39] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (226 m)
+      player -703,3.4,-411 sedan spd=17.3 carhp=1246 marker=-766,-177 d=242 mcar=-715,-637 mhp=1100
+  [40] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (201 m)
+      player -704,3.4,-429 sedan spd=19.2 carhp=1246 marker=-766,-177 d=260 mcar=-715,-629 mhp=1100
+t=40 peds=41 (0 down) traffic=18 (avg 6.2 m/s, 0 gave up) vehicles=71 money=2500
+  [41] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (168 m)
+      player -704,3.4,-449 sedan spd=21.0 carhp=1246 marker=-766,-177 d=279 mcar=-714,-617 mhp=1100
+  [42] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (139 m)
+      player -704,3.4,-471 sedan spd=22.5 carhp=1246 marker=-766,-177 d=300 mcar=-714,-610 mhp=1100
+  [43] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (117 m)
+      player -704,3.4,-494 sedan spd=24.0 carhp=1246 marker=-766,-177 d=323 mcar=-714,-610 mhp=1100
+  [44] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (96 m)
+      player -704,3.4,-519 sedan spd=25.6 carhp=1246 marker=-766,-177 d=347 mcar=-714,-615 mhp=1100
+  [45] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (79 m)
+      player -704,3.4,-545 sedan spd=26.6 carhp=1246 marker=-766,-177 d=373 mcar=-715,-623 mhp=1100
+t=45 peds=28 (0 down) traffic=20 (avg 8.4 m/s, 0 gave up) vehicles=70 money=2500
+  [46] mission stage=1 alerted=0 crew=0 timer=-1 hp=100 stars=0: Get to Tony Kane's Thunderbolt before they leave  (65 m)
+      player -704,3.4,-571 sedan spd=25.7 carhp=1246 marker=-766,-177 d=399 mcar=-715,-635 mhp=1100
+  [47] mission stage=1 alerted=1 crew=0 timer=-1 hp=100 stars=0: Wreck Tony Kane's Thunderbolt  (53 m, condition 100%)
+      player -704,3.4,-595 sedan spd=21.3 carhp=1246 marker=-766,-177 d=423 mcar=-715,-647 mhp=1100
+  [48] mission stage=1 alerted=1 crew=0 timer=-1 hp=100 stars=0: Wreck Tony Kane's Thunderbolt  (38 m, condition 100%)
+      player -704,3.4,-614 sedan spd=18.3 carhp=1246 marker=-766,-177 d=441 mcar=-715,-651 mhp=1100
+  [49] mission stage=1 alerted=1 crew=0 timer=-1 hp=100 stars=0: Wreck Tony Kane's Thunderbolt  (20 m, condition 100%)
+      player -704,3.4,-631 sedan spd=14.6 carhp=1246 marker=-766,-177 d=458 mcar=-715,-649 mhp=1100
+  [50] mission stage=1 alerted=1 crew=0 timer=-1 hp=100 stars=0: Wreck Tony Kane's Thunderbolt  (9 m, condition 100%)
+      player -705,3.4,-642 sedan spd=6.7 carhp=1246 marker=-766,-177 d=469 mcar=-715,-642 mhp=1100
+t=50 peds=46 (0 down) traffic=20 (avg 8.4 m/s, 0 gave up) vehicles=70 money=2500
+  [51] mission stage=1 alerted=1 crew=0 timer=-1 hp=100 stars=0: Wreck Tony Kane's Thunderbolt  (14 m, condition 100%)
+      player -709,3.5,-644 sedan spd=5.3 carhp=1246 marker=-766,-177 d=471 mcar=-714,-631 mhp=1100
+  [52] mission stage=1 alerted=1 crew=0 timer=-1 hp=100 stars=0: Wreck Tony Kane's Thunderbolt  (24 m, condition 100%)
+      player -714,3.6,-642 sedan spd=0.1 carhp=1245 marker=-766,-177 d=468 mcar=-714,-617 mhp=1100
+  [53] mission stage=1 alerted=1 crew=0 timer=-1 hp=100 stars=0: Wreck Tony Kane's Thunderbolt  (38 m, condition 100%)
+      player -714,3.5,-642 sedan spd=0.0 carhp=1245 marker=-766,-177 d=468 mcar=-714,-603 mhp=1100
+  [54] mission stage=1 alerted=1 crew=0 timer=-1 hp=100 stars=0: Wreck Tony Kane's Thunderbolt  (53 m, condition 100%)
+      player -713,3.6,-642 sedan spd=1.9 carhp=1245 marker=-766,-177 d=468 mcar=-714,-589 mhp=1100
+  [55] mission stage=1 alerted=1 crew=0 timer=-1 hp=100 stars=0: Wreck Tony Kane's Thunderbolt  (69 m, condition 100%)
+      player -711,3.6,-644 sedan spd=4.4 carhp=1245 marker=-766,-177 d=471 mcar=-713,-575 mhp=1100
+t=55 peds=48 (1 down) traffic=20 (avg 8.7 m/s, 0 gave up) vehicles=70 money=2500
+  [56] mission stage=1 alerted=1 crew=0 timer=-1 hp=100 stars=0: Wreck Tony Kane's Thunderbolt  (86 m, condition 100%)
+      player -711,3.5,-647 sedan spd=0.1 carhp=1245 marker=-766,-177 d=473 mcar=-713,-561 mhp=1100
+  [57] mission stage=1 alerted=1 crew=0 timer=-1 hp=100 stars=0: Wreck Tony Kane's Thunderbolt  (98 m, condition 100%)
+      player -711,3.5,-645 sedan spd=3.2 carhp=1245 marker=-766,-177 d=471 mcar=-713,-546 mhp=1100
+  [58] mission stage=1 alerted=1 crew=0 timer=-1 hp=100 stars=0: Wreck Tony Kane's Thunderbolt  (108 m, condition 100%)
+      player -710,3.5,-641 sedan spd=6.2 carhp=1245 marker=-766,-177 d=467 mcar=-713,-532 mhp=1100
+  bot: car stuck at -710,-640, moved to the road at -704,-640
+  [59] mission stage=1 alerted=1 crew=0 timer=-1 hp=100 stars=0: Wreck Tony Kane's Thunderbolt  (120 m, condition 100%)
+      player -704,3.4,-638 sedan spd=3.7 carhp=1245 marker=-766,-177 d=466 mcar=-712,-519 mhp=1100
+  [60] mission stage=1 alerted=1 crew=0 timer=-1 hp=100 stars=0: Wreck Tony Kane's Thunderbolt  (128 m, condition 100%)
+      player -704,3.4,-633 sedan spd=7.7 carhp=1245 marker=-766,-177 d=460 mcar=-712,-505 mhp=1100
+t=60 peds=48 (3 down) traffic=20 (avg 7.9 m/s, 0 gave up) vehicles=70 money=2500
+  [61] mission stage=1 alerted=1 crew=0 timer=-1 hp=100 stars=0: Wreck Tony Kane's Thunderbolt  (133 m, condition 100%)
+      player -704,3.4,-623 sedan spd=10.5 carhp=1245 marker=-766,-177 d=451 mcar=-712,-490 mhp=1100
+  [62] mission stage=1 alerted=1 crew=0 timer=-1 hp=100 stars=0: Wreck Tony Kane's Thunderbolt  (130 m, condition 73%)
+      player -704,3.4,-611 sedan spd=13.9 carhp=1245 marker=-766,-177 d=439 mcar=-712,-481 mhp=878
+  [63] mission stage=1 alerted=1 crew=0 timer=-1 hp=100 stars=0: Wreck Tony Kane's Thunderbolt  (115 m, condition 73%)
+      player -704,3.4,-596 sedan spd=15.9 carhp=1245 marker=-766,-177 d=424 mcar=-713,-481 mhp=878
+  [64] mission stage=1 alerted=1 crew=0 timer=-1 hp=100 stars=0: Wreck Tony Kane's Thunderbolt  (98 m, condition 73%)
+      player -704,3.4,-579 sedan spd=18.6 carhp=1245 marker=-766,-177 d=407 mcar=-713,-481 mhp=878
+  [65] mission stage=1 alerted=1 crew=0 timer=-1 hp=100 stars=0: Wreck Tony Kane's Thunderbolt  (80 m, condition 73%)
+      player -703,3.4,-561 sedan spd=16.6 carhp=1245 marker=-766,-177 d=389 mcar=-713,-481 mhp=878
+t=65 peds=47 (3 down) traffic=20 (avg 8.7 m/s, 0 gave up) vehicles=70 money=2500
+  [66] mission stage=1 alerted=1 crew=0 timer=-1 hp=100 stars=0: Wreck Tony Kane's Thunderbolt  (68 m, condition 73%)
+      player -700,3.4,-549 sedan spd=10.8 carhp=1245 marker=-766,-177 d=377 mcar=-713,-481 mhp=878
+  [67] mission stage=2 alerted=1 crew=1 timer=-1 hp=100 stars=0: Tony Kane bailed out - finish it on foot
+      player -698,3.5,-540 sedan spd=8.1 carhp=1245 marker=-766,-177 d=370 mcar=0,0 mhp=0
+      TARGET 254 at -710.8,-481.6 d=59.9 tac=0 crouch=0.0 hp=130 st=5
+  [68] mission stage=2 alerted=1 crew=1 timer=-1 hp=100 stars=0: Tony Kane bailed out - finish it on foot
+      player -698,3.4,-531 sedan spd=10.3 carhp=1245 marker=-766,-177 d=361 mcar=0,0 mhp=0
+      TARGET 254 at -710.2,-476.5 d=55.9 tac=0 crouch=0.0 hp=130 st=5
+  [69] mission stage=2 alerted=1 crew=1 timer=-1 hp=100 stars=0: Tony Kane bailed out - finish it on foot
+      player -699,3.4,-519 sedan spd=13.0 carhp=1245 marker=-766,-177 d=349 mcar=0,0 mhp=0
+      TARGET 254 at -711.4,-471.2 d=49.6 tac=0 crouch=0.0 hp=130 st=5
+  [70] mission stage=2 alerted=1 crew=1 timer=-1 hp=100 stars=0: Tony Kane bailed out - finish it on foot
+      player -701,3.4,-505 sedan spd=15.3 carhp=1245 marker=-766,-177 d=335 mcar=0,0 mhp=0
+      TARGET 254 at -712.4,-465.9 d=41.0 tac=0 crouch=0.0 hp=130 st=5
+t=70 peds=47 (3 down) traffic=20 (avg 9.5 m/s, 0 gave up) vehicles=70 money=2500
+  [71] mission stage=2 alerted=1 crew=1 timer=-1 hp=100 stars=0: Tony Kane bailed out - finish it on foot
+      player -702,3.4,-490 sedan spd=13.4 carhp=1245 marker=-766,-177 d=320 mcar=0,0 mhp=0
+      TARGET 254 at -712.9,-460.6 d=31.4 tac=0 crouch=0.0 hp=130 st=5
+  [72] mission stage=2 alerted=1 crew=1 timer=-1 hp=100 stars=0: Tony Kane bailed out - finish it on foot
+      player -703,3.4,-479 sedan spd=10.4 carhp=1245 marker=-766,-177 d=308 mcar=0,0 mhp=0
+      TARGET 254 at -713.4,-455.2 d=25.7 tac=0 crouch=0.0 hp=130 st=5
+  [73] mission stage=2 alerted=1 crew=1 timer=-1 hp=100 stars=0: Tony Kane bailed out - finish it on foot
+      player -704,3.4,-469 sedan spd=9.9 carhp=1245 marker=-766,-177 d=299 mcar=0,0 mhp=0
+      TARGET 254 at -713.8,-448.4 d=23.2 tac=0 crouch=0.0 hp=130 st=5
+  [74] mission stage=2 alerted=1 crew=1 timer=-1 hp=100 stars=0: Tony Kane bailed out - finish it on foot
+      player -704,3.4,-460 sedan spd=7.3 carhp=1245 marker=-766,-177 d=290 mcar=0,0 mhp=0
+      TARGET 254 at -714.3,-441.3 d=21.3 tac=0 crouch=0.0 hp=130 st=5
+  [75] mission stage=2 alerted=1 crew=1 timer=-1 hp=100 stars=0: Tony Kane bailed out - finish it on foot
+      player -704,3.4,-454 sedan spd=6.8 carhp=1245 marker=-766,-177 d=284 mcar=0,0 mhp=0
+      TARGET 254 at -714.4,-434.2 d=21.9 tac=0 crouch=0.0 hp=130 st=5
+t=75 peds=47 (3 down) traffic=20 (avg 9.1 m/s, 0 gave up) vehicles=70 money=2500
+  [76] mission stage=2 alerted=1 crew=1 timer=-1 hp=100 stars=0: Tony Kane bailed out - finish it on foot
+      player -705,3.4,-446 sedan spd=7.5 carhp=1245 marker=-766,-177 d=276 mcar=0,0 mhp=0
+      TARGET 254 at -714.4,-427.1 d=21.4 tac=0 crouch=0.0 hp=130 st=5
+  [77] mission stage=2 alerted=1 crew=1 timer=-1 hp=100 stars=0: Tony Kane bailed out - finish it on foot
+      player -704,3.4,-439 sedan spd=7.9 carhp=1245 marker=-766,-177 d=269 mcar=0,0 mhp=0
+      TARGET 254 at -714.4,-420.0 d=21.6 tac=0 crouch=0.0 hp=130 st=5
+  [78] mission stage=2 alerted=1 crew=1 timer=-1 hp=100 stars=0: Tony Kane bailed out - finish it on foot
+      player -707,3.4,-432 sedan spd=8.2 carhp=1245 marker=-766,-177 d=262 mcar=0,0 mhp=0
+      TARGET 254 at -714.5,-412.9 d=20.3 tac=0 crouch=0.0 hp=130 st=5
+  [79] mission stage=2 alerted=1 crew=1 timer=-1 hp=100 stars=0: Tony Kane bailed out - finish it on foot
+      player -711,3.5,-426 sedan spd=5.6 carhp=1245 marker=-766,-177 d=255 mcar=0,0 mhp=0
+      TARGET 254 at -714.5,-405.8 d=20.9 tac=0 crouch=0.0 hp=130 st=5
+  [80] mission stage=2 alerted=1 crew=1 timer=-1 hp=100 stars=0: Tony Kane bailed out - finish it on foot
+      player -708,3.4,-420 sedan spd=7.1 carhp=1245 marker=-766,-177 d=250 mcar=0,0 mhp=0
+      TARGET 254 at -715.9,-398.9 d=22.7 tac=0 crouch=0.0 hp=130 st=5
+  police: 0 stars, 1 units, 2 officers on foot, nearest car 146 m, seen=0 unseen=0.0s health=100 busted=-1.0
+t=80 peds=48 (3 down) traffic=20 (avg 8.4 m/s, 0 gave up) vehicles=70 money=2500
+  [81] mission stage=2 alerted=1 crew=1 timer=-1 hp=100 stars=0: Tony Kane bailed out - finish it on foot
+      player -708,3.4,-414 sedan spd=7.7 carhp=1245 marker=-766,-177 d=244 mcar=0,0 mhp=0
+      TARGET 254 at -718.6,-392.3 d=23.6 tac=0 crouch=0.0 hp=130 st=5
+  [82] mission stage=2 alerted=1 crew=1 timer=-1 hp=100 stars=0: Tony Kane bailed out - finish it on foot
+      player -707,3.4,-405 sedan spd=10.0 carhp=1245 marker=-766,-177 d=235 mcar=0,0 mhp=0
+      TARGET 254 at -722.4,-386.4 d=24.0 tac=0 crouch=0.0 hp=130 st=5
+  [83] mission stage=2 alerted=1 crew=1 timer=-1 hp=100 stars=0: Tony Kane bailed out - finish it on foot
+      player -706,3.4,-395 sedan spd=6.7 carhp=1245 marker=-766,-177 d=226 mcar=0,0 mhp=0
+      TARGET 254 at -727.4,-382.0 d=25.2 tac=0 crouch=0.0 hp=130 st=5
+  [84] mission stage=2 alerted=1 crew=1 timer=-1 hp=100 stars=0: Tony Kane bailed out - finish it on foot
+      player -710,3.4,-391 sedan spd=6.9 carhp=1245 marker=-766,-177 d=222 mcar=0,0 mhp=0
+      TARGET 254 at -732.1,-379.4 d=25.2 tac=0 crouch=0.0 hp=130 st=5
+  [85] mission stage=2 alerted=1 crew=1 timer=-1 hp=100 stars=0: Tony Kane bailed out - finish it on foot
+      player -718,3.4,-389 sedan spd=9.6 carhp=1245 marker=-766,-177 d=218 mcar=0,0 mhp=0
+      TARGET 254 at -738.5,-376.9 d=24.0 tac=0 crouch=0.0 hp=130 st=5
+  police: 0 stars, 1 units, 2 officers on foot, nearest car 163 m, seen=0 unseen=0.0s health=100 busted=-1.0
+t=85 peds=48 (1 down) traffic=20 (avg 7.0 m/s, 0 gave up) vehicles=71 money=2500
+  [86] mission stage=2 alerted=1 crew=1 timer=-1 hp=100 stars=0: Tony Kane bailed out - finish it on foot
+      player -727,3.4,-386 sedan spd=9.7 carhp=1245 marker=-766,-177 d=212 mcar=0,0 mhp=0
+      TARGET 254 at -745.4,-375.3 d=21.1 tac=0 crouch=0.0 hp=130 st=5
+  [87] mission stage=2 alerted=1 crew=1 timer=-1 hp=100 stars=0: Tony Kane bailed out - finish it on foot
+      player -733,3.4,-381 sedan spd=5.8 carhp=1245 marker=-766,-177 d=207 mcar=0,0 mhp=0
+      TARGET 254 at -752.4,-374.0 d=20.7 tac=0 crouch=0.0 hp=130 st=5
+mission passed: +$2200
+  police: 1 stars, 1 units, 2 officers on foot, nearest car 188 m, seen=0 unseen=2.9s health=100 busted=-1.0
+t=90 peds=48 (2 down) traffic=20 (avg 8.7 m/s, 0 gave up) vehicles=71 money=4700

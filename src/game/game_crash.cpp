@@ -45,6 +45,7 @@ void Game::updateCrashes(float dt) {
             if (it == hits.end()) hits.push_back(h);
             else if (worth > it->speed || (it->speed < 1.2f && worth <= it->speed && c.slide > it->c->slide)) *it = h;
         }
+    for (auto& e : vehicles) e.v->scraping = std::max(0.f, e.v->scraping - dt * 5.f);
     std::vector<DamageEvent> ev;
     for (auto& h : hits) {
         Vehicle& v = *h.v;
@@ -64,6 +65,7 @@ void Game::updateCrashes(float dt) {
             }
         } else if (h.c->slide > 2.f && dir.y < 0.6f && away < 90.f) {
             // dragged along something: sparks and bare metal
+            v.scraping = std::max(v.scraping, saturate(0.25f + h.c->slide * 0.05f));
             if (aiRng.chance(dt * 22.f)) {
                 vec3 q = p[aiRng.irange(0, h.c->n - 1)];
                 q.y = clampf(q.y + aiRng.range(0.f, 0.35f), v.def.deckLow, 0.25f);

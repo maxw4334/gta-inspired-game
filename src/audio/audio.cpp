@@ -9,8 +9,6 @@
 namespace {
 constexpr float SOUND_SPEED = 343.f;
 
-struct Sample { std::vector<int16_t> pcm; int channels = 1; float rate = 44100; int frames = 0; std::atomic<bool> ready{false}; };
-
 struct SfxDef {
     const char* file; int variants;
     float vol;
@@ -21,9 +19,9 @@ struct SfxDef {
     float duck;    // how much it pushes the background down
 };
 const SfxDef DEFS[(int)Sfx::COUNT] = {
-    {"pistol", 3, 0.95f, 9.f, 700.f, 0.55f, 0.03f, 0.5f},
-    {"smg", 3, 0.80f, 8.f, 600.f, 0.45f, 0.04f, 0.35f},
-    {"shotgun", 2, 1.05f, 11.f, 900.f, 0.6f, 0.03f, 0.6f},
+    {"pistol", 4, 0.95f, 9.f, 700.f, 0.55f, 0.03f, 0.5f},
+    {"smg", 5, 0.80f, 8.f, 600.f, 0.45f, 0.04f, 0.35f},
+    {"shotgun", 3, 1.05f, 11.f, 900.f, 0.6f, 0.03f, 0.6f},
     {"rifle", 4, 1.05f, 12.f, 1000.f, 0.6f, 0.03f, 0.6f},
     {"click", 0, 0.30f, 2.f, 20.f, 0.05f, 0.03f, 0},
     {"reload_mag", 0, 0.45f, 2.f, 30.f, 0.08f, 0.02f, 0},
@@ -32,16 +30,19 @@ const SfxDef DEFS[(int)Sfx::COUNT] = {
     {"rack", 0, 0.45f, 2.f, 30.f, 0.08f, 0.03f, 0},
     {"whiz", 3, 0.55f, 2.5f, 20.f, 0.10f, 0.10f, 0.15f},
     {"explosion", 0, 1.30f, 26.f, 1600.f, 0.7f, 0.06f, 0.8f},
-    {"thunder_near", 0, 0.70f, 1e6f, 1e9f, 0.25f, 0.06f, 0.3f},
-    {"thunder_far", 0, 0.42f, 1e6f, 1e9f, 0.1f, 0.10f, 0},
+    {"thunder_near", 4, 1.10f, 1e6f, 1e9f, 0.25f, 0.05f, 0.8f},
+    {"thunder_mid", 3, 0.75f, 1e6f, 1e9f, 0.2f, 0.07f, 0.4f},
+    {"thunder_far", 3, 0.50f, 1e6f, 1e9f, 0.1f, 0.10f, 0},
     {"wave", 4, 0.42f, 1e6f, 1e9f, 0.02f, 0.08f, 0},
     {"door_open", 0, 0.40f, 3.f, 40.f, 0.12f, 0.04f, 0},
     {"door_close", 0, 0.70f, 3.f, 60.f, 0.18f, 0.04f, 0},
     {"car_start", 0, 0.40f, 3.f, 50.f, 0.12f, 0.05f, 0},
     {"handbrake", 0, 0.28f, 2.f, 15.f, 0.03f, 0.04f, 0},
-    {"crash", 3, 1.00f, 8.f, 350.f, 0.4f, 0.07f, 0.4f},
+    {"crash", 5, 0.95f, 8.f, 350.f, 0.4f, 0.07f, 0.4f},
+    {"smash", 4, 1.20f, 12.f, 600.f, 0.5f, 0.06f, 0.7f},
+    {"tyre_pop", 0, 0.95f, 8.f, 200.f, 0.4f, 0.06f, 0.3f},
     {"bump", 3, 0.75f, 5.f, 160.f, 0.25f, 0.08f, 0.1f},
-    {"glass", 3, 0.55f, 4.f, 90.f, 0.2f, 0.06f, 0},
+    {"glass", 6, 0.55f, 4.f, 90.f, 0.2f, 0.06f, 0},
     {"hit_metal", 3, 0.50f, 4.f, 110.f, 0.2f, 0.10f, 0},
     {"hit_stone", 3, 0.42f, 4.f, 90.f, 0.2f, 0.12f, 0},
     {"punch", 3, 0.75f, 3.f, 40.f, 0.1f, 0.08f, 0},
@@ -103,13 +104,14 @@ public:
     struct Event { Sfx s; vec3 pos; float vol, pitch, pan; bool ui; };
     std::vector<Event> queue, work;
     Sample bank[(int)Sfx::COUNT][6], loops[LOOPS];
+    Sample carLoops[CARLOOPS];
     std::thread loader;
     std::atomic<bool> quit{false};
 
     void start(float rate) {
         sr = rate;
         echo.init();
-        for (auto& c : cars) c.synth.init(sr, (uint32_t)(&c - cars) * 7919 + 17);
+        for (auto& c : cars) c.synth.init(sr, (uint32_t)(&c - cars) * 7919 + 17, carLoops);
         queue.reserve(64); work.reserve(64);
     }
     void load() {
@@ -117,6 +119,7 @@ public:
         for (int i = 0; i < (int)Sfx::COUNT && !quit; i++)
             for (int v = 0; v < std::max(1, DEFS[i].variants) && !quit; v++)
                 loadOne(bank[i][v], DEFS[i].variants ? std::string(DEFS[i].file) + "_" + std::to_string(v + 1) : std::string(DEFS[i].file));
+        for (int i = 0; i < CARLOOPS && !quit; i++) loadOne(carLoops[i], CARLOOP_FILES[i]);
         for (int i = 0; i < LOOPS && !quit; i++) loadOne(loops[i], LOOP_FILES[i]);
     }
     ~AudioMixer() { quit = true; if (loader.joinable()) loader.join(); }
@@ -232,7 +235,7 @@ private:
             if (live) { s.c = c; s.to = place(c.pos, i == 0 ? 7.f : 4.5f); s.doppler = i == 0 ? 1.f : dopplerFor(c.pos, c.vel); }
             s.fade += ((live ? 1.f : 0.f) - s.fade) * (1.f - std::exp(-bt * 9.f));
             if (s.fade < 0.002f && !live) s.fade = 0;
-            s.synth.control(s.c.engineOn ? s.c.rpm : 0.f, s.c.load, s.c.speed, s.c.slip, s.c.wet, s.c.offRoad, s.doppler, bt);
+            s.synth.control(s.c.engineOn ? s.c.rpm : 0.f, s.c.load, s.c.speed, s.c.slip, s.c.wet, s.c.offRoad, s.c.scrape, s.doppler, bt);
         }
         for (int i = 0; i < AUDIO_SIRENS; i++) {
             SirenSlot& s = sirens[i]; const SirenSound& c = sc.sirens[i];
@@ -470,6 +473,11 @@ int Audio::soundTest(const char* outDir) {
         AudioScene s; s.city = t < 4 ? 1.f : 0; s.swamp = t > 4 && t < 8 ? 1.f : 0; s.rain = t > 8 && t < 12 ? 0.8f : 0; s.wind = t > 8 && t < 12 ? 0.8f : 0; s.heli = t > 12; s.heliPos = vec3(30, 40, 30);
         m.next = s;
         if (f == 60 * 9) fire(Sfx::ThunderNear, vec3(0));
+    });
+    run("thunder", 44, [&](float, int f) { AudioScene s; s.rain = 0.5f; s.wind = 0.4f; m.next = s; if (f == 60) fire(Sfx::ThunderNear, vec3(0)); if (f == 60 * 15) fire(Sfx::ThunderMid, vec3(0)); if (f == 60 * 29) fire(Sfx::ThunderFar, vec3(0)); });
+    run("smash_scrape", 9, [&](float t, int f) {
+        AudioScene s; s.enclosure = 0.5f; s.roomSize = 25; CarSound& c = s.cars[0]; c.key = 5; c.pos = vec3(0, 0, 4); c.rpm = 2500; c.load = 0.4f; c.speed = 15; c.scrape = t > 5 && t < 8 ? 0.8f : 0; m.next = s;
+        if (f == 30) fire(Sfx::Smash, vec3(0, 0, 5)); if (f == 220) fire(Sfx::TyrePop, vec3(0, 0, 3));
     });
     run("feet_doors", 6, [&](float, int f) {
         m.next = AudioScene{};

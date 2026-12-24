@@ -23,16 +23,41 @@ const Spec SPECS[(int)EngineKind::COUNT] = {
     // diesel: slow, heavy, with knock
     {6, 3600, {0, 0, 0, 0, 0, 0}, {1.f, .85f, 1.12f, .92f, 1.15f, .88f}, {15.f, 15.f}, .55f, 750, 2900, 76, 300, .55f, .80f, .65f, .80f, 0.f, 1.10f},
 };
+constexpr float SYNTH = 0.62f, RECORDED = 1.0f; // how much of each makes the engine
 inline float svf(float x, float& lo, float& band, float f, float q) { lo += f * band; band += f * (x - lo - q * band); return band; }
 } // namespace
 
-void EngineSound::init(float s, uint32_t seed) { sr = s; rng = Rng(seed); }
+// Which recordings stand behind each engine, by the speed they were made at.
+struct Take { int loop; float rpm; };
+constexpr int TAKES = 4;
+const Take BANKS[(int)EngineKind::COUNT][TAKES] = {
+    {{ENG_IDLE, 1240}, {ENG_LOW, 2046}, {ENG_MID, 3200}, {ENG_HIGH, 3730}},
+    {{ENG_IDLE, 1240}, {ENG_LOW, 2046}, {ENG_MID, 3200}, {ENG_HIGH, 3730}},
+    {{ENG_IDLE, 1240}, {ENG_V8LOW, 1976}, {ENG_V8MID, 3348}, {ENG_HIGH, 4200}},
+    {{ENG_IDLE, 1240}, {ENG_V8LOW, 1976}, {ENG_V8MID, 3348}, {ENG_HIGH, 4400}},
+    {{ENG_BUS, 700}, {ENG_BUS, 900}, {ENG_LOW, 1900}, {ENG_LOW, 2300}},
+};
 
-void EngineSound::setKind(EngineKind k) {
-    kind = (int)k; nextCyl = 0; phase = 0; rpm = 0; on = 0; load = 0; slip = 0; speed = 0;
+void EngineSound::init(float s, uint32_t seed, const Sample* l) { sr = s; rng = Rng(seed); loops = l; }
+
+float EngineSound::play(Play& p) {
+    p.vol += (p.to - p.vol) * 0.0012f;
+    if (p.id < 0 || p.vol < 0.0005f) return 0;
+    const Sample& s = loops[p.id];
+    if (!s.ready.load(std::memory_order_acquire) || s.frames < 2) return 0;
+    if (p.at >= s.frames) p.at = std::fmod(p.at, (double)s.frames);
+    int i = (int)p.at, j = i + 1 < s.frames ? i + 1 : 0;
+    float f = (float)(p.at - i), x = s.pcm[i * s.channels] + (s.pcm[j * s.channels] - s.pcm[i * s.channels]) * f;
+    p.at += p.inc * s.rate / sr;
+    return x * p.vol * (1.f / 32768.f);
 }
 
-void EngineSound::control(float r, float l, float v, float s, float w, bool off, float dop, float dt) {
+void EngineSound::setKind(EngineKind k) {
+    kind = (int)k; nextCyl = 0; phase = 0; rpm = 0; on = 0; load = 0; slip = 0; speed = 0; scrapeNow = 0;
+    for (Play* p : {&eng[0], &eng[1], &eng[2], &skid[0], &skid[1], &dirt, &grind}) *p = Play{};
+}
+
+void EngineSound::control(float r, float l, float v, float s, float w, bool off, float scr, float dop, float dt) {
     const Spec& sp = SPECS[kind];
     auto ease = [&](float& a, float b, float rate) { a += (b - a) * (1.f - std::exp(-dt * rate)); };
     ease(on, r > 50.f ? 1.f : 0.f, 7.f);
@@ -40,6 +65,28 @@ void EngineSound::control(float r, float l, float v, float s, float w, bool off,
     ease(load, saturate(l), l > load ? 16.f : 9.f);
     ease(speed, v, 8.f); ease(slip, saturate(s), 14.f); ease(doppler, dop, 20.f); ease(wet, w, 3.f); ease(rough, off ? 1.f : 0.f, 8.f);
     float n = saturate(rpm / sp.redline);
+    // recordings: the two takes made nearest this engine speed, each run faster or slower to match it
+    const Take* bank = BANKS[kind];
+    int lo = 0; while (lo + 2 < TAKES && rpm > bank[lo + 1].rpm) lo++;
+    float mixd = saturate(std::log(std::max(rpm, 100.f) / bank[lo].rpm) / std::log(bank[lo + 1].rpm / bank[lo].rpm));
+    float full = on * sp.vol * (0.24f + 0.85f * load + 0.60f * n);
+    for (int i = 0; i < 2; i++) {
+        int want = lo + i; Play& p = eng[want % 2];
+        int id = bank[want].loop;
+        if (p.id != id) { if (p.vol > 0.004f) { p.to = 0; continue; } p.id = id; p.at = rng.f() * 20000.0; }
+        p.inc = rpm / bank[want].rpm * dop;
+        p.to = full * std::sqrt(i ? mixd : 1.f - mixd);
+    }
+    // squeals: a fresh take each time a slide starts
+    float s1 = saturate((slip - 0.10f) / 0.7f), dry = (1.f - 0.88f * wet) * (1.f - rough);
+    if (skid[0].vol < 0.002f && s1 > 0) { int a = rng.irange(0, 3); skid[0].id = SKID1 + a; skid[1].id = SKID1 + (a + rng.irange(1, 3)) % 4; skid[0].at = rng.f() * 40000.0; skid[1].at = rng.f() * 40000.0; }
+    sqWob += (rng.n() * 0.035f - sqWob) * (1.f - std::exp(-dt * 5.f));
+    float tone = (0.86f + 0.20f * s1 + 0.10f * saturate(speed / 35.f) + sqWob) * dop;
+    skid[0].inc = tone; skid[1].inc = tone * 0.93f;
+    skid[0].to = s1 * std::sqrt(s1) * dry * 2.1f; skid[1].to = s1 * s1 * dry * 1.2f;
+    dirt.id = SKID_DIRT; dirt.inc = (0.85f + 0.25f * saturate(speed / 25.f)) * dop; dirt.to = s1 * rough * 1.8f;
+    ease(scrapeNow, saturate(scr), scr > scrapeNow ? 25.f : 8.f);
+    grind.id = SCRAPE; grind.inc = (0.8f + 0.3f * saturate(speed / 30.f) + sqWob) * dop; grind.to = scrapeNow * 2.2f;
     // a firing pushes gas for roughly a sixth of a turn
     decay = std::exp(-1.f / (sr * clampf(10.f / std::max(rpm, 400.f), 0.0009f, 0.009f)));
     float hz = lerpf(sp.muffLo, sp.muffHi, saturate(0.12f + load * 0.55f + n * n * 0.5f));
@@ -87,7 +134,10 @@ float EngineSound::tick() {
         // air being sucked in, and the valvetrain or injectors ticking over
         float suck = svf(rng.n() * (0.3f + push), in1, in2, 2.f * std::sin(PI * (420.f + rpm * 0.16f) / sr), 0.8f);
         float tickN = svf(rng.n() * push * push, clat1, clat2, 2.f * std::sin(PI * (kind == (int)EngineKind::Diesel ? 1900.f : 3600.f) / sr), 0.35f);
-        out += (e * 0.62f + suck * sp.intake * load * load * n * 0.30f + tickN * sp.clatter * 0.35f) * sp.vol * on * (0.42f + 0.58f * std::max(load, n * 0.6f));
+        out += (e * 0.62f + suck * sp.intake * load * load * n * 0.30f + tickN * sp.clatter * 0.35f) * sp.vol * on * (0.42f + 0.58f * std::max(load, n * 0.6f)) * SYNTH;
+        float rec = play(eng[0]) + play(eng[1]);
+        engLp += (rec - engLp) * std::min(1.f, cut * 2.2f);      // the silencer again: closed off the throttle
+        out += (engLp * 0.75f + rec * 0.25f) * RECORDED;
     }
 
     // ---- tyres on the road
@@ -103,23 +153,12 @@ float EngineSound::tick() {
             out += grit2 * rough * (0.12f + v) * 0.55f;
         }
     }
-    // ---- tyres sliding: rubber sticking and letting go hundreds of times a second, never quite steadily
-    if (slip > 0.12f) {
-        float s = saturate((slip - 0.12f) / 0.7f), dry = (1.f - 0.85f * wet) * (1.f - rough);
-        sqWob += (rng.n() - sqWob) * 0.0009f;
-        float y = 0;
-        static const float PITCH[3] = {1.f, 1.31f, 0.79f}, TONE[3] = {1050.f, 1720.f, 2650.f};
-        for (int i = 0; i < 3; i++) {
-            sqJit[i] += (rng.n() - sqJit[i]) * 0.012f;
-            sqAmp[i] += (std::fabs(rng.n()) - sqAmp[i]) * 0.0016f;
-            float f = (560.f + 330.f * s + speed * 3.f) * PITCH[i] * (1.f + sqJit[i] * 0.55f + sqWob * 1.6f);
-            sqPh[i] += f * doppler / sr;
-            if (sqPh[i] >= 1.f) sqPh[i] -= 1.f;
-            float saw = sqPh[i] < 0.82f ? sqPh[i] / 0.82f * 2.f - 1.f : 1.f - (sqPh[i] - 0.82f) / 0.18f * 2.f; // grips slowly, lets go fast
-            y += svf(saw * (0.3f + 1.4f * sqAmp[i]) * (1.f + 0.35f * rng.n()), sq1[i], sq2[i], 2.f * std::sin(PI * TONE[i] / sr), 0.55f);
-        }
+    // ---- tyres sliding: two recorded squeals at slightly different speeds, over the rush of rubber being rubbed away
+    if (slip > 0.10f || skid[0].vol > 0.001f || dirt.vol > 0.001f) {
+        float s = saturate((slip - 0.10f) / 0.7f);
         float rub = svf(rng.n(), scrub1, scrub2, 2.f * std::sin(PI * (900.f + 900.f * s) / sr), 1.1f);
-        out += y * dry * s * s * 0.105f + rub * s * lerpf(0.13f, 0.20f, wet) * (0.4f + saturate(speed / 20.f));
+        out += play(skid[0]) + play(skid[1]) + play(dirt) + rub * s * lerpf(0.09f, 0.20f, wet) * (0.4f + saturate(speed / 20.f));
     }
+    if (scrapeNow > 0.004f) out += play(grind);
     return out;
 }

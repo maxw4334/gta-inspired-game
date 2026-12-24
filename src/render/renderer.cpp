@@ -341,6 +341,8 @@ void Renderer::applyQuality(const QualitySettings& nq) {
     QualitySettings q = nq;
     q.msaa = std::min(std::max(q.msaa, 1u), maxMsaa());
     if (q.msaa != 1 && q.msaa != 2 && q.msaa != 4 && q.msaa != 8) q.msaa = 1;
+    const auto& lim = ctx->gpuProps.limits;
+    if (q.msaa == 2 && !(lim.framebufferColorSampleCounts & lim.framebufferDepthSampleCounts & VK_SAMPLE_COUNT_2_BIT)) q.msaa = maxMsaa() >= 4 ? 4 : 1; // a few drivers skip 2x
     bool newShadow = q.shadowSize != quality.shadowSize;
     bool newMsaa = q.msaa != quality.msaa;
     if (newShadow || newMsaa) vkDeviceWaitIdle(ctx->device);

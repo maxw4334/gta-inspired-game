@@ -369,6 +369,7 @@ void Game::fixedStep(float dt) {
     updateCrashes(dt);
     if (static bool dented = false; !dented && current && gameTime > 0.3) { // debug: BK_CRASH="x,z,dirx,dirz,speed,halfwidth;..." dents the player's car
         dented = true;
+        if (const char* l = getenv("BK_LAUNCH")) { physics.bodies().ActivateBody(current->bodyId()); physics.bodies().SetLinearVelocity(current->bodyId(), toJ(current->forward() * (float)atof(l))); } // debug: thrown forward at this speed
         std::vector<DamageEvent> ev;
         if (const char* c = getenv("BK_CRASH"))
             for (; c && *c; c = strchr(c, ';') ? strchr(c, ';') + 1 : nullptr) {
@@ -572,8 +573,8 @@ void Game::update(float dt) {
     for (size_t i = 0; i < weather.thunder.size();) {
         auto& t = weather.thunder[i];
         if (t.delay <= 0) {
-            if (audioOk) audio.playUI(t.close ? Sfx::ThunderNear : Sfx::ThunderFar, t.volume, 1.f, aiRng.range(-0.6f, 0.6f));
-            if (t.volume > 0.6f) input->rumble(0.25f * t.volume, 0.5f * t.volume, t.close ? 500 : 900);
+            if (audioOk) audio.playUI(t.range == 0 ? Sfx::ThunderNear : t.range == 1 ? Sfx::ThunderMid : Sfx::ThunderFar, t.volume, 1.f, aiRng.range(-0.6f, 0.6f));
+            if (t.volume > 0.6f) input->rumble(0.25f * t.volume, 0.5f * t.volume, t.range == 0 ? 500 : 900);
             weather.thunder[i] = weather.thunder.back(); weather.thunder.pop_back();
         } else i++;
     }
@@ -836,7 +837,7 @@ void Game::render() {
     }
     world.submit(*renderer, cam.pos, renderer->quality, tight || indoors);
     bool lights = L.cityLights > 0.3f;
-    Vehicle::bendBudget = 3;
+    Vehicle::bendBudget = 1; // spread over frames: a pile-up must not cause a hitch
     for (auto& v : vehicles) v.v->render(*renderer, vehicleLib, cam.pos, alpha, v.v.get() == current ? lights : (lights && v.v->occupied), (float)gameTime, v.v.get() == current && firstPerson);
     renderDebris();
     renderCrews();
@@ -926,8 +927,9 @@ void Game::drawHud(const Lighting& L) {
             float cpu = gp.events + gp.update + gp.physics + gp.stream + gp.render;
             VkExtent2D full = renderer->screenSize();
             float rs = renderer->currentScale();
-            snprintf(buf, sizeof(buf), "%dx%d (%d%%)  CPU %.1f ms  GPU %.1f ms: shadows %.1f, world %.1f, finish %.1f", (int)(full.width * rs), (int)(full.height * rs), (int)std::lround(rs * 100), cpu, gp.gpu, gp.gpuShadow, gp.gpuWorld, gp.gpuPost);
-            if (touchHud) ui::text(20 * s, 42 * s, buf, 14 * s, vec4(1, 1, 0.6f, 0.85f));
+            char line[128];
+            snprintf(line, sizeof(line), "%dx%d (%d%%)  CPU %.1f ms  GPU %.1f ms: shadows %.1f, world %.1f, finish %.1f", (int)(full.width * rs), (int)(full.height * rs), (int)std::lround(rs * 100), cpu, gp.gpu, gp.gpuShadow, gp.gpuWorld, gp.gpuPost);
+            if (touchHud) ui::text(20 * s, 42 * s, line, 14 * s, vec4(1, 1, 0.6f, 0.85f));
             if (g_settings.perfOverlay > 1 && !touchHud) drawPerfGraph(20 * s, 46 * s, 480 * s, 110 * s);
         }
         // vehicle speed
