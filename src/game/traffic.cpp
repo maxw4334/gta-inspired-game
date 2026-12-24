@@ -260,3 +260,13 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
     if (spd < 0.6f && limit > 3.f) ai.stuck += dt; else ai.stuck = std::max(0.f, ai.stuck - dt);
     if (ai.stuck > 10.f) ai.enabled = false;
 }
+
+int TrafficSystem::turnSignal(const DriverAI& ai, vec2 at) const {
+    if (ai.pass > 0) return 1; // pulling out round something
+    if (ai.from < 0 || ai.to < 0 || ai.nextTo < 0 || ai.nextEdge < 0) return 0;
+    vec2 a = world->nodes[ai.from].pos, b = world->nodes[ai.to].pos, c = world->nodes[ai.nextTo].pos;
+    if (glm::length(b - at) > 42.f || glm::length(b - a) < 0.1f || glm::length(c - b) < 0.1f) return 0;
+    vec2 u = glm::normalize(b - a), v = glm::normalize(c - b);
+    float turn = u.y * v.x - u.x * v.y; // + left (left is +x when facing +z)
+    return turn > 0.45f ? 1 : turn < -0.45f ? -1 : 0;
+}

@@ -140,15 +140,7 @@ void PedSystem::dressCop(Ped& p) {
     p.health = 120;
     p.hasCash = rng.chance(0.5f);
     p.scale = rng.range(0.97f, 1.06f);
-    p.outfit = randomPerson(rng);
-    p.outfit.build = clampf(p.outfit.build, -0.4f, 0.9f);
-    p.outfit.top = TOP_UNIFORM; p.outfit.bottom = BOT_SLACKS; p.outfit.shoe = SHOE_BOOT;
-    p.outfit.shirt = rgb(0x2c4068);  // navy uniform
-    p.outfit.pants = rgb(0x1c2438);
-    p.outfit.shoes = rgb(0x121214);
-    p.outfit.hat = HAT_POLICE; p.outfit.hatColor = rgb(0x18203a); p.outfit.shirt2 = rgb(0xc0a040);
-    p.outfit.shades = rng.chance(0.35f);
-    if (p.outfit.hairStyle == HAIR_LONG || p.outfit.hairStyle == HAIR_AFRO || p.outfit.hairStyle == HAIR_BOB) p.outfit.hairStyle = HAIR_PONY;
+    p.outfit = policeOutfit(rng, false);
     p.pose.trait = 0; p.pose.seed = rng.range(0, 10);
     p.fireTimer = rng.range(0.6f, 1.4f);
 }
@@ -165,9 +157,7 @@ uint32_t PedSystem::spawnCop(vec3 pos, float yaw, int weapon, int unit, bool swa
         p.swat = true;
         p.health = 220;
         p.scale = rng.range(1.02f, 1.1f);
-        p.outfit.shirt = rgb(0x20242a); p.outfit.pants = rgb(0x1a1d22); p.outfit.hatColor = rgb(0x1c2026);
-        p.outfit.top = TOP_TACTICAL; p.outfit.hat = HAT_HELMET; p.outfit.goggles = true; p.outfit.shades = false;
-        p.outfit.vest = true;
+        p.outfit = policeOutfit(rng, true);
     }
     peds.push_back(p);
     return p.id;
@@ -228,13 +218,14 @@ void PedSystem::remove(uint32_t id) {
     peds.erase(std::remove_if(peds.begin(), peds.end(), [&](const Ped& p) { return p.id == id; }), peds.end());
 }
 
-void PedSystem::spawnFleeing(vec3 pos, vec3 from) {
+void PedSystem::spawnFleeing(vec3 pos, vec3 from, const Outfit* who) {
     Ped p;
     p.pos = pos;
     p.outfit = randomPerson(rng);
     p.scale = rng.range(0.95f, 1.05f);
     p.loop = loopAt(vec2(pos.x, pos.z), 30.f);
     p.id = nextId++;
+    if (who) p.outfit = *who;
     startFlee(p, from);
     peds.push_back(p);
 }

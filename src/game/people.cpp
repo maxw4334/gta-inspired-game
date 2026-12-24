@@ -48,3 +48,20 @@ Outfit randomPerson(Rng& r) {
     if (o.hat == HAT_NONE) o.hatColor = rgb(0x121214); // frame colour of the glasses
     return o;
 }
+
+Outfit policeOutfit(Rng& r, bool swat) {
+    Outfit o = randomPerson(r);
+    o.build = clampf(o.build, -0.4f, 0.9f);
+    o.top = TOP_UNIFORM; o.bottom = BOT_SLACKS; o.shoe = SHOE_BOOT;
+    o.shirt = rgb(0x2c4068);  // navy uniform
+    o.pants = rgb(0x1c2438);
+    o.shoes = rgb(0x121214);
+    o.hat = HAT_POLICE; o.hatColor = rgb(0x18203a); o.shirt2 = rgb(0xc0a040);
+    o.shades = r.chance(0.35f);
+    if (o.hairStyle == HAIR_LONG || o.hairStyle == HAIR_AFRO || o.hairStyle == HAIR_BOB) o.hairStyle = HAIR_PONY;
+    if (swat) {
+        o.shirt = rgb(0x20242a); o.pants = rgb(0x1a1d22); o.hatColor = rgb(0x1c2026);
+        o.top = TOP_TACTICAL; o.hat = HAT_HELMET; o.goggles = true; o.shades = false; o.vest = true;
+    }
+    return o;
+}

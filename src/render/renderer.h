@@ -70,6 +70,7 @@ struct QualitySettings {
     float viewDistance = 2600.f;
     float shadowDistance = 260.f;
     float cascade0 = 45.f;
+    float carDetail = 60.f;    // metres within which cars show their full model, windows and people
     uint32_t rainDrops = 9000; // streaks at full rain intensity
     uint32_t msaa = 1;         // 1, 2, 4 or 8 samples for the scene
     bool fxaa = false;         // post-process edge smoothing (with msaa == 1)

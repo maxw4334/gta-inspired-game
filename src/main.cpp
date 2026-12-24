@@ -52,6 +52,8 @@ static Options parseArgs(int argc, char** argv) {
         else if (a == "--soundtest") o.soundTest = next(); // render the sound mix to WAV files in a folder
         else if (a == "--drivetest") o.driveTest = next(); // handling numbers for one car (or "all"), no window
         else if (a == "--steer") o.start.autoSteer = (float)std::atof(next().c_str());
+        else if (a == "--orbit") { std::string v = next(); sscanf(v.c_str(), "%f,%f,%f", &o.start.orbit.x, &o.start.orbit.y, &o.start.orbit.z); }
+        else if (a == "--fp") o.start.firstPerson = true;
         else if (a == "--slide") o.start.autoSlide = (float)std::atof(next().c_str());
         else if (a == "--camdist") o.start.camDist = (float)std::atof(next().c_str());
         else if (a == "--camheight") o.start.camHeight = (float)std::atof(next().c_str());

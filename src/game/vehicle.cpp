@@ -1,4 +1,5 @@
 #include "game/vehicle.h"
+#include "game/car_mesh.h"
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
 #include <Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.h>
@@ -12,178 +13,6 @@ static vec3 parseHex(const std::string& s) {
     unsigned v = 0;
     sscanf(s.c_str() + (s[0] == '#' ? 1 : 0), "%x", &v);
     return rgb(v);
-}
-
-// ---------------------------------------------------------------- meshes
-static void buildCarMeshes(const VehicleDef& d, MeshBuilder& paint, MeshBuilder& trim) {
-    float W = d.size.x, L = d.size.z, Hb = d.size.y - d.clearance;
-    float bh = Hb * 0.5f, y0 = -bh;
-    const std::string& s = d.style;
-    float belt = s == "sports" ? 0.55f : (s == "van" ? 0.5f : 0.5f);
-    float yBelt = y0 + Hb * belt;
-    vec3 white(1);
-    MatParams P(MAT_PAINT);
-    vec3 dark = rgb(0x18191b), chrome = rgb(0xb8bcc0), glass = rgb(0x1a2430);
-    MatParams G(MAT_GLASS);
-    auto lights = [&](float yl, float zFront, float zBack, float hw) {
-        trim.addBox(vec3(-hw, yl, zFront), vec3(0.22f, 0.07f, 0.03f), rgb(0xfff4e0), MatParams(MAT_EMISSIVE, 4));
-        trim.addBox(vec3(hw, yl, zFront), vec3(0.22f, 0.07f, 0.03f), rgb(0xfff4e0), MatParams(MAT_EMISSIVE, 4));
-        trim.addBox(vec3(-hw, yl, zBack), vec3(0.2f, 0.07f, 0.03f), rgb(0xff1010), MatParams(MAT_EMISSIVE, 3));
-        trim.addBox(vec3(hw, yl, zBack), vec3(0.2f, 0.07f, 0.03f), rgb(0xff1010), MatParams(MAT_EMISSIVE, 3));
-    };
-    if (s == "van") {
-        paint.addBox(vec3(0, 0, -0.1f), vec3(W * 0.5f, bh, L * 0.5f - 0.1f), white, P, 0.f, true);
-        paint.addPrism(vec3(0, yBelt - 0.2f, L * 0.5f - 0.2f), W * 0.5f, 0.1f, 0.01f, W * 0.5f, 0.1f, 0, white, P);
-        trim.addQuad(vec3(-W * 0.48f, yBelt, L * 0.5f - 0.18f), vec3(W * 0.48f, yBelt, L * 0.5f - 0.18f),
-                     vec3(W * 0.46f, bh - 0.15f, L * 0.5f - 0.5f), vec3(-W * 0.46f, bh - 0.15f, L * 0.5f - 0.5f), glass, G);
-        for (float sx : {-1.f, 1.f})
-            trim.addBox(vec3(sx * (W * 0.5f + 0.005f), yBelt + 0.35f, L * 0.5f - 1.0f), vec3(0.01f, 0.32f, 0.5f), glass, G);
-        lights(y0 + 0.55f, L * 0.5f - 0.18f, -L * 0.5f + 0.0f, W * 0.36f);
-        if (d.id == "swat") {
-            // armoured van: light bar, ram bar, slab armour along the sides, rear doors
-            float rY = bh + 0.06f, cz = -L * 0.04f;
-            trim.addBox(vec3(-0.32f, rY, cz), vec3(0.3f, 0.07f, 0.13f), rgb(0x8a1018), MatParams(MAT_GLASS));
-            trim.addBox(vec3(0.32f, rY, cz), vec3(0.3f, 0.07f, 0.13f), rgb(0x10307a), MatParams(MAT_GLASS));
-            for (float yy : {0.25f, 0.6f}) trim.addBox(vec3(0, y0 + yy, L * 0.5f + 0.08f), vec3(W * 0.42f, 0.05f, 0.05f), rgb(0x50555c), MatParams(MAT_PAINT), 0.f, true);
-            for (float sx : {-1.f, 1.f}) {
-                trim.addBox(vec3(sx * (W * 0.5f + 0.012f), y0 + 0.5f, -L * 0.08f), vec3(0.02f, 0.3f, L * 0.36f), rgb(0x2a3038), MatParams(MAT_PAINT));
-                trim.addBox(vec3(sx * (W * 0.5f + 0.012f), yBelt + 0.42f, -L * 0.16f), vec3(0.015f, 0.13f, L * 0.2f), rgb(0xe8ecf0), MatParams(MAT_PAINT)); // white stripe
-            }
-            trim.addBox(vec3(0, 0.05f, -L * 0.5f - 0.005f), vec3(0.02f, bh * 0.8f, 0.01f), rgb(0x0a0c0e), MatParams());
-        }
-    } else {
-        // lower body with a tapered top edge
-        paint.addPrism(vec3(0, y0, 0), W * 0.5f, L * 0.5f, yBelt - y0, W * 0.5f - 0.03f, L * 0.5f - 0.12f, 0, white, P);
-        trim.addQuad(vec3(-W * 0.5f, y0, -L * 0.5f), vec3(W * 0.5f, y0, -L * 0.5f), vec3(W * 0.5f, y0, L * 0.5f), vec3(-W * 0.5f, y0, L * 0.5f),
-                     rgb(0x1c1d20), MatParams()); // floor of the shell, facing down
-        float cabLen = s == "sports" ? L * 0.36f : (s == "pickup" ? L * 0.3f : L * 0.46f);
-        float cabZ = s == "pickup" ? L * 0.12f : (s == "sports" ? -L * 0.06f : -L * 0.04f);
-        float roofY = bh - (s == "suv" ? 0.02f : 0.04f);
-        float rake = s == "sports" ? 0.55f : (s == "suv" ? 0.25f : 0.4f);
-        // glass greenhouse
-        paint.addBox(vec3(0, roofY, cabZ - rake * 0.15f), vec3(W * 0.5f - 0.2f, 0.035f, cabLen * 0.5f - rake * 0.6f), white, P);
-        trim.addPrism(vec3(0, yBelt, cabZ), W * 0.5f - 0.06f, cabLen * 0.5f, roofY - yBelt - 0.03f, W * 0.5f - 0.2f,
-                      cabLen * 0.5f - rake * 0.6f, -rake * 0.15f, glass, G);
-        // pillars (paint) at the corners of the greenhouse
-        for (float sx : {-1.f, 1.f}) {
-            trim.addBox(vec3(sx * (W * 0.5f - 0.12f), (yBelt + roofY) * 0.5f, cabZ), vec3(0.04f, (roofY - yBelt) * 0.5f, 0.05f), dark, MatParams(MAT_PAINT));
-        }
-        if (s == "pickup") {
-            float bedZ0 = -L * 0.5f + 0.1f, bedZ1 = cabZ - cabLen * 0.5f - 0.1f;
-            float bz = (bedZ0 + bedZ1) * 0.5f, bl = (bedZ1 - bedZ0) * 0.5f;
-            paint.addBox(vec3(-W * 0.5f + 0.06f, yBelt + 0.22f, bz), vec3(0.06f, 0.22f, bl), white, P);
-            paint.addBox(vec3(W * 0.5f - 0.06f, yBelt + 0.22f, bz), vec3(0.06f, 0.22f, bl), white, P);
-            paint.addBox(vec3(0, yBelt + 0.22f, bedZ0 + 0.06f), vec3(W * 0.5f, 0.22f, 0.06f), white, P);
-            trim.addBox(vec3(0, yBelt + 0.01f, bz), vec3(W * 0.5f - 0.1f, 0.01f, bl), dark, MatParams());
-        }
-        if (s == "sports") {
-            trim.addBox(vec3(0, yBelt + 0.22f, -L * 0.5f + 0.25f), vec3(W * 0.45f, 0.03f, 0.16f), dark, MatParams(MAT_PAINT));
-            for (float sx : {-0.6f, 0.6f}) trim.addBox(vec3(sx, yBelt + 0.1f, -L * 0.5f + 0.3f), vec3(0.04f, 0.1f, 0.05f), dark, MatParams());
-        }
-        if (s == "muscle") paint.addBox(vec3(0, yBelt + 0.05f, L * 0.28f), vec3(0.32f, 0.06f, 0.45f), white, P);
-        if (s == "suv") for (float sx : {-1.f, 1.f}) trim.addBox(vec3(sx * (W * 0.5f - 0.35f), roofY + 0.07f, cabZ), vec3(0.03f, 0.03f, cabLen * 0.4f), chrome, MatParams(MAT_PAINT));
-        if (s == "taxi") {
-            trim.addBox(vec3(0, roofY + 0.14f, cabZ), vec3(0.32f, 0.11f, 0.14f), rgb(0xfff4c0), MatParams(MAT_EMISSIVE, 1));
-        }
-        if (s == "police") {
-            // light bar lenses (unlit; the game flashes them during a pursuit)
-            trim.addBox(vec3(-0.32f, roofY + 0.1f, cabZ), vec3(0.3f, 0.07f, 0.13f), rgb(0x8a1018), MatParams(MAT_GLASS));
-            trim.addBox(vec3(0.32f, roofY + 0.1f, cabZ), vec3(0.3f, 0.07f, 0.13f), rgb(0x10307a), MatParams(MAT_GLASS));
-            // black doors band
-            for (float sx : {-1.f, 1.f})
-                trim.addBox(vec3(sx * (W * 0.5f + 0.004f), (y0 + yBelt) * 0.5f + 0.05f, cabZ), vec3(0.005f, (yBelt - y0) * 0.35f, cabLen * 0.5f), rgb(0x101418), MatParams(MAT_PAINT));
-        }
-        lights(yBelt - 0.16f, L * 0.5f + 0.0f, -L * 0.5f + 0.0f, W * 0.34f);
-    }
-    // bumpers, grille, mirrors, undercarriage
-    // Bumpers sit a little above the sill and are mid-grey, so the black tyres read separately from behind.
-    vec3 bumper = rgb(0x5a5e64);
-    trim.addBox(vec3(0, y0 + 0.2f, L * 0.5f + 0.04f), vec3(W * 0.48f, 0.11f, 0.07f), bumper, MatParams(MAT_PAINT), 0.f, true);
-    trim.addBox(vec3(0, y0 + 0.2f, -L * 0.5f - 0.04f), vec3(W * 0.48f, 0.11f, 0.07f), bumper, MatParams(MAT_PAINT), 0.f, true);
-    trim.addBox(vec3(0, yBelt - 0.3f, L * 0.5f + 0.005f), vec3(W * 0.22f, 0.1f, 0.01f), rgb(0x0c0c0c), MatParams(), 0.f, true);
-    for (float sx : {-1.f, 1.f})
-        trim.addBox(vec3(sx * (W * 0.5f + 0.08f), yBelt + 0.08f, L * 0.18f), vec3(0.08f, 0.06f, 0.04f), dark, MatParams(MAT_PAINT), 0.f, true);
-    trim.addBox(vec3(0, y0 + 0.02f, 0), vec3(W * 0.45f, 0.02f, L * 0.45f), rgb(0x101010), MatParams(), 0.f, true);
-
-    // Underbody: the body shell ends at the sill, ~clearance above the road. Fill the gap with the parts you
-    // actually see under a car (floor pan, valances, side skirts, axles, tank, exhaust) so it never reads as a
-    // floating shell, and looks like a chassis when the car is on its side or roof.
-    float ground = y0 - d.clearance;           // road level at rest, in body space
-    float panY = ground + std::max(0.14f, d.clearance * 0.45f);
-    vec3 under = rgb(0x1c1d20), metal = rgb(0x3a3d42);
-    float innerX = d.track * 0.5f - d.wheelWidth * 0.5f - 0.06f; // inside the wheels
-    float axF = d.wheelbase * 0.5f, axR = -d.wheelbase * 0.5f, rW = d.wheelRadius;
-    auto slab = [&](vec3 c, vec3 h, vec3 col, MatParams m = MatParams()) { if (h.y > 0.005f) trim.addBox(c, h, col, m, 0.f, true); };
-    // floor pan / tunnel between the wheels, full length
-    slab(vec3(0, (panY + y0) * 0.5f, 0), vec3(innerX, (y0 - panY) * 0.5f, L * 0.5f - 0.12f), under);
-    // side skirts between the wheel arches, body colour
-    float skirtZ = axF - rW - 0.08f, skirtY = ground + d.clearance * 0.55f;
-    if (skirtZ > 0.2f)
-        for (float sx : {-1.f, 1.f})
-            paint.addBox(vec3(sx * (W * 0.5f - 0.05f), (skirtY + y0) * 0.5f, (axF + axR) * 0.5f), vec3(0.05f, (y0 - skirtY) * 0.5f, skirtZ), white, P, 0.f, true);
-    // front and rear valances under the bumpers
-    for (float sz : {-1.f, 1.f}) {
-        float zEnd = sz * (L * 0.5f - 0.05f), zIn = sz * (std::fabs(sz > 0 ? axF : axR) + rW + 0.06f);
-        float zc = (zEnd + zIn) * 0.5f, zh = std::fabs(zEnd - zIn) * 0.5f;
-        if (zh > 0.05f) slab(vec3(0, (skirtY + y0) * 0.5f, zc), vec3(W * 0.5f - 0.06f, (y0 - skirtY) * 0.5f, zh), under);
-    }
-    // axles and diff
-    for (float az : {axF, axR}) {
-        trim.addBox(vec3(0, ground + rW, az), vec3(d.track * 0.5f - d.wheelWidth * 0.5f, 0.045f, 0.045f), metal, MatParams(MAT_PAINT), 0.f, true);
-        trim.addBox(vec3(0, ground + rW, az), vec3(0.16f, 0.12f, 0.14f), metal, MatParams(MAT_PAINT), 0.f, true);
-    }
-    // fuel tank ahead of the rear axle, exhaust down the right side out the back
-    slab(vec3(0, panY - 0.06f, axR + rW + 0.35f), vec3(innerX * 0.75f, 0.07f, 0.28f), rgb(0x2a2c30));
-    float exX = -W * 0.28f;
-    trim.addBox(vec3(exX, panY - 0.04f, -L * 0.1f), vec3(0.04f, 0.04f, L * 0.38f), metal, MatParams(MAT_PAINT), 0.f, true);
-    trim.addBox(vec3(exX, panY - 0.04f, axR + 0.1f), vec3(0.1f, 0.07f, 0.25f), metal, MatParams(MAT_PAINT), 0.f, true); // muffler
-    trim.addBox(vec3(exX, panY + 0.0f, -L * 0.5f - 0.04f), vec3(0.05f, 0.05f, 0.08f), rgb(0xa0a4a8), MatParams(MAT_PAINT), 0.f, true); // tip
-}
-
-static void buildWheelMesh(MeshBuilder& mb) {
-    // unit wheel: radius 1, width 1, axle along Y
-    mb.addCylinder(vec3(0, -0.5f, 0), 1.f, 1.f, 16, rgb(0x161616), MatParams(), -1, false);
-    // Rims on both faces. Each disc must face outwards (+y / -y): an inward-facing disc gets back-face culled
-    // and leaves a see-through hole in the wheel.
-    auto disc = [&](float y, float side, float r, vec3 col, MatParams m) {
-        uint32_t c = mb.vertex(vec3(0, y, 0), vec3(0, side, 0), col, {0, 0}, m);
-        uint32_t first = (uint32_t)mb.verts.size();
-        for (int i = 0; i < 16; i++) {
-            float a = 2 * PI * i / 16;
-            mb.vertex(vec3(std::cos(a) * r, y, std::sin(a) * r), vec3(0, side, 0), col, {0, 0}, m);
-        }
-        for (int i = 0; i < 16; i++) {
-            uint32_t a = first + i, b = first + (i + 1) % 16;
-            if (side > 0) mb.tri(c, b, a); else mb.tri(c, a, b);
-        }
-    };
-    for (float s : {-1.f, 1.f}) {
-        disc(s * 0.46f, s, 0.62f, rgb(0xb8bcc0), MatParams(MAT_PAINT));   // rim face, slightly recessed
-        disc(s * 0.47f, s, 0.22f, rgb(0x55595e), MatParams(MAT_PAINT));   // hub
-        // spokes
-        for (int k = 0; k < 5; k++) {
-            float a = 2 * PI * k / 5;
-            mb.addOrientedBox(vec3(std::cos(a) * 0.4f, s * 0.47f, std::sin(a) * 0.4f), vec3(0.2f, 0.012f, 0.05f),
-                              glm::mat3_cast(glm::angleAxis(-a, vec3(0, 1, 0))), rgb(0xd0d4d8), MatParams(MAT_PAINT));
-        }
-    }
-    // inner barrel between rim and tyre wall so the recess is not hollow
-    mb.addTube(vec3(0, 0.5f, 0), vec3(0, -0.5f, 0), 0.62f, 0.62f, 16, rgb(0x2a2a2a), MatParams()); // reversed axis → faces inwards
-    // tyre side walls
-    for (float s : {-1.f, 1.f}) {
-        uint32_t first = (uint32_t)mb.verts.size();
-        for (int i = 0; i < 16; i++) {
-            float a = 2 * PI * i / 16;
-            vec3 dir(std::cos(a), 0, std::sin(a));
-            mb.vertex(vec3(dir.x, s * 0.5f, dir.z), vec3(0, s, 0), rgb(0x1c1c1c), {0, 0}, MatParams());
-            mb.vertex(vec3(dir.x * 0.62f, s * 0.5f, dir.z * 0.62f), vec3(0, s, 0), rgb(0x1c1c1c), {0, 0}, MatParams());
-        }
-        for (int i = 0; i < 16; i++) {
-            uint32_t a = first + i * 2, b = first + ((i + 1) % 16) * 2;
-            if (s > 0) { mb.tri(a, b + 1, b); mb.tri(a, a + 1, b + 1); }
-            else { mb.tri(a, b, b + 1); mb.tri(a, b + 1, a + 1); }
-        }
-    }
 }
 
 bool VehicleLibrary::loadDefs() {
@@ -214,20 +43,25 @@ bool VehicleLibrary::loadDefs() {
 
 bool VehicleLibrary::load(Renderer& r) {
     if (!loadDefs()) return false;
+    double t0 = nowMs(); size_t tris = 0;
     for (auto& d : defs) {
-        MeshBuilder p, t;
-        buildCarMeshes(d, p, t);
-        d.paintMesh = r.createMesh(p);
-        d.trimMesh = r.createMesh(t);
+        CarMeshes full, cheap;
+        buildCar(d, full, cheap, d.seat, d.seatDrop, d.lightBar);
+        d.paintMesh = r.createMesh(full.paint); d.trimMesh = r.createMesh(full.trim); d.glassMesh = r.createMesh(full.glass);
+        d.farPaint = r.createMesh(cheap.paint); d.farTrim = r.createMesh(cheap.trim);
+        tris += (full.paint.idx.size() + full.trim.idx.size() + full.glass.idx.size()) / 3;
+        d.wheelStyle = d.id == "swat" || d.style == "suv" || d.style == "pickup" ? (int)WheelStyle::Truck : d.style == "sports" ? (int)WheelStyle::Sport
+                     : d.style == "muscle" ? (int)WheelStyle::Muscle : d.style == "sedan" ? (int)WheelStyle::Alloy : (int)WheelStyle::Steel;
     }
-    MeshBuilder w; buildWheelMesh(w);
-    wheelMesh = r.createMesh(w);
+    for (int i = 0; i < (int)WheelStyle::COUNT; i++)
+        for (int l = 0; l < 2; l++) { MeshBuilder w; buildWheel(w, (WheelStyle)i, l == 1); wheelMesh[i][l] = r.createMesh(w); }
+    LOGI("Cars built in %.0f ms, %zu triangles each on average", nowMs() - t0, tris / std::max<size_t>(defs.size(), 1));
     return true;
 }
 
 void VehicleLibrary::destroy(Renderer& r) {
-    for (auto& d : defs) { r.destroyMesh(d.paintMesh); r.destroyMesh(d.trimMesh); }
-    r.destroyMesh(wheelMesh);
+    for (auto& d : defs) for (GpuMesh* m : {d.paintMesh, d.trimMesh, d.glassMesh, d.farPaint, d.farTrim}) r.destroyMesh(m);
+    for (auto& w : wheelMesh) for (auto*& m : w) { r.destroyMesh(m); m = nullptr; }
     defs.clear();
 }
 
@@ -451,6 +285,7 @@ void Vehicle::prePhysics(float dt) {
     }
     braking = brakeIn > 0.05f || (input.brake > 0.05f && fwdSpeed > 0.5f);
     appliedThrottle = std::fabs(forwardIn);
+    appliedReverse = forwardIn < -0.02f;
     handbrakeOn = input.handbrake;
     int grounded = 0;
     for (int i = 0; i < 4; i++) grounded += constraint->GetWheel(i)->HasContact() ? 1 : 0;
@@ -616,20 +451,30 @@ InstanceData makeInstance(const mat4& m, dvec3 cam) {
     return d;
 }
 
-void Vehicle::render(Renderer& r, GpuMesh* wheelMesh, dvec3 cam, float alpha, bool headlights) const {
+void Vehicle::render(Renderer& r, const VehicleLibrary& lib, dvec3 cam, float alpha, bool headlights, float time, bool inside) const {
     vec3 p = interpPosition(alpha);
     quat q = interpRotation(alpha);
     mat4 bodyM = glm::translate(mat4(1.f), p) * glm::mat4_cast(q);
+    float dist = glm::length(vec3(dvec3(p) - cam));
+    bool full = dist < r.quality.carDetail;
     InstanceData paintI = makeInstance(bodyM, cam);
     paintI.color = vec4(glm::pow(paint, vec3(2.2f)), 1);
-    r.draw(def.paintMesh, paintI);
+    paintI.params.w = (inside ? 8.f : 0.f) + (wrecked ? 16.f : 0.f);     // seen from the driver's seat: don't fade what is close to the eye
+    r.draw(full ? def.paintMesh : def.farPaint, paintI);
     InstanceData trimI = makeInstance(bodyM, cam);
-    trimI.params = vec4(braking ? 1.f : 0.25f, 0, headlights ? 1.f : 0.f, 0);
-    r.draw(def.trimMesh, trimI);
+    // lamps: x brake/tail, z headlights, w bits: 1 reversing, 2 left and 4 right indicator (lit half of the time)
+    bool blink = std::fmod(time * 1.45f + (float)((uintptr_t)this >> 6 & 15) / 16.f, 1.f) < 0.5f;
+    int w = (appliedReverse && occupied ? 1 : 0) + (blink && (signal > 0 || hazard) ? 2 : 0) + (blink && (signal < 0 || hazard) ? 4 : 0) + (inside ? 8 : 0);
+    trimI.params = wrecked ? vec4(0) : vec4(braking && occupied ? 1.f : headlights ? 0.3f : 0.03f, 0, headlights ? 1.f : 0.f, (float)w);
+    if (wrecked) trimI.color = vec4(vec3(0.12f), 1);
+    r.draw(full ? def.trimMesh : def.farTrim, trimI);
+    if (full && !wrecked) r.drawTrans(def.glassMesh, makeInstance(bodyM, cam)); // a burnt-out car has lost its windows
     for (int i = 0; i < 4; i++) {
         mat4 wm = bodyM * wheelLocal[i];
         wm = wm * glm::scale(mat4(1.f), vec3(def.wheelRadius, def.wheelWidth, def.wheelRadius));
-        r.draw(wheelMesh, makeInstance(wm, cam));
+        InstanceData wi = makeInstance(wm, cam);
+        if (wrecked) wi.color = vec4(vec3(0.2f), 1);
+        r.draw(lib.wheelMesh[def.wheelStyle][full ? 0 : 1], wi);
     }
 }
 

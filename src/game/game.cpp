@@ -83,7 +83,7 @@ bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& o
     LOGI("Spawn at %.1f %.2f %.1f", spawn.x, spawn.y, spawn.z);
     if (opt.openShop && counterNear(spawn) >= 0) openShop(counterNear(spawn));
     if (opt.startWanted > 0) { wantedStars = std::min(opt.startWanted, 5); wantedHeat = 0; lastSeenPos = spawn; unitSpawnTimer = 0.5f; }
-    camYaw = yaw; camPitch = opt.pitch;
+    camYaw = yaw; camPitch = opt.pitch; firstPerson = opt.firstPerson;
 
     if (opt.inCar) {
         Rng rr(7);
@@ -225,7 +225,7 @@ void Game::enterVehicle(Vehicle* v) {
         if (e.v.get() == v && e.ai) {
             // carjacking: the driver bails out and runs
             if (e.ai->enabled) {
-                peds.spawnFleeing(v->doorPosition() + v->rotation() * vec3(-0.8f, 0, 0), player.position());
+                peds.spawnFleeing(v->doorPosition() + v->rotation() * vec3(-0.8f, 0, 0), player.position(), e.seats > 0 ? &e.crew[0] : nullptr);
                 reportCrime(15.f, 1, v->position(), true);
             }
             e.ai.reset();
@@ -318,20 +318,24 @@ void Game::fixedStep(float dt) {
             if (e.ai && e.ai->enabled && (v->rotation() * vec3(0, 1, 0)).y < 0.5f && v->speed() < 3.f) {
                 // rolled over: the driver crawls out and runs
                 e.ai->enabled = false;
-                peds.spawnFleeing(v->position() + vec3(0, -0.4f, 0) + v->rotation() * vec3(v->def.size.x * 0.5f + 0.9f, 0, 0), v->position() + vec3(0, 0, 1));
+                peds.spawnFleeing(v->position() + vec3(0, -0.4f, 0) + v->rotation() * vec3(v->def.size.x * 0.5f + 0.9f, 0, 0), v->position() + vec3(0, 0, 1), e.seats > 0 ? &e.crew[0] : nullptr);
             }
             if (e.ai && e.ai->enabled) {
                 if (v->lastImpact > 9.f && !e.ai->panic) { e.ai->panic = true; e.ai->panicTimer = 5.f; }
                 VehicleInput vi;
                 traffic.drive(*e.ai, *v, trafficBodies, dt, aiRng, vi.throttle, vi.brake, vi.steer);
+                v->signal = traffic.turnSignal(*e.ai, vec2(v->position().x, v->position().z));
                 v->setInput(vi, dt);
             } else {
                 if (e.ai) v->occupied = false;
+                v->signal = 0;
                 v->setInput({0, 0, 0, true}, dt);
             }
         }
         v->prePhysics(dt);
     }
+    static const char* carState = getenv("BK_CAR"); // debug: look at a wreck or at the indicators
+    if (carState && current) { if (carState[0] == 'w') { current->wrecked = true; current->paint = vec3(0.08f); } else current->hazard = true; }
     // player movement relative to the camera
     vec2 mv(0);
     if (!current) {
@@ -616,7 +620,7 @@ void Game::updateCamera(float dt) {
         float buzz = (current->offRoad ? saturate(spd / 18.f) * 0.022f : 0.f) + saturate((spd - 38.f) / 25.f) * 0.008f;
         if (buzz > 0 && !paused) pivot += vec3(std::sin((float)gameTime * 41.f), std::sin((float)gameTime * 53.f + 1.f), std::sin((float)gameTime * 47.f + 2.f)) * buzz;
         if (firstPerson) {
-            vec3 seat = p + q * vec3(0.38f, current->def.size.y * 0.5f - current->def.clearance * 0.5f - 0.05f, 0.1f);
+            vec3 seat = p + q * (current->def.seat + vec3(0, 0.66f, 0.05f)); // the driver's eyes
             if (lookIdle > 0.4f) { camYaw += wrapAngle(carYaw - camYaw) * expDecay(6.f, dt); camPitch += (-0.05f - camPitch) * expDecay(4.f, dt); }
             cam.pos = dvec3(seat);
             cam.forward = vec3(std::sin(camYaw) * std::cos(camPitch), std::sin(camPitch), std::cos(camYaw) * std::cos(camPitch));
@@ -654,6 +658,13 @@ void Game::updateCamera(float dt) {
     if (opts.camFixed) {
         want = opts.camPos;
         f = vec3(std::sin(opts.yaw) * std::cos(opts.pitch), std::sin(opts.pitch), std::cos(opts.yaw) * std::cos(opts.pitch));
+    }
+    if (opts.orbit.y > 0 && current) {
+        float ang = std::atan2(current->forward().x, current->forward().z) + opts.orbit.x * PI / 180.f;
+        vec3 c = current->interpPosition(alpha);
+        want = c + vec3(std::sin(ang) * opts.orbit.y, opts.orbit.z, std::cos(ang) * opts.orbit.y);
+        f = glm::normalize(c - want);
+        fovBoost = -0.35f;
     }
     if (opts.lineup > 0) { // in front of the people, looking at them
         vec3 b = player.position(), pf(std::sin(opts.yaw), 0, std::cos(opts.yaw));
@@ -737,6 +748,45 @@ void Game::renderLineup(bool spawnOnly) {
     }
 }
 
+// Whoever is sitting in the cars near the camera, seen through the glass.
+void Game::renderCrews() {
+    float reach = std::min(renderer->quality.carDetail, 45.f);
+    for (auto& e : vehicles) {
+        Vehicle& v = *e.v;
+        if (v.wrecked) continue;
+        bool mine = &v == current;
+        if (mine && firstPerson) continue;
+        vec3 p = v.interpPosition(alpha);
+        if (glm::length(p - vec3(cam.pos)) > reach || (!mine && !v.occupied && !(e.ai && e.ai->enabled))) continue;
+        int n = 1;
+        if (e.police && !mine) {
+            for (auto& u : units) if (u.car == &v) n = std::min(u.inCar, 2);
+            if (n <= 0) continue;
+        }
+        if (e.seats < 0) {
+            Rng r((uint64_t)(uintptr_t)&v / 64 + 5);
+            for (auto& o : e.crew) o = e.police ? policeOutfit(r, v.def.id == "swat") : randomPerson(r);
+            for (auto& o : e.crew) if (o.hairStyle == HAIR_AFRO) o.hairStyle = HAIR_CURLY; // headroom
+            e.seats = r.chance(0.3f) ? 2 : 1;
+        }
+        if (!e.police && !mine) n = e.seats;
+        mat4 body = glm::translate(mat4(1.f), p) * glm::mat4_cast(v.interpRotation(alpha));
+        for (int i = 0; i < n; i++) {
+            const Outfit& o = mine ? player.outfit : e.crew[i];
+            HumanPose pose;
+            pose.seat = 1; pose.driving = i == 0; pose.steer = v.steerAmount(); pose.time = (float)gameTime; pose.seed = (float)((uintptr_t)&v / 64 % 97) + i;
+            pose.seatDrop = v.def.seatDrop;
+            pose.lookYaw = i == 0 ? -v.steerAmount() * 0.45f : 0.15f * std::sin((float)gameTime * 0.4f + pose.seed);
+            pose.bank = clampf(-v.yawRate() * v.forwardSpeed() * 0.02f, -0.25f, 0.25f);
+            vec3 s = v.def.seat; if (i) s.x = -s.x;
+            mat4 root = body * glm::translate(mat4(1.f), s) * glm::scale(mat4(1.f), vec3(v.def.style == "sports" ? 0.93f : 0.97f));
+            BonePose bp;
+            solveHuman(skeleton(o.female), pose, bp);
+            drawHumanPosed(*renderer, root, bp, pose, o, cam.pos);
+        }
+    }
+}
+
 void Game::render() {
     VkExtent2D e = renderer->screenSize();
     float W = (float)e.width, H = (float)e.height;
@@ -761,7 +811,8 @@ void Game::render() {
     renderer->quality.viewDistance = renderer->quality.viewDistance; // (quality presets live in the renderer)
     world.submit(*renderer, cam.pos, renderer->quality);
     bool lights = L.cityLights > 0.3f;
-    for (auto& v : vehicles) v.v->render(*renderer, vehicleLib.wheelMesh, cam.pos, alpha, v.v.get() == current ? lights : (lights && v.v->occupied));
+    for (auto& v : vehicles) v.v->render(*renderer, vehicleLib, cam.pos, alpha, v.v.get() == current ? lights : (lights && v.v->occupied), (float)gameTime, v.v.get() == current && firstPerson);
+    renderCrews();
     peds.render(*renderer, cube, cam.pos, alpha);
     renderClerks();
     if (opts.lineup > 0) renderLineup();
@@ -1071,6 +1122,8 @@ QualitySettings qualityFromSettings(bool mobile) {
     static const float vd[] = {1400.f, 2000.f, 2600.f, 3400.f};
     q.viewDistance = vd[resolvedView(mobile)];
     q.rainDrops = mobile ? 3500 : 9000;
+    q.carDetail = mobile ? 32.f : 65.f;
+    if (const char* e = getenv("BK_CARDETAIL")) q.carDetail = (float)atof(e); // debug: look at the distant models up close
     q.bloom = g_settings.bloom; q.vignette = g_settings.vignette;
     return q;
 }

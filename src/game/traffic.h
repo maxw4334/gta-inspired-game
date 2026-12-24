@@ -28,6 +28,7 @@ struct TrafficLane { vec2 a, b; float y0, y1; };
 class TrafficSystem {
 public:
     void init(const WorldData* w, bool lowEnd) { world = w; maxCars = lowEnd ? 10 : 20; }
+    int turnSignal(const DriverAI& ai, vec2 at) const; // 1 left, -1 right, 0 straight on
     // Lane geometry of edge e travelled from node `from`.
     TrafficLane lane(int e, int from) const;
     // Choose a spawn spot: an edge + direction on a lane between rMin..rMax from p and out of view. Returns false if none.

@@ -66,7 +66,7 @@ public:
     // Blast damage falling off with distance.
     void explosion(vec3 at, float radius, float dmg);
     // Spawn a specific ped (e.g. a driver thrown out of a car) who runs away from `from`.
-    void spawnFleeing(vec3 pos, vec3 from);
+    void spawnFleeing(vec3 pos, vec3 from, const Outfit* who = nullptr);
     int collectPickups(vec3 playerPos); // returns money collected this frame
     // police
     uint32_t spawnCop(vec3 pos, float yaw, int weapon, int unit, bool swat = false);

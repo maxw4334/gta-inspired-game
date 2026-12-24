@@ -24,7 +24,8 @@ void main() {
     // Dither out geometry that ends up right in front of the camera (palm trunks, lamp posts, walls the
     // camera is squeezed against) instead of showing its inside.
     float camDist = length(vRel);
-    if (camDist < 1.1) {
+    bool ownCar = (uint(max(vInst.w, 0.0) + 0.5) & 8u) != 0u;
+    if (camDist < 1.1 && !ownCar) {
         float pattern = fract(dot(floor(gl_FragCoord.xy), vec2(0.5, 0.25)) + fract(gl_FragCoord.y * 0.5) * 0.5);
         if (pattern > (camDist - 0.35) / 0.75) discard;
     }
@@ -114,11 +115,21 @@ void main() {
         spec = 0.8; gloss = 128.0;
     } else if (mat == MAT_PAINT) {
         spec = 0.5; gloss = 64.0;
+        // metal flakes in the base coat: a fine sparkle up close, and the colour deepens toward the edges
+        float face = max(dot(n, V), 0.0);
+        if (camDist < 9.0) albedo *= 1.0 + (hash12(floor(vLocal.xz * 900.0) + floor(vLocal.y * 900.0)) - 0.5) * 0.10 * (1.0 - camDist / 9.0);
+        albedo *= mix(0.72, 1.06, face);
     } else if (mat == MAT_EMISSIVE) {
         // vParams.y: 1 = always on, 2 = only at night, 3 = brake/tail (instance driven)
         float on = vParams.y == 2u ? night : 1.0;
-        emissive += albedo * on * 2.5 * (vParams.y == 3u ? vInst.x : 1.0);
+        emissive += albedo * on * 2.5 * (vParams.y == 3u ? vInst.x * 2.2 : 1.0);
         if (vParams.y == 4u) emissive = albedo * vInst.z * 6.0; // headlights
+        if (vParams.y >= 5u) { // reversing lamp, then indicators (vInst.w: 1 reverse, 2 left, 4 right)
+            uint bits = uint(vInst.w + 0.5);
+            uint need = vParams.y == 5u ? 1u : (vLocal.x > 0.0 ? 2u : 4u);
+            emissive = albedo * ((bits & need) != 0u ? 4.0 : 0.0);
+        }
+        if (vParams.y >= 3u) { spec = 0.5; gloss = 90.0; }
     } else if (mat == MAT_NEON) {
         float flick = 0.85 + 0.15 * sin(g.camPos.w * 2.0 + float(vParams.w));
         emissive += albedo * (0.4 + night * 2.2) * flick;
@@ -185,6 +196,18 @@ void main() {
     vec3 refl = skyColor(R, false) * spec * (fres * 0.35 + 0.02) * ao; // skin and cloth aren't mirrors
 #else
     vec3 refl = skyColor(R, false) * (spec * 0.6 + fres * spec) ;
+    bool burnt = (uint(max(vInst.w, 0.0) + 0.5) & 16u) != 0u;
+    if (mat == MAT_PAINT && burnt) { refl *= 0.15; specular *= 0.1; }
+    else if (mat == MAT_PAINT) {
+        // clear coat: a sharp, thin mirror over the colour. Below the horizon it shows the street, not the sky.
+        float coat = 0.045 + 0.75 * fres;
+        vec3 ground = (g.ambientGround.rgb * 0.8 + g.sunColor.rgb * g.sunDir.w * max(g.sunDir.y, 0.0) * 0.16) * vec3(0.75, 0.74, 0.72);
+        float line = smoothstep(-0.04, 0.10, R.y);
+        // a darker band where buildings and trees stand against the sky
+        vec3 env = mix(ground, skyColor(vec3(R.x, max(R.y, 0.03), R.z), false) * mix(0.55, 1.0, smoothstep(0.05, 0.45, R.y)), line);
+        refl = env * coat * mix(0.4, 1.0, ao);
+        specular += g.sunColor.rgb * pow(max(dot(n, H), 0.0), 900.0) * 18.0 * sh * g.sunDir.w * ndl;
+    }
 #endif
 
     // Player headlights (spot light)

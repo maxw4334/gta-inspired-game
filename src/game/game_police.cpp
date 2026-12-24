@@ -938,24 +938,22 @@ void Game::renderSirens(Lighting& L) {
         bool on = false;
         for (auto& u : units) if (u.car == v && wantedStars > 0 && u.mode != PoliceUnit::Leave) on = true;
         if (!on || v->wrecked) continue;
-        float bh = (v->def.size.y - v->def.clearance) * 0.5f;
-        float roofY = bh - 0.04f + 0.1f, cabZ = -v->def.size.z * 0.04f;
+        vec3 bar = v->def.lightBar;
         int phase = (int)(t * 6.f) % 4; // R R B B pattern with a gap
         bool rOn = phase == 0 || phase == 1, bOn = phase == 2 || phase == 3;
-        if ((int)(t * 24.f) % 2 == 0) { rOn = rOn && true; bOn = bOn && true; }
         vec3 p = v->interpPosition(alpha);
         quat q = v->interpRotation(alpha);
         for (int k = 0; k < 2; k++) {
-            bool lit = k == 0 ? rOn : bOn;
-            mat4 m = glm::translate(mat4(1.f), p) * glm::mat4_cast(q) * glm::translate(mat4(1.f), vec3(k == 0 ? -0.32f : 0.32f, roofY + 0.005f, cabZ)) *
-                     glm::scale(mat4(1.f), vec3(0.62f, 0.15f, 0.27f) * 1.02f);
+            if (!(k == 0 ? rOn : bOn)) continue; // the lens itself is part of the car
+            mat4 m = glm::translate(mat4(1.f), p) * glm::mat4_cast(q) * glm::translate(mat4(1.f), bar + vec3(k == 0 ? -0.32f : 0.32f, 0, 0)) *
+                     glm::scale(mat4(1.f), vec3(0.585f, 0.110f, 0.245f));
             InstanceData inst = makeInstance(m, cam.pos);
             inst.color = k == 0 ? vec4(1.f, 0.05f, 0.08f, 1) : vec4(0.1f, 0.25f, 1.f, 1);
-            inst.params.x = lit ? 12.f : 0.4f;
+            inst.params.x = 3.2f;
             renderer->draw(cube, inst, false);
         }
         float d = glm::length(p - vec3(cam.pos));
-        if (d < bestD) { bestD = d; bestP = q * vec3(0, roofY + 0.4f, cabZ) + p; red = rOn; }
+        if (d < bestD) { bestD = d; bestP = q * (bar + vec3(0, 0.35f, 0)) + p; red = rOn; }
     }
     // the street-lighting flash, only when no explosion or gunfire is using the light this frame
     if (bestD < 60.f && L.pointRadius <= 0.f) {

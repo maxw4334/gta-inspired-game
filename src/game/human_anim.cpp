@@ -182,6 +182,7 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
         float h = clampf(0.5f + 0.5f * (lim - pel.y) / 0.03f, 0.f, 1.f);
         pel.y = lerpf(pel.y, lerpf(lim, pel.y, h) - 0.03f * h * (1 - h), m * (1 - cr));
     }
+    if (p.seat > 0) pel = vec3(0, sk.pelvisY - sk.hipY, 0);
     for (auto& f : foot) {
         if (f.down) continue;
         float w = f.w, hipH = pel.y - (sk.pelvisY - sk.hipY);
@@ -230,6 +231,9 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
     float pitchC = leanF * 0.25f + bend * 0.35f + breathe * 0.008f - aim * p.aimPitch * 0.22f - p.hit * 0.22f + punchK * 0.10f - p.recoil * 0.05f * aim;
     quat qSp = qPel * ry(yawC * 0.45f) * rx(leanF * 0.25f + bend * 0.35f) * rz((-rollP * 0.8f - leanS * 0.25f));
     quat qCh = qSp * ry(yawC * 0.55f) * rx(pitchC) * rz(-rollP * 0.6f);
+    if (p.seat > 0) { // leaning back in the seat, swaying with the car
+        qPel = rx(-0.34f); qSp = rz(-leanS * 0.4f) * rx(-0.26f); qCh = rz(-leanS * 0.7f) * ry(-p.steer * 0.06f) * rx(-0.12f + breathe * 0.008f);
+    }
 
     Xf* B = o.b;
     auto rel = [&](int child, int parent) { return sk.bind[child].p - sk.bind[parent].p; };
@@ -271,8 +275,14 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
             ankle = mixv(ankle, tuck, air); fp = lerpf(fp, i ? 0.35f : 0.75f, air);
         }
         if (p.dive > 0) { ankle = mixv(ankle, pel + vec3(s * 0.12f, i ? -0.84f : -0.80f, i ? -0.04f : -0.16f), p.dive); fp = lerpf(fp, 1.2f, p.dive); }
+        if (p.seat > 0) { // feet at the pedals, or flat on the floor
+            ankle = vec3(s * (p.driving ? (i ? 0.09f : 0.13f) : 0.11f), -p.seatDrop + h + (p.driving && i ? 0.07f : 0.01f), p.driving ? (i ? 0.74f : 0.66f) : 0.60f);
+            vec3 d = ankle - pel; float l = glm::length(d), mx = (sk.thigh + sk.shin) * 0.97f; if (l > mx) ankle = pel + d * (mx / l);
+            fp = p.driving && i ? -0.75f : -0.1f;
+        }
         vec3 hip = pel + qPel * rel(L, B_PELVIS);
         vec3 pole = qPel * vec3(s * (0.07f + cr * 0.30f), 0, 1.f);
+        if (p.seat > 0) pole = vec3(s * 0.12f, 1.f, 0.3f);
         if (cr > 0 && i == 0) pole = mixv(pole, vec3(0.25f, -0.9f, 0.8f), cr * (1 - m));
         vec3 knee = solveLimb(hip, ankle, sk.thigh, sk.shin, pole);
         vec3 front = glm::cross(glm::cross(ankle - hip, pole), ankle - hip);
@@ -366,6 +376,19 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
     } else {
         gun.q = handQ[1] * rx(PI * 0.5f);
         gun.p = wrist[1] + handQ[1] * vec3(0, -0.085f, 0.0f);
+    }
+
+    if (p.seat > 0) {
+        for (int i = 0; i < 2; i++) {
+            float s = i ? -1.f : 1.f;
+            if (p.driving) { // ten to two on a wheel that leans away; the hands go round with it
+                float a = PI * 0.5f - s * 1.15f - clampf(p.steer, -1.f, 1.f) * 0.75f;
+                vec3 c(0, 0.30f, 0.44f); quat tilt = rx(-1.12f);
+                vec3 rim = c + tilt * vec3(std::cos(a) * 0.178f, 0, -std::sin(a) * 0.178f) * vec3(1);
+                blend(i, rim + vec3(s * 0.012f, -0.02f, -0.075f), handRot(s, vec3(-s * 0.25f, 0.55f, 0.8f), vec3(-s * 0.7f, -0.5f, 0.45f)), vec3(s * 0.55f, -1.f, -0.25f), 1.f);
+                curl[i] = 1.15f;
+            } else { blend(i, vec3(s * 0.13f, 0.10f, 0.33f), handRot(s, vec3(-s * 0.15f, -0.25f, 1.f), vec3(0, -1, 0)), vec3(s * 0.7f, -0.8f, -0.5f), 1.f); curl[i] = 0.35f; }
+        }
     }
 
     // ---- punches and throws

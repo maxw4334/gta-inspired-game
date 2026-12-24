@@ -47,14 +47,14 @@ void main() {
     if ((flags & 2) != 0) {
         // cheap glare: lift very bright pixels' neighbourhood
         // (each tap clamped: otherwise extremely bright pixels such as lightning leave ghost copies at the tap offsets)
+        // Taps spread evenly over a disc (sunflower pattern), turned a little differently on each pixel, so a small bright
+        // lamp gives a soft round halo instead of copies of itself.
         vec3 glow = vec3(0.0);
-        for (int i = 1; i <= 3; i++) {
-            float o = float(i * i) * 2.0;
-            float w = 1.0 / float(i * i); // far taps contribute little, so no visible copies
-            glow += clamp(texture(hdrImage, vUV + vec2(o, 0) * px).rgb - 1.5, 0.0, 2.0) * w;
-            glow += clamp(texture(hdrImage, vUV - vec2(o, 0) * px).rgb - 1.5, 0.0, 2.0) * w;
-            glow += clamp(texture(hdrImage, vUV + vec2(0, o) * px).rgb - 1.5, 0.0, 2.0) * w;
-            glow += clamp(texture(hdrImage, vUV - vec2(0, o) * px).rgb - 1.5, 0.0, 2.0) * w;
+        float turn = 6.2832 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+        float radius = 0.026 * float(textureSize(hdrImage, 0).y);
+        for (int i = 0; i < 20; i++) {
+            float r = (float(i) + 0.5) / 20.0, a = float(i) * 2.39996 + turn;
+            glow += clamp(texture(hdrImage, vUV + vec2(cos(a), sin(a)) * r * radius * px).rgb - 1.5, 0.0, 2.0) * (1.0 - r);
         }
         // glow was added before tonemapping before; approximate that by grading the lifted value
         vec3 lifted = texture(hdrImage, vUV).rgb + glow * 0.03;

@@ -32,6 +32,8 @@ struct GameStartOptions {
     bool camFixed = false; vec3 camPos{0}; // --campos x,y,z: fixed debug camera (uses --yaw/--pitch), spawn unaffected
     float simSeconds = 0;
     std::string vehicleId = "sports"; // --vehicle id (for --car)
+    vec3 orbit{0};          // --orbit angle,dist,height: look at the player's car from this side (0 = from the front)
+    bool firstPerson = false; // --fp
     float autoSlide = 0;     // --slide t: pull the handbrake for t seconds when --steer kicks in
     float autoSteerAt = 3.f; // --steerat t: when --steer kicks in
     float autoSteer = 0; // --steer s: auto-drive steers s (-1..1, + = right) after 3 s (handling tests)
@@ -254,7 +256,7 @@ private:
 
     struct ParkedSlot { bool spawned = false; };
     std::vector<ParkedSlot> slots;
-    struct VehicleEntry { std::unique_ptr<Vehicle> v; int slot = -1; std::unique_ptr<DriverAI> ai; bool police = false; bool mission = false; float crashQuiet = 0; };
+    struct VehicleEntry { std::unique_ptr<Vehicle> v; int slot = -1; std::unique_ptr<DriverAI> ai; bool police = false; bool mission = false; float crashQuiet = 0; Outfit crew[2]; int seats = -1; /* people aboard, decided when first seen */ };
     std::vector<VehicleEntry> vehicles;
     Vehicle* current = nullptr;     // vehicle the player is driving
     float streamTimer = 0;
@@ -299,6 +301,7 @@ private:
     void enterVehicle(Vehicle* v);
     void exitVehicle();
     void updateCamera(float dt);
+    void renderCrews();
     void updateAudio(float dt);
     void later(float delay, Sfx s, vec3 pos, float vol = 1.f, float pitch = 1.f);
     void shotSound(int kind, vec3 at);

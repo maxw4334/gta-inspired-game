@@ -76,6 +76,10 @@ struct HumanPose {
     float seed = 0;       // makes people differ
     uint8_t trait = 0;    // 0 nothing, 1 on the phone, 2 brisk arms, 3 hands in pockets
     int punchArm = 0;
+    float seat = 0;       // 1 = sat in a car: the root is at the hips, not the feet
+    float seatDrop = 0.3f; // height of the hips above the floor
+    float steer = 0;      // hands on the wheel, -1..1 (+ right); passengers rest theirs on their knees
+    bool driving = false;
 
     // Moves the gait and the smoothed state on. vel is world space.
     void advance(float dt, vec3 vel, float yaw);
@@ -90,6 +94,7 @@ float dutyFactor(float speed);
 
 // Someone off the street.
 Outfit randomPerson(Rng& r);
+Outfit policeOutfit(Rng& r, bool swat);
 // Meshes are generated once at start-up (needs the renderer).
 void initHumans(Renderer& r, bool lowEnd);
 void shutdownHumans(Renderer& r);

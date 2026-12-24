@@ -25,6 +25,11 @@ Working now:
   - Wheeled vehicles with suspension, anti-roll bars, an automatic gearbox and a handbrake.
   - A character controller for walking, sprinting and jumping.
 - **Vehicles:** nine data-driven models in `data/vehicles.json`, all procedurally modelled: sedan, sports, muscle, SUV, pickup, van, taxi, police and the SWAT van.
+  - Curved bodies with panel gaps, trim, lamps and number plates; see-through windows over a full interior (seats, dash, steering wheel, mirrors), and a different wheel for each kind of car.
+  - The driver and passengers are visible: hands turn the wheel, and officers ride in police cars. A carjacked driver is the same person who gets out and runs.
+  - Brake, tail, reversing and headlamps; traffic signals before turning. Paint has a clear coat that reflects the sky. Burnt-out cars are matt and lose their glass.
+  - Simpler models take over in the distance (65 m on PC, 32 m on phones).
+  - First person sits at the driver's eyes, inside the modelled cabin.
 - **Audio:** recordings placed in the world, plus live models for what never stops changing.
   - Gunshots, explosions, crashes, glass, doors, reloads, footsteps, surf, rain, thunder, traffic and the helicopter are recordings (`data/sounds`, credits in `CREDITS.txt`). They pan, dull and arrive late with distance.
   - Engines are modelled from each cylinder firing into a ringing exhaust: four, six, V8, sports and diesel all sound different, and the nearest five other cars are heard with Doppler.
@@ -152,6 +157,8 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 | `--save` | Use the saved game even with debug options, which otherwise neither load nor save |
 | `--pause` | Debug: open the pause menu after two seconds |
 | `--profile` | Print frame-time statistics at exit |
+
+`BK_CAR=w` shows the player's car burnt out, `BK_CAR=h` its hazard lights, and `BK_CARDETAIL=0` the distant car models up close. `--fp` starts in first person.
 
 Debug environment variables print traces to the log: `BK_MISSION_TRACE`, `BK_POLICE_TRACE`, `BK_PED_TRACE` (people hit by cars), `BK_NAV_TRACE` (foot path search times), `BK_ROAD_CHECK` (casts along every lane for obstacles) and `BK_LOT_TRACE` (parked cars that can't reach the road).
 

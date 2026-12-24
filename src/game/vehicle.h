@@ -21,6 +21,12 @@ struct VehicleDef {
     // GPU meshes (shared by all vehicles of this type)
     GpuMesh* paintMesh = nullptr;
     GpuMesh* trimMesh = nullptr;
+    GpuMesh* glassMesh = nullptr;
+    GpuMesh *farPaint = nullptr, *farTrim = nullptr;
+    int wheelStyle = 0;
+    vec3 seat{0.38f, 0, 0};   // the driver's hips, in body space
+    float seatDrop = 0.3f;    // hips above the cabin floor
+    vec3 lightBar{0};         // middle of the police light bar, in body space
 };
 
 class VehicleLibrary {
@@ -31,7 +37,7 @@ public:
     const VehicleDef* get(const std::string& id) const;
     const VehicleDef* randomCivilian(Rng& rng) const;
     std::vector<VehicleDef> defs;
-    GpuMesh* wheelMesh = nullptr;
+    GpuMesh* wheelMesh[5][2]{}; // by WheelStyle; full, distant
 };
 
 // Camera-relative instance from a world matrix.
@@ -48,7 +54,7 @@ public:
     void setInput(const VehicleInput& in, float dt);
     void prePhysics(float dt);   // forces, input → controller
     void postPhysics();          // snapshot transforms for interpolation
-    void render(Renderer& r, GpuMesh* wheelMesh, dvec3 camPos, float alpha, bool headlights) const;
+    void render(Renderer& r, const VehicleLibrary& lib, dvec3 camPos, float alpha, bool headlights, float time, bool inside = false) const;
 
     vec3 position() const { return curPos; }
     quat rotation() const { return curRot; }
@@ -76,6 +82,9 @@ public:
     vec3 paint;
     bool braking = false;
     bool occupied = false;
+    int signal = 0;           // indicators: 1 left, -1 right
+    bool hazard = false;
+    float steerAmount() const { return steerSmoothed; }
     float upsideDownTimer = 0;
     bool playerDriving = false; // the player's car rights itself after a while upside down; others stay on their roof
     float tumble = 0;           // seconds left in which the anti-tip assist is off (after big hits and blasts)
@@ -97,6 +106,7 @@ private:
     VehicleInput input;
     float steerSmoothed = 0;
     float appliedThrottle = 0;
+    bool appliedReverse = false;
     float slip = 0;
     float drift = 0;           // 1 = sliding on purpose (handbrake), fades out
     bool handbrakeOn = false;
