@@ -11,13 +11,13 @@ constexpr float WATER_LEVEL = 0.f;
 constexpr float CHUNK_SIZE = 256.f;
 constexpr int CHUNKS = 16;
 
-enum class District : uint8_t { Ocean, Downtown, Midtown, Residential, Industrial, Glades, Beach, Keys, Islet };
+enum class District : uint8_t { Ocean, Downtown, Midtown, Residential, Industrial, Glades, Beach, Keys, Islet, Brava, Meridian, Port, Rock };
 const char* districtName(District d);
 
 enum class RoadType : uint8_t { Street, Avenue, Highway, Dirt };
 
 struct RoadNode { vec2 pos; float y; float size = 0; int degree = 0; bool bridge = false; bool through = false; }; // through: a boulevard runs straight across (no square)
-struct RoadEdge { int a, b; float width; RoadType type; bool bridge; bool boulevard = false; };
+struct RoadEdge { int a, b; float width; RoadType type; bool bridge; bool boulevard = false; bool tunnel = false; bool rural = false; bool hung = false; }; // rural: no pavement beside it; hung: carried by cables, no piers
 
 struct CollisionBox { vec3 center; vec3 half; quat rot{1, 0, 0, 0}; };
 
@@ -61,6 +61,18 @@ struct WorldData {
     ChunkData chunks[CHUNKS][CHUNKS];
     std::vector<uint32_t> mapImage;  // minimap RGBA, MAP_RES^2
     static constexpr int MAP_RES = 1024;
+    // The road under the bay: open cut down from each mouth, then a tube along the seabed.
+    struct Tunnel {
+        vec2 a{0}, b{0}; float ya = 0, yb = 0, len = 0, half = 0, cut = 0; // half width inside; cut: how far in the roof starts
+        // how far along p is, or -1 if it is off to the side by more than pad
+        float along(vec2 p, float pad = 0.f) const {
+            if (half <= 0) return -1.f;
+            vec2 d = (b - a) / len, r = p - a;
+            float s = glm::dot(r, d);
+            return s < 0 || s > len || std::fabs(r.x * d.y - r.y * d.x) > half + pad ? -1.f : s;
+        }
+        bool covered(vec3 p) const { float s = along({p.x, p.z}); return s > cut && s < len - cut && p.y < 0.f; }
+    } tunnel;
     vec3 spawnPos{0};
     float spawnYaw = 0;
 

@@ -26,7 +26,19 @@ layout(set = 0, binding = 0, std140) uniform Globals {
     vec4 interiorMax;
     vec4 spotPos;       // police helicopter searchlight: camera-relative position, w = intensity (0 = off)
     vec4 spotDir;       // xyz, w = cos(cutoff)
+    vec4 weatherInfo2;  // x = heaviest rain anywhere on the map
+    vec4 tunnel;        // undersea tunnel: camera-relative xz of its two mouths
+    vec4 tunnelInfo;    // x half width (0: none), y how far the open cuts run inside the mouths (m), z = length
 } g;
+
+// Distance in from the nearer mouth of the undersea tunnel, or -1 off to the side of it.
+float tunnelIn(vec3 rel) {
+    if (g.tunnelInfo.x <= 0.0) return -1.0;
+    vec2 d = (g.tunnel.zw - g.tunnel.xy) / g.tunnelInfo.z, r = rel.xz - g.tunnel.xy;
+    if (abs(r.x * d.y - r.y * d.x) > g.tunnelInfo.x + 0.7) return -1.0;
+    float s = dot(r, d);
+    return min(s, g.tunnelInfo.z - s);
+}
 
 bool inInterior(vec3 rel) {
     return g.interiorMin.w > 0.5 && all(greaterThan(rel, g.interiorMin.xyz)) && all(lessThan(rel, g.interiorMax.xyz));
@@ -55,17 +67,20 @@ float noise2(vec2 p) {
 vec3 skyColor(vec3 dir, bool withSun) {
     vec3 sd = g.sunDir.xyz;
     float y = dir.y;
-    float horizonBlend = pow(1.0 - clamp(y, 0.0, 1.0), 4.0);
+    float hz = 1.0 - clamp(y, 0.0, 1.0), horizonBlend = hz * hz * hz * hz;
     vec3 col = mix(g.skyZenith.rgb, g.fogColor.rgb, horizonBlend);
     if (y < 0.0) col = mix(g.fogColor.rgb, g.ambientGround.rgb * 0.6, clamp(-y * 3.0, 0.0, 1.0));
-    float mu = dot(dir, sd);
+    if (g.sunDir.w > 0.0) {
+    float mu = max(dot(dir, sd), 0.0), mu2 = mu * mu, mu8 = mu2 * mu2; mu8 *= mu8;
     // Mie forward glow around the sun, stronger near the horizon (sunsets).
-    float glow = pow(max(mu, 0.0), 8.0) * 0.6 + pow(max(mu, 0.0), 64.0) * 1.2;
+    float mu64 = mu8 * mu8; mu64 *= mu64; mu64 *= mu64;
+    float glow = mu8 * 0.6 + mu64 * 1.2;
     float lowSun = 1.0 - clamp(sd.y * 2.5, 0.0, 1.0);
     col += g.sunColor.rgb * glow * (0.15 + 0.5 * lowSun) * clamp(1.0 - abs(y) * 0.8, 0.0, 1.0) * g.sunDir.w;
-    if (withSun && g.sunDir.w > 0.0) {
+    if (withSun) {
         float disk = smoothstep(0.99955, 0.99975, mu);
         col += g.sunColor.rgb * disk * 40.0;
+    }
     }
     // Moon + stars at night.
     float night = g.sunColor.w;
@@ -134,6 +149,7 @@ vec3 applyFog(vec3 col, vec3 rel, vec3 viewDir) {
     col = mix(col, fc, clamp(fogAmt, 0.0, 1.0));
     // Rain curtains: grey out distance through wherever it is raining along the view (sampled at two points),
     // so a downpour over the keys reads as a grey wall from a dry city.
+    if (g.weatherInfo2.x <= 0.0) return col;
     vec2 c2 = g.camPos.xz;
     float r1 = weatherAt(c2 + rel.xz * 0.5).g, r2 = weatherAt(c2 + rel.xz).g;
     float rainPath = max(r1, r2) * 0.6 + min(r1, r2) * 0.4;

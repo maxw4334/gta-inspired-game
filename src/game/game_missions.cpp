@@ -323,7 +323,7 @@ Vehicle* Game::spawnRunner(vec3 around, const char* id) {
     vec2 q = (ln.a + ln.b) * 0.5f, dir = glm::normalize(ln.b - ln.a);
     vec3 pos(q.x, (ln.y0 + ln.y1) * 0.5f, q.y);
     for (auto& v : vehicles) if (glm::length(v.v->position() - pos) < 7.f) { if (v.v.get() == current) return nullptr; }
-    RayHit g = physics.castRay(pos + vec3(0, 6, 0), vec3(0, -1, 0), 12, true);
+    RayHit g = physics.castRay(pos + vec3(0, 3.5f, 0), vec3(0, -1, 0), 10, true);
     if (g.hit) pos.y = g.point.y;
     const VehicleDef* d = vehicleLib.get(id);
     if (!d) return nullptr;

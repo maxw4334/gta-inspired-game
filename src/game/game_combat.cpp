@@ -40,7 +40,7 @@ void Game::hurtPlayer(float dmg, vec3 kick) {
 
 void Game::respawnAtHospital() {
     vec3 at = world.data.spawnPos;
-    for (auto& l : world.data.landmarks) if (l.type == LandmarkType::Hospital) at = l.pos + vec3(0, 0.2f, 2.f);
+    { float best = 1e9f; for (auto& l : world.data.landmarks) if (float d = glm::length(l.pos - player.position()); l.type == LandmarkType::Hospital && d < best) { best = d; at = l.pos + vec3(0, 0.2f, 2.f); } } // the nearest
     RayHit h = physics.castRay(at + vec3(0, 30, 0), vec3(0, -1, 0), 60, true);
     if (h.hit) at.y = h.point.y + 0.05f;
     if (playerRag > 0) ragdolls.release(playerRag);
@@ -76,6 +76,7 @@ void Game::damageVehicle(Vehicle* v, float dmg, vec3 at, vec3 dir) {
 void Game::explodeVehicle(Vehicle* v) {
     if (v->wrecked) return;
     v->wrecked = true;
+    if (violence > 0 && arsenal.current != W_FIST) reportCrime(35.f, 2, playerTargetPos()); // the player has just been shooting or throwing: their doing
     v->health = 0;
     v->burnTimer = -1;
     { std::vector<DamageEvent> ev; v->damage().blast(ev); crashEvents(*v, ev); }
@@ -142,6 +143,7 @@ void Game::fireWeapon() {
     }
     arsenal.cooldown = d.interval;
     fireHold = 0.8f;
+    violence = 5.f;
     vec3 ppos = player.position();
     vec3 fwd = glm::normalize(cam.forward);
 
@@ -159,7 +161,7 @@ void Game::fireWeapon() {
         if (best >= 0) {
             bool cop = peds.peds[best].cop;
             peds.damage(best, d.damage, f * d.impulse + vec3(0, 1.5f, 0));
-            if (!peds.peds[best].gang) reportCrime(cop ? 40.f : 8.f, cop ? 2 : 1, ppos);
+            if (!peds.peds[best].gang && !peds.peds[best].hostile) { reportCrime(cop ? 40.f : 8.f, cop ? 2 : 1, ppos, !cop); peds.peds[best].witness = !cop; } // a punch: only if an officer sees it, or somebody rings in
             hitMarker = 0.2f;
             shotSound(0, peds.peds[best].pos + vec3(0, 1.4f, 0));
         }
@@ -213,7 +215,7 @@ void Game::fireWeapon() {
             peds.damage(pi, dmg, dir * d.impulse + vec3(0, 0.8f, 0));
             bool killed = peds.peds[pi].state == Ped::Dead;
             if (cop) reportCrime(killed ? 140.f : 60.f, killed ? 3 : 2, ppos);
-            else if (!peds.peds[pi].gang) reportCrime(killed ? 45.f : 15.f, 1, ppos);
+            else if (!peds.peds[pi].gang) { reportCrime(killed ? 45.f : 15.f, 1, ppos); peds.peds[pi].witness = true; }
             effects.blood(point, dir);
             hitMarker = 0.2f;
         } else if (h.hit) {
@@ -251,7 +253,18 @@ void Game::fireWeapon() {
 }
 
 void Game::updateCombat(float dt) {
-    if (opts.testWeapon >= 0 && gameTime > 2.0) {
+    static const char* aimFor = getenv("BK_AIM"); static const bool holdUp = aimFor != nullptr; // debug: point the gun at whoever is nearest until this many seconds in, don't fire
+    if (holdUp && opts.testWeapon >= 0 && gameTime > atof(aimFor)) arsenal.current = W_FIST;
+    if (holdUp && opts.testWeapon >= 0 && gameTime > 1.0 && gameTime < atof(aimFor) && !current) {
+        vec3 pp = player.position(); float best = 25.f;
+        if (static bool once = getenv("BK_NEAR") == nullptr; !once) { // debug: stand the first few walkers in front of the player
+            once = true; int n = 0;
+            for (auto& p : peds.peds) if (p.alive() && !p.cop && p.state == Ped::Walk && n < 4) { p.pos = pp + vec3(std::sin(player.yaw), 0, std::cos(player.yaw)) * (2.6f + 0.6f * n) + vec3(0.7f * (n % 2), 0, 0); p.yaw = player.yaw + PI; n++; }
+        }
+        for (auto& p : peds.peds)
+            if (float d = glm::length(p.pos - pp); p.alive() && p.state != Ped::Down && d < best) { best = d; vec3 r = p.pos - vec3(cam.pos); camYaw = std::atan2(r.x, r.z); camPitch = std::atan2(r.y + 1.2f, glm::length(vec2(r.x, r.z))); }
+        input->a.aim = true;
+    } else if (!holdUp && opts.testWeapon >= 0 && gameTime > 2.0) {
         input->a.aim = true;
         if (gameTime - dt <= 2.0) { // a few targets in front
             vec3 pp = player.position(), f(std::sin(player.yaw), 0, std::cos(player.yaw));
@@ -309,6 +322,15 @@ void Game::updateCombat(float dt) {
         player.pose.lookPitch += (clampf(camPitch + 0.15f, -0.5f, 0.6f) - player.pose.lookPitch) * expDecay(8.f, dt);
         player.pose.handsUp += ((bustedTimer >= 0 && !bustTackled ? 1.f : 0.f) - player.pose.handsUp) * expDecay(7.f, dt);
     }
+
+    // hurt but standing: some of them hit back
+    violence -= dt;
+    for (uint32_t id : peds.hurtNow)
+        if (Ped* p = peds.find(id); p && !p->hostile && !p->cop && !p->gang && glm::length(p->pos - player.position()) < 25.f && !current && violence > 0) {
+            if (p->temper == Ped::Armed && aiRng.chance(0.8f)) provoke(*p, true);
+            else if (arsenal.current == W_FIST && (p->temper == Ped::Brave ? aiRng.chance(0.9f) : p->temper == Ped::Runner && aiRng.chance(0.25f))) provoke(*p, false);
+        }
+    peds.hurtNow.clear();
 
     // grenades
     for (auto& g : grenades) {

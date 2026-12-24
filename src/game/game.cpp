@@ -200,7 +200,7 @@ void Game::spawnTraffic(vec3 pp) {
     vec3 pos; float yaw; DriverAI ai;
     if (!traffic.pickSpawn(pp, vec3(cam.pos), cam.forward, 80.f, 230.f, aiRng, pos, yaw, ai)) return;
     for (auto& e : vehicles) if (glm::length(e.v->position() - pos) < 14.f) return;
-    RayHit g = physics.castRay(pos + vec3(0, 6, 0), vec3(0, -1, 0), 12, true);
+    RayHit g = physics.castRay(pos + vec3(0, 3.5f, 0), vec3(0, -1, 0), 10, true); // low enough to start under a tunnel roof
     if (g.hit) pos.y = g.point.y;
     const VehicleDef* d = vehicleLib.randomCivilian(aiRng);
     if (world.data.districtAt(pos.x, pos.z) == District::Downtown && aiRng.chance(0.3f)) d = vehicleLib.get("taxi");
@@ -227,7 +227,12 @@ void Game::enterVehicle(Vehicle* v) {
         if (e.v.get() == v && e.ai) {
             // carjacking: the driver bails out and runs
             if (e.ai->enabled) {
+                e.confront = 0;
                 peds.spawnFleeing(v->doorPosition() + v->rotation() * vec3(-0.8f, 0, 0), player.position(), e.seats > 0 ? &e.crew[0] : nullptr);
+                Ped& driver = peds.peds.back();
+                driver.witness = true;
+                float mood = aiRng.f();
+                if (mood < 0.07f) provoke(driver, true); else if (mood < 0.27f) provoke(driver, false); // not everyone lets it go
                 reportCrime(15.f, 1, v->position(), true);
             }
             e.ai.reset();
@@ -240,6 +245,8 @@ void Game::enterVehicle(Vehicle* v) {
         later(0.5f, Sfx::DoorClose, door);
         if (!running) { later(0.55f, Sfx::CarStart, v->position()); engineDelay = 1.35f; }
     }
+    if (!v->occupied && !v->wrecked)
+        for (auto& e : vehicles) if (e.v.get() == v && e.slot >= 0 && !e.stolen) { e.stolen = true; reportCrime(8.f, 1, v->position(), true); } // breaking into a parked car in front of an officer
     current = v;
     v->occupied = true;
     v->playerDriving = true;
@@ -369,6 +376,15 @@ void Game::fixedStep(float dt) {
     updateCrashes(dt);
     if (static bool dented = false; !dented && current && gameTime > 0.3) { // debug: BK_CRASH="x,z,dirx,dirz,speed,halfwidth;..." dents the player's car
         dented = true;
+        if (const char* c = getenv("BK_AHEAD")) { // debug: "police" or a car id, stood 16 m in front with someone in it
+            vec3 at = current->position() + current->forward() * 16.f;
+            float yw = std::atan2(current->forward().x, current->forward().z) + PI * 0.5f;
+            const VehicleDef* d = vehicleLib.get(c);
+            Vehicle* v = spawnVehicle(*d, at, yw, d->colors[0], -1);
+            v->occupied = true;
+            if (!strcmp(c, "police")) { vehicles.back().police = true; PoliceUnit u; u.car = v; u.patrol = true; u.mode = PoliceUnit::Leave; u.cruise = 0.1f; units.push_back(std::move(u)); }
+            else { DriverAI ai; traffic.join(*v, ai); ai.hold = 3.f; vehicles.back().ai = std::make_unique<DriverAI>(ai); }
+        }
         if (const char* l = getenv("BK_LAUNCH")) { physics.bodies().ActivateBody(current->bodyId()); physics.bodies().SetLinearVelocity(current->bodyId(), toJ(current->forward() * (float)atof(l))); } // debug: thrown forward at this speed
         std::vector<DamageEvent> ev;
         if (const char* c = getenv("BK_CRASH"))
@@ -480,10 +496,11 @@ void Game::update(float dt) {
     updateCombat(dt);
     updateGarage(dt);
     indoors = interiorAt(vec3(cam.pos)) >= 0;
+    inTunnel = world.data.tunnel.covered(vec3(cam.pos));
 
     // fell in the sea → wash ashore
     vec3 pp = current ? current->position() : player.position();
-    if (pp.y < -2.f) {
+    if (pp.y < -2.f && !(world.data.tunnel.along({pp.x, pp.z}, 0.8f) >= 0 && pp.y > -16.f)) {
         if (current) exitVehicle();
         vec3 shore = world.nearestRoadPoint(pp);
         player.teleport(shore, player.yaw);
@@ -522,6 +539,7 @@ void Game::update(float dt) {
             if (cash > 0) { money += cash; showToast("+$" + std::to_string(cash), 1.5f); }
         }
     }
+    updateStreet(dt);
     updatePolice(dt);
     updateMissions(dt);
 
@@ -671,7 +689,7 @@ void Game::updateCamera(float dt) {
     if (h.hit) want = pivot - f * std::max(0.4f, h.fraction * (dist + 0.3f) - 0.3f);
     float ground = world.data.heightAt(want.x, want.z);
     if (want.y < ground + 0.3f) want.y = ground + 0.3f;
-    if (want.y < WATER_LEVEL + 0.4f) want.y = WATER_LEVEL + 0.4f;
+    if (want.y < WATER_LEVEL + 0.4f && world.data.tunnel.along({want.x, want.z}) < 0) want.y = WATER_LEVEL + 0.4f;
     if (opts.fly) {
         want = vec3(opts.x, opts.camHeight > 0 ? opts.camHeight : 60.f, opts.z);
         f = vec3(std::sin(opts.yaw) * std::cos(opts.pitch), std::sin(opts.pitch), std::cos(opts.yaw) * std::cos(opts.pitch));
@@ -818,7 +836,7 @@ void Game::render() {
     L.cloudOffset = weather.cloudOffset;
     L.strikePos = weather.strikePos;
     L.waveScale = 0.7f + 1.5f * weather.windStrength;
-    L.rainVisible = indoors ? 0.f : 1.f;
+    L.rainVisible = indoors || inTunnel ? 0.f : 1.f;
     {
         int in = interiorAt(player.interpPosition(alpha));
         if (in < 0) in = interiorAt(vec3(cam.pos));
@@ -1123,7 +1141,7 @@ void Game::drawFullMap() {
     // legend
     float lx = x0 + size + 20 * s, ly = y0 + 20 * s;
     if (lx + 260 * s > sc.x) { lx = x0 + 20 * s; }
-    ui::rect(lx - 10 * s, ly - 10 * s, 270 * s, 30 * s * (world.data.landmarks.size() + 1) + 10 * s, vec4(0, 0, 0, 0.6f));
+    ui::rect(lx - 10 * s, ly - 10 * s, 400 * s, 30 * s * (world.data.landmarks.size() + 1) + 10 * s, vec4(0, 0, 0, 0.6f));
     ui::text(lx, ly, "PORT SOLACE", 18 * s, vec4(1, 0.4f, 0.7f, 1));
     int i = 1;
     for (auto& l : world.data.landmarks) {

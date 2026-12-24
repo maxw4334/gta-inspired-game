@@ -21,13 +21,15 @@ vec3 grade(vec3 hdr) {
 }
 vec3 tap(vec2 uv) { return grade(texture(hdrImage, min(uv, pc.area.zw)).rgb); }
 float luma(vec3 c) { return dot(sqrt(c), vec3(0.299, 0.587, 0.114)); } // perceptual-ish
+// Brightness as it will be seen, near enough to find edges: a one-line curve in place of the full grade.
+float quickLuma(vec3 hdr) { float l = dot(hdr, vec3(0.299, 0.587, 0.114)) * pc.params.x * 1.6; return sqrt(l / (l + 0.9)); }
+float lumaAt(vec2 uv) { return quickLuma(texture(hdrImage, min(uv, pc.area.zw)).rgb); }
 
 // FXAA (after Lottes' "FXAA 3.11 console" variant): find the local edge direction from a 2x2 luma
 // gradient and blend along it. Runs on graded colour so edges are judged as they will be seen.
-vec3 fxaa(vec2 uv, vec2 px, vec3 cM) {
-    vec3 cNW = tap(uv + vec2(-0.5, -0.5) * px), cNE = tap(uv + vec2(0.5, -0.5) * px);
-    vec3 cSW = tap(uv + vec2(-0.5, 0.5) * px), cSE = tap(uv + vec2(0.5, 0.5) * px);
-    float lNW = luma(cNW), lNE = luma(cNE), lSW = luma(cSW), lSE = luma(cSE), lM = luma(cM);
+vec3 fxaa(vec2 uv, vec2 px, vec3 hdrM, vec3 cM) {
+    float lNW = lumaAt(uv + vec2(-0.5, -0.5) * px), lNE = lumaAt(uv + vec2(0.5, -0.5) * px);
+    float lSW = lumaAt(uv + vec2(-0.5, 0.5) * px), lSE = lumaAt(uv + vec2(0.5, 0.5) * px), lM = quickLuma(hdrM);
     float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
     float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
     if (lMax - lMin < max(0.0312, lMax * 0.125)) return cM; // no edge worth smoothing
@@ -35,22 +37,24 @@ vec3 fxaa(vec2 uv, vec2 px, vec3 cM) {
     float reduce = max((lNW + lNE + lSW + lSE) * 0.25 * (1.0 / 8.0), 1.0 / 128.0);
     float rcp = 1.0 / (min(abs(dir.x), abs(dir.y)) + reduce);
     dir = clamp(dir * rcp, vec2(-8.0), vec2(8.0)) * px;
+    // blend after grading, so a bright light against a dark wall still gets a smooth edge
     vec3 a = 0.5 * (tap(uv + dir * (1.0 / 3.0 - 0.5)) + tap(uv + dir * (2.0 / 3.0 - 0.5)));
-    vec3 b = a * 0.5 + 0.25 * (tap(uv - dir * 0.5) + tap(uv + dir * 0.5));
-    float lb = luma(b);
+    vec3 e0 = tap(uv - dir * 0.5), e1 = tap(uv + dir * 0.5);
+    vec3 b = a * 0.5 + 0.25 * (e0 + e1);
+    float lb = luma(b), lm = luma(cM), l0 = luma(e0), l1 = luma(e1);
+    lMin = min(lm, min(l0, l1)); lMax = max(lm, max(l0, l1));
     return (lb < lMin || lb > lMax) ? a : b;
 }
 
 void main() {
     vec2 px = 1.0 / vec2(textureSize(hdrImage, 0)), uv = vUV * pc.area.xy;
     int flags = int(pc.params.w + 0.5);
-    vec3 c = tap(uv);
-    if ((flags & 1) != 0) c = fxaa(uv, px, c);
+    vec3 hdr = texture(hdrImage, min(uv, pc.area.zw)).rgb, base = grade(hdr), c = base;
+    if ((flags & 1) != 0) c = fxaa(uv, px, hdr, base);
     if ((flags & 2) != 0) {
         vec3 glow = texture(bloomImage, uv).rgb; // bright parts of the picture, blurred at a quarter of its size
         if (glow.r + glow.g + glow.b > 0.004) {
-            vec3 hdr = texture(hdrImage, min(uv, pc.area.zw)).rgb;
-            c += max(grade(hdr + glow * 0.45) - grade(hdr), vec3(0.0));
+            c += max(grade(hdr + glow * 0.45) - base, vec3(0.0));
         }
     }
     vec2 d = vUV - 0.5;

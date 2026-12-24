@@ -29,7 +29,7 @@ private:
     float env[2]{}, envS[2]{}, decay = 0.99f;
     float mL1 = 0, mL2 = 0, cut = 0.1f, body1 = 0, body2 = 0, bark1 = 0, bark2 = 0, in1 = 0, in2 = 0, clat1 = 0, clat2 = 0, dc = 0, pop = 0, popRate = 0;
     float road1 = 0, road2 = 0, road3 = 0, grit = 0, grit1 = 0, grit2 = 0;
-    float scrub1 = 0, scrub2 = 0, sqWob = 0;
+    float roadLp = 0, rubLp = 0, scrub1 = 0, scrub2 = 0, sqWob = 0;
     const Sample* loops = nullptr;
     struct Play { int id = -1; double at = 0; float inc = 0, vol = 0, to = 0; } eng[2], skid[2], dirt, grind;
     float scrapeNow = 0, engLp = 0;

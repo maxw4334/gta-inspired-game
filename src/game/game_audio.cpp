@@ -74,7 +74,7 @@ void Game::updateAudio(float dt) {
 
     // ---- the city, the marsh and the sea
     District d = world.data.districtAt(pp.x, pp.z);
-    float bed = d == District::Downtown || d == District::Midtown ? 1.f : d == District::Glades || d == District::Keys || d == District::Islet ? 0.08f : 0.45f;
+    float bed = d == District::Downtown || d == District::Midtown || d == District::Meridian ? 1.f : d == District::Glades || d == District::Rock || d == District::Keys || d == District::Islet ? 0.08f : 0.45f;
     float quiet = hour < 5.f || hour > 23.f ? 0.55f : 1.f;
     s.city = bed * quiet;
     s.swamp = d == District::Glades ? 1.f : 0.f;

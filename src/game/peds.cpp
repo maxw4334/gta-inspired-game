@@ -7,9 +7,10 @@ static float densityFor(District d) {
     switch (d) {
     case District::Downtown: return 1.0f;
     case District::Beach: return 1.0f;
-    case District::Midtown: return 0.8f;
+    case District::Midtown: case District::Meridian: return 0.8f;
+    case District::Brava: return 0.6f;
     case District::Residential: case District::Islet: return 0.35f;
-    case District::Industrial: return 0.25f;
+    case District::Industrial: case District::Port: return 0.25f;
     default: return 0.2f;
     }
 }
@@ -78,14 +79,24 @@ void PedSystem::nextTarget(Ped& p) {
 }
 
 void PedSystem::startFlee(Ped& p, vec3 from) {
-    if (!p.alive() || p.state == Ped::Down || p.cop || p.gang) { p.threat = from; return; }
+    if (!p.alive() || p.state == Ped::Down || p.cop || p.gang || (p.hostile && p.weapon)) { p.threat = from; return; }
+    if (p.state != Ped::Flee) p.fledFor = 0;
     p.state = Ped::Flee;
+    p.hostile = false; p.calling = -1; p.held = 0; p.crouch = 0; p.aiming = false;
+    if (p.pose.trait == 1 || p.pose.trait == 3) p.pose.trait = 0; // phone and pockets forgotten
     p.threat = from;
     p.panic = rng.range(9.f, 15.f);
     vec3 away = p.pos - from; away.y = 0;
     if (glm::length(away) < 0.1f) away = vec3(rng.range(-1, 1), 0, rng.range(-1, 1));
     away = glm::normalize(away);
     p.vel = away * rng.range(4.8f, 6.2f);
+}
+
+void PedSystem::cower(Ped& p, vec3 from, float time) {
+    if (!p.alive() || p.state == Ped::Down || p.cop || p.gang) return;
+    p.state = Ped::Cower; p.hostile = false; p.aiming = false; p.calling = -1; p.held = 0;
+    p.threat = from; p.panic = time; p.vel = vec3(0);
+    p.pose.trait = 0;
 }
 
 void PedSystem::spawnAround(vec3 pp, vec3 camPos, vec3 camFwd) {
@@ -123,12 +134,20 @@ void PedSystem::spawnAround(vec3 pp, vec3 camPos, vec3 camFwd) {
         if (rng.chance(0.14f)) p.pose.trait = 1; else if (rng.chance(0.2f)) p.pose.trait = 2; else if (rng.chance(0.12f)) p.pose.trait = 3;
         if (p.outfit.female) p.scale *= 0.94f;
         p.hasCash = rng.chance(0.8f);
+        {
+            bool rough = l.district == District::Industrial || l.district == District::Port || l.district == District::Glades;
+            float t = rng.f();
+            static const int force = getenv("BK_TEMPER") ? atoi(getenv("BK_TEMPER")) : -1; // debug: everyone alike
+            p.temper = force >= 0 ? (Ped::Temper)force : t < (rough ? 0.16f : 0.07f) ? Ped::Armed : t < (rough ? 0.45f : 0.25f) ? Ped::Brave : t < 0.55f ? Ped::Timid : Ped::Runner;
+            p.react = rng.range(0.25f, 0.8f);
+        }
         vec2 d = b - a;
         p.yaw = std::atan2(d.x, d.y);
         p.id = nextId++;
         // now and then it's an officer walking the beat
         int beat = 0;
         for (auto& o : peds) if (o.cop && o.unit < 0 && o.alive()) beat++;
+        static const bool none = getenv("BK_NOBEAT") != nullptr; if (none) beat = 1000; // debug: nobody on patrol
         if (beat < (l.district == District::Downtown ? 3 : 2) && rng.chance(0.09f)) { dressCop(p); p.speed = 1.25f; }
         peds.push_back(p);
     }
@@ -166,7 +185,8 @@ uint32_t PedSystem::spawnCop(vec3 pos, float yaw, int weapon, int unit, bool swa
 void PedSystem::resumeWalk(Ped& p) {
     p.aiming = false; p.copMove = 0; p.tactic = 0; p.crouch = 0; p.pose.crouch = 0; p.pose.aim = 0; p.path.clear();
     int li = loopAt(vec2(p.pos.x, p.pos.z), 25.f);
-    if (li < 0) { p.state = Ped::Police; return; } // nowhere to walk: stand by
+    p.hostile = false;
+    if (li < 0) { if (p.cop) p.state = Ped::Police; else startFlee(p, p.threat); return; } // nowhere to walk: stand by
     const SidewalkLoop& l = world->sidewalks[li];
     int best = 0; float bd = 1e9f;
     for (int k = 0; k < 4; k++) { float d = glm::length(cornerPos(l, k) - vec2(p.pos.x, p.pos.z)); if (d < bd) { bd = d; best = k; } }
@@ -232,7 +252,12 @@ void PedSystem::spawnFleeing(vec3 pos, vec3 from, const Outfit* who) {
 
 void PedSystem::alarm(vec3 at, float radius) {
     for (auto& p : peds)
-        if (glm::length(p.pos - at) < radius) startFlee(p, at);
+        if (float d = glm::length(p.pos - at); d < radius) {
+            // too scared to run: down behind their hands until it stops
+            if (p.temper == Ped::Timid && (p.state == Ped::Walk || p.state == Ped::Cross) && d > 6.f && rng.chance(0.45f)) cower(p, at, rng.range(4.f, 8.f));
+            else if (p.state == Ped::Cower && p.calling < 0 && rng.chance(0.7f)) p.panic = std::max(p.panic, rng.range(3.f, 6.f));
+            else startFlee(p, at);
+        }
 }
 
 void PedSystem::damage(int idx, float amount, vec3 impulse) {
@@ -259,6 +284,7 @@ void PedSystem::damage(int idx, float amount, vec3 impulse) {
         }
     } else {
         startFlee(p, p.pos - impulse);
+        hurtNow.push_back(p.id);
     }
     alarm(p.pos, 30.f);
 }
@@ -417,14 +443,29 @@ void PedSystem::update(float dt, vec3 pp, vec3 camPos, vec3 camFwd, bool onFoot,
                 p.pose.crouch = smoothstepf(0.0f, 0.55f, p.fall);
                 if (p.fall <= 0) {
                     p.fall = 0; p.rise.reset(); p.pose.crouch = 0;
-                    if (p.cop || p.gang) p.state = Ped::Police; else startFlee(p, p.threat);
+                    if (p.cop || p.gang || p.hostile) p.state = Ped::Police; else startFlee(p, p.threat);
                 }
             }
             continue;
         }
 
         vec3 prev = p.pos;
-        if (p.state == Ped::Police) {
+        if (p.state != Ped::Cower && p.pose.handsUp > 0) { p.pose.handsUp = std::max(0.f, p.pose.handsUp - dt * 4.f); if (p.state != Ped::Police) p.pose.crouch = std::max(0.f, p.pose.crouch - dt * 4.f); }
+        if (p.state == Ped::Cower) {
+            // rooted to the spot: hands up facing the gun, or down low if it's further off; on the phone if they're calling it in
+            p.panic -= dt;
+            vec3 to = p.threat - p.pos;
+            float d = glm::length(vec2(to.x, to.z));
+            bool phone = p.calling >= 0, close = d < 9.f;
+            float up = phone ? 0.f : 1.f, low = phone ? 0.f : close ? 0.15f : 0.85f;
+            p.pose.handsUp += (up - p.pose.handsUp) * expDecay(8.f, dt);
+            p.pose.crouch += (low - p.pose.crouch) * expDecay(6.f, dt);
+            if (d > 0.3f) p.yaw += wrapAngle(std::atan2(to.x, to.z) + (phone ? PI : 0.f) - p.yaw) * expDecay(7.f, dt);
+            float g = groundAt(p);
+            p.pos.y += (g - p.pos.y) * saturate(dt * 15.f);
+            p.vel = vec3(0);
+            if (p.panic <= 0) { bool w = p.witness; startFlee(p, p.threat); p.witness = w; }
+        } else if (p.state == Ped::Police) {
             // move toward the goal the police logic set, steering around walls
             vec3 to = p.goal - p.pos; to.y = 0;
             float d = glm::length(to);
@@ -494,7 +535,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 camPos, vec3 camFwd, bool onFoot,
             { vec3 t = pp - p.pos; p.pose.aimPitch = clampf(std::atan2(t.y, std::max(glm::length(vec2(t.x, t.z)), 0.5f)), -0.7f, 0.7f); }
             if (p.aiming) p.yaw += wrapAngle(p.aimYaw - p.yaw) * expDecay(12.f, dt);
         } else if (p.state == Ped::Flee) {
-            p.panic -= dt;
+            p.panic -= dt; p.fledFor += dt;
             p.probe -= dt;
             if (p.probe <= 0) {
                 p.probe = 0.15f;
@@ -578,7 +619,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 camPos, vec3 camFwd, bool onFoot,
         // people glance at whoever is close by
         vec3 tp = pp - p.pos;
         float td = glm::length(tp), want = 0, wantP = 0;
-        if (td < 5.f && td > 0.4f && p.state != Ped::Flee) {
+        if (td < 5.f && td > 0.4f && p.state != Ped::Flee && p.state != Ped::Cower) {
             float rel = wrapAngle(std::atan2(tp.x, tp.z) - p.yaw);
             if (std::fabs(rel) < 1.25f) { want = clampf(rel, -1.f, 1.f); wantP = 0; }
         }

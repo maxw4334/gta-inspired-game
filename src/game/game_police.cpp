@@ -351,7 +351,7 @@ bool Game::spawnPoliceUnit(vec3 pp, bool swat, bool patrol) {
         if (glm::dot(dir, vec2(std::sin(yaw), std::cos(yaw))) < 0) yaw += PI;
     }
     for (auto& e : vehicles) if (glm::length(e.v->position() - pos) < 10.f) return false;
-    RayHit g = physics.castRay(pos + vec3(0, 6, 0), vec3(0, -1, 0), 12, true);
+    RayHit g = physics.castRay(pos + vec3(0, 3.5f, 0), vec3(0, -1, 0), 10, true);
     if (g.hit) pos.y = g.point.y;
     const VehicleDef* d = vehicleLib.get(swat ? "swat" : "police");
     Vehicle* v = spawnVehicle(*d, pos + vec3(0, 0.15f, 0), yaw, d->colors[0], -1);
@@ -373,6 +373,8 @@ bool Game::spawnPoliceUnit(vec3 pp, bool swat, bool patrol) {
 // the chase as a one-man unit; when it's over, officers without a car go back to walking the beat.
 void Game::updateBeat(float dt) {
     vec3 pp = playerTargetPos();
+    static const bool none = getenv("BK_NOBEAT") != nullptr; // debug: nobody on patrol
+    if (none) patrolTimer = 8.f;
     patrolTimer -= dt;
     if (patrolTimer <= 0) {
         patrolTimer = 8.f;
@@ -634,7 +636,7 @@ void Game::copShoot(Ped& c, float dist, float dt) {
 
 void Game::finishBust() {
     vec3 at = world.data.spawnPos;
-    for (auto& l : world.data.landmarks) if (l.type == LandmarkType::Police) at = l.pos + vec3(0, 0.2f, 2.f);
+    { float best = 1e9f; for (auto& l : world.data.landmarks) if (float d = glm::length(l.pos - player.position()); l.type == LandmarkType::Police && d < best) { best = d; at = l.pos + vec3(0, 0.2f, 2.f); } } // the nearest
     RayHit h = physics.castRay(at + vec3(0, 30, 0), vec3(0, -1, 0), 60, true);
     if (h.hit) at.y = h.point.y + 0.05f;
     player.teleport(at, 0);
@@ -663,9 +665,6 @@ void Game::updatePolice(float dt) {
     if (peds.copsRunOver > 0) reportCrime(90.f * peds.copsRunOver, 2, pp);
     else if (peds.runOverKilled > 0) reportCrime(45.f * peds.runOverKilled, 1, pp);
     else if (peds.runOverByPlayer > 0) reportCrime(20.f * peds.runOverByPlayer, 1, pp);
-    if (current && current->lastImpact > 2.5f && ramCooldown <= 0)
-        for (auto& u : units)
-            if (u.car && glm::length(u.car->position() - current->position()) < 7.f) { reportCrime(25.f, 1, pp, true); ramCooldown = 2.f; break; }
 
     // ---- can any officer see the player?
     losTimer -= dt;

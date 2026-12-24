@@ -29,6 +29,7 @@ constexpr int FRAMES_IN_FLIGHT = 2;
 struct FrameData {
     VkCommandPool pool = VK_NULL_HANDLE;
     VkCommandBuffer cmd = VK_NULL_HANDLE;
+    VkCommandBuffer cmd2 = VK_NULL_HANDLE; // the part that touches the swapchain image
     VkFence fence = VK_NULL_HANDLE;
     VkSemaphore imageAcquired = VK_NULL_HANDLE;
 };
@@ -46,6 +47,9 @@ public:
 
     // Returns false if the frame should be skipped (minimized / out of date).
     bool beginFrame(VkCommandBuffer& cmdOut);
+    // Hands everything recorded so far to the GPU and returns the buffer for the rest: only the rest has to wait
+    // until the screen gives back an image, so the GPU can start on the world straight away.
+    VkCommandBuffer splitFrame();
     void endFrame();
 
     Buffer createBuffer(VkDeviceSize size, VkBufferUsageFlags usage, bool hostVisible);
@@ -78,7 +82,11 @@ public:
 
     VkSwapchainKHR swapchain = VK_NULL_HANDLE;
     VkFormat swapFormat = VK_FORMAT_B8G8R8A8_UNORM;
-    VkExtent2D swapExtent{};
+    VkExtent2D swapExtent{};     // as the player sees it
+    VkExtent2D imageExtent{};    // of the swapchain images: sides swapped when the panel is mounted a quarter turn round
+    // Phones scan their panel out in portrait. Drawing the last pass already turned saves the system turning every frame.
+    VkSurfaceTransformFlagBitsKHR swapTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+    vec4 swapRotation() const;   // 2x2 matrix (columns xy, zw) from the picture's clip space to the image's
     std::vector<VkImage> swapImages;
     std::vector<VkImageView> swapViews;
     std::vector<VkSemaphore> renderDone; // one per swapchain image
@@ -93,6 +101,8 @@ public:
     uint64_t swapFirstId = 1;    // first id presented on the current swapchain
     void setVsync(bool on) { if (on != vsync) { vsync = on; swapchainDirty = true; } }
     bool swapchainDirty = false;
+    bool swapSuboptimal = false; // the system says the swapchain could fit better: worth a look, not a rebuild by itself
+    int swapRebuilds = 0;
 
     FrameData frames[FRAMES_IN_FLIGHT];
     uint32_t frameIndex = 0;   // which FrameData

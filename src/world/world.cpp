@@ -39,6 +39,7 @@ bool World::init(Renderer& r, Physics& p, uint32_t seed) {
     for (size_t i = 0; i < half.size(); i++) half[i] = toHalf(data.height[i]);
     r.setHeightmap(half, HM_N, HM_ORIGIN, HM_N * HM_STEP, WATER_LEVEL);
     buildRoadCells();
+    r.setTunnel(data.tunnel.a, data.tunnel.b, data.tunnel.half, data.tunnel.cut);
     r.setMapImage(data.mapImage, WorldData::MAP_RES, WorldData::MAP_RES);
     LOGI("World generated in %llu ms, uploaded in %llu ms, %zu full-detail triangles",
          (unsigned long long)(t1 - t0), (unsigned long long)(SDL_GetTicks() - t1), tris);
@@ -108,7 +109,7 @@ bool World::paved(vec2 p) const {
     }
     for (auto& l : data.landmarks) if (l.type == LandmarkType::Airstrip && p.x > l.areaMn.x && p.x < l.areaMx.x && p.y > l.areaMn.y && p.y < l.areaMx.y) return true;
     District d = data.districtAt(p.x, p.y);
-    return d == District::Downtown || d == District::Midtown || d == District::Industrial;
+    return d == District::Downtown || d == District::Midtown || d == District::Industrial || d == District::Meridian || d == District::Port;
 }
 
 vec3 World::nearestRoadPoint(vec3 p) const {

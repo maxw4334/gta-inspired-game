@@ -13,6 +13,10 @@ const char* districtName(District d) {
     case District::Beach: return "Neon Beach";
     case District::Keys: return "Coral Keys";
     case District::Islet: return "Palm Isle";
+    case District::Brava: return "Isla Brava";
+    case District::Meridian: return "Meridian Key";
+    case District::Port: return "Gantry Point";
+    case District::Rock: return "Beacon Rock";
     default: return "Open Water";
     }
 }
@@ -30,7 +34,7 @@ float sdRoundBox(vec2 p, vec2 c, vec2 half, float round) {
     return glm::length(glm::max(d, vec2(0))) + std::min(std::max(d.x, d.y), 0.f) - round;
 }
 
-enum Landmass { LM_NONE, LM_MAIN, LM_PEN, LM_BEACH, LM_ISLET, LM_K1, LM_K2, LM_K3 };
+enum Landmass { LM_NONE, LM_MAIN, LM_PEN, LM_BEACH, LM_ISLET, LM_K1, LM_K2, LM_K3, LM_BRAVA, LM_MERID, LM_ROCK };
 const vec2 DT_CENTER(-60, -660);
 const vec2 K1a(270, 1090), K1b(580, 1270), K2a(780, 1390), K2b(1090, 1550), K3a(1290, 1625), K3b(1660, 1790);
 
@@ -49,6 +53,9 @@ LandInfo landSD(float x, float z) {
     consider(sdCapsule(p, K1a, K1b, 105) + nSmall, LM_K1);
     consider(sdCapsule(p, K2a, K2b, 95) + nSmall, LM_K2);
     consider(sdCapsule(p, K3a, K3b, 115) + nSmall, LM_K3);
+    consider(sdRoundBox(p, vec2(-1000, 1180), vec2(430, 330), 170) + nBig * 0.5f + nSmall, LM_BRAVA);
+    consider(sdRoundBox(p, vec2(1740, 740), vec2(168, 390), 110) + nSmall, LM_MERID);
+    consider(sdCapsule(p, vec2(-262, 1570), vec2(-212, 1570), 66) + nSmall * 0.5f, LM_ROCK);
     // keep the map edge as open ocean
     float edge = std::max(std::fabs(x), std::fabs(z)) - 1960.f;
     if (edge > 0) best.sd = std::max(best.sd, edge * 4.f);
@@ -61,6 +68,9 @@ District districtFor(float x, float z, Landmass lm) {
     case LM_ISLET: return District::Islet;
     case LM_K1: case LM_K2: case LM_K3: return District::Keys;
     case LM_PEN: return District::Residential;
+    case LM_BRAVA: return District::Brava;
+    case LM_MERID: return z < 770 ? District::Meridian : District::Port;
+    case LM_ROCK: return District::Rock;
     case LM_MAIN: {
         if (x < -850) return District::Glades;
         if (z < -1250 && x < -150) return District::Industrial;
@@ -79,9 +89,14 @@ float baseHeight(District d) {
     case District::Keys: return 1.4f;
     case District::Islet: return 1.8f;
     case District::Glades: return 0.7f;
+    case District::Rock: return 3.2f;
     default: return 2.5f;
     }
 }
+
+constexpr float HILL_REACH = 60.f;
+float hillAt(float r);
+const vec2 HILL_C(-1200, 1180);
 
 float rawHeight(float x, float z, District* outD = nullptr) {
     LandInfo li = landSD(x, z);
@@ -94,6 +109,10 @@ float rawHeight(float x, float z, District* outD = nullptr) {
             float m = fbm2(x / 90.f, z / 90.f, 4, 77);
             base = 0.6f + m * 0.5f;
             if (m < -0.2f) base = -0.6f; // marsh ponds and channels
+        }
+        if (d == District::Brava) {
+            float r = glm::length(vec2(x, z) - HILL_C);
+            base += hillAt(r) * saturate(inside / HILL_REACH) + fbm2(x / 45.f, z / 45.f, 3, 41) * 3.f * smoothstepf(0.f, 12.f, hillAt(r));
         }
         float shore = d == District::Beach ? 70.f : 35.f;
         return lerpf(0.25f, base, smoothstepf(0.f, shore, inside));
@@ -1067,10 +1086,13 @@ void buildBlock(Gen& g, Gen::Block& blk, int landmark) {
     case District::Residential: case District::Islet: target = 22; break;
     case District::Industrial: target = 45; break;
     case District::Beach: target = 26; break;
+    case District::Brava: target = 24; break;
+    case District::Meridian: target = 40; break;
+    case District::Port: target = 42; break;
     default: break;
     }
     // whole-block parks now and then
-    if (landmark < 0 && !blk.crossed && blk.d != District::Industrial && r.chance(blk.d == District::Downtown ? 0.06f : 0.08f)) { buildPark(b, imn, imx); return; }
+    if (landmark < 0 && !blk.crossed && blk.d != District::Industrial && blk.d != District::Port && r.chance(blk.d == District::Downtown ? 0.06f : 0.08f)) { buildPark(b, imn, imx); return; }
     std::vector<std::pair<vec2, vec2>> lots;
     subdivide(r, imn, imx, target, lots);
     float dtDist = glm::length(c - DT_CENTER);
@@ -1135,8 +1157,17 @@ void buildBlock(Gen& g, Gen::Block& blk, int landmark) {
             if (r.chance(0.12f)) buildMidrise(b, a, z, r.range(7, 14), true);
             else buildHouse(b, a, z);
             break;
-        case District::Industrial:
-            if (r.chance(0.35f)) buildContainerYard(b, a, z);
+        case District::Brava:
+            if (r.chance(0.5f)) buildMidrise(b, a, z, r.range(7, 21), true);
+            else buildHouse(b, a, z);
+            break;
+        case District::Meridian:
+            if (r.chance(0.08f)) buildParkingLot(b, a, z);
+            else if (r.chance(0.25f)) buildMidrise(b, a, z, r.range(18, 45), false);
+            else buildTower(b, a, z, r.range(55, 150) * lerpf(0.6f, 1.f, saturate((800.f - c.y) / 350.f)));
+            break;
+        case District::Industrial: case District::Port:
+            if (r.chance(blk.d == District::Port ? 0.55f : 0.35f)) buildContainerYard(b, a, z);
             else if (r.chance(0.2f)) buildParkingLot(b, a, z);
             else buildWarehouse(b, a, z);
             break;
@@ -1214,6 +1245,8 @@ bool onRoad(const Gen& g, vec2 p, float pad, const RoadEdge* self = nullptr) {
     }
     return false;
 }
+
+#include "world/islands.inl"
 
 void buildRoadEdge(Gen& g, const RoadEdge& e) {
     const RoadNode& A = g.w.nodes[e.a];
@@ -1300,7 +1333,7 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
             ch.boxes.push_back({deckC, vec3(hw + 0.6f, 0.58f, plen * 0.5f + 0.05f), q});
             // pillars where the deck is over water
             float ground = g.w.heightAt(mid.x, mid.y);
-            if (yc - ground > 3.f && i % 1 == 0) {
+            if (yc - ground > 3.f && !e.tunnel && !e.hung) {
                 for (float s : {-1.f, 1.f}) {
                     vec2 pp = mid + side * (s * hw * 0.6f);
                     float gy = g.w.heightAt(pp.x, pp.y) - 1.f;
@@ -1313,7 +1346,7 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
     // Street lamps and parked cars along land roads
     if (!e.bridge && e.type != RoadType::Dirt) {
         District dd = g.w.districtAt((pa.x + pb.x) * 0.5f, (pa.y + pb.y) * 0.5f);
-        bool hasSidewalk = dd != District::Glades && dd != District::Keys;
+        bool hasSidewalk = dd != District::Glades && dd != District::Keys && dd != District::Rock && !e.rural;
         float spacing = 32.f;
         int idx = 0;
         for (float s = 12.f; s < segLen - 10.f; s += spacing, idx++) {
@@ -1401,6 +1434,7 @@ void flattenRoads(Gen& g) {
         const RoadNode* pA = &g.w.nodes[e.a];
         const RoadNode* pB = &g.w.nodes[e.b];
         bool ramp = false;
+        if (e.tunnel || e.rural) continue;
         if (e.bridge) {
             // Bridge ramps leaving land: shape an embankment under the low end so the ramp blends into the ground
             // instead of starting as a slab beside a terrain step. Deck edges (both ends raised) are left alone.
@@ -1455,6 +1489,11 @@ void buildTerrain(Gen& g) {
         if (h < 0.05f) return wetSand;
         if (d == District::Ocean || h < 0.9f) return glm::mix(wetSand, sand, saturate(h / 0.9f));
         if (d == District::Beach && x > 1270) return sand;
+        if (d == District::Brava && h > 6.f) { // bare rock where it is steep
+            float dx = w.height[j * HM_N + std::min(i + 1, HM_N - 1)] - w.height[j * HM_N + std::max(i - 1, 0)], dz = w.height[std::min(j + 1, HM_N - 1) * HM_N + i] - w.height[std::max(j - 1, 0) * HM_N + i];
+            float steep = std::sqrt(dx * dx + dz * dz) / (2 * HM_STEP);
+            return glm::mix(glm::mix(rgb(0x4d7a34), rgb(0x7a9048), saturate(n * 0.8f + 0.3f)), rgb(0x8a7f70), smoothstepf(0.5f, 0.85f, steep + n * 0.12f));
+        }
         if (d == District::Keys) return glm::mix(sand, grass, saturate((h - 1.0f) * 3.f) * 0.6f);
         if (d == District::Glades) return glm::mix(marsh, dry, saturate(n + 0.5f));
         return glm::mix(grass, dry, saturate(n * 0.8f + 0.3f));
@@ -1530,8 +1569,9 @@ void buildMinimap(Gen& g) {
                 c = rgb(0x6f9a52);
                 if (h < 1.f || (d == District::Beach && wx > 1275)) c = rgb(0xe8d9a8);
                 else if (d == District::Glades) c = rgb(0x6a7d45);
-                else if (d == District::Downtown || d == District::Midtown) c = rgb(0x8a9488);
-                else if (d == District::Industrial) c = rgb(0x8c8a80);
+                else if (d == District::Brava && h > 5.f) c = glm::mix(rgb(0x5f8c46), rgb(0x9a9a72), saturate(h / 55.f));
+                else if (d == District::Downtown || d == District::Midtown || d == District::Meridian) c = rgb(0x8a9488);
+                else if (d == District::Industrial || d == District::Port) c = rgb(0x8c8a80);
             }
             w.mapImage[y * R + x] = pack(c);
         }
@@ -1547,8 +1587,10 @@ void buildMinimap(Gen& g) {
         vec2 d = b - a; float len = glm::length(d);
         vec2 s(-d.y / len, d.x / len);
         vec3 col = e.type == RoadType::Highway || e.type == RoadType::Avenue ? rgb(0xf0e8d0) : (e.type == RoadType::Dirt ? rgb(0xb8a070) : rgb(0xdcdcdc));
-        for (float t = 0; t <= len; t += mpp * 0.5f)
+        for (float t = 0; t <= len; t += mpp * 0.5f) {
+            if (e.tunnel && w.tunnel.along(a) > w.tunnel.cut - 1.f && w.tunnel.along(b) < w.tunnel.len - w.tunnel.cut + 1.f && (int)(glm::length(a + d * (t / len) - w.tunnel.a) / 14.f) % 2) continue; // dashed under water
             for (float o = -e.width * 0.5f; o <= e.width * 0.5f; o += mpp * 0.5f) plot(a + d * (t / len) + s * o, col);
+        }
     }
 }
 
@@ -1593,7 +1635,7 @@ void generateWorld(WorldData& w, uint32_t seed) {
         District d = districtFor(p.x, p.y, landSD(p.x, p.y).lm);
         return d == District::Glades ? 1.3f : baseHeight(d);
     };
-    struct GridSpec { std::vector<float> xs, zs; std::vector<int> avenueX, avenueZ; float margin; float mergeChance = 0; };
+    struct GridSpec { std::vector<float> xs, zs; std::vector<int> avenueX, avenueZ; float margin; float mergeChance = 0; bool outer = false; /* on the outer islands */ };
     auto makeGrid = [&](const GridSpec& gs, std::vector<std::vector<int>>& ids) {
         const size_t NX = gs.xs.size(), NZ = gs.zs.size();
         ids.assign(NX, std::vector<int>(NZ, -1));
@@ -1601,7 +1643,7 @@ void generateWorld(WorldData& w, uint32_t seed) {
             for (size_t j = 0; j < NZ; j++) {
                 vec2 p(gs.xs[i], gs.zs[j]);
                 District d = districtFor(p.x, p.y, landSD(p.x, p.y).lm);
-                if (g.roadable(p, gs.margin) && d != District::Glades) ids[i][j] = g.node(p, nodeY(p));
+                if (g.roadable(p, gs.margin) && d != District::Glades && (d >= District::Brava) == gs.outer) ids[i][j] = g.node(p, nodeY(p));
             }
         auto widthX = [&](size_t i) { return gs.avenueX[i] ? 18.f : 12.f; };
         auto widthZ = [&](size_t j) { return gs.avenueZ[j] ? 18.f : 12.f; };
@@ -1813,6 +1855,51 @@ void generateWorld(WorldData& w, uint32_t seed) {
         bridge(k2b, k3a, 5.5f, 14.f);
         g.edge(k3a, k3b, 14, RoadType::Highway, false);
     }
+    // The outer islands
+    IslandPlan isles;
+    {
+        // the tunnel runs straight south from the bottom of a city street
+        int tn = -1;
+        for (auto& col : mainIds) {
+            int last = -1;
+            for (int id : col) if (id >= 0 && w.nodes[id].pos.y < 440.f && w.nodes[id].degree >= 2) last = id;
+            if (last >= 0 && w.nodes[last].pos.y > 200.f && (tn < 0 || std::fabs(w.nodes[last].pos.x + 725.f) < std::fabs(w.nodes[tn].pos.x + 725.f))) tn = last;
+        }
+        float tx = w.nodes[tn].pos.x;
+        GridSpec brava;
+        brava.xs = {tx - 170.f, tx - 86.f, tx, tx + 82.f};
+        brava.zs = spacing(940.f, 480.f, 6);
+        brava.avenueX = {0, 0, 1, 0}; brava.avenueZ = {0, 0, 1, 0, 0, 0, 0};
+        brava.margin = 20; brava.outer = true;
+        std::vector<std::vector<int>> ids;
+        makeGrid(brava, ids);
+        GridSpec meri;
+        meri.xs = {1640, 1738, 1836}; meri.avenueX = {0, 1, 0};
+        meri.zs = spacing(425.f, 620.f, 6); meri.avenueZ = {0, 0, 0, 1, 0, 0, 0};
+        meri.margin = 18; meri.outer = true;
+        std::vector<std::vector<int>> mids;
+        makeGrid(meri, mids);
+        layTunnel(g, tn, ids[2][0]);
+        isles.hill = layHillRoad(g, ids[0][2] >= 0 ? ids[0][2] : findNode({tx - 170.f, 1100.f}));
+        vec3 red = rgb(0xc4482c), white = rgb(0xdfe6ea);
+        isles.bridges.push_back(laySuspension(g, findNode({-260, 760}), ids[3][3] >= 0 ? ids[3][3] : findNode({tx + 82.f, 1150.f}), 17.f, 16.f, red));
+        isles.bridges.push_back(laySuspension(g, findNode({1275, 60}), mids[0][0] >= 0 ? mids[0][0] : findNode({1640, 430}), 18.f, 16.f, white));
+        // the end of the keys: the road curls round to face north before it leaves the land
+        int kp = findNode({1640, 1782});
+        for (vec2 p : {vec2(1686, 1786), vec2(1718, 1766), vec2(1732, 1734)}) {
+            int n = g.node(p, baseHeight(District::Keys));
+            g.edge(kp, n, 14, RoadType::Highway, false); w.edges.back().rural = true;
+            isles.bends.push_back(kp); isles.bends.push_back(n); kp = n;
+        }
+        bridge(kp, mids[1][6] >= 0 ? mids[1][6] : findNode({1738, 1040}), 6.f, 14.f);
+        int r0 = g.node({-292, 1560}, 3.2f), r1 = g.node({-236, 1566}, 3.2f);
+        int se = findNode({tx + 82.f, 1420.f});
+        bridge(se, r0, 5.5f, 12.f);
+        g.edge(r0, r1, 10, RoadType::Street, false); w.edges.back().rural = true;
+        isles.light = {{-212, 1576}, 3.2f, 26.f};
+        for (auto& b : isles.bridges) { isles.aprons.push_back(b.a); isles.aprons.push_back(b.b); }
+        isles.aprons.push_back(se);
+    }
     // Glades: highway west and a north–south dirt road
     {
         int prev = findNode({-840, -540});
@@ -1840,6 +1927,11 @@ void generateWorld(WorldData& w, uint32_t seed) {
     }
 
     flattenRoads(g);
+    flattenRural(g);
+    carveTunnel(g);
+    planHill(g, isles);
+    levelPads(g, {isles.lookout, isles.light});
+    levelPads(g, isles.villas);
     // re-derive district map after flattening (heights changed only)
 
     // ---- landmarks: pick blocks nearest to target spots ----
@@ -1852,6 +1944,9 @@ void generateWorld(WorldData& w, uint32_t seed) {
         {LandmarkType::Bank, {-160, -760}}, {LandmarkType::Nightclub, {120, -520}}, {LandmarkType::Construction, {-330, -560}},
         {LandmarkType::Diner, {-560, -900}}, {LandmarkType::GasStation, {-700, -240}}, {LandmarkType::Motel, {-760, -620}},
         {LandmarkType::Docks, {-480, -1760}}, {LandmarkType::Mansion, {850, -600}},
+        // and the outer islands have their own
+        {LandmarkType::GunShop, {-760, 1040}}, {LandmarkType::Clothes, {-680, 1250}}, {LandmarkType::GasStation, {-840, 1330}},
+        {LandmarkType::Police, {1690, 480}}, {LandmarkType::Hospital, {1790, 560}}, {LandmarkType::Garage, {1690, 850}}, {LandmarkType::Construction, {1790, 700}}, {LandmarkType::Docks, {1790, 1000}},
     };
     std::vector<int> landmarkFor(g.blocks.size(), -1);
     for (auto& wt : wants) {
@@ -1873,6 +1968,7 @@ void generateWorld(WorldData& w, uint32_t seed) {
         for (size_t i = 0; i < w.nodes.size(); i++) {
             bool blv = false;
             for (int ei : inc[i]) blv |= w.edges[ei].boulevard;
+            blv |= std::find(isles.aprons.begin(), isles.aprons.end(), (int)i) != isles.aprons.end(); // a bridge coming in at an angle
             if (blv && inc[i].size() >= 3) buildJunctionApron(g, (int)i, inc[i]);
         }
     }
@@ -1882,7 +1978,7 @@ void generateWorld(WorldData& w, uint32_t seed) {
         Rng r(seed + 5);
         for (float z = -1820; z < 280; z += 14) {
             float x = 1292 + r.range(-2, 2);
-            if (w.heightAt(x, z) < 0.6f) continue;
+            if (w.heightAt(x, z) < 0.6f || onRoad(g, {x, z}, 2.f)) continue;
             float y = w.heightAt(x, z);
             ChunkData& ch = w.chunkAt(x, z);
             addPalm(ch.detail, vec3(x, y, z), r.range(7, 12), r);
@@ -1891,7 +1987,7 @@ void generateWorld(WorldData& w, uint32_t seed) {
         for (float z = -1700; z < 200; z += 260) {
             float x = 1318;
             float y = w.heightAt(x, z);
-            if (y < 0.3f) continue;
+            if (y < 0.3f || onRoad(g, {x, z}, 4.f)) continue;
             ChunkData& ch = w.chunkAt(x, z);
             vec3 c = rgb(PAL_PASTEL[(int)std::fabs(z) % 8]);
             ch.main.addBox(vec3(x, y + 2.6f, z), vec3(1.6f, 1.2f, 1.6f), c, MatParams());
@@ -1901,6 +1997,9 @@ void generateWorld(WorldData& w, uint32_t seed) {
             ch.boxes.push_back({vec3(x, y + 2.6f, z), vec3(1.6f, 1.2f, 1.6f)});
         }
     }
+    buildTunnel(g);
+    for (auto& b : isles.bridges) buildSuspension(g, b);
+    buildIslandSights(g, isles, seed);
     // ---- keys: scattered stilt houses, palms, a bar ----
     {
         Rng r(seed + 9);
@@ -1916,6 +2015,7 @@ void generateWorld(WorldData& w, uint32_t seed) {
                     float y = w.heightAt(p.x, p.y);
                     if (y < 0.5f) continue;
                     if (std::fabs(p.x - bp.x) < 24.f && std::fabs(p.y - bp.y) < 22.f) continue;
+                    if (onRoad(g, p, 9.f)) continue;
                     ChunkData& ch = w.chunkAt(p.x, p.y);
                     if (r.chance(0.12f) && y > 1.0f) {
                         BuildCtx bc{g, ch, y - 0.15f, District::Keys, r};
@@ -2078,6 +2178,11 @@ void generateWorld(WorldData& w, uint32_t seed) {
     buildMinimap(g);
     w.nodeEdges.assign(w.nodes.size(), {});
     for (size_t i = 0; i < w.edges.size(); i++) { w.nodeEdges[w.edges[i].a].push_back((int)i); w.nodeEdges[w.edges[i].b].push_back((int)i); }
+
+    // a second shop of a kind is told apart by where it is
+    for (size_t i = 0; i < w.landmarks.size(); i++)
+        for (size_t j = 0; j < i; j++)
+            if (w.landmarks[j].name == w.landmarks[i].name) { w.landmarks[i].name += w.landmarks[i].pos.x < 0 ? ", Isla Brava" : ", Meridian Key"; break; }
 
     // Spawn on Ocean Drive in front of the safehouse.
     for (auto& l : w.landmarks)

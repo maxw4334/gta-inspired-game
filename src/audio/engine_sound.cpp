@@ -80,10 +80,10 @@ void EngineSound::control(float r, float l, float v, float s, float w, bool off,
     // squeals: a fresh take each time a slide starts
     float s1 = saturate((slip - 0.10f) / 0.7f), dry = (1.f - 0.88f * wet) * (1.f - rough);
     if (skid[0].vol < 0.002f && s1 > 0) { int a = rng.irange(0, 3); skid[0].id = SKID1 + a; skid[1].id = SKID1 + (a + rng.irange(1, 3)) % 4; skid[0].at = rng.f() * 40000.0; skid[1].at = rng.f() * 40000.0; }
-    sqWob += (rng.n() * 0.035f - sqWob) * (1.f - std::exp(-dt * 5.f));
+    sqWob += (rng.n() * 0.030f - sqWob) * (1.f - std::exp(-dt * 2.5f));
     float tone = (0.86f + 0.20f * s1 + 0.10f * saturate(speed / 35.f) + sqWob) * dop;
-    skid[0].inc = tone; skid[1].inc = tone * 0.93f;
-    skid[0].to = s1 * std::sqrt(s1) * dry * 2.1f; skid[1].to = s1 * s1 * dry * 1.2f;
+    skid[0].inc = tone; skid[1].inc = tone * 0.84f;
+    skid[0].to = s1 * std::sqrt(s1) * dry * 1.8f; skid[1].to = s1 * s1 * dry * 0.5f; // the second only thickens a hard slide: two equal ones beat against each other
     dirt.id = SKID_DIRT; dirt.inc = (0.85f + 0.25f * saturate(speed / 25.f)) * dop; dirt.to = s1 * rough * 1.8f;
     ease(scrapeNow, saturate(scr), scr > scrapeNow ? 25.f : 8.f);
     grind.id = SCRAPE; grind.inc = (0.8f + 0.3f * saturate(speed / 30.f) + sqWob) * dop; grind.to = scrapeNow * 2.2f;
@@ -144,7 +144,8 @@ float EngineSound::tick() {
     if (speed > 0.5f) {
         float v = saturate(speed / 45.f), w = rng.n();
         road1 += (w - road1) * (0.035f + 0.10f * v); road2 += (road1 - road2) * 0.010f; road3 += (w - road3) * 0.35f;
-        out += (road1 - road2) * v * std::sqrt(v) * 1.1f * (1.f + rough * 0.8f);
+        roadLp += (road1 - road2 - roadLp) * (0.05f + 0.10f * v + 0.3f * rough); // a hum on tarmac; the hiss only comes with dirt
+        out += roadLp * v * std::sqrt(v) * 1.05f * (1.f + rough * 0.8f);
         if (wet > 0.05f) out += (w - road3) * wet * v * 0.10f; // spray
         if (rough > 0.02f) { // stones and dirt flicked up
             if (rng.f() < (40.f + 900.f * v) / sr) grit = rng.range(0.2f, 1.f) * (rng.f() < 0.5f ? 1.f : -1.f);
@@ -156,8 +157,9 @@ float EngineSound::tick() {
     // ---- tyres sliding: two recorded squeals at slightly different speeds, over the rush of rubber being rubbed away
     if (slip > 0.10f || skid[0].vol > 0.001f || dirt.vol > 0.001f) {
         float s = saturate((slip - 0.10f) / 0.7f);
-        float rub = svf(rng.n(), scrub1, scrub2, 2.f * std::sin(PI * (900.f + 900.f * s) / sr), 1.1f);
-        out += play(skid[0]) + play(skid[1]) + play(dirt) + rub * s * lerpf(0.09f, 0.20f, wet) * (0.4f + saturate(speed / 20.f));
+        float rub = svf(rng.n(), scrub1, scrub2, 2.f * std::sin(PI * (420.f + 380.f * s) / sr), 1.0f);
+        rubLp += (rub - rubLp) * 0.12f;
+        out += play(skid[0]) + play(skid[1]) + play(dirt) + rubLp * s * lerpf(0.10f, 0.22f, wet) * (0.4f + saturate(speed / 20.f));
     }
     if (scrapeNow > 0.004f) out += play(grind);
     return out;

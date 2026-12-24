@@ -16,6 +16,7 @@ struct DriverAI {
     float panicTimer = 0;
     bool enabled = true;
     float blocked = 0;        // seconds held up by something in the way
+    float hold = 0;           // seconds to stand on the brakes whatever else
     float pass = 0;           // seconds left pulling out round a parked car
 };
 

@@ -125,6 +125,7 @@ bool VkContext::init(SDL_Window* win, bool validation) {
         VkCommandBufferAllocateInfo cai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
         cai.commandPool = f.pool; cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY; cai.commandBufferCount = 1;
         vkAllocateCommandBuffers(device, &cai, &f.cmd);
+        vkAllocateCommandBuffers(device, &cai, &f.cmd2);
         VkFenceCreateInfo fci{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO}; fci.flags = VK_FENCE_CREATE_SIGNALED_BIT;
         vkCreateFence(device, &fci, nullptr, &f.fence);
         VkSemaphoreCreateInfo sci{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
@@ -149,6 +150,13 @@ bool VkContext::createSwapchain() {
         ext.height = std::clamp((uint32_t)ph, caps.minImageExtent.height, caps.maxImageExtent.height);
     }
     if (ext.width == 0 || ext.height == 0) return false; // minimized
+    if (pw > 0 && ph > 0 && (pw > ph) != (ext.width > ext.height) && pw != ph) std::swap(ext.width, ext.height); // the window knows which way up it is
+    VkSurfaceTransformFlagBitsKHR transform = (caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) ? VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR : caps.currentTransform;
+    if (caps.currentTransform & (VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR | VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR | VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR)) transform = caps.currentTransform;
+    static const int testTurn = getenv("BK_TURN") ? atoi(getenv("BK_TURN")) : 0; // debug: draw as if the panel were turned
+    VkSurfaceTransformFlagBitsKHR drawn = testTurn == 90 ? VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR : testTurn == 180 ? VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR : testTurn == 270 ? VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR : transform;
+    VkExtent2D img = ext;
+    if (transform & (VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR | VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR)) std::swap(img.width, img.height);
 
     uint32_t n = 0; vkGetPhysicalDeviceSurfaceFormatsKHR(gpu, surface, &n, nullptr);
     std::vector<VkSurfaceFormatKHR> fmts(n); vkGetPhysicalDeviceSurfaceFormatsKHR(gpu, surface, &n, fmts.data());
@@ -171,10 +179,10 @@ bool VkContext::createSwapchain() {
     VkSwapchainCreateInfoKHR sci{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
     sci.surface = surface; sci.minImageCount = count;
     sci.imageFormat = chosen.format; sci.imageColorSpace = chosen.colorSpace;
-    sci.imageExtent = ext; sci.imageArrayLayers = 1;
+    sci.imageExtent = img; sci.imageArrayLayers = 1;
     sci.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | (swapSupportsTransferSrc ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0);
     sci.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
-    sci.preTransform = (caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) ? VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR : caps.currentTransform;
+    sci.preTransform = transform;
     // Android drivers often only offer INHERIT; take the first mode the surface supports.
     sci.compositeAlpha = VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
     for (VkCompositeAlphaFlagBitsKHR a : {VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR,
@@ -186,7 +194,8 @@ bool VkContext::createSwapchain() {
     if (vkCreateSwapchainKHR(device, &sci, nullptr, &newSwap) != VK_SUCCESS) { LOGE("Swapchain creation failed"); return false; }
     destroySwapchain();
     swapchain = newSwap;
-    swapExtent = ext;
+    swapExtent = ext; imageExtent = img; swapTransform = drawn;
+    if (testTurn == 90 || testTurn == 270) swapExtent = {ext.height, ext.width};
     vkGetSwapchainImagesKHR(device, swapchain, &n, nullptr);
     swapImages.resize(n); vkGetSwapchainImagesKHR(device, swapchain, &n, swapImages.data());
     for (auto img : swapImages) {
@@ -197,9 +206,9 @@ bool VkContext::createSwapchain() {
         VkSemaphoreCreateInfo semi{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
         VkSemaphore s; vkCreateSemaphore(device, &semi, nullptr, &s); renderDone.push_back(s);
     }
-    swapchainDirty = false;
+    swapchainDirty = false; swapSuboptimal = false; swapRebuilds++;
     swapFirstId = presentId + 1;
-    LOGI("Swapchain %ux%u, %zu images, present mode %d", ext.width, ext.height, swapImages.size(), (int)mode);
+    LOGI("Swapchain %ux%u, %zu images, present mode %d, transform %d", img.width, img.height, swapImages.size(), (int)mode, (int)transform);
     return true;
 }
 
@@ -232,8 +241,28 @@ bool VkContext::recreateSurface() {
     return createSwapchain();
 }
 
+vec4 VkContext::swapRotation() const {
+    switch (swapTransform) {
+    case VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR: return {0, 1, -1, 0};
+    case VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR: return {-1, 0, 0, -1};
+    case VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR: return {0, -1, 1, 0};
+    default: return {1, 0, 0, 1};
+    }
+}
+
 bool VkContext::beginFrame(VkCommandBuffer& cmdOut) {
     if (!surface) return false;
+    if (swapSuboptimal && swapchain && !swapchainDirty) {
+        // Android reports this on every frame for some setups. Rebuilding means waiting for an idle GPU, so do it only
+        // when the screen has really turned or changed size.
+        swapSuboptimal = false;
+        VkSurfaceCapabilitiesKHR caps;
+        if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(gpu, surface, &caps) == VK_SUCCESS) {
+            bool sized = caps.currentExtent.width != 0xFFFFFFFF;
+            bool turned = (caps.currentTransform & (VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR | VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR | VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR | VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR)) && caps.currentTransform != swapTransform;
+            if ((sized && std::minmax(caps.currentExtent.width, caps.currentExtent.height) != std::minmax(swapExtent.width, swapExtent.height)) || (turned && !getenv("BK_TURN"))) swapchainDirty = true;
+        }
+    }
     if (!swapchain || swapchainDirty) { if (!recreateSwapchain()) return false; }
     FrameData& f = frames[frameIndex];
     if (presentWaitSupported && pacing && vsync && presentId >= swapFirstId + paceBehind) {
@@ -250,7 +279,7 @@ bool VkContext::beginFrame(VkCommandBuffer& cmdOut) {
 
     VkResult r = vkAcquireNextImageKHR(device, swapchain, UINT64_MAX, f.imageAcquired, VK_NULL_HANDLE, &imageIndex);
     if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_ERROR_SURFACE_LOST_KHR) { swapchainDirty = true; return false; }
-    if (r == VK_SUBOPTIMAL_KHR) swapchainDirty = true;
+    if (r == VK_SUBOPTIMAL_KHR) swapSuboptimal = true;
     else if (r != VK_SUCCESS) return false;
     vkResetFences(device, 1, &f.fence);
     vkResetCommandPool(device, f.pool, 0);
@@ -261,15 +290,29 @@ bool VkContext::beginFrame(VkCommandBuffer& cmdOut) {
     return true;
 }
 
-void VkContext::endFrame() {
+VkCommandBuffer VkContext::splitFrame() {
     FrameData& f = frames[frameIndex];
     vkEndCommandBuffer(f.cmd);
+    VkCommandBufferSubmitInfo cbi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO};
+    cbi.commandBuffer = f.cmd;
+    VkSubmitInfo2 si{VK_STRUCTURE_TYPE_SUBMIT_INFO_2};
+    si.commandBufferInfoCount = 1; si.pCommandBufferInfos = &cbi;
+    vkQueueSubmit2(queue, 1, &si, VK_NULL_HANDLE);
+    VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    vkBeginCommandBuffer(f.cmd2, &bi);
+    return f.cmd2;
+}
+
+void VkContext::endFrame() {
+    FrameData& f = frames[frameIndex];
+    vkEndCommandBuffer(f.cmd2);
     VkSemaphoreSubmitInfo wait{VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO};
     wait.semaphore = f.imageAcquired; wait.stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_2_TRANSFER_BIT;
     VkSemaphoreSubmitInfo signal{VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO};
     signal.semaphore = renderDone[imageIndex]; signal.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
     VkCommandBufferSubmitInfo cbi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO};
-    cbi.commandBuffer = f.cmd;
+    cbi.commandBuffer = f.cmd2;
     VkSubmitInfo2 si{VK_STRUCTURE_TYPE_SUBMIT_INFO_2};
     si.waitSemaphoreInfoCount = 1; si.pWaitSemaphoreInfos = &wait;
     si.commandBufferInfoCount = 1; si.pCommandBufferInfos = &cbi;
@@ -286,7 +329,8 @@ void VkContext::endFrame() {
     VkResult r = vkQueuePresentKHR(queue, &pi);
     g_prof.present = (float)(nowMs() - tp);
     if (presentWaitSupported && r >= 0) presentId = thisId;
-    if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR || r == VK_ERROR_SURFACE_LOST_KHR) swapchainDirty = true;
+    if (r == VK_SUBOPTIMAL_KHR) swapSuboptimal = true;
+    if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_ERROR_SURFACE_LOST_KHR) swapchainDirty = true;
     frameIndex = (frameIndex + 1) % FRAMES_IN_FLIGHT;
     frameCounter++;
 }

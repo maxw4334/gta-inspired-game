@@ -12,7 +12,8 @@ struct PedObstacle { vec3 pos; quat rot; vec3 half; vec3 vel; bool driven; };
 struct Pickup { vec3 pos; int amount; float age = 0; };
 
 struct Ped {
-    enum State : uint8_t { Walk, Cross, Flee, Down, Dead, Police };
+    enum State : uint8_t { Walk, Cross, Flee, Down, Dead, Police, Cower };
+    enum Temper : uint8_t { Runner, Timid, Brave, Armed };
     vec3 pos{0}, vel{0};
     float yaw = 0, scale = 1, speed = 1.3f;
     HumanPose pose;
@@ -49,6 +50,13 @@ struct Ped {
     float aimYaw = 0, fireTimer = 0, seenTimer = 0;
     int weapon = 1;
     int unit = -1;                // police unit (car) the officer belongs to
+    // how they take trouble (game_street.cpp decides, PedSystem moves them)
+    Temper temper = Runner;
+    bool hostile = false;         // a civilian fighting back: state Police, weapon 0 for fists
+    float react = 0.3f, gunSeen = 0, held = 0, angry = 0, swing = 0, fledFor = 0, spook = -1; // spook: about to notice that others are running
+    bool faced = false;           // has already thought better of it, or not
+    bool witness = false;         // will ring the police once clear
+    float calling = -1;           // seconds into that call
     bool alive() const { return state != Dead; }
 };
 
@@ -60,6 +68,9 @@ public:
     void render(Renderer& r, GpuMesh* cube, dvec3 cam, float alpha) const;
     // Something scary happened (gunshot, explosion, crash): nearby peds flee.
     void alarm(vec3 at, float radius);
+    void alarmOne(Ped& p, vec3 at) { startFlee(p, at); }
+    void cower(Ped& p, vec3 from, float time);   // hands up, down on their heels
+    std::vector<uint32_t> hurtNow;               // people hurt since the last look who are still on their feet
     // Hitscan: nearest ped hit by the ray within maxDist; returns index or -1 and the distance.
     int raycast(vec3 from, vec3 dir, float maxDist, float& dist) const;
     void damage(int idx, float amount, vec3 impulse);

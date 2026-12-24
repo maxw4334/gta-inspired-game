@@ -251,6 +251,7 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
         if (ai.panicTimer <= 0) ai.panic = false;
     }
 
+    if (ai.hold > 0) { ai.hold -= dt; limit = 0; }
     float err = limit - fwdSpd;
     if (err > 0) throttle = clampf(err * 0.35f, 0.f, ai.panic ? 0.9f : 0.8f);
     else brake = clampf(-err * 0.45f, 0.f, 1.f);

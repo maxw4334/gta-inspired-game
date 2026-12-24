@@ -115,6 +115,9 @@ public:
     // Captures the next presented frame to a PNG (debug / testing).
     void requestScreenshot(const std::string& path) { screenshotPath = path; }
 
+    // The undersea tunnel: where its ramps start, half width, and how far each ramp runs before the roof begins.
+    void setTunnel(vec2 a, vec2 b, float half, float cut) { tunnelA = a; tunnelB = b; tunnelHalf = half; tunnelCut = cut; }
+    vec2 tunnelA{0}, tunnelB{0}; float tunnelHalf = 0, tunnelCut = 0;
     VkExtent2D screenSize() const { return ctx->swapExtent; }
     // Change quality at runtime (rebuilds whatever the change needs: targets, shadow map, pipelines).
     void applyQuality(const QualitySettings& q);
@@ -134,7 +137,7 @@ private:
     VkPipelineLayout meshLayout = VK_NULL_HANDLE, shadowLayout = VK_NULL_HANDLE, waterLayout = VK_NULL_HANDLE,
                      postLayout = VK_NULL_HANDLE, uiLayout = VK_NULL_HANDLE;
     VkPipeline meshPipe = VK_NULL_HANDLE, skinPipe = VK_NULL_HANDLE, skinShadowPipe = VK_NULL_HANDLE, shadowPipe = VK_NULL_HANDLE, skyPipe = VK_NULL_HANDLE,
-               waterPipe = VK_NULL_HANDLE, tonemapPipe = VK_NULL_HANDLE, uiPipe = VK_NULL_HANDLE,
+               waterPipe = VK_NULL_HANDLE, waterCutPipe = VK_NULL_HANDLE, tonemapPipe = VK_NULL_HANDLE, uiPipe = VK_NULL_HANDLE,
                rainPipe = VK_NULL_HANDLE, transPipe = VK_NULL_HANDLE, meshSolidPipe = VK_NULL_HANDLE, skinSolidPipe = VK_NULL_HANDLE,
                cloudPipe = VK_NULL_HANDLE, bloomPrePipe = VK_NULL_HANDLE, bloomXPipe = VK_NULL_HANDLE, bloomYPipe = VK_NULL_HANDLE;
     VkPipelineLayout rainLayout = VK_NULL_HANDLE, skinShadowLayout = VK_NULL_HANDLE;
@@ -161,6 +164,7 @@ private:
     void updateScale();
     Buffer weatherStaging[FRAMES_IN_FLIGHT];
     std::vector<uint8_t> weatherPixels;
+    float mapRain = 0; // heaviest rain anywhere on the map
     bool weatherDirty = false, weatherInitialized = false;
     float weatherOrigin = -4096.f, weatherSize = 8192.f;
     bool shadowInitialized = false;

@@ -45,6 +45,19 @@ void Game::updateCrashes(float dt) {
             if (it == hits.end()) hits.push_back(h);
             else if (worth > it->speed || (it->speed < 1.2f && worth <= it->speed && c.slide > it->c->slide)) *it = h;
         }
+    if (current)
+        for (auto& c : touches) {
+            if (!c.fresh) continue;
+            Vehicle *a = vehicleForBody(c.a), *b = vehicleForBody(c.b);
+            if (!a || !b || a == b || (a != current && b != current)) continue;
+            VehicleEntry *me = nullptr, *it = nullptr;
+            for (auto& e : vehicles) { if (e.v.get() == current) me = &e; else if (e.v.get() == a || e.v.get() == b) it = &e; }
+            if (!me || !it) continue;
+            // whoever was driving into the other, going by a moment before they touched
+            vec3 to = it->v->position() - me->v->position(); to /= std::max(glm::length(to), 0.1f);
+            float mine = glm::dot(me->was, to), theirs = -glm::dot(it->was, to);
+            rammed(*it, c.speed, mine > 0.8f && mine > theirs);
+        }
     for (auto& e : vehicles) e.v->scraping = std::max(0.f, e.v->scraping - dt * 5.f);
     std::vector<DamageEvent> ev;
     for (auto& h : hits) {
@@ -74,6 +87,7 @@ void Game::updateCrashes(float dt) {
             }
         }
     }
+    for (auto& e : vehicles) { e.was = e.v->velocity(); e.ramQuiet = std::max(0.f, e.ramQuiet - dt); }
     // steam from a stove-in radiator
     for (auto& e : vehicles) {
         Vehicle& v = *e.v;
