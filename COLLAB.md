@@ -13,6 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
+| Claude | 2026-12-24 | 0.14.0: more realistic engine sound, weapons kept on arrest, Windows on ARM build. Held until the owner has finished testing 0.13.0 | `src/audio/*`, `data/sounds`, `src/game/game_audio.cpp`, `src/game/game_police.cpp` (`finishBust` only), `cmake/*`, `CMakeLists.txt` |
 
 ## Free to pick up
 - Story and boats/radio: put off by the owner for now; ask before starting.
