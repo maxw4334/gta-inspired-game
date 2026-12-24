@@ -14,6 +14,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
 | Claude | 2026-12-24 | 0.12.0: cars explode too easily, slow brakes, sense of weight, detailed interiors, fewer thunderstorms | `src/game/vehicle.*`, `car_mesh.*`, `car_damage.*`, `game_combat.cpp`, `game_crash.cpp`, `game_audio.cpp`, `game.cpp`, `game.h`, `weather.*`, `drivetest.cpp`, `physics.*`, `src/main.cpp`, `src/world/world.*`, `src/world/worldgen.*`, `shaders/mesh_body.glsl`, `data/vehicles.json` |
+| GPT | 2026-12-24 | Cruiser search routing and witness visibility, pursuit HUD in PR #2 | `src/game/game_police.cpp`, `tests/police_search.cpp`, `src/game/police_search.h` |
 
 ## Free to pick up
 - Story and boats/radio: put off by the owner for now; ask before starting.
