@@ -460,21 +460,24 @@ void Vehicle::render(Renderer& r, const VehicleLibrary& lib, dvec3 cam, float al
     InstanceData paintI = makeInstance(bodyM, cam);
     paintI.color = vec4(glm::pow(paint, vec3(2.2f)), 1);
     paintI.params.w = (inside ? 8.f : 0.f) + (wrecked ? 16.f : 0.f);     // seen from the driver's seat: don't fade what is close to the eye
-    r.draw(full ? def.paintMesh : def.farPaint, paintI);
+    r.draw(full ? def.paintMesh : def.farPaint, paintI, false);
+    r.drawShadow(def.farPaint, paintI); // the simple model is plenty for a shadow
+    r.drawShadow(def.farTrim, paintI);
     InstanceData trimI = makeInstance(bodyM, cam);
     // lamps: x brake/tail, z headlights, w bits: 1 reversing, 2 left and 4 right indicator (lit half of the time)
     bool blink = std::fmod(time * 1.45f + (float)((uintptr_t)this >> 6 & 15) / 16.f, 1.f) < 0.5f;
     int w = (appliedReverse && occupied ? 1 : 0) + (blink && (signal > 0 || hazard) ? 2 : 0) + (blink && (signal < 0 || hazard) ? 4 : 0) + (inside ? 8 : 0);
     trimI.params = wrecked ? vec4(0) : vec4(braking && occupied ? 1.f : headlights ? 0.3f : 0.03f, 0, headlights ? 1.f : 0.f, (float)w);
     if (wrecked) trimI.color = vec4(vec3(0.12f), 1);
-    r.draw(full ? def.trimMesh : def.farTrim, trimI);
+    r.draw(full ? def.trimMesh : def.farTrim, trimI, false);
     if (full && !wrecked) r.drawTrans(def.glassMesh, makeInstance(bodyM, cam)); // a burnt-out car has lost its windows
     for (int i = 0; i < 4; i++) {
         mat4 wm = bodyM * wheelLocal[i];
         wm = wm * glm::scale(mat4(1.f), vec3(def.wheelRadius, def.wheelWidth, def.wheelRadius));
         InstanceData wi = makeInstance(wm, cam);
         if (wrecked) wi.color = vec4(vec3(0.2f), 1);
-        r.draw(lib.wheelMesh[def.wheelStyle][full ? 0 : 1], wi);
+        r.draw(lib.wheelMesh[def.wheelStyle][full ? 0 : 1], wi, false);
+        r.drawShadow(lib.wheelMesh[def.wheelStyle][1], wi);
     }
 }
 

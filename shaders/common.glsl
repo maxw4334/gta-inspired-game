@@ -19,7 +19,7 @@ layout(set = 0, binding = 0, std140) uniform Globals {
     vec4 wind;          // xy = ground wind (m/s, world xz), z = strength 0..1, w = lightning flash 0..1
     vec4 cloudInfo;     // xy = cloud drift offset (m), z = rain at camera, w = storm at camera
     vec4 strike;        // xyz = last lightning strike (camera-relative), w = sea state (wave scale)
-    vec4 weatherInfo;   // x = weather map origin, y = weather map size (m)
+    vec4 weatherInfo;   // x = weather map origin, y = weather map size (m), zw = world xz of the cloud shadow map's corner
     vec4 pointLight;    // xyz camera-relative position, w = radius (0 = off): explosions, muzzle flashes, fires
     vec4 pointColor;    // rgb radiance
     vec4 interiorMin;   // camera-relative box of the active walk-in interior, w = on
@@ -35,6 +35,8 @@ bool inInterior(vec3 rel) {
 layout(set = 0, binding = 1) uniform sampler2DShadow shadowMap;
 layout(set = 0, binding = 2) uniform sampler2D heightMap;
 layout(set = 0, binding = 5) uniform sampler2D weatherMap; // r cloud cover, g rain, b ground wetness, a storm
+layout(set = 0, binding = 7) uniform sampler2D noiseMap;   // 256x256 random values, repeating
+layout(set = 0, binding = 8) uniform sampler2D cloudMap;   // how much sun gets through the clouds, drawn each frame (cloud.frag)
 
 float hash12(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -44,7 +46,8 @@ float hash12(vec2 p) {
 float noise2(vec2 p) {
     vec2 i = floor(p), f = fract(p);
     vec2 u = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash12(i), hash12(i + vec2(1, 0)), u.x), mix(hash12(i + vec2(0, 1)), hash12(i + vec2(1, 1)), u.x), u.y);
+    // the four corner values come out of a texture, blended by its filter: one lookup in place of four hashes
+    return textureLod(noiseMap, fract(i / 256.0) + (u + 0.5) / 256.0, 0.0).r;
 }
 
 // Sky radiance: CPU computes the scattering-based zenith/horizon/sun colours each frame,
@@ -96,6 +99,15 @@ float cloudDensityN(float n, float cover) {
     return smoothstep(th - 0.12, th + 0.16, n);
 }
 float cloudDensity(vec2 worldXZ, float cover) { return cloudDensityN(cloudNoise(worldXZ), cover); }
+
+// Cloud shadows: the same cloud field the sky draws, looked up along the sun ray. It is worked out once per frame into a
+// small map around the camera (at ground height) and only read here.
+const float CLOUD_MAP = 6144.0;
+float cloudShade(vec3 world) {
+    if (g.sunDir.y <= 0.02) return 1.0;
+    vec2 q = world.xz - g.sunDir.xz / g.sunDir.y * world.y;
+    return textureLod(cloudMap, (q - g.weatherInfo.zw) / CLOUD_MAP, 0.0).r;
+}
 
 // Lightning: brightens everything a little, more toward the strike.
 vec3 pointLightAt(vec3 rel, vec3 n) {

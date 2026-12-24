@@ -177,7 +177,11 @@ int main(int argc, char** argv) {
 
         // Apply settings (cheap; the swapchain is only rebuilt when V-Sync actually changes).
         if (!mobile) vk.setVsync(g_settings.vsync);
-        vk.pacing = g_settings.pacing;
+        // Waiting for the last frame to reach the screen keeps delay low, but only pays off when the GPU has time to spare. Android
+        // shows frames a refresh or two late, so there the GPU would sit idle for most of every frame.
+        vk.pacing = g_settings.pacing && !mobile;
+        if (const SDL_DisplayMode* dm = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window)); dm && dm->refresh_rate > 1)
+            vk.paceBehind = g_prof.gpu * dm->refresh_rate > 750.f ? 1 : 0;
         // FPS limiter: sleep until this frame's slot (SDL_DelayPrecise spins for the last bit).
         if (g_settings.fpsLimit > 0 && opt.shotPath.empty() && !opt.fast) {
             Uint64 freq = SDL_GetPerformanceFrequency();
@@ -218,6 +222,7 @@ int main(int argc, char** argv) {
         };
         LOGI("Profile over %zu frames:", profLog.size());
         stat("frame", &FrameProfile::frame); stat("update", &FrameProfile::update); stat("physics", &FrameProfile::physics);
+        stat("gpu", &FrameProfile::gpu); stat("g.shadow", &FrameProfile::gpuShadow); stat("g.world", &FrameProfile::gpuWorld); stat("g.post", &FrameProfile::gpuPost);
         stat("stream", &FrameProfile::stream); stat("events", &FrameProfile::events); stat("render", &FrameProfile::render); stat("wait", &FrameProfile::wait); stat("present", &FrameProfile::present);
     }
     game.shutdown();

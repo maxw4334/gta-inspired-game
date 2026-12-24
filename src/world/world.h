@@ -8,7 +8,7 @@ class World {
 public:
     bool init(Renderer& r, Physics& p, uint32_t seed);
     void destroy(Renderer& r);
-    void submit(Renderer& r, dvec3 cam, const QualitySettings& q);
+    void submit(Renderer& r, dvec3 cam, const QualitySettings& q, bool tight); // tight: something solid stands within a metre of the camera
     vec3 nearestRoadPoint(vec3 p) const;
     bool paved(vec2 p) const;   // on a sealed road, its pavement, or in the built-up middle of the city
     WorldData data;

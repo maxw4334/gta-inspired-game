@@ -17,7 +17,8 @@ using glm::ivec2; using glm::dvec3;
 void logInfo(const char* fmt, ...);
 void logError(const char* fmt, ...);
 // Per-frame CPU timings in milliseconds (filled by main loop, game and renderer; shown by the FPS overlay).
-struct FrameProfile { float frame = 0, events = 0, update = 0, physics = 0, stream = 0, render = 0, wait = 0, present = 0; int physSteps = 0; };
+struct FrameProfile { float frame = 0, events = 0, update = 0, physics = 0, stream = 0, render = 0, wait = 0, present = 0; int physSteps = 0;
+    float gpu = 0, gpuShadow = 0, gpuWorld = 0, gpuPost = 0; }; // GPU times are those of a frame or two ago (0: not measured)
 extern FrameProfile g_prof;
 double nowMs();
 const std::string& lastErrorMessage(); // most recent LOGE text (for error dialogs)

@@ -75,6 +75,9 @@ struct QualitySettings {
     uint32_t msaa = 1;         // 1, 2, 4 or 8 samples for the scene
     bool fxaa = false;         // post-process edge smoothing (with msaa == 1)
     bool bloom = true, vignette = true;
+    bool autoScale = false;    // lower the render scale (from renderScale down to half) to hold autoTargetMs on the GPU
+    float autoTargetMs = 13.5f;
+    int farShadowEvery = 1;    // redraw the far shadow cascade every n-th frame
 };
 
 class Renderer {
@@ -92,7 +95,10 @@ public:
     void setWeatherMap(const uint8_t* rgba, uint32_t n, float origin, float size);
 
     // Per-frame submission. Instances are camera-relative.
-    void draw(GpuMesh* mesh, const InstanceData& inst, bool castShadow = true);
+    // fade: may it come within a metre of the camera (0 no, 1 yes, -1 decide from its size)? Those are drawn with a version of
+    // the shader that dissolves what blocks the view, which costs more. key: distance used to draw near things first (-1: work it out).
+    void draw(GpuMesh* mesh, const InstanceData& inst, bool castShadow = true, int fade = -1, float key = -1.f);
+    void drawShadow(GpuMesh* mesh, const InstanceData& inst); // casts a shadow without being seen itself (simpler stand-ins)
     // See-through surfaces (materials 20 window, 21 tyre mark, 22 puff): blended after everything solid, far to near.
     void drawTrans(GpuMesh* mesh, const InstanceData& inst);
     // People: add the skeleton once, then draw any number of parts with it. relCenter / radius bound the whole person.
@@ -115,6 +121,7 @@ public:
     int drawCalls = 0;
     VkContext* context() const { return ctx; }
     uint64_t trianglesDrawn = 0;
+    float currentScale() const { return liveScale; } // render scale in use (moves when autoScale is on)
 
 private:
     VkContext* ctx = nullptr;
@@ -125,9 +132,10 @@ private:
                      postLayout = VK_NULL_HANDLE, uiLayout = VK_NULL_HANDLE;
     VkPipeline meshPipe = VK_NULL_HANDLE, skinPipe = VK_NULL_HANDLE, skinShadowPipe = VK_NULL_HANDLE, shadowPipe = VK_NULL_HANDLE, skyPipe = VK_NULL_HANDLE,
                waterPipe = VK_NULL_HANDLE, tonemapPipe = VK_NULL_HANDLE, uiPipe = VK_NULL_HANDLE,
-               rainPipe = VK_NULL_HANDLE, transPipe = VK_NULL_HANDLE;
+               rainPipe = VK_NULL_HANDLE, transPipe = VK_NULL_HANDLE, meshSolidPipe = VK_NULL_HANDLE, skinSolidPipe = VK_NULL_HANDLE,
+               cloudPipe = VK_NULL_HANDLE, bloomPrePipe = VK_NULL_HANDLE, bloomXPipe = VK_NULL_HANDLE, bloomYPipe = VK_NULL_HANDLE;
     VkPipelineLayout rainLayout = VK_NULL_HANDLE, skinShadowLayout = VK_NULL_HANDLE;
-    VkSampler linearClamp = VK_NULL_HANDLE, shadowSampler = VK_NULL_HANDLE;
+    VkSampler linearClamp = VK_NULL_HANDLE, shadowSampler = VK_NULL_HANDLE, linearRepeat = VK_NULL_HANDLE;
 
     Buffer ubo[FRAMES_IN_FLIGHT];
     Buffer instanceBuf[FRAMES_IN_FLIGHT];
@@ -141,7 +149,13 @@ private:
     std::vector<SkinItem> skinItems, skinShadowItems;
     size_t instanceCapacity = 0, uiCapacity = 0;
 
-    Image hdr, hdrMsaa, depth, shadowMap, heightTex, mapTex, weatherTex;
+    Image hdr, hdrMsaa, depth, shadowMap, heightTex, mapTex, weatherTex, noiseTex, cloudTex, bloomTex[2];
+    float liveScale = 1.f, scaleTimer = 0; double scaleGpu = 0; int scaleFrames = 0;
+    VkQueryPool queries = VK_NULL_HANDLE; bool queryUsed[FRAMES_IN_FLIGHT]{};
+    struct Cascade { mat4 vp{1.f}; dvec3 cam{0}; bool valid = false; } cascades[2]; // as last drawn
+    uint64_t frameNo = 0;
+    void readTimers();
+    void updateScale();
     Buffer weatherStaging[FRAMES_IN_FLIGHT];
     std::vector<uint8_t> weatherPixels;
     bool weatherDirty = false, weatherInitialized = false;
@@ -150,7 +164,7 @@ private:
     GpuMesh* waterGrid = nullptr;
     float waterLevel = 0, heightOrigin = -2048.f, heightSize = 4096.f;
 
-    struct DrawItem { GpuMesh* mesh; InstanceData inst; bool shadow; };
+    struct DrawItem { GpuMesh* mesh; InstanceData inst; bool shadow; int8_t fade = -1; bool seen = true; float key = -1.f; };
     std::vector<DrawItem> items, transItems;
     std::vector<UIVertex> uiVerts;
     std::string screenshotPath;

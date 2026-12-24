@@ -88,6 +88,7 @@ public:
     // Keeps frame delivery even (and latency low) under FIFO, where borderless windows on Windows otherwise jitter.
     bool presentWaitSupported = false;
     bool pacing = true;
+    uint64_t paceBehind = 0;     // 1: wait for the frame before the last instead (the GPU is busy most of the time)
     uint64_t presentId = 0;      // last id presented
     uint64_t swapFirstId = 1;    // first id presented on the current swapchain
     void setVsync(bool on) { if (on != vsync) { vsync = on; swapchainDirty = true; } }

@@ -25,10 +25,12 @@ void main() {
     // camera is squeezed against) instead of showing its inside.
     float camDist = length(vRel);
     bool ownCar = (uint(max(vInst.w, 0.0) + 0.5) & 8u) != 0u;
+#ifndef SOLID // the solid version is used for everything that can't be this close: without discard the GPU can skip hidden pixels
     if (camDist < 1.1 && !ownCar) {
         float pattern = fract(dot(floor(gl_FragCoord.xy), vec2(0.5, 0.25)) + fract(gl_FragCoord.y * 0.5) * 0.5);
         if (pattern > (camDist - 0.35) / 0.75) discard;
     }
+#endif
     vec3 n = normalize(vNormal);
     if (!gl_FrontFacing) n = -n;
     vec3 world = vRel + g.camPos.xyz;
@@ -163,12 +165,7 @@ void main() {
     vec3 L = g.sunDir.xyz;
     float ndl = max(dot(n, L), 0.0);
     float sh = ndl > 0.0 ? sampleShadow(vRel, n) : 0.0;
-    // cloud shadows: the same cloud field the sky draws, looked up along the sun ray
-    if (ndl > 0.0 && g.sunDir.y > 0.02) {
-        vec2 cp = world.xz + g.sunDir.xz / g.sunDir.y * (CLOUD_H - world.y);
-        float cover = weatherAt(cp).r;
-        sh *= 1.0 - cloudDensity(cp, cover) * mix(0.7, 0.97, cover); // thick cloud blocks nearly all of it
-    }
+    if (ndl > 0.0) sh *= cloudShade(world);
     vec3 sunLight = g.sunColor.rgb * ndl * sh * g.sunDir.w;
 #ifdef CHARACTER
     {

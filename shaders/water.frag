@@ -31,12 +31,7 @@ void main() {
     vec3 bodyLight = g.ambientSky.rgb * 0.9 + g.sunColor.rgb * daylight * 0.25 + vec3(0.02, 0.03, 0.05) * g.moonDir.w;
     // weather: cloud shadows on the water, rain dimpling the surface, lightning
     vec4 wx = weatherAt(p);
-    float sunVis = 1.0;
-    if (g.sunDir.y > 0.02) {
-        vec2 cp = p + g.sunDir.xz / g.sunDir.y * CLOUD_H;
-        float cover = weatherAt(cp).r;
-        sunVis = 1.0 - cloudDensity(cp, cover) * mix(0.7, 0.97, cover);
-    }
+    float sunVis = cloudShade(vWorld);
     daylight *= sunVis;
     bodyLight = g.ambientSky.rgb * 0.9 + g.sunColor.rgb * daylight * 0.25 + vec3(0.02, 0.03, 0.05) * g.moonDir.w;
     if (wx.g > 0.02) {

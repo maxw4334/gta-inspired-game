@@ -236,8 +236,8 @@ bool VkContext::beginFrame(VkCommandBuffer& cmdOut) {
     if (!surface) return false;
     if (!swapchain || swapchainDirty) { if (!recreateSwapchain()) return false; }
     FrameData& f = frames[frameIndex];
-    if (presentWaitSupported && pacing && vsync && presentId >= swapFirstId) {
-        VkResult pr = vkWaitForPresentKHR(device, swapchain, presentId, 100ull * 1000 * 1000); // 100 ms safety timeout
+    if (presentWaitSupported && pacing && vsync && presentId >= swapFirstId + paceBehind) {
+        VkResult pr = vkWaitForPresentKHR(device, swapchain, presentId - paceBehind, 100ull * 1000 * 1000); // 100 ms safety timeout
         if (pr == VK_ERROR_OUT_OF_DATE_KHR || pr == VK_ERROR_SURFACE_LOST_KHR) { swapchainDirty = true; return false; }
     }
     vkWaitForFences(device, 1, &f.fence, VK_TRUE, UINT64_MAX);

@@ -54,7 +54,7 @@ void World::destroy(Renderer& r) {
         }
 }
 
-void World::submit(Renderer& r, dvec3 cam, const QualitySettings& q) {
+void World::submit(Renderer& r, dvec3 cam, const QualitySettings& q, bool tight) {
     InstanceData inst;
     vec3 t = -vec3(cam);
     inst.row0 = vec4(1, 0, 0, t.x); inst.row1 = vec4(0, 1, 0, t.y); inst.row2 = vec4(0, 0, 1, t.z);
@@ -67,10 +67,10 @@ void World::submit(Renderer& r, dvec3 cam, const QualitySettings& q) {
             if (d > q.viewDistance) continue;
             bool nearLod = d < 520.f * std::max(scale, 0.6f);
             static const bool noTerrain = getenv("BK_NO_TERRAIN") != nullptr;
-            if (!noTerrain) r.draw(nearLod ? g.terrain[0] : g.terrain[1], inst, d < q.shadowDistance);
-            if (d < 950.f * std::max(scale, 0.55f)) r.draw(g.main, inst, d < q.shadowDistance);
-            else r.draw(g.farMesh, inst, false);
-            if (d < 380.f * std::max(scale, 0.6f)) r.draw(g.detail, inst, d < q.shadowDistance * 0.7f);
+            if (!noTerrain) r.draw(nearLod ? g.terrain[0] : g.terrain[1], inst, d < q.shadowDistance, 0, d + 60.f); // after the buildings and roads that cover it
+            if (d < 950.f * std::max(scale, 0.55f)) r.draw(g.main, inst, d < q.shadowDistance, tight && d < 2.f, d);
+            else r.draw(g.farMesh, inst, false, 0, d);
+            if (d < 380.f * std::max(scale, 0.6f)) r.draw(g.detail, inst, d < q.shadowDistance * 0.7f, d < 2.f, d);
         }
 }
 

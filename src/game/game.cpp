@@ -393,6 +393,11 @@ void Game::update(float dt) {
     fpsFrames++; fpsTimer += dt;
     if (fpsTimer > 0.5f) { fps = fpsFrames / fpsTimer; fpsFrames = 0; fpsTimer = 0; }
     if (a.fpsTogglePressed) { g_settings.perfOverlay = (g_settings.perfOverlay + 1) % 3; g_settings.save(); }
+    { // the numbers shown, smoothed
+        float k = 0.06f;
+        for (auto m : {&FrameProfile::events, &FrameProfile::update, &FrameProfile::physics, &FrameProfile::stream, &FrameProfile::render, &FrameProfile::gpu, &FrameProfile::gpuShadow, &FrameProfile::gpuWorld, &FrameProfile::gpuPost})
+            gpuShown.*m += (g_prof.*m - gpuShown.*m) * k;
+    }
     profHistory[profHead] = g_prof; profHead = (profHead + 1) % 240;
     input->setTouchContext(paused || showMap || shopOpen >= 0 ? TouchContext::Menu : (current ? TouchContext::Vehicle : TouchContext::OnFoot));
 
@@ -809,7 +814,12 @@ void Game::render() {
         }
     }
     renderer->quality.viewDistance = renderer->quality.viewDistance; // (quality presets live in the renderer)
-    world.submit(*renderer, cam.pos, renderer->quality);
+    bool tight = false; // a wall or ceiling right next to the camera?
+    for (int i = 0; i < 9 && !tight; i++) {
+        float an = i * PI * 0.25f;
+        tight = physics.castRay(vec3(cam.pos), i < 8 ? vec3(std::sin(an), 0, std::cos(an)) : vec3(0, 1, 0), 1.3f, true).hit;
+    }
+    world.submit(*renderer, cam.pos, renderer->quality, tight || indoors);
     bool lights = L.cityLights > 0.3f;
     for (auto& v : vehicles) v.v->render(*renderer, vehicleLib, cam.pos, alpha, v.v.get() == current ? lights : (lights && v.v->occupied), (float)gameTime, v.v.get() == current && firstPerson);
     renderCrews();
@@ -894,6 +904,12 @@ void Game::drawHud(const Lighting& L) {
         if (g_settings.perfOverlay > 0) {
             snprintf(buf, sizeof(buf), "%.0f FPS  %d draws  %.1fM tris", fps, renderer->drawCalls, renderer->trianglesDrawn / 1e6);
             ui::text(20 * s, 20 * s, buf, 16 * s, vec4(1, 1, 0.6f, 0.85f));
+            const FrameProfile& gp = gpuShown;
+            float cpu = gp.events + gp.update + gp.physics + gp.stream + gp.render;
+            VkExtent2D full = renderer->screenSize();
+            float rs = renderer->currentScale();
+            snprintf(buf, sizeof(buf), "%dx%d (%d%%)  CPU %.1f ms  GPU %.1f ms: shadows %.1f, world %.1f, finish %.1f", (int)(full.width * rs), (int)(full.height * rs), (int)std::lround(rs * 100), cpu, gp.gpu, gp.gpuShadow, gp.gpuWorld, gp.gpuPost);
+            if (touchHud) ui::text(20 * s, 42 * s, buf, 14 * s, vec4(1, 1, 0.6f, 0.85f));
             if (g_settings.perfOverlay > 1 && !touchHud) drawPerfGraph(20 * s, 46 * s, 480 * s, 110 * s);
         }
         // vehicle speed
@@ -1114,7 +1130,10 @@ QualitySettings qualityFromSettings(bool mobile) {
     int aa = resolvedAA(mobile);
     q.fxaa = aa == 1;
     q.msaa = aa >= 2 ? (1u << (aa - 1)) : 1u;
-    q.renderScale = RENDER_SCALES[resolvedScale(mobile)];
+    q.autoScale = mobile && g_settings.renderScale < 0;
+    q.renderScale = q.autoScale ? 1.f : RENDER_SCALES[resolvedScale(mobile)];
+    q.farShadowEvery = mobile ? 2 : 1;
+    if (const char* e = getenv("BK_SCALE")) { q.autoScale = false; q.renderScale = (float)atof(e); } // debug: fixed render scale
     static const uint32_t shSize[] = {1024, 1024, 2048, 2048, 4096};
     static const float shDist[] = {0.f, 150.f, 200.f, 260.f, 380.f}, shC0[] = {30.f, 30.f, 40.f, 45.f, 55.f};
     int sh = resolvedShadows(mobile);
@@ -1139,7 +1158,9 @@ std::string Game::pauseItemText(int i) const {
                 t += " (GPU max " + std::to_string(renderer->quality.msaa) + "x)";
             return t;
         }
-        case 1: snprintf(buf, sizeof(buf), "Render scale: %d%%", (int)std::lround(RENDER_SCALES[resolvedScale(mobileDevice)] * 100)); return buf;
+        case 1:
+            if (renderer->quality.autoScale) { snprintf(buf, sizeof(buf), "Render scale: Auto (%d%% now)", (int)std::lround(renderer->currentScale() * 100)); return buf; }
+            snprintf(buf, sizeof(buf), "Render scale: %d%%", (int)std::lround(RENDER_SCALES[resolvedScale(mobileDevice)] * 100)); return buf;
         case 2: return std::string("Shadows: ") + SHADOW_NAMES[resolvedShadows(mobileDevice)];
         case 3: return std::string("View distance: ") + VIEW_NAMES[resolvedView(mobileDevice)];
         case 4: snprintf(buf, sizeof(buf), "Field of view: %+d", g_settings.fovOffset); return g_settings.fovOffset ? buf : "Field of view: Default";
@@ -1168,7 +1189,10 @@ void Game::pauseActivate(int i, int dir) {
     if (menuPage == 1) {
         switch (i) {
         case 0: g_settings.antiAliasing = cycle(resolvedAA(mobileDevice), 5, dir); break;
-        case 1: g_settings.renderScale = std::clamp(resolvedScale(mobileDevice) + dir, 0, N_SCALES - 1); break;
+        case 1: // phones have one step below 50%: automatic
+            if (mobileDevice) g_settings.renderScale = std::clamp(g_settings.renderScale + dir, -1, N_SCALES - 1);
+            else g_settings.renderScale = std::clamp(resolvedScale(mobileDevice) + dir, 0, N_SCALES - 1);
+            break;
         case 2: g_settings.shadows = cycle(resolvedShadows(mobileDevice), 5, dir); break;
         case 3: g_settings.viewDistance = cycle(resolvedView(mobileDevice), 4, dir); break;
         case 4: g_settings.fovOffset = std::clamp(g_settings.fovOffset + dir * 5, -10, 25); break;

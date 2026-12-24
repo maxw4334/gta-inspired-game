@@ -274,6 +274,7 @@ private:
     double gameTime = 0;
     bool paused = false, showMap = false;
     FrameProfile profHistory[240]; int profHead = 0; // frame-time graph
+    FrameProfile gpuShown; // smoothed, for the overlay
     std::string pauseItemText(int i) const;
     void pauseActivate(int i, int dir);
     void drawPerfGraph(float x, float y, float w, float h);
