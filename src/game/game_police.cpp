@@ -10,10 +10,14 @@
 #include "render/ui.h"
 #include <algorithm>
 #include <queue>
+#include <cmath>
+#include <cstdio>
 
 namespace {
 const float STAR_HEAT[6] = {0, 1, 120, 300, 600, 1000};
-float loseTime(int stars) { return 8.f + 4.f * stars; }
+float searchLimit(int stars, bool spotted) {
+    return spotted ? 8.f + 4.f * stars : 50.f + 10.f * stars;
+}
 }
 
 // ------------------------------------------------------------------ helpers
@@ -552,8 +556,8 @@ void Game::policeDrive(PoliceUnit& u, float dt, VehicleInput& vi) {
     float want;
     if (!chasing) want = u.cruise;
     else if (direct) {
-        if (current && current->speed() > 5.f) want = current->speed() + 8.f + (dist > 20.f ? 10.f : 0.f); // run them down
-        else want = clampf(dist * 0.9f - (current ? 8.f : 5.f), 0.f, 24.f);   // pull up near a stopped car / someone on foot
+        if (current && current->speed() >= 4.f) want = current->speed() + 8.f + (dist > 20.f ? 10.f : 0.f); // run them down
+        else want = clampf((dist - 14.f) * 0.75f, 0.f, 21.f);   // pull up near a stopped car / someone on foot
     } else want = u.searchTimer >= 0 ? 15.f : 31.f; // cruise while searching
     want = std::min(want, std::max(6.f, 33.f - std::fabs(ang) * 32.f));         // slow for corners
     if (std::fabs(ang) > 1.6f && !direct) want = std::min(want, 6.f);
@@ -592,6 +596,12 @@ void Game::policeDrive(PoliceUnit& u, float dt, VehicleInput& vi) {
         want = std::min(want, std::max(8.f, theirs + 6.f));
     }
     float fs = v.forwardSpeed();
+    // Commit to stopping even if the suspect runs past the front bumper.
+    if (direct && dist < 17.f && (!current || current->speed() < 4.f)) {
+        u.stuck = u.reverse = 0;
+        vi = {0, fs > 1.5f ? 1.f : 0.f, 0, fs <= 1.5f};
+        return;
+    }
     // stuck against something: back up and turn
     if (u.reverse > 0) {
         u.reverse -= dt;
@@ -631,7 +641,7 @@ void Game::copShoot(Ped& c, float dist, float dt) {
             damageVehicle(current, rifle ? 26.f : (smg ? 18.f : 28.f), point, dir);
             if (aiRng.chance(0.2f)) hurtPlayer(smg ? 4.f : 6.f);
         } else {
-            hurtPlayer(rifle ? aiRng.range(5.f, 9.f) : smg ? aiRng.range(4.f, 7.f) : aiRng.range(6.f, 10.f), dir * 2.2f);
+            hurtPlayer(rifle ? aiRng.range(5.f, 9.f) : smg ? aiRng.range(4.f, 7.f) : aiRng.range(6.f, 10.f), dir * 0.85f);
         }
     } else {
         RayHit h = physics.castRay(muzzle, dir, glm::length(point - muzzle) + 25.f, false, player.innerBody());
@@ -703,8 +713,8 @@ void Game::updatePolice(float dt) {
             unseenTime += dt;
             if (!wantedSpotted) {
                 // Keep the reported location until another witness or officer updates it.
-                if (unseenTime > 50.f + 10.f * wantedStars) clearWanted("The cops gave up looking");
-            } else if (unseenTime > loseTime(wantedStars)) clearWanted("You lost the cops");
+                if (unseenTime > searchLimit(wantedStars, false)) clearWanted("The cops gave up looking");
+            } else if (unseenTime > searchLimit(wantedStars, true)) clearWanted("You lost the cops");
         }
     }
 
@@ -778,16 +788,29 @@ void Game::updatePolice(float dt) {
             float bd = glm::length(vec2(pp.x - u.blockPos.x, pp.z - u.blockPos.z));
             if (wantedStars == 0 || past > 25.f || (!current && bd < 30.f) || bd > 240.f || u.blockTimer > 70.f || !u.car) u.block = false;
         }
+        auto animateSeat = [&](Ped& officer, int k, bool entering, vec3 door) {
+            vec3 seat = u.car->def.seat;
+            if (k & 1) seat.x = -seat.x;
+            if (k >= 2) seat.z -= 1.35f;
+            float yaw = std::atan2(u.car->forward().x, u.car->forward().z);
+            float duration = (entering ? 0.48f : 0.33f) + (k & 1) * 0.055f;
+            officer.transfer = {vec3(u.car->bodyMatrix(1.f) * vec4(seat, 1)), door, officer.pos,
+                                yaw, officer.yaw, u.car->def.seatDrop, duration, duration, entering};
+            officer.copMove = 0;
+            officer.aiming = false;
+        };
         // officers leave the car near the player
         if (u.mode == PoliceUnit::Chase && u.car && wantedStars > 0) {
             float d = glm::length(u.car->position() - pp);
             bool slowTarget = !current || current->speed() < 4.f;
-            if (d < 24.f && u.car->speed() < 2.5f && slowTarget && copsSeePlayer) u.exitDelay += dt; else u.exitDelay = 0;
-            if (u.exitDelay > 0.4f) {
+            if (street_motion::deploy(d, u.car->speed(), slowTarget, copsSeePlayer)) u.exitDelay += dt; else u.exitDelay = 0;
+            if (u.exitDelay >= 0.065f) {
+                u.exitDelay = 0;
                 for (int k = 0; k < u.seats; k++) {
                     vec3 side = u.car->rotation() * vec3((k & 1 ? -1.f : 1.f) * (u.car->def.size.x * 0.5f + 0.7f), 0, (k < 2 ? 0.3f : -1.6f) * (k & 1 ? 0.8f : 1.f));
                     float yaw = std::atan2(pp.x - u.car->position().x, pp.z - u.car->position().z);
                     u.cops[k] = peds.spawnCop(u.car->position() + side + vec3(0, -0.45f, 0), yaw, u.weapon, (int)ui_, u.swat);
+                    if (Ped* officer = peds.find(u.cops[k])) animateSeat(*officer, k, false, officer->pos);
                 }
                 u.inCar = 0;
                 u.mode = PoliceUnit::OnFoot;
@@ -802,6 +825,7 @@ void Game::updatePolice(float dt) {
             alive++;
             if (c->state != Ped::Police) continue; // knocked down
             float d = glm::length(c->pos - pp);
+            if (c->transfer.remaining > 0) continue;
             c->tackleCooldown -= dt;
             if (c->diveT >= 0) {
                 // mid-tackle: did he get the player?
@@ -834,10 +858,13 @@ void Game::updatePolice(float dt) {
                 c->aiming = false; c->tactic = TacNone; c->crouch = 0;
                 c->goal = door;
                 c->copMove = wantedStars > 0 ? 1 : 2;
-                if (glm::length(c->pos - door) < 1.6f) { peds.remove(u.cops[k]); u.cops[k] = 0; u.inCar++; alive--; }
+                if (c->transfer.entering) {
+                    peds.remove(u.cops[k]); u.cops[k] = 0; u.inCar++; alive--;
+                } else if (glm::length(c->pos - door) < 1.25f) animateSeat(*c, k, true, door);
                 else boarding++;
                 continue;
             }
+            c->transfer.entering = false;
             if (wantedStars == 0) { c->aiming = false; c->copMove = 0; c->tactic = TacNone; c->crouch = 0; continue; } // no car: just stand there
             bool sees = c->seenTimer > 0;
             // an officer working from cover keeps at it for a while even when he can't see the player from behind it
@@ -993,4 +1020,23 @@ void Game::drawWantedHud(float x, float y, float s) {
             for (int k = 0; k < 10; k++) ui::triangle(vec2(cx, cy), (pts[k] - vec2(cx, cy)) * 1.18f + vec2(cx, cy), (pts[(k + 1) % 10] - vec2(cx, cy)) * 1.18f + vec2(cx, cy), vec4(0, 0, 0, 0.6f * a));
         for (int k = 0; k < 10; k++) ui::triangle(vec2(cx, cy), pts[k], pts[(k + 1) % 10], col);
     }
+
+    if (wantedStars <= 0 || bustedTimer >= 0 || wastedTimer >= 0) return;
+    // Losing sight is what matters, even with a cruiser just around the corner.
+    char label[40] = "IN SIGHT";
+    vec4 tint(1.f, 0.42f, 0.34f, 1.f);
+    float remaining = 1.f;
+    if (!copsSeePlayer) {
+        const float limit = searchLimit(wantedStars, wantedSpotted);
+        remaining = std::clamp(1.f - unseenTime / limit, 0.f, 1.f);
+        const int seconds = std::max(1, int(std::ceil(limit - unseenTime)));
+        std::snprintf(label, sizeof(label), "%s  %dS", wantedSpotted ? "OUT OF SIGHT" : "REPORTED", seconds);
+        tint = wantedSpotted ? vec4(0.35f, 1.f, 0.83f, 1.f) : vec4(1.f, 0.8f, 0.35f, 1.f);
+    }
+    const float width = std::max(5 * gap, ui::textWidth(label, 18 * s) + 20 * s);
+    const float top = y + 36 * s;
+    ui::rect(x - width, top, width, 34 * s, vec4(0.02f, 0.04f, 0.08f, 0.82f));
+    ui::text(x - 10 * s, top + 5 * s, label, 18 * s, tint, 2);
+    if (!copsSeePlayer && remaining > 0)
+        ui::rect(x - width, top + 30 * s, width * remaining, 4 * s, tint);
 }

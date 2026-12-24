@@ -37,6 +37,7 @@ struct Ped {
     bool gang = false;            // mission enemy: state Police, driven by the mission code, never flees
     uint32_t id = 0;
     vec3 goal{0};
+    SeatTransfer transfer;
     uint8_t copMove = 0;          // 0 stand, 1 run, 2 walk, 3 sprint
     // tactics (the game drives these; PedSystem animates them)
     uint8_t tactic = 0;           // Game::CopTactic

@@ -277,6 +277,7 @@ private:
     std::vector<ParkedSlot> slots;
     struct VehicleEntry { std::unique_ptr<Vehicle> v; int slot = -1; std::unique_ptr<DriverAI> ai; bool police = false; bool mission = false; float crashQuiet = 0; float ramQuiet = 0, confront = 0; vec3 was{0}; /* velocity a step ago */ bool gunpoint = false; bool stolen = false; Outfit crew[2]; int seats = -1; /* people aboard, decided when first seen */ };
     std::vector<VehicleEntry> vehicles;
+    SeatTransfer transfer;
     Vehicle* current = nullptr;     // vehicle the player is driving
     float streamTimer = 0;
 

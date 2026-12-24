@@ -287,6 +287,7 @@ void Game::fixedStep(float dt) {
         VehicleInput vi{a.throttle, a.brake, a.steer, a.handbrake};
         if (opts.autoDrive) { vi.throttle = 0.75f; vi.steer = gameTime > opts.autoSteerAt ? opts.autoSteer : 0.f; vi.brake = 0; vi.handbrake = opts.autoSlide > 0 && gameTime > opts.autoSteerAt && gameTime < opts.autoSteerAt + opts.autoSlide; }
         if (opts.bot && botDriving) { if (botBrake) vi = {0, 1.f, 0, false}; else policeDrive(botUnit, dt, vi); }
+        if (transfer.remaining > 0) vi = {0, 0, 0, true};
         current->setInput(vi, dt);
     }
     // what AI drivers must avoid: every vehicle, the player and pedestrians on foot
@@ -477,11 +478,13 @@ void Game::update(float dt) {
     if (a.timeSkip) hour += dt * 0.5f;
     hour = std::fmod(hour + dt * HOURS_PER_SECOND, 24.f);
     gameTime += dt;
+    transfer.tick(dt);
+    if (wastedTimer >= 0 || bustedTimer >= 0 || transfer.entering != bool(current)) transfer.remaining = 0;
     if (opts.openPause && gameTime > 2.0) { opts.openPause = false; paused = true; menuIndex = 7; }
 
     updateBot(dt);
     updateShop(); // strips movement / combat input while the shop menu is open
-    if (bustedTimer >= 0) {
+    if (bustedTimer >= 0 || transfer.remaining > 0) {
         Actions& m = input->a;
         m.move = vec2(0); m.sprint = false; m.jumpPressed = false; m.fire = false; m.aim = false; m.firePressed = false;
         m.enterExitPressed = false; m.throttle = m.brake = m.steer = 0;
@@ -489,9 +492,23 @@ void Game::update(float dt) {
     if (a.jumpPressed) jumpQueued = true;
     if (a.enterExitPressed && wastedTimer < 0) {
         int shop = current ? -1 : counterNear(player.position());
-        if (current) exitVehicle();
-        else if (shop >= 0) openShop(shop);
-        else if (Vehicle* v = nearestEnterable(4.5f)) enterVehicle(v);
+        Vehicle* v = current ? current : nearestEnterable(4.5f);
+        if (!current && shop >= 0) openShop(shop);
+        else if (v) {
+            bool entering = !current;
+            vec3 from = player.position();
+            float facing = player.yaw;
+            bool animate = !opts.bot && v->speed() < 3.f;
+            if (entering) enterVehicle(v); else exitVehicle();
+            if (animate && entering == bool(current)) {
+                float yaw = std::atan2(v->forward().x, v->forward().z);
+                vec3 door = entering ? v->doorPosition() : player.position();
+                float duration = entering ? 0.65f : 0.46f;
+                transfer = {vec3(v->bodyMatrix(1.f) * vec4(v->def.seat, 1)), door, entering ? from : door,
+                            yaw, entering ? facing : yaw, v->def.seatDrop, duration, duration, entering};
+                if (!entering) player.velocity = vec3(0);
+            }
+        }
     }
     if (a.cameraPressed) firstPerson = !firstPerson;
     if (a.resetVehiclePressed && current) current->resetUpright();
@@ -805,6 +822,7 @@ void Game::renderCrews() {
         Vehicle& v = *e.v;
         if (v.wrecked) continue;
         bool mine = &v == current;
+        if (mine && transfer.remaining > 0 && !firstPerson) continue;
         bool eyes = mine && firstPerson; // seen from the seat: arms, legs and chest, no head
         vec3 p = v.interpPosition(alpha);
         if (glm::length(p - vec3(cam.pos)) > reach || (!mine && !v.occupied && !(e.ai && e.ai->enabled))) continue;
@@ -888,7 +906,13 @@ void Game::render() {
     renderSirens(L);
     renderHeli(L);
     renderMissionMarkers();
-    if (!opts.lineup && !current && (!firstPerson || wastedTimer >= 0)) {
+    if (!opts.lineup && !firstPerson && transfer.remaining > 0 && wastedTimer < 0 && bustedTimer < 0) {
+        if (current) {
+            transfer.seat = vec3(current->bodyMatrix(alpha) * vec4(current->def.seat, 1));
+            transfer.threshold = current->doorPosition();
+        }
+        transfer.draw(*renderer, player.outfit, cam.pos);
+    } else if (!opts.lineup && !current && (!firstPerson || wastedTimer >= 0)) {
         vec3 p = player.interpPosition(alpha);
         mat4 root = glm::translate(mat4(1.f), p) * glm::rotate(mat4(1.f), player.interpYaw(alpha), vec3(0, 1, 0));
         if (bustedTimer >= 0 && bustTackled) root = glm::translate(mat4(1.f), p + vec3(0, 0.14f, 0)) * glm::rotate(mat4(1.f), player.yaw, vec3(0, 1, 0)) * glm::rotate(mat4(1.f), PI * 0.5f * saturate((4.f - bustedTimer) * 4.f), vec3(1, 0, 0));

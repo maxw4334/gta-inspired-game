@@ -103,3 +103,41 @@ GpuMesh* poolMesh(); // an uneven flat puddle, about 1 m across
 void drawHuman(Renderer& r, const mat4& root, const HumanPose& pose, const Outfit& o, dvec3 cam);
 // Same, with the bones already worked out in the root's space (ragdolls).
 void drawHumanPosed(Renderer& r, const mat4& root, const BonePose& bones, const HumanPose& pose, const Outfit& o, dvec3 cam);
+
+#include "game/clip_motion.h"
+// A copied seat transform also works after the car has been released.
+struct SeatTransfer {
+    vec3 seat{0}, threshold{0}, start{0};
+    float yaw = 0, startYaw = 0, drop = 0.3f, remaining = 0, duration = 0.5f;
+    bool entering = false;
+    void tick(float dt) { remaining = remaining > dt ? remaining - dt : 0.f; }
+    void draw(Renderer& r, const Outfit& outfit, dvec3 cam, float scale = 1.f) const {
+        float t = remaining / duration;
+        if (!entering) t = 1.f - t;
+        float walk = street_motion::fold((1.f - t) / 0.36f);
+        float stand = street_motion::fold(t / (entering ? 0.64f : 1.f));
+        float bend = 4.f * stand * (1.f - stand);
+        HumanPose sitting{}, up{};
+        sitting.seat = 1; sitting.seatDrop = drop;
+        up.crouch = bend * 0.85f;
+        up.bank = bend * 0.25f;
+        up.speed = 3.f * (1.f - walk) * saturate(glm::length(start - threshold));
+        up.phase = 13.f * t;
+        up.move.y = up.speed;
+        BonePose a, b;
+        const auto& sk = skeleton(outfit.female);
+        solveHuman(sk, sitting, a);
+        solveHuman(sk, up, b);
+        vec3 feet = glm::mix(start, threshold, walk);
+        float facing = startYaw + wrapAngle(yaw - startYaw) * (entering ? walk : 1.f - stand);
+        float side = glm::dot(threshold - seat, vec3(std::cos(yaw), 0, -std::sin(yaw))) > 0 ? 1.f : -1.f;
+        float turn = yaw + wrapAngle(facing - yaw) * stand + side * bend * 0.95f;
+        for (int i = 0; i < BONE_COUNT; ++i) {
+            a.b[i].p = glm::mix(a.b[i].p, b.b[i].p, stand);
+            a.b[i].q = glm::slerp(a.b[i].q, b.b[i].q, stand);
+        }
+        vec3 origin = glm::mix(seat, feet, stand);
+        mat4 root = glm::rotate(glm::translate(mat4(1.f), origin), turn, vec3(0,1,0));
+        drawHumanPosed(r, glm::scale(root, vec3(scale)), a, up, outfit, cam);
+    }
+};

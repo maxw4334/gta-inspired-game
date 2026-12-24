@@ -263,7 +263,7 @@ void PedSystem::alarm(vec3 at, float radius) {
 void PedSystem::damage(int idx, float amount, vec3 impulse) {
     if (idx < 0 || idx >= (int)peds.size()) return;
     Ped& p = peds[idx];
-    if (p.state == Ped::Dead) { p.kick += impulse * 0.35f; return; }
+    if (p.state == Ped::Dead) { p.kick += impulse * (glm::length(impulse) < 2.f ? 0.08f : 0.35f); return; }
     p.health -= amount;
     p.pose.hit = 1.f;
     p.fireTimer = std::max(p.fireTimer, p.swat ? 0.08f : 0.15f); // staggered: the next shot has to wait
@@ -356,6 +356,8 @@ void PedSystem::update(float dt, vec3 pp, vec3 camPos, vec3 camFwd, bool onFoot,
 
     for (auto& p : peds) {
         p.pose.time += dt;
+        p.transfer.tick(dt);
+        if (p.state != Ped::Police && (p.transfer.entering || p.transfer.remaining > 0)) p.transfer = {};
         p.runOver -= dt;
         // ---- vehicles hitting peds
         for (auto& o : obs) {
@@ -378,16 +380,16 @@ void PedSystem::update(float dt, vec3 pp, vec3 camPos, vec3 camFwd, bool onFoot,
             p.runOver = 0.6f;
             static const bool trace = getenv("BK_PED_TRACE") != nullptr;
             if (trace && wasUp) LOGI("ped hit: state=%d ped speed %.1f car speed %.1f local=(%.1f,%.1f) at %.0f,%.0f onroad=%d", (int)p.state, glm::length(p.vel), spd, local.x, local.z, p.pos.x, p.pos.z, loopAt(vec2(p.pos.x, p.pos.z), 0.5f) < 0);
-            vec3 push = o.vel * 1.05f + vec3(0, 1.5f + spd * 0.18f, 0);
+            vec3 push = o.vel * std::min(0.42f, 10.f / std::max(spd, 1.f)) + vec3(0, std::min(1.6f, spd * 0.06f), 0);
             vec3 side = rel; side.y = 0;
-            if (glm::length(side) > 0.01f) push += glm::normalize(side) * 2.f;
+            if (glm::length(side) > 0.01f) push += glm::normalize(side) * 0.45f;
             if (wasUp) {
                 p.fallYaw = p.yaw;
                 p.state = Ped::Down;
                 p.timer = 0;
                 p.diveT = -1; p.dive = 0; p.pose.crouch = 0; p.crouch = 0;
             }
-            if (wasUp) { p.vel = push; p.kick = vec3(0); }
+            if (wasUp) { p.vel = push; p.kick = -0.45f * push; }
             float dmg = (spd - 2.5f) * (wasUp ? 9.f : 2.f);
             p.health -= dmg;
             if (wasUp && o.driven && !p.gang) { runOverByPlayer++; if (p.cop) copsRunOver++; }
@@ -655,6 +657,10 @@ void PedSystem::render(Renderer& r, GpuMesh* cube, dvec3 cam, float alpha) const
     for (auto& p : peds) {
         float d = glm::length(p.pos - c);
         if (d > 160.f) continue;
+        if (p.state == Ped::Police && p.transfer.remaining > 0) {
+            p.transfer.draw(r, p.outfit, cam, p.scale);
+            continue;
+        }
         HumanPose pose = p.pose;
         pose.weapon = p.aiming || p.state == Ped::Police ? p.weapon : 0;
         BonePose bp;

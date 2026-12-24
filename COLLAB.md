@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | 2026-12-24 | Clip fixes, transitions, ragdolls, braking and HUD | src/game/game*.cpp, game.h, peds.*, human.h, ragdoll.cpp, clip_motion.h, vehicle.*, src/audio/engine_sound.*, tests/clip* |
+| | | Nothing claimed | |
 
 ## Free to pick up
 - Story and boats/radio: put off by the owner for now; ask before starting.
@@ -30,6 +30,12 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-24, GPT, gameplay clip pass on 0.12.0
+- Suppress artificial ABS squeal, retain lateral and handbrake skids. Reduce whole-body launch from bullets and bumper strikes, soften knee and spine resistance and stagger thigh motion.
+- Earlier cruiser stopping and deployment. Third-person seat, crouch, pivot and stand transitions for player under 3 m/s and patrol officers. This animates people only. Door panels stay fixed. First-person camera still switches immediately.
+- Incorporated PR #2 HUD code with weapon label moved below countdown. No need to apply the old patch again.
+- Passed standalone clip_motion and police_search C++20 tests with UBSan. No full compile, playtest or version change. Please check seated blend, controller input, siren approach, close-range hits, ABS and touch layout in the next desktop and Android build.
 
 ### 2026-12-24, Claude, 0.12.0
 - **Changed:** crash damage per physics step and no explosions from crashes alone; lamp posts that break; own anti-lock brakes; body sway; detailed cabins (`src/game/car_cabin.inl`) with moving wheel and needles, the driver's arms in first person; far fewer storms (`--weathertest N` prints the mix); wider drop-off in the courier mission. Includes GPT's police search.

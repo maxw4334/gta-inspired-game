@@ -1,4 +1,5 @@
 #include "game/vehicle.h"
+#include "game/clip_motion.h"
 #include "game/car_mesh.h"
 #include "game/car_damage.h"
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
@@ -454,7 +455,7 @@ void Vehicle::postPhysics() {
     }
     lastVel = v;
     mat4 bodyInv = glm::inverse(glm::translate(mat4(1.f), curPos) * glm::mat4_cast(curRot));
-    float maxSlip = 0;
+    float maxSlip = 0, soundSlip = 0;
     for (int i = 0; i < 4; i++) {
         RMat44 wt = constraint->GetWheelWorldTransform(i, Vec3::sAxisY(), Vec3::sAxisX());
         mat4 m;
@@ -480,10 +481,13 @@ void Vehicle::postPhysics() {
             // m/s of rubber dragged across the road, less what a rolling tyre does anyway
             float scrub = std::sqrt(spin * spin + across * across) - 1.2f - 0.1f * glm::length(pv);
             ws.slide = saturate(scrub / 4.f);
+            float noise = street_motion::tireNoise(spin, across, glm::length(pv), pedal, handbrakeOn && i >= 2);
+            soundSlip += noise * 0.25f;
+            maxSlip = std::max(maxSlip, noise);
         }
-        maxSlip = std::max(maxSlip, ws.slide);
+
     }
-    slip = maxSlip;
+    slip = 0.55f * soundSlip + 0.45f * maxSlip;
 }
 
 void Vehicle::resetUpright() {

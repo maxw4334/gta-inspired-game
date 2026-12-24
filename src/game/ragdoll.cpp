@@ -46,9 +46,9 @@ int Ragdolls::spawn(const BonePose& bp, vec3 pos, quat rq, float s, bool female,
         for (auto& d : dolls) if (!d->frozen && (!oldest || d->age > oldest->age)) oldest = d.get();
         if (oldest) freeze(*oldest);
     }
-    if (glm::length(vec2(kick.x, kick.z)) < 1.2f) { // knees give way: always topple somewhere
+    if (glm::length(vec2(kick.x, kick.z)) < 0.45f) { // knees give way: always topple somewhere
         float a = nextId * 2.4f;
-        kick += vec3(std::sin(a), 0.2f, std::cos(a)) * 1.3f;
+        kick += vec3(std::sin(a), 0.f, std::cos(a)) * 0.55f;
     }
     const Skeleton& sk = skeleton(female);
     auto d = std::make_unique<Doll>();
@@ -81,8 +81,20 @@ int Ragdolls::spawn(const BonePose& bp, vec3 pos, quat rq, float s, bool female,
         bs.mLinearDamping = 0.12f; bs.mAngularDamping = 0.9f;
         bs.mMaxLinearVelocity = 45.f; bs.mMaxAngularVelocity = 22.f;
         // the kick lands on the upper body, so people fold and turn instead of sliding off like a plank
-        float share = i == P_CHEST || i == P_HEAD ? 1.35f : (i >= P_THIGH_L ? 0.65f : 1.f);
-        bs.mLinearVelocity = toJ(vel + kick * share);
+        float share = i == P_CHEST ? 1.f : i == P_HEAD ? 0.68f : i == P_PELVIS ? 0.24f :
+                      i >= P_THIGH_L ? 0.06f : 0.38f;
+        vec3 initial = vel + kick * share;
+        // For low energy hits the pelvis drops and one knee buckles first.
+        if (glm::length(kick) < 2.f && glm::length(vel) < 7.f) {
+            bool left = (d->id & 1) != 0;
+            if (i == P_PELVIS) initial.y -= 1.55f;
+            if (i == P_CHEST) initial.y -= 0.75f;
+            if (i == P_THIGH_L || i == P_THIGH_R) {
+                float bend = ((i == P_THIGH_L) == left) ? 1.25f : 0.45f;
+                initial += rq * vec3(0, -0.65f, bend);
+            }
+        }
+        bs.mLinearVelocity = toJ(initial);
         bodies[i] = bi.CreateBody(bs);
         if (!bodies[i]) { for (int k = 0; k < i; k++) bi.DestroyBody(bodies[k]->GetID()); return 0; }
         d->body[i] = bodies[i]->GetID();
@@ -117,14 +129,14 @@ int Ragdolls::spawn(const BonePose& bp, vec3 pos, quat rq, float s, bool female,
         d->joints.push_back(c.Create(*bodies[parent], *bodies[child]));
     };
     const vec3 dn(0, -1, 0), up(0, 1, 0);
-    swing(P_PELVIS, P_CHEST, B_SPINE, up, up, 0.60f, 0.45f, 0.45f, 8.f);
+    swing(P_PELVIS, P_CHEST, B_SPINE, up, up, 0.60f, 0.45f, 0.45f, 4.f);
     swing(P_CHEST, P_HEAD, B_NECK, up, up, 0.65f, 0.55f, 0.8f, 2.5f);
     swing(P_CHEST, P_UARM_L, B_UARM_L, vec3(0.75f, -0.55f, 0.40f), dn, 1.45f, 1.45f, 0.9f, 1.5f);
     swing(P_CHEST, P_UARM_R, B_UARM_R, vec3(-0.75f, -0.55f, 0.40f), dn, 1.45f, 1.45f, 0.9f, 1.5f);
     hinge(P_UARM_L, P_FARM_L, B_FARM_L, -2.45f, 0.02f, 1.f); hinge(P_UARM_R, P_FARM_R, B_FARM_R, -2.45f, 0.02f, 1.f);
     swing(P_PELVIS, P_THIGH_L, B_THIGH_L, vec3(0.20f, -0.80f, 0.55f), dn, 1.05f, 0.55f, 0.45f, 4.f);
     swing(P_PELVIS, P_THIGH_R, B_THIGH_R, vec3(-0.20f, -0.80f, 0.55f), dn, 1.05f, 0.55f, 0.45f, 4.f);
-    hinge(P_THIGH_L, P_SHIN_L, B_SHIN_L, -0.02f, 2.4f, 2.5f); hinge(P_THIGH_R, P_SHIN_R, B_SHIN_R, -0.02f, 2.4f, 2.5f);
+    hinge(P_THIGH_L, P_SHIN_L, B_SHIN_L, -0.02f, 2.4f, 1.1f); hinge(P_THIGH_R, P_SHIN_R, B_SHIN_R, -0.02f, 2.4f, 1.1f);
     for (int i = 0; i < N; i++) bi.AddBody(d->body[i], EActivation::Activate);
     for (auto& j : d->joints) phys->system()->AddConstraint(j);
     dolls.push_back(std::move(d));
