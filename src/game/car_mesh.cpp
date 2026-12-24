@@ -76,7 +76,7 @@ public:
         for (int k = 0; k < 4; k++) if (seen[k]) out.lampAt[k] /= (float)seen[k];
         front(); rear(); sides(); extras();
         out.cabinF = ringF; out.cabinR = ringR;
-        if (!lowDetail) cabin();
+        if (!lowDetail) { cabin(); doorEdges(); splitDoors(); }
     }
     vec3 seat() const { return seatPos; }
     vec3 lightBar() const { return barPos; }
@@ -90,6 +90,104 @@ private:
     float W, L, ground, ringF, ringR;
     Shape s;
     vec3 seatPos{0.38f, 0, 0};
+    float doorF = 0, doorB = 0, doorLo = 0;    // front doors: front and rear edge, bottom edge
+
+    // ------------------------------------------------------------ doors that open
+    // What shows once a door is open: the thickness of the door and the painted frame it closes against.
+    void doorEdges() {
+        const MatParams P(MAT_PAINT); const float eps = .005f;
+        auto in_ = [&](float z, float y) { return std::min(doorP(z, y, 0.f).x, W * .5f - .05f); };
+        for (int door = 0; door < 2; door++) {
+            for (int rear = 0; rear < 2; rear++) {
+                float edge = rear ? doorB : doorF, way = rear ? -1.f : 1.f; // way: out of the door
+                float z = edge + way * (door ? -eps : eps);
+                grid(out.paint, 1, 10, [&](float u, float v) {
+                    float y = lerpf(doorLo + eps, topAt(edge) - s.edge, v); vec3 a = skin(atZ(z), y, -.006f).p;
+                    return Pt{vec3(lerpf(in_(edge, y), a.x, u), y, z), vec3(0, 0, door ? way : -way)}; }, WHITE, P, 3, .8f);
+            }
+            float y = doorLo + (door ? eps : -eps);
+            grid(out.paint, 1, 12, [&](float u, float v) {
+                float z = lerpf(doorB + .01f, doorF - .01f, v); vec3 a = skin(atZ(z), y, -.006f).p;
+                return Pt{vec3(lerpf(in_(z, y), a.x, u), y, z), vec3(0, door ? -1.f : 1.f, 0)}; }, WHITE, P, 3, .8f);
+        }
+        grid(out.trim, 12, 6, [&](float u, float v) { // the back of the lining, for the stretch in front of the armrest
+            float z = lerpf(doorB + .02f, doorF - .02f, u), y = lerpf(doorLo + .02f, topAt(z) - .03f, v);
+            return Pt{vec3(in_(z, y) + .012f, y, z), vec3(-1, 0, 0)}; }, rgb(0x3a3b3e), MatParams(MAT_DEFAULT, 0, 78, 0));
+    }
+    void splitDoors() {
+        MeshBuilder* mesh[4] = {&out.paint, &out.trim, &out.cabin, &out.fine};
+        float t0 = topAt(doorF) + .02f, t1 = topAt(doorB) + .02f, slope = (t0 - t1) / (doorF - doorB);
+        for (int k = 0; k < 2; k++) {
+            auto& o = out.door[k]; float sx = k ? -1.f : 1.f, hy = (doorLo + topAt(doorF)) * .5f;
+            o.z0 = doorF; o.z1 = doorB; o.handleY = topAt(doorB + .14f) - .15f;
+            o.hinge = vec3(sx * (skin(atZ(doorF), hy).p.x - .012f), hy, doorF);
+            o.pane = 1 + k;
+        }
+        for (int m = 0; m < 4; m++) {
+            MeshBuilder& b = *mesh[m];
+            bool cabinMesh = m >= 2;
+            float zm = (doorF + doorB) * .5f, X = cabinMesh ? doorP(std::min(zm, ringF - .3f), topAt(zm) - .1f, 0.f).x - .085f : W * .5f - .24f;
+            float front = cabinMesh ? ringF - .30f : doorF;
+            std::vector<uint8_t> whole(b.verts.size(), 0); // 1 left mirror, 2 right: they ride on the door
+            if (m < 2) for (auto& t : out.tags) if (t.part == CarPart::MirrorL && t.mesh == m) for (uint32_t i = t.v0; i < t.v1; i++) whole[i] = b.verts[i].pos[0] > 0 ? 1 : 2;
+            std::vector<uint32_t> body, side[2], src; src.swap(b.idx);
+            auto dist = [&](const Vertex& v, int plane, float sx) {
+                switch (plane) {
+                    case 0: return front - v.pos[2];
+                    case 1: return v.pos[2] - doorB;
+                    case 2: return v.pos[1] - doorLo;
+                    case 3: return t1 + slope * (v.pos[2] - doorB) - v.pos[1];
+                    default: return v.pos[0] * sx - X;
+                }
+            };
+            auto emit = [&](const std::vector<Vertex>& p, std::vector<uint32_t>& to) {
+                uint32_t base = (uint32_t)b.verts.size();
+                for (auto& v : p) b.verts.push_back(v);
+                for (uint32_t i = 1; i + 1 < p.size(); i++) { to.push_back(base); to.push_back(base + i); to.push_back(base + i + 1); }
+            };
+            for (size_t i = 0; i + 2 < src.size(); i += 3) {
+                const uint32_t* q = &src[i];
+                if (whole[q[0]]) { auto& to = side[whole[q[0]] - 1]; to.insert(to.end(), q, q + 3); continue; }
+                float sx = b.verts[q[0]].pos[0] + b.verts[q[1]].pos[0] + b.verts[q[2]].pos[0] > 0 ? 1.f : -1.f;
+                bool out_ = false, all = true;
+                for (int pl = 0; pl < 5; pl++) {
+                    int n = 0; for (int j = 0; j < 3; j++) n += dist(b.verts[q[j]], pl, sx) >= 0;
+                    if (!n) out_ = true;
+                    if (n < 3) all = false;
+                }
+                auto& mine = side[sx > 0 ? 0 : 1];
+                if (out_) { body.insert(body.end(), q, q + 3); continue; }
+                if (all) { mine.insert(mine.end(), q, q + 3); continue; }
+                std::vector<Vertex> poly{b.verts[q[0]], b.verts[q[1]], b.verts[q[2]]};
+                std::vector<std::vector<Vertex>> rest;
+                for (int pl = 0; pl < 5 && poly.size() > 2; pl++) {
+                    std::vector<Vertex> a, c;
+                    for (size_t j = 0; j < poly.size(); j++) {
+                        const Vertex &v = poly[j], &w = poly[(j + 1) % poly.size()];
+                        float dv = dist(v, pl, sx), dw = dist(w, pl, sx);
+                        (dv >= 0 ? a : c).push_back(v);
+                        if ((dv >= 0) == (dw >= 0)) continue;
+                        float f = dv / (dv - dw); Vertex x = v;
+                        for (int e = 0; e < 3; e++) x.pos[e] = lerpf(v.pos[e], w.pos[e], f);
+                        for (int e = 0; e < 3; e++) x.normal[e] = (int8_t)lerpf((float)v.normal[e], (float)w.normal[e], f);
+                        for (int e = 0; e < 4; e++) x.color[e] = (uint8_t)lerpf((float)v.color[e], (float)w.color[e], f);
+                        for (int e = 0; e < 2; e++) x.uv[e] = lerpf(v.uv[e], w.uv[e], f);
+                        a.push_back(x); c.push_back(x);
+                    }
+                    if (c.size() > 2) rest.push_back(c);
+                    poly.swap(a);
+                }
+                if (poly.size() < 3) { body.insert(body.end(), q, q + 3); continue; }
+                emit(poly, mine);
+                for (auto& r : rest) emit(r, body);
+            }
+            b.idx = body;
+            for (int k = 0; k < 2; k++) {
+                out.door[k].first[m] = (uint32_t)b.idx.size(); out.door[k].count[m] = (uint32_t)side[k].size();
+                b.idx.insert(b.idx.end(), side[k].begin(), side[k].end());
+            }
+        }
+    }
 
     float Y(float m) const { return ground + m; }   // metres above the road → body space
     bool is(const char* a) const { return d.style == a; }
@@ -750,6 +848,7 @@ private:
         float zB = lerpf(ringF, ringR, .5f);
         if (is("sports")) zB = lerpf(ringF, ringR, .74f); else if (is("muscle")) zB = lerpf(ringF, ringR, .70f); else if (is("van")) zB = lerpf(ringF, ringR, d.id == "swat" ? .22f : .29f); else if (is("pickup")) zB = lerpf(ringF, ringR, .52f);
         zf = std::min(zf, d.wheelbase * .5f - R - .03f);
+        doorF = zf; doorB = zB; doorLo = Y(lo);
         std::vector<float> cuts{zf, zB};
         if (four) cuts.push_back(is("pickup") ? ringR + .06f : std::max(ringR + .30f, -d.wheelbase * .5f + R * .72f));
         if (is("van") && d.id != "swat") cuts.push_back(zB - 1.15f);

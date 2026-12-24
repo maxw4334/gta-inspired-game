@@ -663,11 +663,8 @@ void Game::finishBust() {
     player.teleport(at, 0);
     int fine = std::min(money, 100 + 150 * wantedStars);
     money -= fine;
-    // everything but the pistol is confiscated
-    for (int w = W_SMG; w < W_COUNT; w++) { arsenal.owned[w] = false; arsenal.clip[w] = arsenal.reserve[w] = 0; }
-    if (arsenal.owned[W_PISTOL]) arsenal.reserve[W_PISTOL] = std::min(arsenal.reserve[W_PISTOL], 24);
-    arsenal.select(arsenal.owned[W_PISTOL] ? W_PISTOL : W_FIST);
-    if (!arsenal.owned[arsenal.current]) arsenal.current = W_FIST;
+    for (int w = W_FIST + 1; w < W_COUNT; w++) { arsenal.owned[w] = false; arsenal.clip[w] = arsenal.reserve[w] = 0; } // they keep the lot
+    arsenal.current = W_FIST;
     playerArmor = 0;
     grenades.clear();
     bustedTimer = -1; bustTackled = false;
@@ -789,20 +786,26 @@ void Game::updatePolice(float dt) {
             if (wantedStars == 0 || past > 25.f || (!current && bd < 30.f) || bd > 240.f || u.blockTimer > 70.f || !u.car) u.block = false;
         }
         auto animateSeat = [&](Ped& officer, int k, bool entering, vec3 door) {
-            vec3 seat = u.car->def.seat;
-            if (k & 1) seat.x = -seat.x;
-            if (k >= 2) seat.z -= 1.35f;
-            float yaw = std::atan2(u.car->forward().x, u.car->forward().z);
-            float duration = (entering ? 0.48f : 0.33f) + (k & 1) * 0.055f;
-            officer.transfer = {vec3(u.car->bodyMatrix(1.f) * vec4(seat, 1)), door, officer.pos,
-                                yaw, officer.yaw, u.car->def.seatDrop, duration, duration, entering};
+            officer.transfer = SeatTransfer::make(*u.car, k, officer.pos, officer.yaw, entering, 0.72f + (k & 1) * 0.07f);
+            if (!entering) officer.pos = vec3(officer.transfer.threshold.x, officer.pos.y, officer.transfer.threshold.z);
             officer.copMove = 0;
             officer.aiming = false;
         };
+        // doors: open while someone is getting in or out, and left standing open while they are busy
+        if (u.car && u.mode != PoliceUnit::Chase)
+            for (int k = 0; k < 2; k++) {
+                Ped* c = u.cops[k] ? peds.find(u.cops[k]) : nullptr;
+                if (!c) continue;
+                if (c->transfer.remaining > 0) {
+                    u.car->openDoor(k, !c->transfer.entering || c->transfer.doorWanted());
+                    c->transfer.handle = u.car->doorHandle(k, alpha); c->transfer.hasHandle = true;
+                }
+            }
         // officers leave the car near the player
         if (u.mode == PoliceUnit::Chase && u.car && wantedStars > 0) {
             float d = glm::length(u.car->position() - pp);
             bool slowTarget = !current || current->speed() < 4.f;
+            if (street_motion::deploy(d, u.car->speed() - 1.6f, slowTarget, copsSeePlayer)) for (int k = 0; k < std::min(u.seats, 2); k++) u.car->openDoor(k, true); // hand on the door before it has stopped
             if (street_motion::deploy(d, u.car->speed(), slowTarget, copsSeePlayer)) u.exitDelay += dt; else u.exitDelay = 0;
             if (u.exitDelay >= 0.065f) {
                 u.exitDelay = 0;
@@ -814,6 +817,7 @@ void Game::updatePolice(float dt) {
                 }
                 u.inCar = 0;
                 u.mode = PoliceUnit::OnFoot;
+                if (getenv("BK_STREET_TRACE")) LOGI("deploy t=%.2f car %.1f %.1f yaw %.0f player %.1f %.1f", gameTime, u.car->position().x, u.car->position().z, std::atan2(u.car->forward().x, u.car->forward().z) * 57.3f, pp.x, pp.z);
             }
         }
         // officers on foot
@@ -994,8 +998,8 @@ void Game::renderSirens(Lighting& L) {
         float night = saturate(L.cityLights);
         if (night > 0.05f) {
             L.pointPos = bestP;
-            L.pointColor = (red ? vec3(2.4f, 0.15f, 0.2f) : vec3(0.2f, 0.45f, 2.6f)) * night;
-            L.pointRadius = 16.f;
+            L.pointColor = (red ? vec3(0.85f, 0.10f, 0.10f) : vec3(0.12f, 0.24f, 0.95f)) * night; // tints what is near, doesn't paint it
+            L.pointRadius = 15.f;
         }
     }
 }

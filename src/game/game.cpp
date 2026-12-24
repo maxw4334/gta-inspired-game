@@ -1,3 +1,4 @@
+#include <cstring>
 #include "game/game.h"
 #include "game/car_damage.h"
 #include "game/sky.h"
@@ -230,7 +231,12 @@ void Game::enterVehicle(Vehicle* v) {
                 e.confront = 0;
                 peds.spawnFleeing(v->doorPosition() + v->rotation() * vec3(-0.8f, 0, 0), player.position(), e.seats > 0 ? &e.crew[0] : nullptr);
                 Ped& driver = peds.peds.back();
-                driver.witness = true;
+                driver.witness = true; oustedId = driver.id;
+                if (getenv("BK_STREET_TRACE")) LOGI("street %.2f: carjack %s at %.1f %.1f, player %.1f %.1f", gameTime, v->def.id.c_str(), v->position().x, v->position().z, player.position().x, player.position().z);
+                if (boardTime > 0) { driver.transfer = SeatTransfer::make(*v, 0, driver.pos, driver.yaw, false, 0.75f);
+                    driver.transfer.hold = transfer.walk + 0.16f; driver.transfer.remaining = driver.transfer.duration += driver.transfer.hold; // once the door is open
+                    driver.transfer.threshold -= v->forward() * 0.95f; // out toward the back, past whoever is pulling them out
+                    driver.pos = vec3(driver.transfer.threshold.x, driver.pos.y, driver.transfer.threshold.z); }
                 float mood = aiRng.f();
                 if (mood < 0.07f) provoke(driver, true); else if (mood < 0.27f) provoke(driver, false); // not everyone lets it go
                 reportCrime(15.f, 1, v->position(), true);
@@ -242,8 +248,9 @@ void Game::enterVehicle(Vehicle* v) {
         vec3 door = v->doorPosition();
         bool running = v->occupied || v->speed() > 1.f;
         audio.play(Sfx::DoorOpen, door);
-        later(0.5f, Sfx::DoorClose, door);
-        if (!running) { later(0.55f, Sfx::CarStart, v->position()); engineDelay = 1.35f; }
+        if (boardTime <= 0) later(0.5f, Sfx::DoorClose, door); // otherwise when the door gets there
+        float on = std::max(0.55f, boardTime - 0.12f);
+        if (!running) { later(on, Sfx::CarStart, v->position()); engineDelay = on + 0.8f; }
     }
     if (!v->occupied && !v->wrecked)
         for (auto& e : vehicles) if (e.v.get() == v && e.slot >= 0 && !e.stolen) { e.stolen = true; reportCrime(8.f, 1, v->position(), true); } // breaking into a parked car in front of an officer
@@ -265,7 +272,7 @@ void Game::exitVehicle() {
     if (h.hit) door.y = h.point.y + 0.05f;
     else door.y = std::max(door.y, world.data.heightAt(door.x, door.z) + 0.05f);
     float yaw = std::atan2(current->forward().x, current->forward().z);
-    if (audioOk) { audio.play(Sfx::DoorOpen, door); later(0.45f, Sfx::DoorClose, door, 0.9f); }
+    if (audioOk) { audio.play(Sfx::DoorOpen, door); if (opts.bot || current->speed() >= 3.f) later(0.45f, Sfx::DoorClose, door, 0.9f); }
     current->occupied = false;
     current->playerDriving = false;
     current->setInput({0, 0, 0, true}, FIXED_DT);
@@ -363,12 +370,13 @@ void Game::fixedStep(float dt) {
         if (!playerRag) playerRag = -1;
         playerKick = vec3(0);
     }
-    if (opts.lineup == 5) renderLineup(true);
+    if (opts.lineup == 5 || opts.lineup == 7) renderLineup(true);
     static const bool knock = getenv("BK_KNOCK") != nullptr; // debug: everyone nearby is bowled over after a second
-    if (static bool done = false; knock && !done && gameTime > 1.0) {
+    if (static bool done = false; knock && !done && gameTime > (*getenv("BK_KNOCK") == '2' ? 2.2 : 1.0)) { // 2: everyone nearby is shot, a little later
         done = true;
         for (size_t i = 0; i < peds.peds.size(); i++)
-            if (glm::length(peds.peds[i].pos - player.position()) < 30.f) peds.damage((int)i, i % 4 == 0 ? 500.f : 40.f, glm::angleAxis((float)i, vec3(0, 1, 0)) * vec3(0, 2.f, 7.f));
+            if (float away = glm::length(peds.peds[i].pos - player.position()); *getenv("BK_KNOCK") == '2') { if (away < 8.f) peds.damage((int)i, 500.f, glm::normalize(peds.peds[i].pos - player.position() + vec3(0, 0.2f, 0)) * 3.f); }
+            else if (away < 30.f) peds.damage((int)i, i % 4 == 0 ? 500.f : 40.f, glm::angleAxis((float)i, vec3(0, 1, 0)) * vec3(0, 2.f, 7.f));
     }
     double tp = nowMs();
     hitLamps(dt);
@@ -478,8 +486,22 @@ void Game::update(float dt) {
     if (a.timeSkip) hour += dt * 0.5f;
     hour = std::fmod(hour + dt * HOURS_PER_SECOND, 24.f);
     gameTime += dt;
-    transfer.tick(dt);
     if (wastedTimer >= 0 || bustedTimer >= 0 || transfer.entering != bool(current)) transfer.remaining = 0;
+    if (transfer.remaining > 0) {
+        transfer.tick(dt);
+        if (transfer.entering) {
+            exitCar = current; // still rolling: keep up with the door
+            vec3 door = SeatTransfer::make(*current, 0, transfer.path[0], transfer.startYaw, true).threshold; door.y = transfer.threshold.y;
+            vec3 moved = door - transfer.threshold;
+            if (Ped* d = oustedId ? peds.find(oustedId) : nullptr; d && d->transfer.remaining > 0) { d->transfer.seat += moved; d->transfer.threshold += moved; d->pos += moved; d->transfer.yaw = std::atan2(current->forward().x, current->forward().z); }
+            transfer.path[transfer.points - 1] = transfer.threshold = door;
+        }
+        bool there = false; for (auto& e : vehicles) there |= e.v.get() == exitCar;
+        if (there) exitCar->openDoor(transfer.side, transfer.remaining > 0 && transfer.doorWanted());
+        else exitCar = nullptr;
+    }
+    for (auto& e : vehicles)
+        if (e.v->swingDoors(dt) && audioOk) audio.play(Sfx::DoorClose, e.v->position() + vec3(0, 0.2f, 0));
     if (opts.openPause && gameTime > 2.0) { opts.openPause = false; paused = true; menuIndex = 7; }
 
     updateBot(dt);
@@ -488,6 +510,10 @@ void Game::update(float dt) {
         Actions& m = input->a;
         m.move = vec2(0); m.sprint = false; m.jumpPressed = false; m.fire = false; m.aim = false; m.firePressed = false;
         m.enterExitPressed = false; m.throttle = m.brake = m.steer = 0;
+    }
+    if (static const char* seq = getenv("BK_DOOR"); seq) { // debug: press the enter key at these times
+        float t0 = (float)gameTime - dt;
+        for (const char* q = seq; q && *q; q = strchr(q, ','), q = q ? q + 1 : q) if (float w = (float)atof(q); w > t0 && w <= (float)gameTime) input->a.enterExitPressed = true;
     }
     if (a.jumpPressed) jumpQueued = true;
     if (a.enterExitPressed && wastedTimer < 0) {
@@ -498,16 +524,16 @@ void Game::update(float dt) {
             bool entering = !current;
             vec3 from = player.position();
             float facing = player.yaw;
-            bool animate = !opts.bot && v->speed() < 3.f;
-            if (entering) enterVehicle(v); else exitVehicle();
-            if (animate && entering == bool(current)) {
-                float yaw = std::atan2(v->forward().x, v->forward().z);
-                vec3 door = entering ? v->doorPosition() : player.position();
-                float duration = entering ? 0.65f : 0.46f;
-                transfer = {vec3(v->bodyMatrix(1.f) * vec4(v->def.seat, 1)), door, entering ? from : door,
-                            yaw, entering ? facing : yaw, v->def.seatDrop, duration, duration, entering};
-                if (!entering) player.velocity = vec3(0);
+            bool animate = !opts.bot && v->speed() < 3.f && (v->rotation() * vec3(0, 1, 0)).y > 0.7f;
+            bool driver = false;
+            for (auto& e : vehicles) if (e.v.get() == v && e.ai && e.ai->enabled) driver = true;
+            if (animate && entering) {
+                transfer = SeatTransfer::make(*v, 0, from, facing, true, 1.f, driver ? 0.62f : 0.f);
+                boardTime = transfer.duration;
             }
+            if (entering) enterVehicle(v); else exitVehicle();
+            boardTime = 0;
+            if (animate && !entering && !current) { transfer = SeatTransfer::make(*v, 0, player.position(), facing, false); player.teleport(transfer.threshold, player.yaw); player.velocity = vec3(0); exitCar = v; }
         }
     }
     if (a.cameraPressed) firstPerson = !firstPerson;
@@ -689,6 +715,7 @@ void Game::updateCamera(float dt) {
             vec3 seat = vec3(current->bodyMatrix(alpha) * vec4(current->def.seat + vec3(0, 0.66f, 0.05f), 1)); // the driver's eyes
             if (static const bool hold = getenv("BK_HOLD") != nullptr; hold) camYaw = carYaw + opts.yaw, camPitch = opts.pitch; // debug: keep looking where --yaw and --pitch say
             else if (lookIdle > 0.4f) { camYaw += wrapAngle(carYaw - camYaw) * expDecay(6.f, dt); camPitch += (-0.05f - camPitch) * expDecay(4.f, dt); }
+            if (transfer.remaining > 0) seat = glm::mix(transfer.eyes(player.outfit.female), seat, smoothstepf(0.18f, 0.f, transfer.remaining));
             cam.pos = dvec3(seat);
             cam.forward = vec3(std::sin(camYaw) * std::cos(camPitch), std::sin(camPitch), std::cos(camYaw) * std::cos(camPitch));
             cam.fovY = 1.15f + fovBoost * 0.5f;
@@ -702,7 +729,9 @@ void Game::updateCamera(float dt) {
         dist = lerpf(camDist, 2.5f, aimBlend);
         fovBoost += (0.f - fovBoost) * expDecay(2.f, dt);
         if (firstPerson && wastedTimer < 0) {
-            cam.pos = dvec3(p + vec3(0, 1.68f, 0) + vec3(std::sin(player.yaw), 0, std::cos(player.yaw)) * 0.12f);
+            vec3 eye = p + vec3(0, 1.68f, 0) + vec3(std::sin(player.yaw), 0, std::cos(player.yaw)) * 0.12f;
+            if (transfer.remaining > 0) eye = glm::mix(transfer.eyes(player.outfit.female), eye, smoothstepf(0.22f, 0.f, transfer.remaining));
+            cam.pos = dvec3(eye);
             cam.forward = vec3(std::sin(camYaw) * std::cos(camPitch), std::sin(camPitch), std::cos(camYaw) * std::cos(camPitch));
             cam.fovY = 1.15f; cam.nearZ = 0.05f;
             return;
@@ -726,9 +755,9 @@ void Game::updateCamera(float dt) {
         want = opts.camPos;
         f = vec3(std::sin(opts.yaw) * std::cos(opts.pitch), std::sin(opts.pitch), std::cos(opts.yaw) * std::cos(opts.pitch));
     }
-    if (opts.orbit.y > 0 && current) {
-        float ang = std::atan2(current->forward().x, current->forward().z) + opts.orbit.x * PI / 180.f;
-        vec3 c = current->interpPosition(alpha);
+    if (Vehicle* seen = current ? current : exitCar; opts.orbit.y > 0 && seen) {
+        float ang = std::atan2(seen->forward().x, seen->forward().z) + opts.orbit.x * PI / 180.f;
+        vec3 c = seen->interpPosition(alpha);
         want = c + vec3(std::sin(ang) * opts.orbit.y, opts.orbit.z, std::cos(ang) * opts.orbit.y);
         f = glm::normalize(c - want);
         fovBoost = -0.35f;
@@ -746,7 +775,7 @@ void Game::updateCamera(float dt) {
         want = pp - d * 9.f + vec3(0, 2.5f, 0);
         f = glm::normalize(heli.pos - want);
     }
-    static const bool watchFall = getenv("BK_KNOCK") != nullptr; // debug: follow the first person bowled over
+    static const bool watchFall = getenv("BK_KNOCK") && *getenv("BK_KNOCK") != '2'; // debug: follow the first person bowled over
     if (watchFall) {
         static uint32_t id = 0;
         for (auto& p : peds.peds) if (!id && p.state == Ped::Down) id = p.id;
@@ -803,6 +832,12 @@ void Game::renderLineup(bool spawnOnly) {
         }
         vec3 at = base + rt * ((i - (n - 1) * 0.5f) * opts.lineupGap);
         mat4 root = glm::translate(mat4(1.f), at) * glm::rotate(mat4(1.f), player.yaw + opts.lineupTurn, vec3(0, 1, 0));
+        if (opts.lineup == 7) {
+            p.handsUp = i % 2 ? 0.f : 1.f;
+            quat q = glm::angleAxis(player.yaw + opts.lineupTurn, vec3(0, 1, 0)); BonePose bp;
+            if (!dolls[i]) { solveHuman(skeleton(o.female), p, bp); dolls[i] = ragdolls.spawn(bp, at + vec3(0, 0.02f, 0), q, 1.f, o.female, vec3(0), q * vec3(0, 0, -1.2f)); }
+            if (draw && ragdolls.pose(dolls[i], 1.f, bp)) { drawHumanPosed(*renderer, mat4(1.f), bp, p, o, cam.pos); continue; }
+        }
         if (opts.lineup == 5) {
             static const vec3 K[] = {{0, 0.8f, -2.5f}, {0, 0.8f, 2.5f}, {3, 1, 0}, {0, 3, -9}, {0, 4, 9}, {0, 0, 0}, {1, 7, -3}, {-2, 0.5f, 1}, {0, 2.5f, -14}};
             if (i > 3) p.move = vec2(0, 1.35f), p.phase = (float)i;
@@ -822,7 +857,7 @@ void Game::renderCrews() {
         Vehicle& v = *e.v;
         if (v.wrecked) continue;
         bool mine = &v == current;
-        if (mine && transfer.remaining > 0 && !firstPerson) continue;
+        if (mine && transfer.remaining > 0) continue;
         bool eyes = mine && firstPerson; // seen from the seat: arms, legs and chest, no head
         vec3 p = v.interpPosition(alpha);
         if (glm::length(p - vec3(cam.pos)) > reach || (!mine && !v.occupied && !(e.ai && e.ai->enabled))) continue;
@@ -886,7 +921,7 @@ void Game::render() {
     world.submit(*renderer, cam.pos, renderer->quality, tight || indoors, alpha);
     bool lights = L.cityLights > 0.3f;
     Vehicle::bendBudget = 1; // spread over frames: a pile-up must not cause a hitch
-    for (auto& v : vehicles) v.v->render(*renderer, vehicleLib, cam.pos, alpha, v.v.get() == current ? lights : (lights && v.v->occupied), (float)gameTime, v.v.get() == current && firstPerson);
+    for (auto& v : vehicles) v.v->render(*renderer, vehicleLib, cam.pos, alpha, v.v.get() == current ? lights : (lights && v.v->occupied), (float)gameTime, firstPerson && (v.v.get() == current || (transfer.remaining > 0 && v.v.get() == exitCar)));
     renderDebris();
     renderCrews();
     peds.render(*renderer, cube, cam.pos, alpha);
@@ -906,12 +941,11 @@ void Game::render() {
     renderSirens(L);
     renderHeli(L);
     renderMissionMarkers();
-    if (!opts.lineup && !firstPerson && transfer.remaining > 0 && wastedTimer < 0 && bustedTimer < 0) {
-        if (current) {
-            transfer.seat = vec3(current->bodyMatrix(alpha) * vec4(current->def.seat, 1));
-            transfer.threshold = current->doorPosition();
-        }
-        transfer.draw(*renderer, player.outfit, cam.pos);
+    if (!opts.lineup && transfer.remaining > 0 && wastedTimer < 0 && bustedTimer < 0) {
+        if (current) transfer.seat = vec3(current->bodyMatrix(alpha) * vec4(current->def.seat, 1));
+        transfer.hasHandle = exitCar != nullptr;
+        if (exitCar) transfer.handle = exitCar->doorHandle(transfer.side, alpha);
+        transfer.draw(*renderer, player.outfit, cam.pos, 1.f, firstPerson);
     } else if (!opts.lineup && !current && (!firstPerson || wastedTimer >= 0)) {
         vec3 p = player.interpPosition(alpha);
         mat4 root = glm::translate(mat4(1.f), p) * glm::rotate(mat4(1.f), player.interpYaw(alpha), vec3(0, 1, 0));
@@ -1002,7 +1036,7 @@ void Game::drawHud(const Lighting& L) {
             ui::rect(bx - 220 * s, by + 104 * s, 220 * s * rf, 8 * s, rf > 0.85f ? vec4(1, 0.3f, 0.3f, 0.9f) : vec4(1, 0.4f, 0.75f, 0.9f));
         } else if (counterNear(player.position()) >= 0 || shopOpen >= 0) {
             drawShopPrompt(W, H, s);
-        } else if (Vehicle* v = wastedTimer < 0 ? nearestEnterable(4.5f) : nullptr) {
+        } else if (Vehicle* v = wastedTimer < 0 && bustedTimer < 0 && transfer.remaining <= 0 ? nearestEnterable(4.5f) : nullptr) {
             std::string msg = std::string("Press ") + buttonName("enter") + " to drive the " + v->def.name;
             if (input->lastDevice == InputDevice::Touch) msg = "Tap ENTER to drive the " + v->def.name;
             ui::rect(W * 0.5f - ui::textWidth(msg.c_str(), 22 * s) * 0.5f - 18 * s, H * 0.7f - 12 * s, ui::textWidth(msg.c_str(), 22 * s) + 36 * s, 46 * s, vec4(0, 0, 0, 0.5f));

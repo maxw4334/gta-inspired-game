@@ -97,6 +97,7 @@ void Game::updateAudio(float dt) {
         c.pos = v.position(); c.vel = v.velocity();
         c.rpm = v.rpm(); c.load = v.throttleAmount(); c.speed = v.speed();
         c.slip = v.speed() > 1.5f || v.throttleAmount() > 0.6f ? saturate(v.tireSlip()) : 0.f;
+        c.brake = v.brakeWork();
         c.wet = saturate(weather.wetnessAt(vec2(c.pos.x, c.pos.z)));
         c.kind = engineFor(v.def); c.offRoad = v.offRoad; c.scrape = v.scraping;
     };

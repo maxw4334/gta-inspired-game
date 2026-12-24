@@ -26,7 +26,7 @@ void Effects::destroy(Renderer& r) {
 void Effects::muzzle(vec3 pos, vec3 dir, float size) {
     for (int i = 0; i < 3; i++)
         add({pos + dir * (0.08f * i * size), dir * 2.f, vec3(1.f, 0.75f, 0.3f), 0.05f, 0.05f, 0.16f * size * (1.f - 0.25f * i), 0, 6.f, 0, 0, true});
-    lights.push_back({pos + dir * 0.3f, vec3(2.2f, 1.5f, 0.7f) * size, 7.f * size, 0.06f, 0.06f});
+    lights.push_back({pos + dir * 0.3f, vec3(0.95f, 0.62f, 0.30f) * size, 6.f * size, 0.05f, 0.05f});
     add({pos + dir * 0.2f, dir * 0.6f + vec3(0, 0.3f, 0), vec3(0.6f), 0.6f, 0.6f, 0.08f, 0.35f, 0, -0.2f, 1.5f, true});
 }
 

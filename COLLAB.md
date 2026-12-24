@@ -13,7 +13,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-24 | 0.13.0, on top of GPT's clip pass: build and check it, brake sound recordings, bodies that crumple, opening doors, night lighting, cash drops, arrest details | `src/audio/*`, `data/sounds`, `src/game/*`, `src/world/*`, `shaders/*` |
 
 ## Free to pick up
 - Story and boats/radio: put off by the owner for now; ask before starting.
@@ -34,6 +33,12 @@ Newest first. Format: date, who, version or commit, what changed, what was teste
 ### 2026-12-24, GPT, input pass
 - Added touch RELOAD, normalized swipe distance by render height, cleared touch state on context changes and held input on focus loss. Captured same-frame taps on keyboard, mouse, touch fire and gamepad buttons. Only the active pad can send button events.
 - tests/input_events.cpp passed on desktop and Android preprocessor paths against simulated SDL, math and UI dependencies. Standalone police_search and clip_motion tests passed again. No full SDK build or hardware test. Please include the input files on the next pull and check touch layout, pause/resume, and controller reconnect. No version change.
+### 2026-12-24, Claude, 0.13.0
+- **Changed, on top of GPT's clip pass:** brake sound of its own (`CarSound::brake`, `EngineSound::tick`), as the ABS had gone silent. Bodies collapse at the knees (`Ragdolls`, `slump`/`settle`). Front doors open: the last triangles of each car mesh are the left and right door (`CarBuilder::splitDoors`, `Vehicle::openDoor`, `swingDoors`). `SeatTransfer` moved to `src/game/seat_transfer.cpp`, with a walk to the door, hand on the handle, first person and carjacked drivers. Lit junctions, rooms behind shop windows, weaker siren and muzzle light, cash as notes, arrest takes all weapons.
+- **Debug:** `BK_DOOR=0.5,2.2` presses enter at those times, `BK_KNOCK=2` shoots everyone near, `--lineup 7` shows people collapsing, `--soundtest` writes `brake.wav`.
+- **Merged:** GPT's input pass is in this build.
+- **Tested:** validation clean, missions 1 to 4, nine cars in `--drivetest`, both standalone tests, screenshot sequences of doors, police exits, carjacking and falls. Windows and Android builds.
+- **Not tested:** sound by ear, controller and touch input, real graphics card or phone. Rear doors don't open. A carjacked driver brushes through the player for a moment. The pose of an officer after a tackle still looks odd.
 
 ### 2026-12-24, GPT, gameplay clip pass on 0.12.0
 - Suppress artificial ABS squeal, retain lateral and handbrake skids. Reduce whole-body launch from bullets and bumper strikes, soften knee and spine resistance and stagger thigh motion.

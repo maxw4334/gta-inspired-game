@@ -411,6 +411,10 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
     for (int i = 0; i < 2; i++) {
         float s = i ? -1.f : 1.f;
         if (p.handsUp > 0) { blend(i, headP + qHead * vec3(s * 0.15f, 0.13f, -0.04f), handRot(s, vec3(-s * 0.55f, 0.8f, -0.2f), vec3(-s * 0.4f, -0.3f, 0.1f)), vec3(s, 0.05f, 0.1f), p.handsUp); curl[i] = lerpf(curl[i], 0.2f, p.handsUp); }
+        if (p.reachK[i] > 0) {
+            vec3 d = safeNorm(p.reach[i] - shoulder[i], vec3(0, 0, 1));
+            blend(i, p.reach[i] - d * 0.085f, handRot(s, d, vec3(-s * 0.5f, -0.6f, 0.3f)), vec3(s * 0.6f, -1.f, -0.2f), p.reachK[i]); curl[i] = lerpf(curl[i], 0.9f, p.reachK[i]);
+        }
         if (p.dive > 0) { blend(i, headP + vec3(s * 0.17f, 0.34f, 0.16f), handRot(s, vec3(-s * 0.1f, 1, 0.2f), vec3(-s * 0.7f, 0, 0.7f)), vec3(s, -0.1f, 0), p.dive); curl[i] = lerpf(curl[i], 0.35f, p.dive); }
     }
 

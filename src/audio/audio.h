@@ -19,6 +19,7 @@ struct CarSound {              // one running car near the listener
     uint64_t key = 0;          // which car (0 = none); a slot fades out before it takes on another
     vec3 pos{0}, vel{0};
     float rpm = 0, load = 0, speed = 0, slip = 0; // slip 0..1: tyres dragged sideways or spinning
+    float brake = 0;           // 0..1: how hard the brakes work against rolling wheels
     float wet = 0, scrape = 0;     // scrape 0..1: bodywork dragged along something
     EngineKind kind = EngineKind::Four;
     bool offRoad = false, engineOn = true;

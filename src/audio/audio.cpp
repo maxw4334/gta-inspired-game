@@ -235,7 +235,7 @@ private:
             if (live) { s.c = c; s.to = place(c.pos, i == 0 ? 7.f : 4.5f); s.doppler = i == 0 ? 1.f : dopplerFor(c.pos, c.vel); }
             s.fade += ((live ? 1.f : 0.f) - s.fade) * (1.f - std::exp(-bt * 9.f));
             if (s.fade < 0.002f && !live) s.fade = 0;
-            s.synth.control(s.c.engineOn ? s.c.rpm : 0.f, s.c.load, s.c.speed, s.c.slip, s.c.wet, s.c.offRoad, s.c.scrape, s.doppler, bt);
+            s.synth.control(s.c.engineOn ? s.c.rpm : 0.f, s.c.load, s.c.speed, s.c.slip, s.c.brake, s.c.wet, s.c.offRoad, s.c.scrape, s.doppler, bt);
         }
         for (int i = 0; i < AUDIO_SIRENS; i++) {
             SirenSlot& s = sirens[i]; const SirenSound& c = sc.sirens[i];
@@ -448,7 +448,15 @@ int Audio::soundTest(const char* outDir) {
     run("skid", 6, [&](float t, int) {
         AudioScene s; CarSound& c = s.cars[0];
         c.key = 200; c.pos = vec3(0, 0, 5); c.rpm = 3000; c.load = 0.3f; c.speed = 18;
-        c.slip = t < 1 ? 0 : t < 3 ? saturate((t - 1) * 1.6f) : t < 3.5f ? 0 : 0.6f; c.wet = 0; c.offRoad = t > 5;
+        c.brake = 0; c.slip = t < 1 ? 0 : t < 3 ? saturate((t - 1) * 1.6f) : t < 3.5f ? 0 : 0.6f; c.wet = 0; c.offRoad = t > 5;
+        m.next = s;
+    });
+    run("brake", 7, [&](float t, int) { // a stop from 60 mph, a gentle one, then a handbrake slide
+        AudioScene s; CarSound& c = s.cars[0];
+        c.key = 201; c.pos = vec3(0, 0, 4); c.rpm = 1500; c.load = 0; c.wet = 0;
+        if (t < 2.3f) { c.brake = t > 0.4f && t < 2.2f ? 1.f : 0.f; c.speed = std::max(0.f, 27.f - std::max(0.f, t - 0.4f) * 15.f); }
+        else if (t < 5) { c.brake = t < 4.6f ? 0.45f : 0.f; c.speed = std::max(0.f, 15.f - (t - 2.3f) * 6.5f); }
+        else { c.speed = 16.f - (t - 5) * 7.f; c.slip = t < 6.6f ? 0.8f : 0.f; }
         m.next = s;
     });
     run("guns_street", 14, [&](float t, int f) {

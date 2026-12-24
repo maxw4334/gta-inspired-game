@@ -41,7 +41,7 @@ const Take BANKS[(int)EngineKind::COUNT][TAKES] = {
 void EngineSound::init(float s, uint32_t seed, const Sample* l) { sr = s; rng = Rng(seed); loops = l; }
 
 float EngineSound::play(Play& p) {
-    p.vol += (p.to - p.vol) * 0.0012f;
+    p.vol += (p.to - p.vol) * (p.to < p.vol ? p.fade : 0.0012f);
     if (p.id < 0 || p.vol < 0.0005f) return 0;
     const Sample& s = loops[p.id];
     if (!s.ready.load(std::memory_order_acquire) || s.frames < 2) return 0;
@@ -57,7 +57,7 @@ void EngineSound::setKind(EngineKind k) {
     for (Play* p : {&eng[0], &eng[1], &eng[2], &skid[0], &skid[1], &dirt, &grind}) *p = Play{};
 }
 
-void EngineSound::control(float r, float l, float v, float s, float w, bool off, float scr, float dop, float dt) {
+void EngineSound::control(float r, float l, float v, float s, float br, float w, bool off, float scr, float dop, float dt) {
     const Spec& sp = SPECS[kind];
     auto ease = [&](float& a, float b, float rate) { a += (b - a) * (1.f - std::exp(-dt * rate)); };
     ease(on, r > 50.f ? 1.f : 0.f, 7.f);
@@ -81,9 +81,12 @@ void EngineSound::control(float r, float l, float v, float s, float w, bool off,
     float s1 = saturate((slip - 0.10f) / 0.7f), dry = (1.f - 0.88f * wet) * (1.f - rough);
     if (skid[0].vol < 0.002f && s1 > 0) { int a = rng.irange(0, 3); skid[0].id = SKID1 + a; skid[1].id = SKID1 + (a + rng.irange(1, 3)) % 4; skid[0].at = rng.f() * 40000.0; skid[1].at = rng.f() * 40000.0; }
     sqWob += (rng.n() * 0.030f - sqWob) * (1.f - std::exp(-dt * 2.5f));
-    float tone = (0.86f + 0.20f * s1 + 0.10f * saturate(speed / 35.f) + sqWob) * dop;
+    ease(brake, saturate(br), br > brake ? 22.f : 10.f);
+    float tone = (0.70f + 0.12f * s1 + 0.24f * saturate(speed / 26.f) + sqWob) * dop; // drops as the car slows
+    skid[0].fade = skid[1].fade = 0.00022f; // and dies away instead of being cut off
     skid[0].inc = tone; skid[1].inc = tone * 0.84f;
-    skid[0].to = s1 * std::sqrt(s1) * dry * 1.8f; skid[1].to = s1 * s1 * dry * 0.5f; // the second only thickens a hard slide: two equal ones beat against each other
+    float going = saturate(speed / 7.f);
+    skid[0].to = s1 * std::sqrt(s1) * dry * 1.15f * going; skid[1].to = s1 * s1 * dry * 0.35f * going; // the second only thickens a hard slide: two equal ones beat against each other
     dirt.id = SKID_DIRT; dirt.inc = (0.85f + 0.25f * saturate(speed / 25.f)) * dop; dirt.to = s1 * rough * 1.8f;
     ease(scrapeNow, saturate(scr), scr > scrapeNow ? 25.f : 8.f);
     grind.id = SCRAPE; grind.inc = (0.8f + 0.3f * saturate(speed / 30.f) + sqWob) * dop; grind.to = scrapeNow * 2.2f;
@@ -159,7 +162,28 @@ float EngineSound::tick() {
         float s = saturate((slip - 0.10f) / 0.7f);
         float rub = svf(rng.n(), scrub1, scrub2, 2.f * std::sin(PI * (420.f + 380.f * s) / sr), 1.0f);
         rubLp += (rub - rubLp) * 0.12f;
-        out += play(skid[0]) + play(skid[1]) + play(dirt) + rubLp * s * lerpf(0.10f, 0.22f, wet) * (0.4f + saturate(speed / 20.f));
+        out += play(skid[0]) + play(skid[1]) + play(dirt) + rubLp * s * lerpf(0.26f, 0.22f, wet) * (0.4f + saturate(speed / 20.f));
+    }
+    // ---- brakes: no squeal. Blocks of rubber gripping and letting go some twelve times a second as the anti-lock works,
+    // a growl through the body, and the pads rubbing as it comes to rest.
+    if (brake > 0.01f && speed > 0.15f) {
+        float v = saturate(speed / 22.f), hard = saturate((brake - 0.45f) / 0.45f) * saturate((speed - 2.f) / 5.f);
+        absPh += absHz / sr;
+        if (absPh >= 1.f) { absPh -= 1.f; absHz = rng.range(10.5f, 15.f); brakeOn = rng.range(0.55f, 1.f); }
+        float grab = absPh < 0.55f ? std::sin(absPh / 0.55f * PI) : 0.f;
+        absEnv += (grab * brakeOn - absEnv) * 0.004f;
+        float w = rng.n();
+        float low = svf(w, b1, b2, 2.f * std::sin(PI * (130.f + 90.f * v) / sr), 0.55f);          // through the floor
+        float mid = svf(w, b3, b4, 2.f * std::sin(PI * (430.f + 420.f * v) / sr), 0.75f);         // tread on tarmac
+        float edge = svf(w, b5, b6, 2.f * std::sin(PI * (1150.f + 500.f * v) / sr), 0.9f);        // the rasp on top
+        float tyre = lerpf(0.30f, 1.f, hard) * (1.f - hard * 0.48f + hard * 0.85f * absEnv);
+        float dryK = 1.f - 0.55f * wet, amt = brake * brake * (0.25f + 0.75f * v);
+        float b = (low * 0.55f + mid * 0.42f * dryK + edge * 0.13f * dryK * (0.3f + hard)) * tyre * amt;
+        brLp += (b - brLp) * 0.35f;
+        out += brLp * 2.3f * (1.f - 0.6f * rough);
+        float rest = brake * (1.f - saturate(speed / 5.f)) * saturate(speed / 0.8f);               // the last few metres
+        padPh += (58.f + speed * 9.f) / sr; if (padPh >= 1.f) padPh -= 1.f;
+        out += (low * 0.5f + std::sin(padPh * 2 * PI) * (0.5f + 0.5f * w) * 0.08f) * rest;
     }
     if (scrapeNow > 0.004f) out += play(grind);
     return out;

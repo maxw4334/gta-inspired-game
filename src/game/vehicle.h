@@ -78,7 +78,14 @@ public:
     float forwardSpeed() const { return glm::dot(velocity(), forward()); }
     float rpm() const;
     int gear() const;
+    // Front doors, 0 left 1 right. openDoor asks for it to stand open; it swings there and back by itself.
+    void openDoor(int side, bool open) { doorWant[side & 1] = open ? 1.f : 0.f; }
+    bool swingDoors(float dt);      // once per frame; true when one has just shut
+    float doorOpen(int side) const { return doorAt[side & 1]; }
+    vec3 doorHandle(int side, float a) const; // outside handle, in the world
     float tireSlip() const { return slip; }
+    float brakeWork() const { return braking ? pedal * grip4 : 0.f; } // 0..1, for the sound: pedal while the wheels are on the ground
+    float grip4 = 1;                // share of the wheels touching the road
     const WheelState& wheel(int i) const { return wheels[i]; }
     float steerLimit() const;                 // most the front wheels turn at this speed (radians)
     float steerFor(float wheelAngle) const;   // stick position that gives this wheel angle, for the AI drivers
@@ -121,6 +128,9 @@ public:
     static int bendBudget;               // dents that may still be worked into meshes this frame
 
 private:
+    float doorAt[2]{}, doorWant[2]{};
+    struct DoorViews { GpuMesh m[4][5]; };
+    mutable std::unique_ptr<DoorViews> doors; // stretches of the body meshes, drawn apart while a door is open
     Physics& phys;
     JPH::BodyID body;
     JPH::Ref<JPH::VehicleConstraint> constraint;

@@ -15,7 +15,7 @@ public:
     void init(float sampleRate, uint32_t seed, const Sample* loops);
     void setKind(EngineKind k);
     // Once per block. rpm 0 = engine off.
-    void control(float rpm, float load, float speed, float slip, float wet, bool offRoad, float scrape, float doppler, float dt);
+    void control(float rpm, float load, float speed, float slip, float brake, float wet, bool offRoad, float scrape, float doppler, float dt);
     float tick();
 
 private:
@@ -31,7 +31,8 @@ private:
     float road1 = 0, road2 = 0, road3 = 0, grit = 0, grit1 = 0, grit2 = 0;
     float roadLp = 0, rubLp = 0, scrub1 = 0, scrub2 = 0, sqWob = 0;
     const Sample* loops = nullptr;
-    struct Play { int id = -1; double at = 0; float inc = 0, vol = 0, to = 0; } eng[2], skid[2], dirt, grind;
+    struct Play { int id = -1; double at = 0; float inc = 0, vol = 0, to = 0, fade = 0.0012f; } eng[2], skid[2], dirt, grind;
     float scrapeNow = 0, engLp = 0;
+    float brake = 0, brakeOn = 0, absPh = 0, absEnv = 0, absHz = 12, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0, brLp = 0, padPh = 0;
     float play(Play& p);
 };

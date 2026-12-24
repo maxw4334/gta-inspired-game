@@ -80,13 +80,51 @@ void main() {
         // fake interior: brighter ceiling light near the top of the pane, blinds on some windows
         float blind = hash12(id + 17.0) > 0.7 ? 0.35 + 0.65 * step(0.5, fract(f.y * 14.0)) : 1.0;
         float interior = mix(0.55, 1.0, smoothstep(0.25, 0.88, f.y)) * blind;
-        emissive += warm * isWin * lit * interior * (0.25 + 0.45 * hash12(id + 9.0));
+        // rooms behind the glass: where the view through the pane lands on a back wall, side wall, floor or ceiling
+        vec3 tan_ = normalize(vec3(n.z, 0.0, -n.x) + vec3(1e-5, 0.0, 0.0));
+        float along = duv[0].x * dot(dpx, tan_) + duv[1].x * dot(dpy, tan_);
+        vec3 into = vec3(dot(-V, tan_) * (along < 0.0 ? -1.0 : 1.0), -V.y, max(dot(-V, -n), 0.05));
+        float farOff = smoothstep(35.0, 90.0, length(vRel));
+        if (lit * isWin > 0.0) {
+            vec3 q = vec3((f.x - 0.5) * winW, f.y * floorH, 0.0);
+            vec3 half_ = vec3(winW * 0.95, 0.0, 3.2);
+            float tx = (sign(into.x) * half_.x - q.x) / (abs(into.x) < 1e-3 ? 1e-3 : into.x), tz = half_.z / into.z;
+            float ty = ((into.y > 0.0 ? floorH * 0.94 : 0.1) - q.y) / (abs(into.y) < 1e-3 ? 1e-3 : into.y);
+            float tt = min(min(abs(tx), abs(ty)), tz);
+            vec3 at = q + into * tt;
+            float shade = tt == tz ? 0.75 : tt == abs(tx) ? 0.55 : into.y > 0.0 ? 1.15 : 0.35;
+            float furn = step(at.y, 0.7 + 0.9 * hash12(floor(vec2(at.x * 1.1 + id.x * 3.0, id.y)))) * float(tt == tz); // cupboards, sofas
+            shade *= mix(1.0, 0.35, furn) * mix(1.15, 0.6, clamp(at.z / 3.2, 0.0, 1.0));
+            interior = mix(shade, 0.62, farOff) * blind;
+        }
+        emissive += warm * isWin * lit * interior * (0.20 + 0.34 * hash12(id + 9.0));
         // Storefront band on ground floor: big glass, lit at night.
         if (vUV.y < 3.6 && style != 3u && abs(n.y) < 0.5) {
             float sf = step(0.6, vUV.y) * step(vUV.y, 3.0) * step(0.08, fract(vUV.x / 6.0)) * step(fract(vUV.x / 6.0), 0.92);
             albedo = mix(albedo * 0.8, vec3(0.06, 0.08, 0.1), sf);
             spec = mix(spec, 0.5, sf);
-            emissive += vec3(1.0, 0.85, 0.6) * sf * night * mix(0.15, 0.45, smoothstep(0.6, 3.0, vUV.y)) * step(0.3, hash12(floor(vec2(vUV.x / 6.0, seed))));
+            float shop = floor(vUV.x / 6.0), kind = hash12(vec2(shop, seed) * 1.31 + 5.0), open = step(0.3, hash12(floor(vec2(vUV.x / 6.0, seed))));
+            if (sf * night * open > 0.0) { // a shop floor: shelves of goods along the back and sides, strip lights
+                vec3 q = vec3((fract(vUV.x / 6.0) - 0.5) * 6.0, vUV.y, 0.0);
+                float tx = (sign(into.x) * 2.9 - q.x) / (abs(into.x) < 1e-3 ? 1e-3 : into.x), tz = 4.5 / into.z;
+                float ty = ((into.y > 0.0 ? 3.2 : 0.05) - q.y) / (abs(into.y) < 1e-3 ? 1e-3 : into.y);
+                float tt = min(min(abs(tx), abs(ty)), tz);
+                vec3 at = q + into * tt, c;
+                vec3 wall = mix(vec3(0.78, 0.70, 0.58), vec3(0.62, 0.72, 0.76), kind);
+                if (tt == abs(ty)) {
+                    float lamp = smoothstep(0.30, 0.20, abs(fract(at.x / 2.0) - 0.5) * 2.0) * step(0.15, fract(at.z / 1.5));
+                    c = into.y > 0.0 ? vec3(0.45) + lamp * vec3(1.5, 1.45, 1.3) : wall * mix(0.40, 0.30, step(0.5, fract((floor(at.x / 0.6) + floor(at.z / 0.6)) * 0.5)));
+                } else {
+                    float across = tt == tz ? at.x : at.z;
+                    float row = at.y / 0.52, unit = floor(across / 0.17);
+                    vec2 cellId = vec2(unit, floor(row)) + shop * 7.0;
+                    float h = hash12(cellId), goods = step(at.y, 2.1) * step(0.10, fract(row)) * step(fract(row), 0.45 + 0.45 * h) * step(0.08, fract(across / 0.17));
+                    vec3 col = 0.25 + 0.75 * vec3(hash12(cellId + 1.7), hash12(cellId + 4.1), hash12(cellId + 9.3));
+                    c = mix(wall * (at.y < 2.1 ? 0.35 : 0.85), col * 0.75, goods) * (tt == tz ? 0.9 : 0.75);
+                }
+                c *= mix(1.1, 0.65, clamp(at.z / 4.5, 0.0, 1.0));
+                emissive += mix(c, wall * 0.55, farOff) * vec3(1.0, 0.90, 0.74) * 0.42 * sf * night;
+            }
         }
     } else if (mat == MAT_ROAD) {
         // uv.x = metres across (centre 0), uv.y = metres along. style: 0 street, 1 avenue, 2 highway, 3 plain/intersection
@@ -264,6 +302,7 @@ void main() {
         float sideSign = mod(k, 2.0) > 0.5 ? 1.0 : -1.0;
         vec2 lampUV = vec2(sideSign * (halfW - 0.8), 12.0 + 32.0 * k);
         vec2 dd = vUV - lampUV;
+        dd.y = min(abs(dd.y), 14.0); // the pools run into one another: no black gaps
         float d2 = dot(dd, dd) + 52.0; // lamp is ~7.2 m above the road
         street = vec3(1.0, 0.72, 0.42) * night * 70.0 / (d2 * d2 * 0.02 + d2) ;
         // Wet tarmac: mirror-like highlights of the nearest lamps, stretched toward the viewer.
@@ -292,6 +331,10 @@ void main() {
         street *= 1.0 - 0.35 * wet; // the water film turns diffuse light into reflections
     }
 
+    if (mat == MAT_ROAD && vParams.z == 3u && vParams.w > 0u && vParams.y == 0u && night > 0.0 && !indoor) { // junctions: lit from their corners
+        float hs = max(float(vParams.w) * 0.5, 5.0), r2 = dot(vUV, vUV) / (hs * hs), d2 = 78.0 + 150.0 * r2;
+        street = vec3(1.0, 0.72, 0.42) * night * 70.0 / (d2 * d2 * 0.02 + d2) * (1.0 - 0.35 * wet);
+    }
     vec3 col = albedo * (sunLight + moonLight + amb + head + street + pointLightAt(vRel, n)) + specular + refl + emissive;
     col = applyFog(col, vRel, -V);
     outColor = vec4(col, 1.0);

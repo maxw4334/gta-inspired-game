@@ -53,6 +53,9 @@ int Ragdolls::spawn(const BonePose& bp, vec3 pos, quat rq, float s, bool female,
     const Skeleton& sk = skeleton(female);
     auto d = std::make_unique<Doll>();
     d->id = nextId++; d->scale = s;
+    // Someone hit by a car is thrown. Anyone else loses their legs first: the knees go, the hips drop, the arms fall.
+    d->manner = d->id % 4; // 0 on the spot, 1 back onto the seat, 2 forward onto the knees, 3 twisting to one side
+    d->slump = glm::length(vel) < 7.f && glm::length(kick) < 6.f ? 0.55f : 0.f;
     Xf w[BONE_COUNT];
     for (int i = 0; i < BONE_COUNT; i++) w[i] = {pos + rq * (bp.b[i].p * s), glm::normalize(rq * bp.b[i].q)};
     BodyInterface& bi = phys->bodies();
@@ -78,14 +81,16 @@ int Ragdolls::spawn(const BonePose& bp, vec3 pos, quat rq, float s, bool female,
         bs.mOverrideMassProperties = EOverrideMassProperties::CalculateInertia;
         bs.mMassPropertiesOverride.mMass = MASS[i];
         bs.mFriction = 0.85f; bs.mRestitution = 0.02f;
-        bs.mLinearDamping = 0.12f; bs.mAngularDamping = 0.9f;
+        bs.mLinearDamping = 0.12f; bs.mAngularDamping = 0.45f;
         bs.mMaxLinearVelocity = 45.f; bs.mMaxAngularVelocity = 22.f;
         // the kick lands on the upper body, so people fold and turn instead of sliding off like a plank
         float share = i == P_CHEST ? 1.f : i == P_HEAD ? 0.68f : i == P_PELVIS ? 0.24f :
                       i >= P_THIGH_L ? 0.06f : 0.38f;
         vec3 initial = vel + kick * share;
         // For low energy hits the pelvis drops and one knee buckles first.
-        if (glm::length(kick) < 2.f && glm::length(vel) < 7.f) {
+        if (d->slump > 0) {
+            if (d->manner == 3 && (i == P_CHEST || i == P_HEAD || i == P_PELVIS)) bs.mAngularVelocity = Vec3(0, (d->id & 4 ? 3.2f : -3.2f), 0);
+            if (i == P_UARM_L || i == P_FARM_L || i == P_UARM_R || i == P_FARM_R) initial.y -= 1.2f;
             bool left = (d->id & 1) != 0;
             if (i == P_PELVIS) initial.y -= 1.55f;
             if (i == P_CHEST) initial.y -= 0.75f;
@@ -126,7 +131,16 @@ int Ragdolls::spawn(const BonePose& bp, vec3 pos, quat rq, float s, bool female,
         c.mHingeAxis2 = toJ(glm::normalize(cq * vec3(1, 0, 0))); c.mNormalAxis2 = toJ(glm::normalize(cq * vec3(0, 0, 1)));
         c.mLimitsMin = lo; c.mLimitsMax = hi;
         c.mMaxFrictionTorque = friction;
-        d->joints.push_back(c.Create(*bodies[parent], *bodies[child]));
+        bool knee = parent >= P_THIGH_L;
+        c.mMotorSettings = MotorSettings(knee ? 3.2f : 2.f, 0.9f, 0.f, knee ? 85.f : 9.f);
+        auto* h = static_cast<HingeConstraint*>(c.Create(*bodies[parent], *bodies[child]));
+        d->joints.push_back(h); d->bends.push_back(h);
+        if (d->slump > 0) {
+            static const float KNEE[4] = {1.9f, 1.5f, 1.7f, 1.2f};
+            bool lead = (parent == P_THIGH_L || parent == P_UARM_L) == ((d->id & 1) != 0);
+            h->SetMotorState(EMotorState::Position);
+            h->SetTargetAngle(knee ? KNEE[d->manner] * (lead ? 1.f : 0.72f) : lead ? -0.5f : -0.9f);
+        }
     };
     const vec3 dn(0, -1, 0), up(0, 1, 0);
     swing(P_PELVIS, P_CHEST, B_SPINE, up, up, 0.60f, 0.45f, 0.45f, 4.f);
@@ -146,7 +160,7 @@ int Ragdolls::spawn(const BonePose& bp, vec3 pos, quat rq, float s, bool female,
 void Ragdolls::freeze(Doll& d) {
     if (d.frozen) return;
     for (auto& j : d.joints) phys->system()->RemoveConstraint(j);
-    d.joints.clear();
+    d.joints.clear(); d.bends.clear(); d.slump = d.settle = 0;
     BodyInterface& bi = phys->bodies();
     for (auto& b : d.body) { bi.RemoveBody(b); bi.DestroyBody(b); }
     d.prev = d.cur;
@@ -175,6 +189,35 @@ void Ragdolls::postStep(float dt) {
         d.age += dt;
         if (d.frozen) continue;
         d.prev = d.cur;
+        if (d.slump > 0) {
+            d.slump -= dt;
+            float k = saturate(d.slump / 0.25f), chest = d.cur[P_CHEST].p.y;
+            for (int i : {P_FARM_L, P_FARM_R}) // hands come down off the head, or from wherever they were
+                if (d.cur[i].p.y > chest - 0.15f) bi.AddForce(d.body[i], Vec3(0, -75.f * k, 0));
+            // the hips drop out from under the shoulders one way or another
+            vec3 fwd = d.cur[P_PELVIS].q * vec3(0, 0, 1); fwd.y = 0; fwd = glm::length(fwd) > 0.1f ? glm::normalize(fwd) : vec3(0, 0, 1);
+            static const float HIP[4] = {-40, -170, 60, 10}, TOP[4] = {90, 60, 170, 60};
+            bi.AddForce(d.body[P_PELVIS], toJ(fwd * (HIP[d.manner] * k) - vec3(0, 160.f * k, 0)));
+            bi.AddForce(d.body[P_CHEST], toJ(fwd * (TOP[d.manner] * k)));
+            if (d.slump <= 0) { // down: the legs slide out from under them instead of staying folded
+                d.settle = 0.9f;
+                for (size_t k = 0; k < d.bends.size(); k++) {
+                    auto* h = static_cast<HingeConstraint*>(d.bends[k]);
+                    h->GetMotorSettings().SetTorqueLimit(26.f);
+                    h->SetTargetAngle((k & 1) ? 0.55f : 0.2f);
+                }
+            }
+        }
+        else if (d.settle > 0) {
+            d.settle -= dt;
+            float side = d.id & 2 ? 1.f : -1.f; // and tip off their knees to one side
+            vec3 rt = d.cur[P_CHEST].q * vec3(1, 0, 0); rt.y = 0;
+            if (d.cur[P_CHEST].p.y - d.cur[P_THIGH_L].p.y > 0.12f || d.cur[P_PELVIS].p.y - d.cur[P_HEAD].p.y > 0.1f) {
+                bi.AddForce(d.body[P_CHEST], toJ(rt * (side * 110.f)));
+                bi.AddForce(d.body[P_PELVIS], toJ(rt * (side * 90.f)));
+            }
+            if (d.settle <= 0) for (auto* c : d.bends) static_cast<HingeConstraint*>(c)->SetMotorState(EMotorState::Off);
+        }
         float fastest = 0;
         for (int i = 0; i < N; i++) {
             RVec3 p; Quat q;

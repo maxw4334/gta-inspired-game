@@ -774,7 +774,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
             VkDeviceSize offs[2] = {0, 0};
             vkCmdBindVertexBuffers(cmd, 0, 2, vbs, offs);
             vkCmdBindIndexBuffer(cmd, b.mesh->ibuf.buf, 0, VK_INDEX_TYPE_UINT32);
-            vkCmdDrawIndexed(cmd, b.mesh->indexCount, b.count, 0, 0, b.first);
+            vkCmdDrawIndexed(cmd, b.mesh->indexCount, b.count, b.mesh->firstIndex, 0, b.first);
             drawCalls++; trianglesDrawn += (uint64_t)b.mesh->indexCount / 3 * b.count;
         }
     };
@@ -785,7 +785,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
             VkDeviceSize offs[2] = {0, 0};
             vkCmdBindVertexBuffers(cmd, 0, 2, vbs, offs);
             vkCmdBindIndexBuffer(cmd, b.mesh->ibuf.buf, 0, VK_INDEX_TYPE_UINT32);
-            vkCmdDrawIndexed(cmd, b.mesh->indexCount, b.count, 0, 0, b.first);
+            vkCmdDrawIndexed(cmd, b.mesh->indexCount, b.count, b.mesh->firstIndex, 0, b.first);
             drawCalls++; trianglesDrawn += (uint64_t)b.mesh->indexCount / 3 * b.count;
         }
     };

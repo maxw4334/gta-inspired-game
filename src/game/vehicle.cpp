@@ -487,6 +487,7 @@ void Vehicle::postPhysics() {
         }
 
     }
+    grip4 = 0; for (int i = 0; i < 4; i++) grip4 += wheels[i].contact ? 0.25f : 0.f;
     slip = 0.55f * soundSlip + 0.45f * maxSlip;
 }
 
@@ -524,6 +525,30 @@ mat4 Vehicle::bodyMatrix(float a) const {
            glm::mat4_cast(glm::angleAxis(s.x, vec3(1, 0, 0)) * glm::angleAxis(s.y, vec3(0, 0, 1))) * glm::translate(mat4(1.f), -pivot);
 }
 
+static mat4 doorSwing(const VehicleDef& def, int k, float open) {
+    vec3 h = def.nearSource->door[k].hinge;
+    float a = open * 1.13f * (k ? 1.f : -1.f);
+    return glm::translate(mat4(1.f), h) * glm::mat4_cast(glm::angleAxis(a, vec3(0, 1, 0))) * glm::translate(mat4(1.f), -h);
+}
+
+bool Vehicle::swingDoors(float dt) {
+    bool shut = false;
+    for (int k = 0; k < 2; k++) {
+        float want = wrecked || std::fabs(forwardSpeed()) > 4.f ? 0.f : doorWant[k];
+        if (want == 0.f) doorWant[k] = 0.f;
+        float was = doorAt[k], v = want > was ? 3.4f * (1.15f - was) : 3.0f; // pushed open and slowing at the stop, pulled shut
+        doorAt[k] = want > was ? std::min(want, was + v * dt) : std::max(want, was - v * dt);
+        if (was > 0 && doorAt[k] <= 0) shut = true;
+    }
+    return shut;
+}
+
+vec3 Vehicle::doorHandle(int k, float a) const {
+    const auto& o = def.nearSource->door[k & 1];
+    vec3 p((k & 1 ? -1.f : 1.f) * (std::fabs(o.hinge.x) + 0.03f), o.handleY, o.z1 + 0.16f);
+    return vec3(bodyMatrix(a) * doorSwing(def, k & 1, doorAt[k & 1]) * vec4(p, 1));
+}
+
 void Vehicle::render(Renderer& r, const VehicleLibrary& lib, dvec3 cam, float alpha, bool headlights, float time, bool inside) const {
     vec3 p = interpPosition(alpha);
     quat q = interpRotation(alpha);
@@ -536,7 +561,31 @@ void Vehicle::render(Renderer& r, const VehicleLibrary& lib, dvec3 cam, float al
     if (dmg && dist < 120.f) dmg->update(r, bendBudget);
     bool own = dmg && dmg->ready();
     GpuMesh *farP = own ? dmg->mesh(3) : def.farPaint, *farT = own ? dmg->mesh(4) : def.farTrim;
-    r.draw(full ? own ? dmg->mesh(0) : def.paintMesh : farP, paintI, false);
+    // with a door open, the body and the two doors are drawn as separate stretches of the same meshes
+    bool apart = full && (doorAt[0] > 0 || doorAt[1] > 0);
+    auto pieces = [&](int slot, const GpuMesh* m, int layer, InstanceData inst, bool trans) {
+        if (!m) return;
+        if (!doors) doors = std::make_unique<DoorViews>();
+        const CarMeshes& c = *def.nearSource;
+        uint32_t cut[6], total = m->indexCount; int n; bool swung[5];
+        if (layer < 0) { // glass: the door windows are in the middle
+            auto &a = c.panes[c.door[0].pane], &b = c.panes[c.door[1].pane];
+            uint32_t q[6] = {0, a.i0, a.i1, b.i0, b.i1, total}; std::copy(q, q + 6, cut); n = 5;
+            bool w[5] = {false, true, false, true, false}; std::copy(w, w + 5, swung);
+        } else {
+            uint32_t q[4] = {0, c.door[0].first[layer], c.door[1].first[layer], total}; std::copy(q, q + 4, cut); n = 3;
+            bool w[5] = {false, true, true, false, false}; std::copy(w, w + 5, swung);
+        }
+        for (int i = 0, k = 0; i < n; i++) {
+            InstanceData ii = inst;
+            if (swung[i]) { InstanceData t = makeInstance(bodyM * doorSwing(def, k, doorAt[k]), cam); ii.row0 = t.row0; ii.row1 = t.row1; ii.row2 = t.row2; k++; }
+            if (cut[i + 1] <= cut[i]) continue;
+            GpuMesh& v = doors->m[slot][i]; v = *m; v.firstIndex = cut[i]; v.indexCount = cut[i + 1] - cut[i];
+            if (trans) r.drawTrans(&v, ii); else r.draw(&v, ii, false);
+        }
+    };
+    if (apart) pieces(0, own ? dmg->mesh(0) : def.paintMesh, 0, paintI, false);
+    else r.draw(full ? own ? dmg->mesh(0) : def.paintMesh : farP, paintI, false);
     r.drawShadow(farP, paintI); // the simple model is plenty for a shadow
     r.drawShadow(farT, paintI);
     InstanceData trimI = makeInstance(bodyM, cam);
@@ -545,11 +594,13 @@ void Vehicle::render(Renderer& r, const VehicleLibrary& lib, dvec3 cam, float al
     int w = (appliedReverse && occupied ? 1 : 0) + (blink && (signal > 0 || hazard) ? 2 : 0) + (blink && (signal < 0 || hazard) ? 4 : 0) + (inside ? 8 : 0);
     trimI.params = wrecked ? vec4(0) : vec4(braking && occupied ? 1.f : headlights ? 0.3f : 0.03f, 0, headlights ? 1.f : 0.f, (float)w);
     if (wrecked) trimI.color = vec4(vec3(0.12f), 1);
-    r.draw(full ? own ? dmg->mesh(1) : def.trimMesh : farT, trimI, false);
+    if (apart) pieces(1, own ? dmg->mesh(1) : def.trimMesh, 1, trimI, false);
+    else r.draw(full ? own ? dmg->mesh(1) : def.trimMesh : farT, trimI, false);
     if (full) { // the cabin: a plain one from the pavement across the road, the real one up close or once it is bent
         bool bent = own && dmg->mesh(5), close = inside || dist < r.quality.carDetail * 0.26f;
         InstanceData ci = trimI; ci.params = vec4(0, 0, 0, inside ? 8.f : 0.f);
-        r.draw(bent ? dmg->mesh(5) : close ? def.fineMesh : def.cabinMesh, ci, false);
+        GpuMesh* cab = bent ? dmg->mesh(5) : close ? def.fineMesh : def.cabinMesh;
+        if (apart) pieces(2, cab, bent || close ? 3 : 2, ci, false); else r.draw(cab, ci, false);
         if (bent || close) {
             const CarMeshes& c = *def.nearSource;
             mat4 hub = bodyM * glm::translate(mat4(1.f), def.seat + vec3(0, 0.30f, 0.44f)) * glm::mat4_cast(glm::angleAxis(-1.12f, vec3(1, 0, 0)) * glm::angleAxis(-clampf(steerAmount(), -1.f, 1.f) * 0.75f, vec3(0, 1, 0)));
@@ -565,7 +616,8 @@ void Vehicle::render(Renderer& r, const VehicleLibrary& lib, dvec3 cam, float al
             }
         }
     }
-    if (full && !wrecked) r.drawTrans(own ? dmg->mesh(2) : def.glassMesh, makeInstance(bodyM, cam)); // a burnt-out car has lost its windows
+    if (apart) { if (!wrecked) pieces(3, own ? dmg->mesh(2) : def.glassMesh, -1, makeInstance(bodyM, cam), true); }
+    else if (full && !wrecked) r.drawTrans(own ? dmg->mesh(2) : def.glassMesh, makeInstance(bodyM, cam)); // a burnt-out car has lost its windows
     for (int i = 0; i < 4; i++) {
         mat4 wm = chassis * wheelLocal[i];
         if (dmg && dmg->bent[i] > 0) wm = wm * glm::mat4_cast(glm::angleAxis(dmg->bent[i] * (i & 1 ? 1.f : -1.f), glm::normalize(vec3(glm::inverse(mat3(wheelLocal[i])) * vec3(0, 0.45f, 0.9f)))));

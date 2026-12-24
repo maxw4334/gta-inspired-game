@@ -357,7 +357,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 camPos, vec3 camFwd, bool onFoot,
     for (auto& p : peds) {
         p.pose.time += dt;
         p.transfer.tick(dt);
-        if (p.state != Ped::Police && (p.transfer.entering || p.transfer.remaining > 0)) p.transfer = {};
+        if (p.state != Ped::Police && (p.transfer.entering || (p.transfer.remaining > 0 && p.state != Ped::Flee))) p.transfer = {};
         p.runOver -= dt;
         // ---- vehicles hitting peds
         for (auto& o : obs) {
@@ -451,6 +451,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 camPos, vec3 camFwd, bool onFoot,
             continue;
         }
 
+        if (p.state == Ped::Flee && p.transfer.remaining > 0) { p.vel = vec3(0); continue; } // still climbing out
         vec3 prev = p.pos;
         if (p.state != Ped::Cower && p.pose.handsUp > 0) { p.pose.handsUp = std::max(0.f, p.pose.handsUp - dt * 4.f); if (p.state != Ped::Police) p.pose.crouch = std::max(0.f, p.pose.crouch - dt * 4.f); }
         if (p.state == Ped::Cower) {
@@ -657,7 +658,7 @@ void PedSystem::render(Renderer& r, GpuMesh* cube, dvec3 cam, float alpha) const
     for (auto& p : peds) {
         float d = glm::length(p.pos - c);
         if (d > 160.f) continue;
-        if (p.state == Ped::Police && p.transfer.remaining > 0) {
+        if ((p.state == Ped::Police || p.state == Ped::Flee) && p.transfer.remaining > 0) {
             p.transfer.draw(r, p.outfit, cam, p.scale);
             continue;
         }
@@ -696,12 +697,18 @@ void PedSystem::render(Renderer& r, GpuMesh* cube, dvec3 cam, float alpha) const
         }
     }
     for (auto& pk : pickups) {
-        float t = pk.age;
-        mat4 m = glm::translate(mat4(1.f), pk.pos + vec3(0, 0.25f + 0.1f * std::sin(t * 3.f), 0)) * glm::rotate(mat4(1.f), t * 2.f, vec3(0, 1, 0)) *
-                 glm::scale(mat4(1.f), vec3(0.35f, 0.18f, 0.2f));
-        InstanceData inst = makeInstance(m, cam);
-        inst.color = vec4(0.1f, 0.8f, 0.2f, 1);
-        inst.params.x = 1.5f;
-        r.draw(cube, inst, false);
+        // a few loose notes and a banded bundle on the ground, catching the light now and then
+        float turn = pk.pos.x * 7.f + pk.pos.z * 3.f, glint = std::pow(std::max(0.f, std::sin(pk.age * 2.6f)), 6.f);
+        struct Bit { float x, z, yaw; vec3 size; float y; uint32_t col; };
+        static const Bit BITS[] = {{0, 0, 0, {0.160f, 0.030f, 0.072f}, 0.017f, 0x7d9a78}, {0, 0, 0, {0.030f, 0.032f, 0.074f}, 0.0175f, 0xe6dfc8},
+                                   {0.15f, 0.06f, 0.7f, {0.155f, 0.004f, 0.068f}, 0.004f, 0x8aa684}, {-0.12f, 0.10f, 2.1f, {0.155f, 0.004f, 0.068f}, 0.005f, 0x809c7c}};
+        mat4 at = glm::rotate(glm::translate(mat4(1.f), pk.pos - vec3(0, 0.29f, 0)), turn, vec3(0, 1, 0));
+        for (auto& b : BITS) {
+            mat4 m = glm::scale(glm::rotate(glm::translate(at, vec3(b.x, b.y, b.z)), b.yaw, vec3(0, 1, 0)), b.size);
+            InstanceData inst = makeInstance(m, cam);
+            inst.color = vec4(glm::pow(rgb(b.col), vec3(2.2f)), 1);
+            inst.params.x = 0.05f + 0.45f * glint;
+            r.draw(cube, inst, false);
+        }
     }
 }

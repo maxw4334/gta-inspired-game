@@ -278,6 +278,8 @@ private:
     struct VehicleEntry { std::unique_ptr<Vehicle> v; int slot = -1; std::unique_ptr<DriverAI> ai; bool police = false; bool mission = false; float crashQuiet = 0; float ramQuiet = 0, confront = 0; vec3 was{0}; /* velocity a step ago */ bool gunpoint = false; bool stolen = false; Outfit crew[2]; int seats = -1; /* people aboard, decided when first seen */ };
     std::vector<VehicleEntry> vehicles;
     SeatTransfer transfer;
+    uint32_t oustedId = 0;      // the driver being pulled out of the car the player is taking
+    Vehicle* exitCar = nullptr; // the car the player is climbing out of
     Vehicle* current = nullptr;     // vehicle the player is driving
     float streamTimer = 0;
 
@@ -319,6 +321,7 @@ private:
     void spawnTraffic(vec3 pp);
     Vehicle* spawnVehicle(const VehicleDef& d, vec3 pos, float yaw, vec3 color, int slot);
     Vehicle* nearestEnterable(float maxDist);
+    float boardTime = 0.5f;          // how long getting in takes this time
     void enterVehicle(Vehicle* v);
     void exitVehicle();
     void updateCamera(float dt);

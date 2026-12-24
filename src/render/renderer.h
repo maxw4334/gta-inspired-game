@@ -4,7 +4,7 @@
 
 struct GpuMesh {
     Buffer vbuf, ibuf;
-    uint32_t indexCount = 0;
+    uint32_t indexCount = 0, firstIndex = 0;
     bool sharedIndices = false; // the index buffer belongs to another mesh
     vec3 center{0};   // bounding sphere in mesh space
     float radius = 0;

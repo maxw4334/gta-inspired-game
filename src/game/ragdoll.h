@@ -32,6 +32,10 @@ private:
         float len[4] = {}, worst = 0;            // debug trace
         std::array<JPH::BodyID, N> body;
         std::vector<JPH::Ref<JPH::Constraint>> joints;
+        std::vector<JPH::Constraint*> bends;     // knees and elbows, driven while the body gives way
+        float slump = 0;                         // seconds left of giving way; after that it is only weight
+        float settle = 0;                        // then the legs slide out
+        int manner = 0; bool female = false;
         std::array<Xf, N> prev, cur;             // body transforms, world
         Xf rel[BONE_COUNT];                      // each bone relative to the body that carries it
     };

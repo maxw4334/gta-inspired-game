@@ -81,6 +81,8 @@ struct HumanPose {
     float seatDrop = 0.3f; // height of the hips above the floor
     float steer = 0;      // hands on the wheel, -1..1 (+ right); passengers rest theirs on their knees
     bool driving = false;
+    vec3 reach[2]{};      // a point for the left / right palm, in the body's frame
+    float reachK[2]{};    // how far the hand has got to it
 
     // Moves the gait and the smoothed state on. vel is world space.
     void advance(float dt, vec3 vel, float yaw);
@@ -105,39 +107,18 @@ void drawHuman(Renderer& r, const mat4& root, const HumanPose& pose, const Outfi
 void drawHumanPosed(Renderer& r, const mat4& root, const BonePose& bones, const HumanPose& pose, const Outfit& o, dvec3 cam);
 
 #include "game/clip_motion.h"
-// A copied seat transform also works after the car has been released.
+class Vehicle;
+// Someone getting in or out. It holds positions, not the car, so it goes on if the car is taken away; whoever owns it
+// passes doorWanted() on to the car and keeps handle up to date.
 struct SeatTransfer {
-    vec3 seat{0}, threshold{0}, start{0};
-    float yaw = 0, startYaw = 0, drop = 0.3f, remaining = 0, duration = 0.5f;
-    bool entering = false;
+    vec3 seat{0}, threshold{0}, handle{0}, path[5]{}; // path: round the car to the door
+    int points = 0, side = 0, place = 0;     // side: 0 left, 1 right. place: seat, 0 driver
+    float yaw = 0, startYaw = 0, drop = 0.3f, remaining = 0, duration = 0.5f, walk = 0, quick = 1, wait = 0, hold = 0; // hold: stays in the seat this long first
+    bool entering = false, hasHandle = false;
+    static SeatTransfer make(const Vehicle& car, int place, vec3 from, float facing, bool entering, float quick = 1.f, float wait = 0.f);
     void tick(float dt) { remaining = remaining > dt ? remaining - dt : 0.f; }
-    void draw(Renderer& r, const Outfit& outfit, dvec3 cam, float scale = 1.f) const {
-        float t = remaining / duration;
-        if (!entering) t = 1.f - t;
-        float walk = street_motion::fold((1.f - t) / 0.36f);
-        float stand = street_motion::fold(t / (entering ? 0.64f : 1.f));
-        float bend = 4.f * stand * (1.f - stand);
-        HumanPose sitting{}, up{};
-        sitting.seat = 1; sitting.seatDrop = drop;
-        up.crouch = bend * 0.85f;
-        up.bank = bend * 0.25f;
-        up.speed = 3.f * (1.f - walk) * saturate(glm::length(start - threshold));
-        up.phase = 13.f * t;
-        up.move.y = up.speed;
-        BonePose a, b;
-        const auto& sk = skeleton(outfit.female);
-        solveHuman(sk, sitting, a);
-        solveHuman(sk, up, b);
-        vec3 feet = glm::mix(start, threshold, walk);
-        float facing = startYaw + wrapAngle(yaw - startYaw) * (entering ? walk : 1.f - stand);
-        float side = glm::dot(threshold - seat, vec3(std::cos(yaw), 0, -std::sin(yaw))) > 0 ? 1.f : -1.f;
-        float turn = yaw + wrapAngle(facing - yaw) * stand + side * bend * 0.95f;
-        for (int i = 0; i < BONE_COUNT; ++i) {
-            a.b[i].p = glm::mix(a.b[i].p, b.b[i].p, stand);
-            a.b[i].q = glm::slerp(a.b[i].q, b.b[i].q, stand);
-        }
-        vec3 origin = glm::mix(seat, feet, stand);
-        mat4 root = glm::rotate(glm::translate(mat4(1.f), origin), turn, vec3(0,1,0));
-        drawHumanPosed(r, glm::scale(root, vec3(scale)), a, up, outfit, cam);
-    }
+    bool doorWanted() const;
+    void solve(BonePose& out, mat4& root, HumanPose& up, bool female) const;
+    vec3 eyes(bool female) const;
+    void draw(Renderer& r, const Outfit& outfit, dvec3 cam, float scale = 1.f, bool noHead = false) const;
 };
