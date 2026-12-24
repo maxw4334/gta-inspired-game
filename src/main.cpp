@@ -160,6 +160,7 @@ int main(int argc, char** argv) {
     VkContext vk;
     vk.vsync = mobile ? true : g_settings.vsync;
     if (!vk.init(window, opt.validation)) return fatal(window, "Could not start Vulkan 1.3. Please update your graphics driver.");
+    g_settings.builtInGpu = !mobile && (vk.gpuProps.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU || getenv("BK_BUILTIN"));
     QualitySettings q = qualityFromSettings(mobile || opt.start.lowQuality);
     Renderer renderer;
     if (!renderer.init(&vk, q)) { LOGE("Renderer init failed"); return fatal(window, "The renderer could not start."); }

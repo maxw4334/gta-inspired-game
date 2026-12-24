@@ -14,6 +14,7 @@ struct Settings {
     int viewDistance = -1;  // 0 near, 1 medium, 2 far, 3 max
     int fovOffset = 0;      // degrees added to the camera's field of view
     bool bloom = true, vignette = true;
+    bool builtInGpu = false; // not saved: a tablet or laptop without its own graphics card, which gets lighter defaults
     void load();
     void save() const;
 };

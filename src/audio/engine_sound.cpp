@@ -1,42 +1,16 @@
 #include "audio/engine_sound.h"
+#include "audio/engine_takes.h"
 
 namespace {
-struct Spec {
-    int cyl; float redline;
-    int bank[8];            // which of the two pipes each firing goes down, in firing order
-    float uneven[8];        // how hard each cylinder hits
-    float pipeMs[2];        // how long a pulse takes to the tailpipe and back
-    float ring;             // how much of it comes back
-    float muffLo, muffHi;   // silencer: closed at idle, open flat out (Hz)
-    float bodyHz, barkHz;   // the boom of the car and the bark of the exhaust
-    float body, bark, intake, clatter, pops, vol;
-};
-const Spec SPECS[(int)EngineKind::COUNT] = {
-    // four: buzzy, fairly even
-    {4, 6500, {0, 0, 0, 0}, {1.f, .84f, 1.12f, .92f}, {9.5f, 9.5f}, .52f, 900, 4200, 118, 520, .30f, .95f, .60f, .10f, 0.f, 1.05f},
-    // six: smoother and lower
-    {6, 6000, {0, 1, 0, 1, 0, 1}, {1.f, .88f, 1.08f, .93f, 1.05f, .87f}, {11.f, 11.8f}, .50f, 800, 3600, 104, 430, .36f, .85f, .55f, .08f, 0.f, 1.05f},
-    // V8: the two banks fire unevenly, which is the burble
-    {8, 6000, {0, 1, 1, 0, 1, 0, 0, 1}, {1.f, .72f, 1.18f, .85f, 1.1f, .7f, 1.12f, .88f}, {12.5f, 14.3f}, .62f, 850, 4400, 88, 330, .50f, 1.15f, .50f, .07f, .6f, 1.0f},
-    // sports: high, hard and open
-    {8, 8000, {0, 1, 0, 1, 0, 1, 0, 1}, {1.f, .92f, 1.07f, .95f, 1.05f, .9f, 1.08f, .96f}, {6.8f, 7.4f}, .58f, 1100, 7000, 150, 760, .28f, 1.15f, .80f, .06f, 1.f, .95f},
-    // diesel: slow, heavy, with knock
-    {6, 3600, {0, 0, 0, 0, 0, 0}, {1.f, .85f, 1.12f, .92f, 1.15f, .88f}, {15.f, 15.f}, .55f, 750, 2900, 76, 300, .55f, .80f, .65f, .80f, 0.f, 1.10f},
-};
-constexpr float SYNTH = 0.62f, RECORDED = 1.0f; // how much of each makes the engine
+struct Spec { float redline, pops, vol; int cyl; };
+const Spec SPECS[(int)EngineKind::COUNT] = {{6500, 0.15f, 1.0f, 4}, {6000, 0.f, 1.0f, 6}, {6000, 0.8f, 1.08f, 8}, {8000, 1.f, 1.0f, 8}, {3600, 0.f, 1.12f, 6}};
 inline float svf(float x, float& lo, float& band, float f, float q) { lo += f * band; band += f * (x - lo - q * band); return band; }
+// a smooth curve through four samples: straight lines between them would dull the top and add a hiss of their own
+inline float curve(const int16_t* s, double at) {
+    int i = (int)at; float f = (float)(at - i), a = s[i - 1], b = s[i], c = s[i + 1], d = s[i + 2];
+    return b + 0.5f * f * (c - a + f * (2.f * a - 5.f * b + 4.f * c - d + f * (3.f * (b - c) + d - a)));
+}
 } // namespace
-
-// Which recordings stand behind each engine, by the speed they were made at.
-struct Take { int loop; float rpm; };
-constexpr int TAKES = 4;
-const Take BANKS[(int)EngineKind::COUNT][TAKES] = {
-    {{ENG_IDLE, 1240}, {ENG_LOW, 2046}, {ENG_MID, 3200}, {ENG_HIGH, 3730}},
-    {{ENG_IDLE, 1240}, {ENG_LOW, 2046}, {ENG_MID, 3200}, {ENG_HIGH, 3730}},
-    {{ENG_IDLE, 1240}, {ENG_V8LOW, 1976}, {ENG_V8MID, 3348}, {ENG_HIGH, 4200}},
-    {{ENG_IDLE, 1240}, {ENG_V8LOW, 1976}, {ENG_V8MID, 3348}, {ENG_HIGH, 4400}},
-    {{ENG_BUS, 700}, {ENG_BUS, 900}, {ENG_LOW, 1900}, {ENG_LOW, 2300}},
-};
 
 void EngineSound::init(float s, uint32_t seed, const Sample* l) { sr = s; rng = Rng(seed); loops = l; }
 
@@ -52,9 +26,12 @@ float EngineSound::play(Play& p) {
     return x * p.vol * (1.f / 32768.f);
 }
 
-void EngineSound::setKind(EngineKind k) {
-    kind = (int)k; nextCyl = 0; phase = 0; rpm = 0; on = 0; load = 0; slip = 0; speed = 0; scrapeNow = 0;
-    for (Play* p : {&eng[0], &eng[1], &eng[2], &skid[0], &skid[1], &dirt, &grind}) *p = Play{};
+void EngineSound::setKind(EngineKind k, uint64_t key) {
+    kind = (int)k; rpm = 0; on = 0; load = 0; slip = 0; speed = 0; scrapeNow = 0; crackle = pop = 0; at = pull = gain = 0;
+    uint32_t h = (uint32_t)((key * 0x9E3779B97F4A7C15ull) >> 32); // the same car always sounds the same
+    size = 0.955f + 0.09f * ((h & 1023) / 1023.f); tone = ((h >> 10) & 1023) / 1023.f;
+    crank = ((h >> 20) & 1023) / 64.0;
+    for (Play* p : {&skid[0], &skid[1], &dirt, &grind}) *p = Play{};
 }
 
 void EngineSound::control(float r, float l, float v, float s, float br, float w, bool off, float scr, float dop, float dt) {
@@ -65,18 +42,24 @@ void EngineSound::control(float r, float l, float v, float s, float br, float w,
     ease(load, saturate(l), l > load ? 16.f : 9.f);
     ease(speed, v, 8.f); ease(slip, saturate(s), 14.f); ease(doppler, dop, 20.f); ease(wet, w, 3.f); ease(rough, off ? 1.f : 0.f, 8.f);
     float n = saturate(rpm / sp.redline);
-    // recordings: the two takes made nearest this engine speed, each run faster or slower to match it
-    const Take* bank = BANKS[kind];
-    int lo = 0; while (lo + 2 < TAKES && rpm > bank[lo + 1].rpm) lo++;
-    float mixd = saturate(std::log(std::max(rpm, 100.f) / bank[lo].rpm) / std::log(bank[lo + 1].rpm / bank[lo].rpm));
-    float full = on * sp.vol * (0.24f + 0.85f * load + 0.60f * n);
-    for (int i = 0; i < 2; i++) {
-        int want = lo + i; Play& p = eng[want % 2];
-        int id = bank[want].loop;
-        if (p.id != id) { if (p.vol > 0.004f) { p.to = 0; continue; } p.id = id; p.at = rng.f() * 20000.0; }
-        p.inc = rpm / bank[want].rpm * dop;
-        p.to = full * std::sqrt(i ? mixd : 1.f - mixd);
-    }
+    // where this speed falls among the takes, and how far towards the pulling ones
+    const float inv = 1.f / std::max(1.f, dt * sr);
+    if ((huntTo -= dt) <= 0) { huntTo = rng.range(0.12f, 0.5f); hunt = rng.n() * 0.012f; }
+    float want = rpm * (1.f + hunt * (1.f - saturate(n * 3.f - 0.3f)));
+    const EngineTake* tk = ENGINE_TAKES[kind]; const int last = ENGINE_TAKE_COUNT[kind] - 1;
+    float near1 = clampf(want / size, tk[0].rpm, tk[last].rpm); // a bigger engine breathes as if turning slower
+    int lo = 0; while (lo + 1 < last && near1 > tk[lo + 1].rpm) lo++;
+    float place = lo + std::log(near1 / tk[lo].rpm) / std::log(tk[lo + 1].rpm / tk[lo].rpm);
+    // at the red line the spark is cut and let back in, over and over
+    float drive = load;
+    if (n > 0.985f && load > 0.4f && std::fmod(crank * 0.25, 1.0) > 0.55) drive *= 0.15f;
+    if (gain <= 0.f) { at = place; pull = drive; spin = want; }
+    atStep = (place - at) * inv; pullStep = (drive - pull) * inv; spinStep = (want - spin) * inv;
+    gainStep = (on * sp.vol * (0.30f + 0.80f * drive + 0.62f * n) - gain) * inv;
+    // lifting off at speed leaves fuel to burn in the pipe
+    if (throttleWas > 0.55f && l < 0.15f && n > 0.45f) crackle = sp.pops * saturate(n * 1.3f - 0.2f);
+    throttleWas = l < 0.15f ? 0.f : std::max(l, throttleWas - dt * 2.f);
+    crackle = load > 0.45f ? 0.f : crackle * std::exp(-dt * 1.3f);
     // squeals: a fresh take each time a slide starts
     float s1 = saturate((slip - 0.10f) / 0.7f), dry = (1.f - 0.88f * wet) * (1.f - rough);
     if (skid[0].vol < 0.002f && s1 > 0) { int a = rng.irange(0, 3); skid[0].id = SKID1 + a; skid[1].id = SKID1 + (a + rng.irange(1, 3)) % 4; skid[0].at = rng.f() * 40000.0; skid[1].at = rng.f() * 40000.0; }
@@ -90,58 +73,42 @@ void EngineSound::control(float r, float l, float v, float s, float br, float w,
     dirt.id = SKID_DIRT; dirt.inc = (0.85f + 0.25f * saturate(speed / 25.f)) * dop; dirt.to = s1 * rough * 1.8f;
     ease(scrapeNow, saturate(scr), scr > scrapeNow ? 25.f : 8.f);
     grind.id = SCRAPE; grind.inc = (0.8f + 0.3f * saturate(speed / 30.f) + sqWob) * dop; grind.to = scrapeNow * 2.2f;
-    // a firing pushes gas for roughly a sixth of a turn
-    decay = std::exp(-1.f / (sr * clampf(10.f / std::max(rpm, 400.f), 0.0009f, 0.009f)));
-    float hz = lerpf(sp.muffLo, sp.muffHi, saturate(0.12f + load * 0.55f + n * n * 0.5f));
-    cut = 1.f - std::exp(-2.f * PI * hz / sr);
-    popRate = load < 0.08f && n > 0.42f ? sp.pops * 22.f * (n - 0.35f) / sr : 0.f;
+}
+
+float EngineSound::engine() {
+    const Spec& sp = SPECS[kind];
+    const Sample& s = loops[ENG_FOUR + kind];
+    at += atStep; pull += pullStep; gain += gainStep; spin += spinStep;
+    crank += spin * doppler / (120.0 * sr);
+    if (gain < 0.0005f || !s.ready.load(std::memory_order_acquire)) return 0;
+    const EngineTake* tk = ENGINE_TAKES[kind];
+    int i = std::min(std::max((int)at, 0), ENGINE_TAKE_COUNT[kind] - 2);
+    float f = saturate(at - i), x = 0;
+    const float even = 1.f / std::sqrt(1.f - 0.9f * f * (1.f - f)); // two takes only half agree: hold the level through the blend
+    for (int j = 0; j < 2; j++) {
+        const EngineTake& t = tk[i + j];
+        float w = j ? f : 1.f - f; if (w < 0.002f) continue;
+        if (std::max(t.on, t.off) + t.frames + 2 >= s.frames) continue;
+        double turns = crank / t.cycles, p = (turns - std::floor(turns)) * t.frames;
+        float y = 0;
+        if (pull > 0.01f) y += curve(&s.pcm[t.on], p) * pull;
+        if (pull < 0.99f) y += curve(&s.pcm[t.off], p) * (1.f - pull);
+        x += y * w * even;
+    }
+    x *= 1.f / 32768.f;
+    toneLp += (x - toneLp) * 0.22f; x += (toneLp - x) * tone * 0.5f; // some cars are duller than others
+    // crackle comes with the firings, now one, now three in a row
+    int b = (int)std::fmod(crank * sp.cyl, 64.0);
+    if (b != beat) { beat = b; if (crackle > 0.02f && rng.f() < crackle * 0.30f) pop = rng.range(0.35f, 1.f) * std::min(1.f, crackle * 1.6f); }
+    if (pop > 0.001f) {
+        popN += (rng.n() - popN) * 0.5f; float hit = pop * pop * popN; pop *= 1.f - 190.f / sr;
+        x += svf(hit, pop1, pop2, 2.f * std::sin(PI * 190.f / sr), 0.5f) * 0.55f + svf(hit, pop3, pop4, 2.f * std::sin(PI * 820.f / sr), 0.8f) * 0.40f;
+    }
+    return x * gain;
 }
 
 float EngineSound::tick() {
-    const Spec& sp = SPECS[kind];
-    float out = 0;
-    float n = saturate(rpm / sp.redline);
-    if (on > 0.004f && rpm > 50.f) {
-        phase += rpm / 120.f * doppler / sr;
-        // each firing in turn, hitting a little differently every time
-        while (phase * sp.cyl >= nextCyl + 1) {
-            int c = nextCyl % sp.cyl;
-            float a = sp.uneven[c] * (1.f + rng.n() * lerpf(0.20f, 0.13f, n)) * (0.26f + 0.74f * load) * (0.75f + 0.5f * n);
-            env[sp.bank[c]] += a;
-            if (++nextCyl >= sp.cyl) { nextCyl = 0; phase -= 1.f; }
-        }
-        if (popRate > 0 && rng.f() < popRate) pop = rng.range(0.5f, 1.3f);
-        pop *= 0.9975f;
-        float gas = 0, push = 0;
-        for (int b = 0; b < 2; b++) {
-            env[b] *= decay;
-            envS[b] += (env[b] - envS[b]) * 0.28f;
-            push += envS[b];
-            float x = envS[b] * (1.f + rng.n() * (0.35f + 0.75f * load)) + (b == 0 ? pop * rng.n() * 0.9f : 0.f);
-            Pipe& p = pipe[b];
-            int len = std::min(PIPE - 1, (int)(sp.pipeMs[b] * 0.001f * sr));
-            float back = p.d[(p.p + PIPE - len) % PIPE];
-            p.lp += (back - p.lp) * 0.33f;
-            float y = x - p.lp * sp.ring;         // the open end sends it back upside down
-            p.d[p.p] = y; p.p = (p.p + 1) % PIPE;
-            gas += y;
-        }
-        dc += (gas - dc) * 0.0025f;
-        float g = gas - dc;
-        svf(g, body1, body2, 2.f * std::sin(PI * sp.bodyHz / sr), 0.45f);
-        svf(g, bark1, bark2, 2.f * std::sin(PI * sp.barkHz * (1.f + 0.5f * n) / sr), 0.55f);
-        float mixd = g * 0.55f + body2 * sp.body + bark2 * sp.bark * (0.35f + 0.65f * load);
-        mL1 += (mixd - mL1) * cut; mL2 += (mL1 - mL2) * cut;
-        float leak = (mixd - mL1) * 0.05f * (0.3f + load);  // a thin edge always gets past the silencer
-        float e = std::tanh((mL2 + leak) * (0.8f + 0.5f * load));
-        // air being sucked in, and the valvetrain or injectors ticking over
-        float suck = svf(rng.n() * (0.3f + push), in1, in2, 2.f * std::sin(PI * (420.f + rpm * 0.16f) / sr), 0.8f);
-        float tickN = svf(rng.n() * push * push, clat1, clat2, 2.f * std::sin(PI * (kind == (int)EngineKind::Diesel ? 1900.f : 3600.f) / sr), 0.35f);
-        out += (e * 0.62f + suck * sp.intake * load * load * n * 0.30f + tickN * sp.clatter * 0.35f) * sp.vol * on * (0.42f + 0.58f * std::max(load, n * 0.6f)) * SYNTH;
-        float rec = play(eng[0]) + play(eng[1]);
-        engLp += (rec - engLp) * std::min(1.f, cut * 2.2f);      // the silencer again: closed off the throttle
-        out += (engLp * 0.75f + rec * 0.25f) * RECORDED;
-    }
+    float out = engine();
 
     // ---- tyres on the road
     if (speed > 0.5f) {

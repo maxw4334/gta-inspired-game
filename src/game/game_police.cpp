@@ -663,8 +663,6 @@ void Game::finishBust() {
     player.teleport(at, 0);
     int fine = std::min(money, 100 + 150 * wantedStars);
     money -= fine;
-    for (int w = W_FIST + 1; w < W_COUNT; w++) { arsenal.owned[w] = false; arsenal.clip[w] = arsenal.reserve[w] = 0; } // they keep the lot
-    arsenal.current = W_FIST;
     playerArmor = 0;
     grenades.clear();
     bustedTimer = -1; bustTackled = false;
@@ -672,7 +670,9 @@ void Game::finishBust() {
     clearWanted(nullptr);
     // the units on scene go home
     for (auto& u : units) u.mode = PoliceUnit::Leave;
-    showToast("Released from Police HQ. Fine: $" + std::to_string(fine) + ", weapons confiscated", 5.f);
+    int kept = 0; for (int w = W_FIST + 1; w < W_COUNT; w++) kept += arsenal.owned[w];
+    LOGI("Arrested: fined $%d, %d weapons kept", fine, kept);
+    showToast("Released from Police HQ. Fine: $" + std::to_string(fine), 5.f);
 }
 
 void Game::updatePolice(float dt) {

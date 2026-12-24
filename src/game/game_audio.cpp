@@ -95,7 +95,7 @@ void Game::updateAudio(float dt) {
     auto fill = [&](CarSound& c, const Vehicle& v) {
         c.key = (uint64_t)(uintptr_t)&v;
         c.pos = v.position(); c.vel = v.velocity();
-        c.rpm = v.rpm(); c.load = v.throttleAmount(); c.speed = v.speed();
+        c.rpm = v.rpm(); c.load = v.shifting() ? 0.1f : v.throttleAmount(); // off the gas between gears c.speed = v.speed();
         c.slip = v.speed() > 1.5f || v.throttleAmount() > 0.6f ? saturate(v.tireSlip()) : 0.f;
         c.brake = v.brakeWork();
         c.wet = saturate(weather.wetnessAt(vec2(c.pos.x, c.pos.z)));

@@ -90,6 +90,7 @@ public:
     float steerLimit() const;                 // most the front wheels turn at this speed (radians)
     float steerFor(float wheelAngle) const;   // stick position that gives this wheel angle, for the AI drivers
     float throttleAmount() const { return appliedThrottle; }
+    bool shifting() const { return shiftTime > 0.04f; }
     void resetUpright();
     void place(vec3 pos, float yaw); // put it somewhere else, standing still
     vec3 doorPosition() const;  // where the driver gets in/out (left side)

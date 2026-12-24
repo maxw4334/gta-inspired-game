@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-24 | 0.14.0: more realistic engine sound, weapons kept on arrest, Windows on ARM build. Held until the owner has finished testing 0.13.0 | `src/audio/*`, `data/sounds`, `src/game/game_audio.cpp`, `src/game/game_police.cpp` (`finishBust` only), `cmake/*`, `CMakeLists.txt` |
+| - | - | nothing claimed | - |
 
 ## Free to pick up
 - Story and boats/radio: put off by the owner for now; ask before starting.
@@ -30,6 +30,13 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-24, Claude, for 0.14.0 (not shipped: held until the owner has finished testing 0.13.0, version numbers not raised yet)
+- **Engines:** `tools/engine_synth.cpp` works out each kind of engine (cylinders, pipes, silencers, intake, block) at 10 to 12 speeds, pulling and coasting. `tools/engine_takes.py` levels and encodes them and writes `src/audio/engine_takes.h`; never edit that by hand. In the game all takes follow one crankshaft (`EngineSound::engine`), so they blend without beating. Gearshifts lift off the gas (`Vehicle::shifting`), overrun crackles, each car has its own slight voice. The old engine recordings are gone.
+- **Windows on ARM:** `cmake/zig-windows-arm64.cmake`, see README. GPUs built into the processor now start on automatic render scale, FXAA, medium shadows and view (`Settings::builtInGpu`, try it with `BK_BUILTIN=1`). Vulkan translated to Direct3D is only picked when nothing else is there.
+- **Also:** an arrest leaves the player's weapons alone. The weapon name no longer sits under the CAM button on touch.
+- **Tested:** an arrest (fined, 5 weapons kept), spectrograms of all five engines against 0.13.0 and real recordings, validation clean, missions 1, 2 and 4, mission 3 in two of three long runs (once the bot ran out of time), touch layout at 2880x1920. All three builds compile.
+- **Not tested:** engines by ear, and the ARM build has never been run: there is no ARM Windows machine here.
 
 ### 2026-12-24, Claude, 0.13.0
 - **Changed, on top of GPT's clip pass:** brake sound of its own (`CarSound::brake`, `EngineSound::tick`), as the ABS had gone silent. Bodies collapse at the knees (`Ragdolls`, `slump`/`settle`). Front doors open: the last triangles of each car mesh are the left and right door (`CarBuilder::splitDoors`, `Vehicle::openDoor`, `swingDoors`). `SeatTransfer` moved to `src/game/seat_transfer.cpp`, with a walk to the door, hand on the handle, first person and carjacked drivers. Lit junctions, rooms behind shop windows, weaker siren and muzzle light, cash as notes, arrest takes all weapons.

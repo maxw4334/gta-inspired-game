@@ -230,7 +230,7 @@ private:
         gust += (gustTo - gust) * bt * 0.7f;
         for (int i = 0; i < AUDIO_CARS; i++) {
             CarSlot& s = cars[i]; const CarSound& c = sc.cars[i];
-            if (s.key != c.key && s.fade < 0.004f) { s.key = c.key; s.c = c; if (c.key) s.synth.setKind(c.kind); s.now = place(c.pos, 4.5f); }
+            if (s.key != c.key && s.fade < 0.004f) { s.key = c.key; s.c = c; if (c.key) s.synth.setKind(c.kind, c.key); s.now = place(c.pos, 4.5f); }
             bool live = s.key && s.key == c.key;
             if (live) { s.c = c; s.to = place(c.pos, i == 0 ? 7.f : 4.5f); s.doppler = i == 0 ? 1.f : dopplerFor(c.pos, c.vel); }
             s.fade += ((live ? 1.f : 0.f) - s.fade) * (1.f - std::exp(-bt * 9.f));
@@ -430,7 +430,7 @@ int Audio::soundTest(const char* outDir) {
     const char* names[] = {"engine_four", "engine_six", "engine_v8", "engine_sports", "engine_diesel"};
     const float red[] = {6300, 5800, 5900, 7800, 3600};
     for (int e = 0; e < (int)EngineKind::COUNT; e++) {
-        float rpm = 800, v = 0; int gear = 0;
+        float rpm = 800, v = 0, shift = 0; int gear = 0;
         const float ratio[] = {130, 78, 54, 41, 33};
         run(names[e], 14, [&](float t, int) {
             AudioScene s; CarSound& c = s.cars[0];
@@ -438,7 +438,8 @@ int Audio::soundTest(const char* outDir) {
             c.load = t < 2 ? 0.f : t < 10 ? 1.f : 0.f;
             v = std::max(0.f, v + (t < 2 ? 0.f : t < 10 ? 5.5f - v * 0.09f : -3.f) / 60.f);
             float want = std::max(e == 4 ? 600.f : 800.f, v * ratio[gear] * red[e] / 1500.f);
-            if (want > red[e] * 0.93f && gear < 4) gear++;
+            if (want > red[e] * 0.93f && gear < 4) { gear++; shift = 0.16f; }
+            if ((shift -= 1 / 60.f) > 0) c.load = 0.1f;
             if (t > 10 && want < red[e] * 0.35f && gear > 0) gear--;
             rpm += (want - rpm) * 0.25f;
             c.rpm = rpm; c.speed = v; s.airSpeed = v;

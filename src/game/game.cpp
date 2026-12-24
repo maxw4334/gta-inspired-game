@@ -1228,17 +1228,18 @@ static const char* AA_NAMES[] = {"Off", "FXAA", "MSAA 2x", "MSAA 4x", "MSAA 8x"}
 static const char* SHADOW_NAMES[] = {"Off", "Low", "Medium", "High", "Ultra"};
 static const char* VIEW_NAMES[] = {"Near", "Medium", "Far", "Max"};
 
-static int resolvedAA(bool mobile) { return g_settings.antiAliasing >= 0 ? std::min(g_settings.antiAliasing, 4) : (mobile ? 1 : 3); }
-static int resolvedScale(bool mobile) { return g_settings.renderScale >= 0 ? std::min(g_settings.renderScale, N_SCALES - 1) : (mobile ? 2 : 5); }
-static int resolvedShadows(bool mobile) { return g_settings.shadows >= 0 ? std::min(g_settings.shadows, 4) : (mobile ? 1 : 3); }
-static int resolvedView(bool mobile) { return g_settings.viewDistance >= 0 ? std::min(g_settings.viewDistance, 3) : (mobile ? 0 : 2); }
+static int resolvedAA(bool mobile) { return g_settings.antiAliasing >= 0 ? std::min(g_settings.antiAliasing, 4) : (mobile || g_settings.builtInGpu ? 1 : 3); }
+static bool autoScales(bool mobile) { return mobile || g_settings.builtInGpu; }
+static int resolvedScale(bool mobile) { return g_settings.renderScale >= 0 ? std::min(g_settings.renderScale, N_SCALES - 1) : (autoScales(mobile) ? 2 : 5); }
+static int resolvedShadows(bool mobile) { return g_settings.shadows >= 0 ? std::min(g_settings.shadows, 4) : (mobile ? 1 : g_settings.builtInGpu ? 2 : 3); }
+static int resolvedView(bool mobile) { return g_settings.viewDistance >= 0 ? std::min(g_settings.viewDistance, 3) : (mobile ? 0 : g_settings.builtInGpu ? 1 : 2); }
 
 QualitySettings qualityFromSettings(bool mobile) {
     QualitySettings q;
     int aa = resolvedAA(mobile);
     q.fxaa = aa == 1;
     q.msaa = aa >= 2 ? (1u << (aa - 1)) : 1u;
-    q.autoScale = mobile && g_settings.renderScale < 0;
+    q.autoScale = autoScales(mobile) && g_settings.renderScale < 0;
     q.renderScale = q.autoScale ? 1.f : RENDER_SCALES[resolvedScale(mobile)];
     q.farShadowEvery = mobile ? 2 : 1;
     if (const char* e = getenv("BK_SCALE")) { q.autoScale = false; q.renderScale = (float)atof(e); } // debug: fixed render scale
@@ -1297,8 +1298,8 @@ void Game::pauseActivate(int i, int dir) {
     if (menuPage == 1) {
         switch (i) {
         case 0: g_settings.antiAliasing = cycle(resolvedAA(mobileDevice), 5, dir); break;
-        case 1: // phones have one step below 50%: automatic
-            if (mobileDevice) g_settings.renderScale = std::clamp(g_settings.renderScale + dir, -1, N_SCALES - 1);
+        case 1: // phones and tablets have one step below 50%: automatic
+            if (autoScales(mobileDevice)) g_settings.renderScale = std::clamp(g_settings.renderScale + dir, -1, N_SCALES - 1);
             else g_settings.renderScale = std::clamp(resolvedScale(mobileDevice) + dir, 0, N_SCALES - 1);
             break;
         case 2: g_settings.shadows = cycle(resolvedShadows(mobileDevice), 5, dir); break;

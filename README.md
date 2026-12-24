@@ -123,6 +123,12 @@ cmake -S . -B build-win -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FI
 cmake --build build-win
 ```
 
+**Windows on ARM (Surface Pro and similar), cross-compiled from Linux:** `pip install ziglang`, then
+```
+cmake -S . -B build-winarm -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=cmake/zig-windows-arm64.cmake -DZIG=/path/to/ziglang/zig
+cmake --build build-winarm
+```
+
 **Linux:** use the same CMake commands without the toolchain file.
 
 **Android:** needs SDK 35, NDK 29 and CMake 3.22 or newer.

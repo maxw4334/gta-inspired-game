@@ -58,6 +58,7 @@ bool VkContext::init(SDL_Window* win, bool validation) {
             VkBool32 present = VK_FALSE; vkGetPhysicalDeviceSurfaceSupportKHR(d, i, surface, &present);
             if ((qp[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) && present) {
                 int score = p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 3 : p.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 2 : 1;
+                if (!strncmp(p.deviceName, "Microsoft Direct3D12", 20)) score = 0; // Windows on ARM may also list Vulkan translated to Direct3D: slower than the real driver
                 if (score > bestScore) { bestScore = score; gpu = d; queueFamily = i; gpuProps = p; }
                 break;
             }

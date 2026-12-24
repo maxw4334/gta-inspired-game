@@ -1,0 +1,28 @@
+# Cross-compile Windows on ARM (arm64) with Zig's bundled clang and mingw-w64: pip install ziglang, then
+#   cmake -B build-winarm -S . -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/zig-windows-arm64.cmake -DZIG=/path/to/ziglang/zig
+set(CMAKE_SYSTEM_NAME Windows)
+set(CMAKE_SYSTEM_PROCESSOR ARM64)
+set(ZIG "zig" CACHE STRING "The zig program")
+list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES ZIG)
+set(_wrap "${CMAKE_BINARY_DIR}/zig-tools")
+if(NOT EXISTS "${_wrap}/cc")
+  foreach(tool cc c++ ar ranlib rc)
+    set(_args "${tool}")
+    if(tool STREQUAL "cc" OR tool STREQUAL "c++")
+      # -fno-sanitize: zig traps on undefined behaviour unless told not to
+      set(_args "${tool} -target aarch64-windows-gnu -mcpu=generic+crc+crypto+lse -fno-sanitize=undefined")
+    endif()
+    file(WRITE "${_wrap}/${tool}" "#!/bin/sh\nexec \"${ZIG}\" ${_args} \"$@\"\n")
+    file(CHMOD "${_wrap}/${tool}" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+  endforeach()
+endif()
+set(CMAKE_C_COMPILER "${_wrap}/cc")
+set(CMAKE_CXX_COMPILER "${_wrap}/c++")
+set(CMAKE_AR "${_wrap}/ar" CACHE FILEPATH "" FORCE)
+set(CMAKE_RANLIB "${_wrap}/ranlib" CACHE FILEPATH "" FORCE)
+find_program(_rc NAMES llvm-windres x86_64-w64-mingw32-windres)
+set(CMAKE_RC_COMPILER "${_rc}")
+set(CMAKE_EXE_LINKER_FLAGS_INIT "-Wl,--subsystem,windows") # zig passes over -mwindows
+set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
