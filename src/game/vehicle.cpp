@@ -76,12 +76,13 @@ static void loadParts(Renderer& r, VehicleDef& d) {
 
 bool VehicleLibrary::load(Renderer& r) {
     if (!loadDefs()) return false;
-    double t0 = nowMs(); size_t tris = 0;
+    double t0 = nowMs(); size_t tris = 0, fineTris = 0;
     for (auto& d : defs) {
         d.nearSource = std::make_shared<CarMeshes>(); d.farSource = std::make_shared<CarMeshes>();
         CarMeshes &full = *d.nearSource, &cheap = *d.farSource;
         buildCar(d, full, cheap, d.seat, d.seatDrop, d.lightBar);
         d.paintMesh = r.createMesh(full.paint); d.trimMesh = r.createMesh(full.trim); d.glassMesh = r.createMesh(full.glass);
+        d.cabinMesh = r.createMesh(full.cabin); d.fineMesh = r.createMesh(full.fine); d.steerMesh = r.createMesh(full.steering); d.needleMesh = r.createMesh(full.needle); fineTris += full.fine.idx.size() / 3;
         d.farPaint = r.createMesh(cheap.paint); d.farTrim = r.createMesh(cheap.trim);
         d.cabinF = full.cabinF; d.cabinR = full.cabinR; d.deckLow = -(d.size.y - d.clearance) * 0.5f + 0.12f;
         loadParts(r, d);
@@ -91,12 +92,12 @@ bool VehicleLibrary::load(Renderer& r) {
     }
     for (int i = 0; i < (int)WheelStyle::COUNT; i++)
         for (int l = 0; l < 2; l++) { MeshBuilder w; buildWheel(w, (WheelStyle)i, l == 1); wheelMesh[i][l] = r.createMesh(w); }
-    LOGI("Cars built in %.0f ms, %zu triangles each on average", nowMs() - t0, tris / std::max<size_t>(defs.size(), 1));
+    LOGI("Cars built in %.0f ms, %zu triangles each on average, cabins %zu", nowMs() - t0, tris / std::max<size_t>(defs.size(), 1), fineTris / std::max<size_t>(defs.size(), 1));
     return true;
 }
 
 void VehicleLibrary::destroy(Renderer& r) {
-    for (auto& d : defs) for (GpuMesh* m : {d.paintMesh, d.trimMesh, d.glassMesh, d.farPaint, d.farTrim}) r.destroyMesh(m);
+    for (auto& d : defs) for (GpuMesh* m : {d.paintMesh, d.trimMesh, d.glassMesh, d.farPaint, d.farTrim, d.cabinMesh, d.fineMesh, d.steerMesh, d.needleMesh}) r.destroyMesh(m);
     for (auto& d : defs) for (GpuMesh* m : d.partMesh) r.destroyMesh(m);
     for (auto& w : wheelMesh) for (auto*& m : w) { r.destroyMesh(m); m = nullptr; }
     defs.clear();
@@ -541,6 +542,25 @@ void Vehicle::render(Renderer& r, const VehicleLibrary& lib, dvec3 cam, float al
     trimI.params = wrecked ? vec4(0) : vec4(braking && occupied ? 1.f : headlights ? 0.3f : 0.03f, 0, headlights ? 1.f : 0.f, (float)w);
     if (wrecked) trimI.color = vec4(vec3(0.12f), 1);
     r.draw(full ? own ? dmg->mesh(1) : def.trimMesh : farT, trimI, false);
+    if (full) { // the cabin: a plain one from the pavement across the road, the real one up close or once it is bent
+        bool bent = own && dmg->mesh(5), close = inside || dist < r.quality.carDetail * 0.26f;
+        InstanceData ci = trimI; ci.params = vec4(0, 0, 0, inside ? 8.f : 0.f);
+        r.draw(bent ? dmg->mesh(5) : close ? def.fineMesh : def.cabinMesh, ci, false);
+        if (bent || close) {
+            const CarMeshes& c = *def.nearSource;
+            mat4 hub = bodyM * glm::translate(mat4(1.f), def.seat + vec3(0, 0.30f, 0.44f)) * glm::mat4_cast(glm::angleAxis(-1.12f, vec3(1, 0, 0)) * glm::angleAxis(-clampf(steerAmount(), -1.f, 1.f) * 0.75f, vec3(0, 1, 0)));
+            InstanceData si = makeInstance(hub, cam); si.color = ci.color; si.params = ci.params;
+            r.draw(def.steerMesh, si, false);
+            if (inside || dist < 6.f) {
+                float turn[2] = {saturate(std::fabs(forwardSpeed()) * 2.237f / 160.f), occupied ? saturate(rpm() / (def.maxRpm * 1.12f)) : 0.f};
+                for (int k = 0; k < 2; k++) {
+                    mat4 at(vec4(c.dialX, 0), vec4(c.dialU, 0), vec4(c.dialN, 0), vec4(c.dialAt[k], 1));
+                    InstanceData ni = makeInstance(bodyM * at * glm::mat4_cast(glm::angleAxis(2.2f - 4.4f * turn[k], vec3(0, 0, 1))), cam); ni.params = ci.params; ni.color = ci.color;
+                    r.draw(def.needleMesh, ni, false);
+                }
+            }
+        }
+    }
     if (full && !wrecked) r.drawTrans(own ? dmg->mesh(2) : def.glassMesh, makeInstance(bodyM, cam)); // a burnt-out car has lost its windows
     for (int i = 0; i < 4; i++) {
         mat4 wm = chassis * wheelLocal[i];

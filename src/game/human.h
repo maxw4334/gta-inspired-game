@@ -51,6 +51,7 @@ struct Outfit {
 };
 
 struct HumanPose {
+    bool noHead = false;  // seen through their own eyes
     float phase = 0;      // gait cycle, 2*pi = one stride (two steps)
     float speed = 0;      // m/s
     float airborne = 0;   // 0..1

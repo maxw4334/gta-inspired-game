@@ -28,7 +28,7 @@ public:
     // Brings the bent meshes up to date. budget: how many dents may be worked in this frame, shared by all cars.
     void update(Renderer& r, int& budget);
 
-    GpuMesh* mesh(int i) const { return gpu[i]; } // CarMeshes order: paint, trim, glass, then the distant paint and trim
+    GpuMesh* mesh(int i) const { return gpu[i]; } // CarMeshes order: paint, trim, glass, then the distant paint and trim, then the detailed cabin
     bool ready() const { return gpu[0] != nullptr; }
     int lampsBroken() const { return lamp[0] + lamp[1]; } // headlamps
     float engineWear = 0; // 0..1: lost power, steam
@@ -36,6 +36,7 @@ public:
     float bent[4]{};      // wheels knocked out of true, radians
 
 private:
+    static constexpr int MESHES = 6;
     const VehicleDef& def;
     Renderer* owner = nullptr;
     std::vector<Dent> dents;
@@ -45,8 +46,8 @@ private:
     bool part[(int)CarPart::COUNT]{};    // gone
     struct Pane { uint8_t state = 0; vec3 at{0}; };
     std::vector<Pane> panes;             // one per glass part and side; state 1 cracked, 2 gone
-    std::vector<Vertex> verts[5];
-    GpuMesh* gpu[5]{};
+    std::vector<Vertex> verts[MESHES];
+    GpuMesh* gpu[MESHES]{};
     void bend(int m, const Dent& d);
     void applyState(int m);
     void breakPane(size_t i, vec3 at, bool whole, std::vector<DamageEvent>& out);

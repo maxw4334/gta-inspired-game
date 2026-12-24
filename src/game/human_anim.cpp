@@ -382,9 +382,9 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
         for (int i = 0; i < 2; i++) {
             float s = i ? -1.f : 1.f;
             if (p.driving) { // ten to two on a wheel that leans away; the hands go round with it
-                float a = PI * 0.5f - s * 1.15f - clampf(p.steer, -1.f, 1.f) * 0.75f;
+                float a = PI * 0.5f - s * 1.12f + clampf(p.steer, -1.f, 1.f) * 0.75f; // from the driver's left, over the top
                 vec3 c(0, 0.30f, 0.44f); quat tilt = rx(-1.12f);
-                vec3 rim = c + tilt * vec3(std::cos(a) * 0.178f, 0, -std::sin(a) * 0.178f) * vec3(1);
+                vec3 rim = c + tilt * vec3(std::cos(a) * 0.178f, 0, std::sin(a) * 0.178f);
                 blend(i, rim + vec3(s * 0.012f, -0.02f, -0.075f), handRot(s, vec3(-s * 0.25f, 0.55f, 0.8f), vec3(-s * 0.7f, -0.5f, 0.45f)), vec3(s * 0.55f, -1.f, -0.25f), 1.f);
                 curl[i] = 1.15f;
             } else { blend(i, vec3(s * 0.13f, 0.10f, 0.33f), handRot(s, vec3(-s * 0.15f, -0.25f, 1.f), vec3(0, -1, 0)), vec3(s * 0.7f, -0.8f, -0.5f), 1.f); curl[i] = 0.35f; }

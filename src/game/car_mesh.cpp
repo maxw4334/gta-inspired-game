@@ -411,7 +411,7 @@ private:
     void frame(float q0, float q1, float g0, float g1, vec3 col, MatParams m, bool paint, float lift = 0) {
         int nu = lowDetail ? std::max(1, (int)((q1 - q0) * 5)) : std::max(2, (int)((q1 - q0) * 22)), nv = g1 - g0 > 0.3f && !lowDetail ? 5 : 1;
         grid(paint ? out.paint : out.trim, nu, nv, [&](float u, float v) { return house(lerpf(q0, q1, u), lerpf(g0, g1, v), lift); }, col, m);
-        if (!lowDetail) grid(out.trim, nu, nv, [&](float u, float v) { Pt p = house(lerpf(q0, q1, u), lerpf(g0, g1, v), -0.028f); p.n = -p.n; return p; }, DARK, MatParams(), 3, 0.7f);
+        if (!lowDetail) grid(out.trim, nu, nv, [&](float u, float v) { Pt p = house(lerpf(q0, q1, u), lerpf(g0, g1, v), -0.028f); p.n = -p.n; return p; }, is("sports") || is("muscle") ? rgb(0x4a4a4c) : rgb(0x77736c), MatParams(MAT_DEFAULT, 0, 78, 1), 3, 0.8f);
     }
     template <class F> void tagged(CarPart part, bool sided, F f) {
         uint32_t p = (uint32_t)out.paint.verts.size(), t = (uint32_t)out.trim.verts.size();
@@ -474,12 +474,12 @@ private:
             nn = glm::length(nn) > 1e-8f ? glm::normalize(nn) : vec3(0, 1, 0); if (nn.y < 0) nn = -nn;
             return Pt{roof(q, k), nn};
         }, WHITE, P);
-        if (!lowDetail) grid(out.trim, 24, 2, [&](float u, float v) { vec3 e = houseP(u * 3, 0.97f); return Pt{vec3(e.x * (1 - v), e.y - 0.004f, e.z), vec3(0, -1, 0)}; }, rgb(0x8a8680), MatParams(), 3, 0.6f); // headlining
+        if (!lowDetail) grid(out.trim, 24, 2, [&](float u, float v) { vec3 e = houseP(u * 3, 0.97f); return Pt{vec3(e.x * (1 - v), e.y - 0.004f, e.z), vec3(0, -1, 0)}; }, is("sports") || is("muscle") ? rgb(0x555456) : rgb(0x98948c), MatParams(MAT_DEFAULT, 0, 78, 1), 3, 0.85f); // headlining
     }
 
     // ------------------------------------------------------------ cabin
     void cabin() {
-        MeshBuilder& t = out.trim;
+        MeshBuilder& t = out.cabin;
         float floor = Y(s.sill) + 0.05f, roofY = Y(s.roof);
         vec3 cloth = is("sports") ? rgb(0x6a2420) : is("muscle") ? rgb(0x2a2422) : is("taxi") ? rgb(0x33302c) : sedanLike() && !is("police") ? rgb(0x5a5248) : rgb(0x2c2e32);
         // tub: the insides of the doors and the floor
@@ -514,7 +514,7 @@ private:
             vec3 nn = c * std::cos(b) + vec3(0, std::sin(b), 0);
             return Pt{wc + tilt * (c * 0.178f + nn * 0.014f), tilt * nn};
         }, BLACK, MatParams(), 1);
-        for (float an : {0.f, PI, PI * 0.5f}) out.trim.addTube(wc, wc + tilt * vec3(std::cos(an) * 0.17f, 0, -std::sin(an) * 0.17f), 0.02f, 0.012f, 6, rgb(0x33363a), MatParams());
+        for (float an : {0.f, PI, PI * 0.5f}) t.addTube(wc, wc + tilt * vec3(std::cos(an) * 0.17f, 0, -std::sin(an) * 0.17f), 0.02f, 0.012f, 6, rgb(0x33363a), MatParams());
         pod(t, wc, vec3(0.055f, 0.055f, 0.03f), rgb(0x33363a), MatParams(), 0.6f, 1);
         t.addTube(wc, vec3(wc.x, dy - 0.10f, dz - 0.1f), 0.025f, 0.03f, 6, BLACK, MatParams());
         // instruments: two dials under a hood
@@ -538,8 +538,10 @@ private:
         };
         dial(0.062f, -1.75f); dial(-0.062f, -2.2f);
         vec3 mr = houseP(0, 0.86f); pod(t, vec3(0, mr.y, mr.z - 0.10f), vec3(0.11f, 0.032f, 0.016f), BLACK, MatParams(MAT_PAINT), 0.5f, 1);
+        fineCabin();
     }
     vec3 wheelCentre() const { return seatPos + vec3(0, 0.30f, 0.44f); }
+#include "game/car_cabin.inl"
 
     // ------------------------------------------------------------ lamps
     MatParams HEAD{MAT_EMISSIVE, 4}, TAIL{MAT_EMISSIVE, 3}, REV{MAT_EMISSIVE, 5}, TURN{MAT_EMISSIVE, 6}, CHROMED{MAT_PAINT}, GLOSS{MAT_PAINT};
@@ -773,7 +775,12 @@ private:
         vec3 mh = tall || is("van") ? vec3(.085f, .115f, .055f) : vec3(.095f, .062f, .060f);
         tagged(CarPart::MirrorL, true, [&] {
         pod(is("van") || is("pickup") ? out.trim : out.paint, mc, mh, is("van") || is("pickup") ? rgb(0x1c1d20) : WHITE, GLOSS, .55f);
-        grid(out.trim, 1, 1, [&](float u, float v) { return Pt{mc + vec3((u * 2 - 1) * mh.x * .80f, (v * 2 - 1) * mh.y * .78f, -mh.z - .001f), vec3(0, 0, -1)}; }, rgb(0x3c464e), MatParams(MAT_GLASS));
+        auto oval = [&](float r, float z, vec3 col, MatParams m) { // the glass follows the shape of its housing
+            grid(out.trim, lowDetail ? 8 : 24, 1, [&](float u, float v) {
+                float a = u * 2 * PI, c = std::cos(a), n = std::sin(a);
+                return Pt{mc + vec3(std::copysign(std::pow(std::fabs(c), .5f), c) * mh.x * r * v, std::copysign(std::pow(std::fabs(n), .5f), n) * mh.y * r * v, z), vec3(0, 0, -1)}; }, col, m);
+        };
+        oval(.90f, -mh.z * .985f, rgb(0x101113), GLOSS); oval(.80f, -mh.z * 1.02f, rgb(0x55626e), GLOSS);
         out.trim.addTube(vec3(b.x - .02f, b.y, zm + .02f), mc + vec3(-mh.x * .5f, -mh.y * .5f, 0), .018f, .014f, 6, BLACK, MatParams());
         out.trim.addTube(vec3(-mc.x + mh.x * .5f, mc.y - mh.y * .5f, mc.z), vec3(-b.x + .02f, b.y, zm + .02f), .014f, .018f, 6, BLACK, MatParams());
         });

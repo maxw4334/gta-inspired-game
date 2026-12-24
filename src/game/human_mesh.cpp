@@ -747,6 +747,7 @@ void drawHumanPosed(Renderer& r, const mat4& root, const BonePose& bp, const Hum
     if (id < 0) return;
     auto put = [&](Part* p) { if (p) r.drawSkin(p->mesh[lod], p->mesh[sl], id); };
     int g = o.female;
+    if (!pose.noHead) {
     put(L.head[g][o.face % 3]);
     if (o.hat == HAT_NONE || o.hat == HAT_CAP || o.hat == HAT_POLICE || o.hat == HAT_BEANIE) {
         int h = o.hairStyle;
@@ -756,6 +757,7 @@ void drawHumanPosed(Renderer& r, const mat4& root, const BonePose& bp, const Hum
     if (o.hat != HAT_NONE) put(L.hats[o.hat]);
     if (o.shades && lod < 3) put(L.shade);
     if (o.goggles) put(L.goggle);
+    }
     int geo = TG_TEE; bool stiff = false, soft = false;
     switch (o.top) {
     case TOP_SHIRT: case TOP_TACTICAL: geo = TG_LONG; stiff = true; break;

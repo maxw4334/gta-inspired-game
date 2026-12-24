@@ -49,7 +49,8 @@ void main() {
     float up = smoothstep(0.35, 0.9, n.y);
     float tube = world.y < 0.5 ? tunnelIn(vRel) : -1.0; // the road under the bay
     bool indoor = vParams.z == 9u || tube > g.tunnelInfo.y || inInterior(vRel); // walk-in interiors (worldgen style 9 / active box): ceiling lamps, dry
-    float wet = indoor ? 0.0 : wx.b * mix(0.45, 1.0, up); // walls catch less than the ground
+    bool cabin = mat == MAT_DEFAULT && vParams.z == 78u; // inside a car (car_cabin.inl)
+    float wet = indoor || cabin ? 0.0 : wx.b * mix(0.45, 1.0, up); // walls catch less than the ground
     float rainHere = wx.g;
 
 #ifdef CHARACTER
@@ -133,6 +134,19 @@ void main() {
             albedo *= 1.0 - 0.45 * vUV.y * noise2(q * 6.0);
             worn = clamp(max(primer * 0.85, vUV.y * 0.45), 0.0, 0.9);
         }
+    } else if (cabin) {
+        // vParams.w: 0 plastic, 1 cloth, 2 leather, 3 carpet, 4 wood, 5 metal, 6 screen glass, 7 carbon fibre
+        uint kind = vParams.w;
+        vec2 q = vec2(vLocal.x + vLocal.z * 0.37, vLocal.y + vLocal.z * 0.71);
+        float near = 1.0 - smoothstep(1.2, 3.5, camDist);
+        if (kind == 0u) { albedo *= 1.0 + (noise2(q * 520.0) - 0.5) * 0.22 * near; spec = 0.10; gloss = 22.0; }
+        else if (kind == 1u) { vec2 w = q * 700.0; albedo *= 1.0 + (sin(w.x) * sin(w.y) * 0.10 * (1.0 - smoothstep(0.45, 1.1, camDist)) + (noise2(q * 160.0) - 0.5) * 0.24) * near; }
+        else if (kind == 2u) { float cr = noise2(q * 240.0) * 0.6 + noise2(q * 95.0) * 0.4; albedo *= 0.90 + 0.22 * cr * near + 0.10 * (1.0 - near); spec = 0.20; gloss = 34.0; }
+        else if (kind == 3u) albedo *= 0.75 + 0.5 * mix(0.5, noise2(vLocal.xz * 330.0), near);
+        else if (kind == 4u) { float gr = noise2(vec2(vLocal.x * 7.0 + vLocal.z * 5.0, (vLocal.y + vLocal.z * 0.3) * 120.0)); albedo *= 0.62 + 0.75 * gr; spec = 0.45; gloss = 90.0; }
+        else if (kind == 5u) { spec = 0.60; gloss = 60.0; albedo *= 0.94 + 0.12 * noise2(vec2(vLocal.x * 20.0, vLocal.y * 700.0)) * near; }
+        else if (kind == 6u) { spec = 0.55; gloss = 160.0; }
+        else { vec2 w = floor(q * 210.0); float tw = mod(w.x + w.y, 2.0); albedo *= mix(1.0, 0.55 + 0.9 * tw, near); spec = 0.5; gloss = 120.0; }
     } else if (mat == MAT_EMISSIVE) {
         // vParams.y: 1 = always on, 2 = only at night, 3 = brake/tail (instance driven)
         float on = vParams.y == 2u ? night : 1.0;
@@ -199,6 +213,7 @@ void main() {
     // ceiling lamps: constant after tone mapping (divide out the sky-driven auto exposure) so a shop looks the same day or night
     if (indoor) amb = amb * 0.15 + vec3(1.0, 0.94, 0.84) * (0.78 + 0.18 * max(-n.y, 0.0) + 0.12 * n.y) * ao * 0.4 / max(g.ambientSky.w, 0.2);
     if (tube > g.tunnelInfo.y) amb *= 0.86 + 0.14 * cos((tube - g.tunnelInfo.y) * 0.6283 - 2.5); // pools of light under the lamps, every 10 m
+    if (cabin) amb = mix(amb, (g.ambientSky.rgb * 0.6 + g.ambientGround.rgb * 0.4) * ao, 0.45) * 1.7 + g.sunColor.rgb * g.sunDir.w * max(L.y, 0.0) * 0.05 * ao + vec3(0.010, 0.012, 0.016) * night; // daylight bounces around in there; the dials' glow at night
     // Sky reflection for glossy surfaces
     vec3 R = reflect(-V, n);
     float fres = pow(1.0 - max(dot(n, V), 0.0), 5.0);

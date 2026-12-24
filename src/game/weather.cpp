@@ -19,7 +19,7 @@ void Weather::init(uint32_t seed, std::function<float(float, float)> h) {
     map.assign(MAP_N * MAP_N * 4, 0);
     humidity = humidityTarget = rng.range(0.15f, 0.65f);
     humidityTimer = rng.range(240, 600);
-    stormWait = rng.range(900, 2600); // no session starts with one
+    stormWait = rng.range(900, 2200); // no session starts with one
     windAngle = windAngleTarget = PI + rng.range(-0.7f, 0.7f); // trade winds from the east
     windBase = rng.range(3, 7);
 }
@@ -70,7 +70,7 @@ float Weather::baseCloud(vec2 p, float hour) const {
     // fair-weather cumulus field drifting with the steering wind; thicker on humid afternoons
     vec2 q = (p - cloudOffset) / 2200.f;
     float f = fbm2(q.x, q.y, 3, 777) * 0.5f + 0.5f;
-    float c0 = humidity * (0.45f + 0.45f * convection(hour));
+    float c0 = humidity * (0.62f + 0.45f * convection(hour));
     if (forceMode == WeatherMode::Clear) c0 *= 0.3f;
     return saturate(c0 * (0.4f + 1.2f * f));
 }
@@ -203,10 +203,10 @@ void Weather::update(float dt, float hour, vec3 listener) {
             spawnTimer = rng.range(60, 160);
             float p = humidity * conv;
             int maxCells = 1 + (int)(2.f * p + 0.4f);
-            if ((int)cells.size() < maxCells && rng.chance(0.12f + 0.6f * p)) {
+            if ((int)cells.size() < maxCells && rng.chance(0.30f + 0.6f * p)) {
                 // mostly plain showers. A thunderstorm is an event: one at a time, and long gaps between them
-                bool storm = stormWait <= 0 && p > 0.12f && rng.chance(0.25f + 0.5f * p);
-                if (storm) stormWait = rng.range(2400, 5400);
+                bool storm = stormWait <= 0 && p > 0.08f && rng.chance(0.30f + 0.5f * p);
+                if (storm) stormWait = rng.range(2000, 4200);
                 bool inland = rng.chance(0.55f * smoothstepf(0.4f, 0.8f, conv));
                 vec2 at(0);
                 if (inland) {

@@ -670,7 +670,8 @@ void Game::updateCamera(float dt) {
         if (buzz > 0 && !paused) pivot += vec3(std::sin((float)gameTime * 41.f), std::sin((float)gameTime * 53.f + 1.f), std::sin((float)gameTime * 47.f + 2.f)) * buzz;
         if (firstPerson) {
             vec3 seat = vec3(current->bodyMatrix(alpha) * vec4(current->def.seat + vec3(0, 0.66f, 0.05f), 1)); // the driver's eyes
-            if (lookIdle > 0.4f) { camYaw += wrapAngle(carYaw - camYaw) * expDecay(6.f, dt); camPitch += (-0.05f - camPitch) * expDecay(4.f, dt); }
+            if (static const bool hold = getenv("BK_HOLD") != nullptr; hold) camYaw = carYaw + opts.yaw, camPitch = opts.pitch; // debug: keep looking where --yaw and --pitch say
+            else if (lookIdle > 0.4f) { camYaw += wrapAngle(carYaw - camYaw) * expDecay(6.f, dt); camPitch += (-0.05f - camPitch) * expDecay(4.f, dt); }
             cam.pos = dvec3(seat);
             cam.forward = vec3(std::sin(camYaw) * std::cos(camPitch), std::sin(camPitch), std::cos(camYaw) * std::cos(camPitch));
             cam.fovY = 1.15f + fovBoost * 0.5f;
@@ -804,7 +805,7 @@ void Game::renderCrews() {
         Vehicle& v = *e.v;
         if (v.wrecked) continue;
         bool mine = &v == current;
-        if (mine && firstPerson) continue;
+        bool eyes = mine && firstPerson; // seen from the seat: arms, legs and chest, no head
         vec3 p = v.interpPosition(alpha);
         if (glm::length(p - vec3(cam.pos)) > reach || (!mine && !v.occupied && !(e.ai && e.ai->enabled))) continue;
         int n = 1;
@@ -827,6 +828,7 @@ void Game::renderCrews() {
             pose.seatDrop = v.def.seatDrop;
             pose.lookYaw = i == 0 ? -v.steerAmount() * 0.45f : 0.15f * std::sin((float)gameTime * 0.4f + pose.seed);
             pose.bank = clampf(-v.yawRate() * v.forwardSpeed() * 0.02f, -0.25f, 0.25f);
+            if (eyes) { pose.noHead = true; pose.seed = 8; pose.lookYaw = 0; } // 8: the shader's mark for things close to the eye
             vec3 s = v.def.seat; if (i) s.x = -s.x;
             mat4 root = body * glm::translate(mat4(1.f), s) * glm::scale(mat4(1.f), vec3(v.def.style == "sports" ? 0.93f : 0.97f));
             BonePose bp;

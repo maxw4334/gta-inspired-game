@@ -65,8 +65,8 @@ float cap(const VehicleDef& def, vec3 x) { // the crumple zones give, the cage a
     return lerpf(0.17f, 0.62f, smoothstepf(0.f, 0.45f, std::max(x.z - def.cabinF, def.cabinR - x.z)));
 }
 constexpr uint8_t WORN = 77; // style of a vertex whose uv holds (scraped, crumpled)
-const CarMeshes& source(const VehicleDef& d, int m) { return m < 3 ? *d.nearSource : *d.farSource; }
-const MeshBuilder& builder(const VehicleDef& d, int m) { const CarMeshes& c = source(d, m); return m == 0 || m == 3 ? c.paint : m == 2 ? c.glass : c.trim; }
+const CarMeshes& source(const VehicleDef& d, int m) { return m < 3 || m == 5 ? *d.nearSource : *d.farSource; }
+const MeshBuilder& builder(const VehicleDef& d, int m) { const CarMeshes& c = source(d, m); return m == 5 ? c.fine : m == 0 || m == 3 ? c.paint : m == 2 ? c.glass : c.trim; }
 }
 
 CarDamage::~CarDamage() { if (owner) for (auto* m : gpu) owner->destroyMesh(m); }
@@ -176,7 +176,7 @@ void CarDamage::blast(std::vector<DamageEvent>& out) {
 void CarDamage::bend(int m, const Dent& d) {
     const auto& rest = builder(def, m).verts;
     auto& vs = verts[m];
-    Field f{d, def, m == 1 || m == 4};
+    Field f{d, def, m == 1 || m >= 4};
     vec3 lo = glm::min(d.a, d.b) - vec3(d.radius + 0.05f), hi = glm::max(d.a, d.b) + vec3(d.radius + 0.05f);
     vec3 go = d.dir * 2.45f; lo = glm::min(lo, lo + go); hi = glm::max(hi, hi + go);
     if (std::fabs(d.dir.z) > 0.6f) hi.y += 1.f;
@@ -212,6 +212,7 @@ void CarDamage::bend(int m, const Dent& d) {
 }
 
 void CarDamage::applyState(int m) {
+    if (m == 5) return;
     const CarMeshes& c = source(def, m);
     auto& vs = verts[m];
     if (m == 1 || m == 4) // dead lamps: a dark hole with bits of reflector left
@@ -250,15 +251,15 @@ void CarDamage::update(Renderer& r, int& budget) {
     if ((applied == dents.size() && !dirty) || budget <= 0) return;
     if (!owner) {
         owner = &r;
-        for (int m = 0; m < 5; m++) {
+        for (int m = 0; m < MESHES; m++) {
             verts[m] = builder(def, m).verts;
-            if (m != 2) for (auto& v : verts[m]) if (v.params[0] == MAT_PAINT || v.params[0] == MAT_DEFAULT) { v.params[2] = WORN; v.uv[0] = v.uv[1] = 0; }
+            if (m != 2 && m != 5) for (auto& v : verts[m]) if (v.params[0] == MAT_PAINT || v.params[0] == MAT_DEFAULT) { v.params[2] = WORN; v.uv[0] = v.uv[1] = 0; }
         }
     }
     bool bentNow = applied < dents.size();
-    for (; applied < dents.size() && budget > 0; applied++, budget--) for (int m = 0; m < 5; m++) bend(m, dents[applied]);
-    GpuMesh* shared[5] = {def.paintMesh, def.trimMesh, def.glassMesh, def.farPaint, def.farTrim};
-    for (int m = 0; m < 5; m++) {
+    for (; applied < dents.size() && budget > 0; applied++, budget--) for (int m = 0; m < MESHES; m++) bend(m, dents[applied]);
+    GpuMesh* shared[MESHES] = {def.paintMesh, def.trimMesh, def.glassMesh, def.farPaint, def.farTrim, def.fineMesh};
+    for (int m = 0; m < MESHES; m++) {
         if (!bentNow && !dirty && gpu[m]) continue;
         applyState(m);
         if (verts[m].empty() || !shared[m]) continue;

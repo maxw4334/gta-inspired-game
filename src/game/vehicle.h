@@ -26,6 +26,7 @@ struct VehicleDef {
     GpuMesh* trimMesh = nullptr;
     GpuMesh* glassMesh = nullptr;
     GpuMesh *farPaint = nullptr, *farTrim = nullptr;
+    GpuMesh *cabinMesh = nullptr, *fineMesh = nullptr, *steerMesh = nullptr, *needleMesh = nullptr;
     int wheelStyle = 0;
     vec3 seat{0.38f, 0, 0};   // the driver's hips, in body space
     float seatDrop = 0.3f;    // hips above the cabin floor

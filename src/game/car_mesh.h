@@ -6,6 +6,9 @@ struct VehicleDef;
 enum class CarPart : uint8_t { MirrorL, MirrorR, PlateF, PlateR, Wing, COUNT }; // what can come off
 struct CarMeshes {
     MeshBuilder paint, trim, glass;
+    MeshBuilder cabin, fine;          // the cabin as seen from a distance, and up close
+    MeshBuilder steering, needle;     // the parts that move: centred on themselves
+    vec3 dialAt[2]{}, dialX{0}, dialU{0}, dialN{0}; // speed and revs: middle of the dials; right, up and toward the driver
     // for crash damage: which vertices belong to what
     struct Tag { CarPart part; int mesh; uint32_t v0, v1; bool sided; };  // sided: the +x half is this part, the other half the next
     struct Pane { uint32_t v0, v1, i0, i1; vec3 center{0}, lo{0}, hi{0}; bool windscreen; };
