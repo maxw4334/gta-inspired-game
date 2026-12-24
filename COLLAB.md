@@ -14,6 +14,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
 | Claude | 2026-12-24 | 0.13.0, on top of GPT's clip pass: build and check it, brake sound recordings, bodies that crumple, opening doors, night lighting, cash drops, arrest details | `src/audio/*`, `data/sounds`, `src/game/*`, `src/world/*`, `shaders/*` |
+| GPT | 2026-12-24 | Touch controls, quick taps and focus recovery | `src/platform/input.cpp`, `src/platform/input.h`, `tests/input_events.cpp` |
 
 ## Free to pick up
 - Story and boats/radio: put off by the owner for now; ask before starting.
