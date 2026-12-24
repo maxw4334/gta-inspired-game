@@ -9,10 +9,14 @@
 #include "render/ui.h"
 #include <algorithm>
 #include <queue>
+#include <cmath>
+#include <cstdio>
 
 namespace {
 const float STAR_HEAT[6] = {0, 1, 120, 300, 600, 1000};
-float loseTime(int stars) { return 8.f + 4.f * stars; }
+float searchLimit(int stars, bool spotted) {
+    return spotted ? 8.f + 4.f * stars : 50.f + 10.f * stars;
+}
 }
 
 // ------------------------------------------------------------------ helpers
@@ -695,8 +699,8 @@ void Game::updatePolice(float dt) {
                 // and the stars only time out if nobody finds them for a long while
                 dispatchTimer -= dt;
                 if (dispatchTimer <= 0) { dispatchTimer = 6.f; lastSeenPos = pp; for (auto& u : units) u.routeTimer = 0; }
-                if (unseenTime > 50.f + 10.f * wantedStars) clearWanted("The cops gave up looking");
-            } else if (unseenTime > loseTime(wantedStars)) clearWanted("You lost the cops");
+                if (unseenTime > searchLimit(wantedStars, false)) clearWanted("The cops gave up looking");
+            } else if (unseenTime > searchLimit(wantedStars, true)) clearWanted("You lost the cops");
         }
     }
 
@@ -985,4 +989,23 @@ void Game::drawWantedHud(float x, float y, float s) {
             for (int k = 0; k < 10; k++) ui::triangle(vec2(cx, cy), (pts[k] - vec2(cx, cy)) * 1.18f + vec2(cx, cy), (pts[(k + 1) % 10] - vec2(cx, cy)) * 1.18f + vec2(cx, cy), vec4(0, 0, 0, 0.6f * a));
         for (int k = 0; k < 10; k++) ui::triangle(vec2(cx, cy), pts[k], pts[(k + 1) % 10], col);
     }
+
+    if (wantedStars <= 0 || bustedTimer >= 0 || wastedTimer >= 0) return;
+    // Losing sight is what matters, even with a cruiser just around the corner.
+    char label[40] = "IN SIGHT";
+    vec4 tint(1.f, 0.42f, 0.34f, 1.f);
+    float remaining = 1.f;
+    if (!copsSeePlayer) {
+        const float limit = searchLimit(wantedStars, wantedSpotted);
+        remaining = std::clamp(1.f - unseenTime / limit, 0.f, 1.f);
+        const int seconds = std::max(1, int(std::ceil(limit - unseenTime)));
+        std::snprintf(label, sizeof(label), "%s  %dS", wantedSpotted ? "OUT OF SIGHT" : "REPORTED", seconds);
+        tint = wantedSpotted ? vec4(0.35f, 1.f, 0.83f, 1.f) : vec4(1.f, 0.8f, 0.35f, 1.f);
+    }
+    const float width = std::max(5 * gap, ui::textWidth(label, 18 * s) + 20 * s);
+    const float top = y + 36 * s;
+    ui::rect(x - width, top, width, 34 * s, vec4(0.02f, 0.04f, 0.08f, 0.82f));
+    ui::text(x - 10 * s, top + 5 * s, label, 18 * s, tint, 2);
+    if (!copsSeePlayer && remaining > 0)
+        ui::rect(x - width, top + 30 * s, width * remaining, 4 * s, tint);
 }
