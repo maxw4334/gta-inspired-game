@@ -21,7 +21,7 @@ void Input::init() {
         {"ENTER",  {-0.09f, 0.55f}, 0.07f},  {"CAM",    {-0.06f, 0.10f}, 0.05f},
         {"MAP",    {-0.15f, 0.10f}, 0.05f},  {"PAUSE",  {0.05f, 0.08f}, 0.045f},
         {"FIRE",   {-0.24f, 0.62f}, 0.085f}, {"AIM",    {-0.19f, 0.40f}, 0.06f},
-        {"GUN",    {-0.33f, 0.88f}, 0.055f},
+        {"GUN",    {-0.33f, 0.88f}, 0.055f}, {"RELOAD", {-0.36f, 0.69f}, 0.06f},
     };
     carButtons = {
         {"GAS",    {-0.08f, 0.78f}, 0.10f},  {"BRAKE",  {-0.23f, 0.84f}, 0.08f},
@@ -52,9 +52,22 @@ TouchButton* Input::findButton(const char* label) {
     return nullptr;
 }
 
+void Input::clearTouch() {
+    stickActive = lookActive = touchAim = tapped = false;
+    touchLookDelta = vec2(0);
+    for (auto* list : {&footButtons, &carButtons})
+        for (auto& b : *list) b.held = b.pressed = false;
+}
+
+void Input::setTouchContext(TouchContext c) {
+    if (touchCtx != c) clearTouch();
+    touchCtx = c;
+}
+
 void Input::beginFrame() {
-    memcpy(keysPrev, keys, sizeof(keys));
-    memcpy(padPrev, padBtn, sizeof(padBtn));
+    // Retain a down edge even if its matching release arrives before finalize.
+    memset(keyEdges, 0, sizeof(keyEdges));
+    memset(padEdges, 0, sizeof(padEdges));
     mouseDelta = vec2(0);
     touchLookDelta = vec2(0);
     mouseClicked = false; tapped = false; wheel = 0;
@@ -63,9 +76,24 @@ void Input::beginFrame() {
 
 void Input::handleEvent(const SDL_Event& e, int sw, int sh) {
     switch (e.type) {
+    case SDL_EVENT_WINDOW_FOCUS_LOST:
+    case SDL_EVENT_WILL_ENTER_BACKGROUND:
+        memset(keys, 0, sizeof(keys));
+        memset(padBtn, 0, sizeof(padBtn));
+        mouseL = mouseR = prevFire = false;
+        menuStickCooldown = 0;
+        clearTouch();
+        beginFrame();
+        a = Actions{};
+        break;
     case SDL_EVENT_KEY_DOWN:
     case SDL_EVENT_KEY_UP:
-        if (e.key.scancode < SDL_SCANCODE_COUNT) keys[e.key.scancode] = e.type == SDL_EVENT_KEY_DOWN;
+        if (e.key.scancode < SDL_SCANCODE_COUNT) {
+            auto k = e.key.scancode;
+            bool down = e.type == SDL_EVENT_KEY_DOWN;
+            if (down && !e.key.repeat && !keys[k]) keyEdges[k] = true;
+            keys[k] = down;
+        }
         if (e.type == SDL_EVENT_KEY_DOWN) lastDevice = InputDevice::KeyboardMouse;
         break;
     case SDL_EVENT_MOUSE_MOTION:
@@ -81,7 +109,7 @@ void Input::handleEvent(const SDL_Event& e, int sw, int sh) {
         if (e.button.button == SDL_BUTTON_LEFT && e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
             mouseClicked = true;
             float sx = 1, sy = 1; SDL_Window* win = SDL_GetWindowFromID(e.button.windowID);
-            if (win) { int ww, wh, pw, ph; SDL_GetWindowSize(win, &ww, &wh); SDL_GetWindowSizeInPixels(win, &pw, &ph); sx = (float)pw / ww; sy = (float)ph / wh; }
+            if (win) { int ww, wh, pw, ph; SDL_GetWindowSize(win, &ww, &wh); SDL_GetWindowSizeInPixels(win, &pw, &ph); if (ww > 0 && wh > 0) { sx = (float)pw / ww; sy = (float)ph / wh; } }
             mousePos = vec2(e.button.x * sx, e.button.y * sy);
         }
         if (e.button.button == SDL_BUTTON_RIGHT) mouseR = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
@@ -101,19 +129,29 @@ void Input::handleEvent(const SDL_Event& e, int sw, int sh) {
         if (pad && SDL_GetGamepadID(pad) == e.gdevice.which) {
             SDL_CloseGamepad(pad); pad = nullptr;
             memset(padBtn, 0, sizeof(padBtn));
-            if (touchEnabled) lastDevice = InputDevice::Touch;
+            memset(padEdges, 0, sizeof(padEdges));
+            gamepadName.clear();
+            lastDevice = touchEnabled ? InputDevice::Touch : InputDevice::KeyboardMouse;
         }
         break;
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
     case SDL_EVENT_GAMEPAD_BUTTON_UP:
-        if (e.gbutton.button < SDL_GAMEPAD_BUTTON_COUNT) padBtn[e.gbutton.button] = e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+        if (!pad || SDL_GetGamepadID(pad) != e.gbutton.which) break;
+        if (e.gbutton.button < SDL_GAMEPAD_BUTTON_COUNT) {
+            auto b = e.gbutton.button;
+            bool down = e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+            if (down && !padBtn[b]) padEdges[b] = true;
+            padBtn[b] = down;
+        }
         lastDevice = InputDevice::Gamepad;
         break;
     case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+        if (!pad || SDL_GetGamepadID(pad) != e.gaxis.which) break;
         if (std::fabs(e.gaxis.value / 32767.f) > 0.3f) lastDevice = InputDevice::Gamepad;
         break;
     case SDL_EVENT_FINGER_DOWN: {
         touchEnabled = true; lastDevice = InputDevice::Touch;
+        touchHeight = float(std::max(1, sh));
         vec2 p(e.tfinger.x * sw, e.tfinger.y * sh);
         tapped = true; tapPos = p;
         if (touchCtx == TouchContext::Menu) {
@@ -130,6 +168,7 @@ void Input::handleEvent(const SDL_Event& e, int sw, int sh) {
         break;
     }
     case SDL_EVENT_FINGER_MOTION: {
+        touchHeight = float(std::max(1, sh));
         vec2 p(e.tfinger.x * sw, e.tfinger.y * sh);
         if (stickActive && e.tfinger.fingerID == stickFinger) {
             stickPos = p;
@@ -167,7 +206,7 @@ void Input::finalize(float dt) {
     n.sprint = keys[SDL_SCANCODE_LSHIFT];
     n.handbrake = keys[SDL_SCANCODE_SPACE];
     n.horn = keys[SDL_SCANCODE_H];
-    n.fire = mouseL; n.aim = mouseR;
+    n.fire = mouseL || mouseClicked; n.aim = mouseR;
     n.jumpPressed = pressedKey(SDL_SCANCODE_SPACE);
     n.enterExitPressed = pressedKey(SDL_SCANCODE_F) || pressedKey(SDL_SCANCODE_E) || pressedKey(SDL_SCANCODE_RETURN);
     n.cameraPressed = pressedKey(SDL_SCANCODE_V);
@@ -212,11 +251,10 @@ void Input::finalize(float dt) {
     }
 
     // Touch
+    bool touchShot = false;
     if (touchEnabled) {
         if (stickActive) {
-            float maxR = 0;
-            int w = 0, h = 0; SDL_Window* win = SDL_GetKeyboardFocus(); if (win) SDL_GetWindowSizeInPixels(win, &w, &h);
-            maxR = std::max(1.f, h * 0.12f);
+            float maxR = touchHeight * 0.12f;
             vec2 d = (stickPos - stickOrigin) / maxR;
             if (glm::length(d) > 1) d = glm::normalize(d);
             vec2 mv(d.x, -d.y);
@@ -226,14 +264,16 @@ void Input::finalize(float dt) {
             // pushing the stick to the outer rim sprints
             if (touchCtx == TouchContext::OnFoot && glm::length(stickPos - stickOrigin) > maxR * 1.15f) n.sprint = true;
         }
-        n.lookDelta += touchLookDelta * 0.0045f;
+        n.lookDelta += touchLookDelta * (0.0045f * 1080.f / touchHeight);
         auto held = [&](const char* l) { auto* b = findButton(l); return b && b->held; };
         auto pr = [&](const char* l) { auto* b = findButton(l); return b && b->pressed; };
         if (touchCtx == TouchContext::OnFoot) {
             n.jumpPressed |= pr("JUMP");
             n.sprint |= held("SPRINT");
             n.enterExitPressed |= pr("ENTER");
-            n.fire |= held("FIRE");
+            touchShot = pr("FIRE");
+            n.fire |= held("FIRE") || touchShot;
+            n.reloadPressed |= pr("RELOAD");
             if (pr("AIM")) touchAim = !touchAim;
             n.aim |= touchAim;
             n.weaponNext |= pr("GUN");
@@ -271,7 +311,7 @@ void Input::finalize(float dt) {
         for (auto& b : footButtons) if (!strcmp(b.label, "PAUSE") && b.pressed) n.pausePressed = true;
     }
     n.anyPressed = n.jumpPressed || n.enterExitPressed || n.pausePressed || pressedKey(SDL_SCANCODE_RETURN) || pressedPad(SDL_GAMEPAD_BUTTON_SOUTH) || pressedPad(SDL_GAMEPAD_BUTTON_START);
-    n.firePressed = n.fire && !prevFire;
+    n.firePressed = mouseClicked || touchShot || (n.fire && !prevFire);
     prevFire = n.fire;
     (void)dt;
     a = n;

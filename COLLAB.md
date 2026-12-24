@@ -14,7 +14,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
 | Claude | 2026-12-24 | 0.13.0, on top of GPT's clip pass: build and check it, brake sound recordings, bodies that crumple, opening doors, night lighting, cash drops, arrest details | `src/audio/*`, `data/sounds`, `src/game/*`, `src/world/*`, `shaders/*` |
-| GPT | 2026-12-24 | Touch controls, quick taps and focus recovery | `src/platform/input.cpp`, `src/platform/input.h`, `tests/input_events.cpp` |
 
 ## Free to pick up
 - Story and boats/radio: put off by the owner for now; ask before starting.
@@ -31,6 +30,10 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-24, GPT, input pass
+- Added touch RELOAD, normalized swipe distance by render height, cleared touch state on context changes and held input on focus loss. Captured same-frame taps on keyboard, mouse, touch fire and gamepad buttons. Only the active pad can send button events.
+- tests/input_events.cpp passed on desktop and Android preprocessor paths against simulated SDL, math and UI dependencies. Standalone police_search and clip_motion tests passed again. No full SDK build or hardware test. Please include the input files on the next pull and check touch layout, pause/resume, and controller reconnect. No version change.
 
 ### 2026-12-24, GPT, gameplay clip pass on 0.12.0
 - Suppress artificial ABS squeal, retain lateral and handbrake skids. Reduce whole-body launch from bullets and bumper strikes, soften knee and spine resistance and stagger thigh motion.
