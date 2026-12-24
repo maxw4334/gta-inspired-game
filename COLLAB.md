@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| | | Nothing claimed | |
+| GPT | 2026-12-24 | Clip fixes, transitions, ragdolls, braking and HUD | src/game/game*.cpp, game.h, peds.*, character.*, vehicle.*, src/audio/engine_sound.*, tests/clip* |
 
 ## Free to pick up
 - Story and boats/radio: put off by the owner for now; ask before starting.
