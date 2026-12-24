@@ -1,12 +1,12 @@
 // What the player hears: gathers the world around the camera for the mixer and turns events into sounds.
 #include "game/game.h"
 
-static EngineKind engineFor(const VehicleDef& d) {
-    if (d.id == "swat") return EngineKind::Diesel;
-    if (d.style == "sports") return EngineKind::Sports;
-    if (d.style == "muscle" || d.style == "police" || d.style == "pickup") return EngineKind::V8;
-    if (d.style == "suv" || d.style == "van") return EngineKind::Six;
-    return EngineKind::Four;
+// The physics gives every engine the same slow idle and a rev limit picked for the gearing. What is heard turns over the
+// range such an engine really has: a heavy diesel is all done where a sports car is getting going.
+static float engineSpeed(const Vehicle& v) {
+    const EngineVoice& e = ENGINE_VOICES[v.def.engine];
+    float r = v.engineRevs(); if (r < 50.f) return 0;
+    return e.idle + clampf((r - 900.f) / (v.def.maxRpm - 900.f), 0.f, 1.02f) * (e.redline - e.idle);
 }
 
 void Game::later(float delay, Sfx s, vec3 pos, float vol, float pitch) {
@@ -56,6 +56,7 @@ void Game::updateAudio(float dt) {
     s.muffle = inCar ? 0.8f : indoors ? 0.7f : 0.f;
     s.airSpeed = current ? current->speed() * (inCar ? 0.8f : 1.f) : 0.f;
     s.horn = current && a.horn;
+    if (current) s.hornPitch = ENGINE_VOICES[current->def.engine].horn;
     s.rain = weather.localRain;
     s.wind = weather.windStrength;
 
@@ -95,13 +96,18 @@ void Game::updateAudio(float dt) {
     auto fill = [&](CarSound& c, const Vehicle& v) {
         c.key = (uint64_t)(uintptr_t)&v;
         c.pos = v.position(); c.vel = v.velocity();
-        c.rpm = v.rpm(); c.load = v.shifting() ? 0.1f : v.throttleAmount(); // off the gas between gears c.speed = v.speed();
+        c.rpm = engineSpeed(v); c.load = v.shifting() ? 0.1f : v.throttleAmount(); // off the gas between gears c.speed = v.speed();
         c.slip = v.speed() > 1.5f || v.throttleAmount() > 0.6f ? saturate(v.tireSlip()) : 0.f;
         c.brake = v.brakeWork();
         c.wet = saturate(weather.wetnessAt(vec2(c.pos.x, c.pos.z)));
-        c.kind = engineFor(v.def); c.offRoad = v.offRoad; c.scrape = v.scraping;
+        c.kind = (EngineKind)v.def.engine; c.offRoad = v.offRoad; c.scrape = v.scraping;
     };
     engineDelay = std::max(0.f, engineDelay - dt);
+    static const bool trace = getenv("BK_ENGINE_TRACE") != nullptr; // debug: what the player's car sounds like, twice a second
+    if (static float next = 0; trace && current && (next -= dt) <= 0) {
+        next = 0.5f;
+        LOGI("engine %s: %s %.0f rpm, gear %d, %.0f mph", current->def.id.c_str(), ENGINE_NAMES[current->def.engine], engineSpeed(*current), current->gear(), current->speed() * 2.237f);
+    }
     if (current && !current->wrecked) { fill(s.cars[0], *current); s.cars[0].engineOn = engineDelay <= 0 || a.throttle > 0.2f; }
     std::vector<std::pair<float, Vehicle*>> nearby;
     for (auto& e : vehicles) {

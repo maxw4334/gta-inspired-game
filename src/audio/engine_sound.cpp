@@ -2,8 +2,10 @@
 #include "audio/engine_takes.h"
 
 namespace {
-struct Spec { float redline, pops, vol; int cyl; };
-const Spec SPECS[(int)EngineKind::COUNT] = {{6500, 0.15f, 1.0f, 4}, {6000, 0.f, 1.0f, 6}, {6000, 0.8f, 1.08f, 8}, {8000, 1.f, 1.0f, 8}, {3600, 0.f, 1.12f, 6}};
+struct Spec { float pops, vol; int cyl; float turbo; bool airBrakes; };
+const Spec SPECS[(int)EngineKind::COUNT] = {
+    {0.f, 0.92f, 4, 0, false}, {0.f, 0.95f, 6, 0, false}, {0.f, 1.f, 6, 0, false}, {1.f, 1.14f, 8, 0, false}, {0.25f, 1.f, 8, 0, false},
+    {0.15f, 1.08f, 8, 0, false}, {1.f, 1.04f, 8, 0, false}, {0.f, 1.f, 4, 0.7f, false}, {0.f, 1.2f, 6, 1.f, true}};
 inline float svf(float x, float& lo, float& band, float f, float q) { lo += f * band; band += f * (x - lo - q * band); return band; }
 // a smooth curve through four samples: straight lines between them would dull the top and add a hiss of their own
 inline float curve(const int16_t* s, double at) {
@@ -11,6 +13,11 @@ inline float curve(const int16_t* s, double at) {
     return b + 0.5f * f * (c - a + f * (2.f * a - 5.f * b + 4.f * c - d + f * (3.f * (b - c) + d - a)));
 }
 } // namespace
+
+const EngineVoice ENGINE_VOICES[(int)EngineKind::COUNT] = {
+    {820, 6400, 1.06f, 1.10f}, {680, 5400, 0.94f, 1.04f}, {660, 5200, 0.92f, 0.92f}, {700, 6300, 0.90f, 0.95f}, {680, 6000, 0.96f, 1.f},
+    {580, 4600, 0.84f, 0.84f}, {950, 8000, 1.14f, 1.16f}, {760, 4200, 0.88f, 0.98f}, {560, 2900, 0.72f, 0.66f}};
+static_assert(sizeof(ENGINE_TAKES) / sizeof(ENGINE_TAKES[0]) == (size_t)EngineKind::COUNT, "run tools/engine_synth and engine_takes.py again");
 
 void EngineSound::init(float s, uint32_t seed, const Sample* l) { sr = s; rng = Rng(seed); loops = l; }
 
@@ -27,7 +34,7 @@ float EngineSound::play(Play& p) {
 }
 
 void EngineSound::setKind(EngineKind k, uint64_t key) {
-    kind = (int)k; rpm = 0; on = 0; load = 0; slip = 0; speed = 0; scrapeNow = 0; crackle = pop = 0; at = pull = gain = 0;
+    kind = (int)k; rpm = 0; on = 0; load = 0; slip = 0; speed = 0; scrapeNow = 0; crackle = pop = 0; spool = air = 0; at = pull = gain = 0;
     uint32_t h = (uint32_t)((key * 0x9E3779B97F4A7C15ull) >> 32); // the same car always sounds the same
     size = 0.955f + 0.09f * ((h & 1023) / 1023.f); tone = ((h >> 10) & 1023) / 1023.f;
     crank = ((h >> 20) & 1023) / 64.0;
@@ -41,7 +48,7 @@ void EngineSound::control(float r, float l, float v, float s, float br, float w,
     if (r > 50.f) ease(rpm, r, rpm < 100.f ? 200.f : 28.f);
     ease(load, saturate(l), l > load ? 16.f : 9.f);
     ease(speed, v, 8.f); ease(slip, saturate(s), 14.f); ease(doppler, dop, 20.f); ease(wet, w, 3.f); ease(rough, off ? 1.f : 0.f, 8.f);
-    float n = saturate(rpm / sp.redline);
+    float n = saturate(rpm / ENGINE_VOICES[kind].redline);
     // where this speed falls among the takes, and how far towards the pulling ones
     const float inv = 1.f / std::max(1.f, dt * sr);
     if ((huntTo -= dt) <= 0) { huntTo = rng.range(0.12f, 0.5f); hunt = rng.n() * 0.012f; }
@@ -56,6 +63,10 @@ void EngineSound::control(float r, float l, float v, float s, float br, float w,
     if (gain <= 0.f) { at = place; pull = drive; spin = want; }
     atStep = (place - at) * inv; pullStep = (drive - pull) * inv; spinStep = (want - spin) * inv;
     gainStep = (on * sp.vol * (0.30f + 0.80f * drive + 0.62f * n) - gain) * inv;
+    // the turbo takes a moment to spin up; a heavy truck's brakes let their air go as it comes to a stand
+    ease(spool, sp.turbo * drive * saturate(n * 1.5f - 0.15f), drive > 0.3f ? 1.8f : 2.6f);
+    if (sp.airBrakes && spd0 > 0.6f && v <= 0.6f && air < 0.02f) air = 1.f;
+    spd0 = v; air *= std::exp(-dt * (air > 0.6f ? 2.f : 7.f));
     // lifting off at speed leaves fuel to burn in the pipe
     if (throttleWas > 0.55f && l < 0.15f && n > 0.45f) crackle = sp.pops * saturate(n * 1.3f - 0.2f);
     throttleWas = l < 0.15f ? 0.f : std::max(l, throttleWas - dt * 2.f);
@@ -77,7 +88,7 @@ void EngineSound::control(float r, float l, float v, float s, float br, float w,
 
 float EngineSound::engine() {
     const Spec& sp = SPECS[kind];
-    const Sample& s = loops[ENG_FOUR + kind];
+    const Sample& s = loops[ENG_FIRST + kind];
     at += atStep; pull += pullStep; gain += gainStep; spin += spinStep;
     crank += spin * doppler / (120.0 * sr);
     if (gain < 0.0005f || !s.ready.load(std::memory_order_acquire)) return 0;
@@ -104,7 +115,13 @@ float EngineSound::engine() {
         popN += (rng.n() - popN) * 0.5f; float hit = pop * pop * popN; pop *= 1.f - 190.f / sr;
         x += svf(hit, pop1, pop2, 2.f * std::sin(PI * 190.f / sr), 0.5f) * 0.55f + svf(hit, pop3, pop4, 2.f * std::sin(PI * 820.f / sr), 0.8f) * 0.40f;
     }
-    return x * gain;
+    x *= gain;
+    if (spool > 0.004f) { // a thin whistle in a rush of air
+        whine += (1900.f + 5200.f * spool) * doppler / sr; if (whine >= 1.f) whine -= 1.f;
+        x += (std::sin(whine * 2 * PI) * 0.010f + rng.n() * 0.012f) * spool * spool * on;
+    }
+    if (air > 0.004f) { float w = rng.n(); airLp += (w - airLp) * 0.25f; x += (w - airLp) * air * 0.10f; }
+    return x;
 }
 
 float EngineSound::tick() {

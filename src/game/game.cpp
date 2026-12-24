@@ -250,7 +250,7 @@ void Game::enterVehicle(Vehicle* v) {
         audio.play(Sfx::DoorOpen, door);
         if (boardTime <= 0) later(0.5f, Sfx::DoorClose, door); // otherwise when the door gets there
         float on = std::max(0.55f, boardTime - 0.12f);
-        if (!running) { later(on, Sfx::CarStart, v->position()); engineDelay = on + 0.8f; }
+        if (!running) { later(on, Sfx::CarStart, v->position(), 1.f, ENGINE_VOICES[v->def.engine].starter); engineDelay = on + 0.8f; }
     }
     if (!v->occupied && !v->wrecked)
         for (auto& e : vehicles) if (e.v.get() == v && e.slot >= 0 && !e.stolen) { e.stolen = true; reportCrime(8.f, 1, v->position(), true); } // breaking into a parked car in front of an officer
@@ -1031,7 +1031,7 @@ void Game::drawHud(const Lighting& L) {
             snprintf(buf, sizeof(buf), "MPH   %s", g < 0 ? "R" : (g == 0 ? "N" : std::to_string(g).c_str()));
             ui::text(bx, by + 76 * s, buf, 18 * s, vec4(0.8f, 0.9f, 1, 0.9f), 2);
             // rpm bar
-            float rf = saturate(current->rpm() / current->def.maxRpm);
+            float rf = saturate(current->engineRevs() / current->def.maxRpm);
             ui::rect(bx - 220 * s, by + 104 * s, 220 * s, 8 * s, vec4(0, 0, 0, 0.4f));
             ui::rect(bx - 220 * s, by + 104 * s, 220 * s * rf, 8 * s, rf > 0.85f ? vec4(1, 0.3f, 0.3f, 0.9f) : vec4(1, 0.4f, 0.75f, 0.9f));
         } else if (counterNear(player.position()) >= 0 || shopOpen >= 0) {

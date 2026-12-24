@@ -6,12 +6,13 @@ import sys,subprocess,os
 import numpy as np
 D=sys.argv[1]; ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); SR=44100; GUARD=2048
 HZ=np.array([350,700,1400,2800,5600,11000])
-LIKE={'four':[-7,-9,-13,-19,-25,-35],'six':[-7,-11,-17,-23,-30,-40],'v8':[-7,-10,-18,-26,-33,-42],'sports':[-6,-8,-13,-18,-24,-33],'diesel':[-6,-9,-14,-21,-28,-38]} # dB in the octave, of the whole
-CYL={'four':4,'six':6,'v8':8,'sports':8,'diesel':6}
-def shape(x,like,cycles,cyl,uneven):
+LIKE={'four':[-7,-9,-13,-19,-25,-35],'cab':[-6,-9,-14,-20,-27,-37],'six':[-7,-12,-18,-25,-32,-42],'v8':[-7,-10,-17,-25,-32,-41],'cruiser':[-7,-10,-16,-23,-30,-39],'truck':[-8,-13,-20,-28,-36,-45],'sports':[-6,-8,-13,-18,-24,-33],'van':[-6,-7,-11,-17,-24,-34],'diesel':[-6,-10,-15,-22,-29,-39]} # dB in the octave, of the whole
+CYL={'four':4,'cab':6,'six':6,'v8':8,'cruiser':8,'truck':8,'sports':8,'van':4,'diesel':6}; UNEVEN={'v8':.16,'truck':.16,'cruiser':.11,'cab':.09}
+LOW={'truck':5,'diesel':4,'v8':2,'six':2,'cruiser':1,'four':-1,'sports':-2} # weight below 120 Hz, dB
+def shape(x,like,cycles,cyl,uneven,low):
     n=len(x); X=np.fft.rfft(x-x.mean()); f=np.fft.rfftfreq(n,1/SR); P=np.abs(X)**2; tot=P[f>20].sum()
     have=np.array([10*np.log10(P[(f>=h/2**.5)&(f<h*2**.5)].sum()/tot+1e-9) for h in HZ])
-    fix=np.clip((np.array(like)-have)*.7,-14,6); g=np.interp(np.log(np.maximum(f,1)),np.log(HZ),fix); g[f<HZ[0]]=np.interp(np.log(np.maximum(f[f<HZ[0]],1)),np.log([120,HZ[0]]),[0,fix[0]])
+    fix=np.clip((np.array(like)-have)*.7,-14,6); g=np.interp(np.log(np.maximum(f,1)),np.log(HZ),fix); g[f<HZ[0]]=np.interp(np.log(np.maximum(f[f<HZ[0]],1)),np.log([120,HZ[0]]),[low,fix[0]])
     X*=10**(g/20)*np.where(f>0,(f/40)**3/np.sqrt(1+(f/40)**6),0)
     # nothing above the first few beats may stand out as a whistle: hold each engine order to a tenth of the whole
     for _ in range(3):
@@ -29,7 +30,7 @@ for k,ts in rows.items():
     for r,c,n in ts:
         pos=[]
         for load in (1,0):
-            x=shape(d[o:o+n],np.array(LIKE[k])-(0 if load else np.array([0,1,3,5,6,7])),c,CYL[k],.16 if k=='v8' else .05); o+=n
+            x=shape(d[o:o+n],np.array(LIKE[k])-(0 if load else np.array([0,1,3,5,6,7])),c,CYL[k],UNEVEN.get(k,.05),LOW.get(k,0)); o+=n
             x*=.15/np.sqrt((x**2).mean()); x=np.where(np.abs(x)>.45,np.sign(x)*(.45+.5*np.tanh((np.abs(x)-.45)/.5)),x)
             parts.append(np.concatenate([x[-GUARD:],x,x[:GUARD]])); pos.append(at+GUARD); at+=n+2*GUARD
         ent.append('{%.3ff, %d, %d, %d, %d}'%(r,c,n,*pos))

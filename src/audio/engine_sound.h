@@ -7,8 +7,8 @@
 
 struct Sample { std::vector<int16_t> pcm; int channels = 1; float rate = 44100; int frames = 0; std::atomic<bool> ready{false}; };
 // Sounds every car shares: one file of takes per kind of engine (see engine_takes.h), tyres sliding, metal dragged along a wall.
-enum CarLoop { ENG_FOUR, ENG_SIX, ENG_V8, ENG_SPORTS, ENG_DIESEL, SKID1, SKID2, SKID3, SKID4, SKID_DIRT, SCRAPE, CARLOOPS };
-constexpr const char* CARLOOP_FILES[CARLOOPS] = {"engine_four", "engine_six", "engine_v8", "engine_sports", "engine_diesel", "skid_1", "skid_2", "skid_3", "skid_4", "skid_dirt", "scrape"};
+enum CarLoop { ENG_FIRST, SKID1 = ENG_FIRST + (int)EngineKind::COUNT, SKID2, SKID3, SKID4, SKID_DIRT, SCRAPE, CARLOOPS };
+constexpr const char* CARLOOP_FILES[CARLOOPS] = {"engine_four", "engine_cab", "engine_six", "engine_v8", "engine_cruiser", "engine_truck", "engine_sports", "engine_van", "engine_diesel", "skid_1", "skid_2", "skid_3", "skid_4", "skid_dirt", "scrape"};
 
 class EngineSound {
 public:
@@ -27,6 +27,7 @@ private:
     float at = 0, atStep = 0, pull = 0, pullStep = 0, gain = 0, gainStep = 0; // place among the takes, on or off the throttle, loudness
     float hunt = 0, huntTo = 0, spin = 0, spinStep = 0;  // idle never holds quite still
     float size = 1, tone = 0, toneLp = 0, throttleWas = 0, crackle = 0; // this car's own voice; crackle: fuel left to burn in the pipe
+    float spool = 0, whine = 0, air = 0, airLp = 0, spd0 = 0; // turbo speed and note; air let out of the brakes
     float pop = 0, popN = 0, pop1 = 0, pop2 = 0, pop3 = 0, pop4 = 0; int beat = 0;
     float road1 = 0, road2 = 0, road3 = 0, grit = 0, grit1 = 0, grit2 = 0;
     float roadLp = 0, rubLp = 0, scrub1 = 0, scrub2 = 0, sqWob = 0;

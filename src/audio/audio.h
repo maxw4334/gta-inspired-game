@@ -13,7 +13,11 @@ enum class Sfx : uint8_t {
     COUNT
 };
 
-enum class EngineKind : uint8_t { Four, Six, V8, Sports, Diesel, COUNT };
+// One for each sort of vehicle; vehicles.json picks by these names. The order is that of tools/engine_synth.cpp.
+enum class EngineKind : uint8_t { Four, Cab, Six, V8, Cruiser, Truck, Sports, Van, Diesel, COUNT };
+constexpr const char* ENGINE_NAMES[(int)EngineKind::COUNT] = {"four", "cab", "six", "v8", "cruiser", "truck", "sports", "van", "diesel"};
+struct EngineVoice { float idle, redline, starter, horn; }; // rpm it really turns at; pitch of its starter motor and horn
+extern const EngineVoice ENGINE_VOICES[(int)EngineKind::COUNT];
 
 struct CarSound {              // one running car near the listener
     uint64_t key = 0;          // which car (0 = none); a slot fades out before it takes on another
@@ -37,7 +41,7 @@ struct AudioScene {
     float muffle = 0;              // 0..1 sat inside a car or a building
     float enclosure = 0;           // 0 open country .. 1 walls all around (drives the echo)
     float roomSize = 40;           // metres to those walls
-    bool horn = false;
+    bool horn = false; float hornPitch = 1;
 };
 
 class AudioMixer;

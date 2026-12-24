@@ -18,6 +18,7 @@ struct VehicleDef {
     float comHeight = 0.45f, comForward = 0.05f; // centre of mass: above the road, ahead of the middle
     float antiRoll = 6.f, topSpeed = 50.f, stability = 1.6f;
     std::string drive = "fwd";
+    int engine = 0;           // which engine it sounds like (EngineKind)
     float brakes = 1.5f;      // stopping grip against cornering grip: well above 1, so the pedal feels strong
     std::vector<vec3> colors;
     int weight = 1;
@@ -76,7 +77,8 @@ public:
     float speed() const { return glm::length(velocity()); }
     float yawRate() const; // rad/s about world up, + = turning left
     float forwardSpeed() const { return glm::dot(velocity(), forward()); }
-    float rpm() const;
+    float rpm() const;           // the engine in the physics: runs far ahead of the car whenever the tyres or clutch slip
+    float engineRevs() const { return revsShown; } // what a driver hears and reads off the dial
     int gear() const;
     // Front doors, 0 left 1 right. openDoor asks for it to stand open; it swings there and back by itself.
     void openDoor(int side, bool open) { doorWant[side & 1] = open ? 1.f : 0.f; }
@@ -143,6 +145,7 @@ private:
     float drift = 0;           // 1 = sliding on purpose (handbrake), fades out
     bool handbrakeOn = false;
     void shiftGears(float forwardIn, float dt);
+    float revsShown = 900;
     int gearNow = 1; float shiftWait = 0, shiftTime = 0, thrSmooth = 0, finalDrive = 3.4f;
     WheelState wheels[4];
     vec3 prevPos{0}, curPos{0};

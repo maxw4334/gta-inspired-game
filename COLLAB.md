@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-24 | An engine of its own for every vehicle, horn and starter to match | `src/audio/*`, `data/sounds`, `data/vehicles.json`, `src/game/game_audio.cpp`, `src/game/vehicle.*`, `tools/engine_*` |
+| - | - | nothing claimed | - |
 
 ## Free to pick up
 - Story and boats/radio: put off by the owner for now; ask before starting.
@@ -30,6 +30,13 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-24, Claude, for 0.14.0, engines per vehicle (not shipped yet)
+- **Changed:** nine engines, one per vehicle, picked by `"engine"` in `data/vehicles.json` (names in `ENGINE_NAMES`, `src/audio/audio.h`). Each has its own idle, red line, starter and horn pitch (`ENGINE_VOICES`). The two diesels have a turbo whistle, and the Bulwark lets air out of its brakes when it stops. A new engine needs an entry in `tools/engine_synth.cpp` and `tools/engine_takes.py`, in the order of `EngineKind`.
+- **Revs:** use `Vehicle::engineRevs()` for sound and dials. `rpm()` is the physics engine speed, which sat at the red line while the tyres or clutch slipped. Physics is unchanged.
+- **Debug:** `BK_ENGINE_TRACE=1` logs engine, revs, gear and speed of the player's car.
+- **Tested:** all nine driven in the game with the right engine and range, `--drivetest` figures unchanged, missions 2 and 4 pass, validation clean, all three builds compile.
+- **Not tested:** by ear, and the ARM build is still unrun.
 
 ### 2026-12-24, Claude, for 0.14.0 (not shipped: held until the owner has finished testing 0.13.0, version numbers not raised yet)
 - **Engines:** `tools/engine_synth.cpp` works out each kind of engine (cylinders, pipes, silencers, intake, block) at 10 to 12 speeds, pulling and coasting. `tools/engine_takes.py` levels and encodes them and writes `src/audio/engine_takes.h`; never edit that by hand. In the game all takes follow one crankshaft (`EngineSound::engine`), so they blend without beating. Gearshifts lift off the gas (`Vehicle::shifting`), overrun crackles, each car has its own slight voice. The old engine recordings are gone.

@@ -305,7 +305,7 @@ private:
             }
             {
                 float a = 0, b = 0;
-                loopInto(LOOP_HORN, sc.horn ? 0.30f : 0.f, 0.7f, 1.0, a, b);
+                loopInto(LOOP_HORN, sc.horn ? 0.30f : 0.f, 0.7f, sc.hornPitch, a, b);
                 l += a; r += b; send += a * 0.5f;
             }
             // ---- air tearing past at speed
@@ -427,20 +427,19 @@ int Audio::soundTest(const char* outDir) {
         m.mix(gap.data(), SR * 4);
     };
     auto fire = [&](Sfx s, vec3 p, float v = 1.f) { m.queue.push_back({s, p, v, 1.f, 0.f, false}); };
-    const char* names[] = {"engine_four", "engine_six", "engine_v8", "engine_sports", "engine_diesel"};
-    const float red[] = {6300, 5800, 5900, 7800, 3600};
     for (int e = 0; e < (int)EngineKind::COUNT; e++) {
-        float rpm = 800, v = 0, shift = 0; int gear = 0;
+        float rpm = ENGINE_VOICES[e].idle, v = 0, shift = 0; int gear = 0;
         const float ratio[] = {130, 78, 54, 41, 33};
-        run(names[e], 14, [&](float t, int) {
+        const EngineVoice& ev = ENGINE_VOICES[e]; const float red = ev.redline * 0.98f;
+        run((std::string("engine_") + ENGINE_NAMES[e]).c_str(), 14, [&](float t, int) {
             AudioScene s; CarSound& c = s.cars[0];
             c.key = 100 + e; c.pos = vec3(0, 0, 5); c.kind = (EngineKind)e;
             c.load = t < 2 ? 0.f : t < 10 ? 1.f : 0.f;
             v = std::max(0.f, v + (t < 2 ? 0.f : t < 10 ? 5.5f - v * 0.09f : -3.f) / 60.f);
-            float want = std::max(e == 4 ? 600.f : 800.f, v * ratio[gear] * red[e] / 1500.f);
-            if (want > red[e] * 0.93f && gear < 4) { gear++; shift = 0.16f; }
+            float want = std::max(ev.idle, v * ratio[gear] * red / 1500.f);
+            if (want > red * 0.93f && gear < 4) { gear++; shift = 0.16f; }
             if ((shift -= 1 / 60.f) > 0) c.load = 0.1f;
-            if (t > 10 && want < red[e] * 0.35f && gear > 0) gear--;
+            if (t > 10 && want < red * 0.35f && gear > 0) gear--;
             rpm += (want - rpm) * 0.25f;
             c.rpm = rpm; c.speed = v; s.airSpeed = v;
             m.next = s;

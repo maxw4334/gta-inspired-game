@@ -1,4 +1,5 @@
 #include "game/vehicle.h"
+#include "audio/audio.h"
 #include "game/clip_motion.h"
 #include "game/car_mesh.h"
 #include "game/car_damage.h"
@@ -30,6 +31,7 @@ bool VehicleLibrary::loadDefs() {
         d.clearance = v.value("clearance", 0.3f); d.wheelRadius = v.value("wheelRadius", 0.34f); d.wheelWidth = v.value("wheelWidth", 0.24f);
         d.wheelbase = v.value("wheelbase", 2.75f); d.track = v.value("track", 1.58f);
         d.torque = v.value("torque", 450.f); d.maxRpm = v.value("maxRpm", 6000.f); d.drive = v.value("drive", "fwd");
+        for (int k = 0; k < (int)EngineKind::COUNT; k++) if (v.value("engine", "four") == ENGINE_NAMES[k]) d.engine = k;
         d.maxSteer = v.value("maxSteer", 0.6f); d.suspFreq = v.value("suspFreq", 1.6f); d.grip = v.value("grip", 1.2f);
         d.comHeight = v.value("comHeight", 0.45f); d.comForward = v.value("comForward", 0.05f); d.suspDamp = v.value("suspDamp", 0.5f);
         d.antiRoll = v.value("antiRoll", 6.f); d.topSpeed = v.value("topSpeed", 50.f); d.rearGrip = v.value("rearGrip", 1.05f);
@@ -296,6 +298,13 @@ void Vehicle::shiftGears(float forwardIn, float dt) {
     clutch *= saturate(0.3f + road / 5.f);
     if (thr < 0.01f && road < 2.5f) clutch = 0; // standing still: no creep
     t.Set(gearNow, clutch);
+
+    // for the ears and the dial: a flare pulling away, then up with the road, and beyond it only while the tyres spin
+    float r = rpm(), wheel = gearNow == 0 ? 0.f : road / def.wheelRadius * 9.55f * finalDrive * (gearNow > 0 ? t.mGearRatios[gearNow - 1] : 3.2f);
+    float want = std::max(wheel, std::min(r, thr > 0.01f ? def.maxRpm * (0.26f + 0.24f * thr) : 900.f));
+    want += std::max(0.f, r - want) * 0.55f * saturate(tireSlip() / 0.6f);
+    if (r < 50.f) want = 0;
+    revsShown += (std::min(want, def.maxRpm) - revsShown) * expDecay(16.f, dt);
 }
 
 // The most the front wheels turn at this speed: what the tyres can use and no more. Past that a car just ploughs on.
@@ -607,7 +616,7 @@ void Vehicle::render(Renderer& r, const VehicleLibrary& lib, dvec3 cam, float al
             InstanceData si = makeInstance(hub, cam); si.color = ci.color; si.params = ci.params;
             r.draw(def.steerMesh, si, false);
             if (inside || dist < 6.f) {
-                float turn[2] = {saturate(std::fabs(forwardSpeed()) * 2.237f / 160.f), occupied ? saturate(rpm() / (def.maxRpm * 1.12f)) : 0.f};
+                float turn[2] = {saturate(std::fabs(forwardSpeed()) * 2.237f / 160.f), occupied ? saturate(revsShown / (def.maxRpm * 1.12f)) : 0.f};
                 for (int k = 0; k < 2; k++) {
                     mat4 at(vec4(c.dialX, 0), vec4(c.dialU, 0), vec4(c.dialN, 0), vec4(c.dialAt[k], 1));
                     InstanceData ni = makeInstance(bodyM * at * glm::mat4_cast(glm::angleAxis(2.2f - 4.4f * turn[k], vec3(0, 0, 1))), cam); ni.params = ci.params; ni.color = ci.color;
