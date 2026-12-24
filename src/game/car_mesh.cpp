@@ -461,6 +461,10 @@ private:
         float hip = std::min(floor + (is("sports") ? 0.16f : 0.30f), roofY - (is("sports") ? 0.86f : 0.93f));
         float zs = lerpf(s.za1, s.zc1, is("van") ? 0.10f : is("suv") ? 0.22f : is("pickup") ? 0.26f : 0.36f) * L * 0.5f;
         if (is("van")) zs = s.za1 * L * 0.5f - 0.35f;
+        // high enough to see over the dash, and far enough back for the wheel to clear it
+        float dz = ringF - 0.12f, dy = topAt(ringF) - 0.03f;
+        hip = std::max(hip, std::min(dy - 0.40f, roofY - 0.93f));
+        zs = std::min(zs, dz - 0.24f - 0.50f);
         float sx = W * 0.5f - (is("sports") ? 0.56f : 0.54f);
         seatPos = vec3(sx, hip, zs);
         auto seatAt = [&](vec3 h, float wide, int sides) {
@@ -472,7 +476,6 @@ private:
         seatAt(seatPos, 0.235f, 3);
         if (sedanLike() || is("suv")) seatAt(vec3(0.0f, hip, zs - (is("suv") ? 0.95f : 0.86f)), W * 0.5f - 0.24f, 1);
         // dashboard, steering wheel, console, mirror
-        float dz = ringF - 0.12f, dy = topAt(ringF) - 0.03f;
         pod(t, vec3(0, dy - 0.10f, dz), vec3(W * 0.5f - 0.13f, 0.115f, 0.24f), rgb(0x42454a), MatParams(), 0.4f, 1, mat3(1.f), 16);
         box(t, vec3(0, floor + 0.12f, zs + 0.05f), vec3(0.09f, 0.12f, 0.42f), rgb(0x3a3c40));
         vec3 wc = wheelCentre();
@@ -486,8 +489,26 @@ private:
         for (float an : {0.f, PI, PI * 0.5f}) out.trim.addTube(wc, wc + tilt * vec3(std::cos(an) * 0.17f, 0, -std::sin(an) * 0.17f), 0.02f, 0.012f, 6, rgb(0x33363a), MatParams());
         pod(t, wc, vec3(0.055f, 0.055f, 0.03f), rgb(0x33363a), MatParams(), 0.6f, 1);
         t.addTube(wc, vec3(wc.x, dy - 0.10f, dz - 0.1f), 0.025f, 0.03f, 6, BLACK, MatParams());
-        vec3 g(wc.x, dy + 0.012f, dz - 0.17f);  // instruments: a dim glow behind the wheel
-        t.addQuad(g + vec3(0.10f, -0.040f, -0.06f), g + vec3(-0.10f, -0.040f, -0.06f), g + vec3(-0.10f, 0.012f, -0.035f), g + vec3(0.10f, 0.012f, -0.035f), rgb(0x24404a), MatParams(MAT_EMISSIVE, 1));
+        // instruments: two dials under a hood
+        vec3 gn = glm::normalize(vec3(0, 0.45f, -1.f)), gu = glm::normalize(vec3(0, 1.f, 0.45f)), g(wc.x, dy + 0.020f, dz - 0.20f);
+        box(t, g + vec3(0, 0, 0.055f), vec3(0.135f, 0.050f, 0.045f), rgb(0x1c1e21));
+        pod(t, g + vec3(0, 0.060f, 0.020f), vec3(0.150f, 0.012f, 0.075f), rgb(0x1c1e21), MatParams(), 0.3f, 1);
+        auto dial = [&](float cx, float needle) {
+            auto at = [&](float x, float y, float up) { return g + gn * (0.030f + up) + vec3(cx - x, 0, 0) + gu * y; }; // x to the driver's right
+            auto part = [&](float r0, float r1, float a0, float a1, float up, vec3 c, MatParams m) { // angles clockwise from straight up
+                int n = std::max(1, (int)((a1 - a0) / 0.26f));
+                for (int i = 0; i < n; i++) {
+                    float p = lerpf(a0, a1, (float)i / n), q = lerpf(a0, a1, (float)(i + 1) / n);
+                    auto P = [&](float r, float an) { return at(std::sin(an) * r, std::cos(an) * r, up); };
+                    { vec3 qa = P(r0, q), qb = P(r0, p), qc = P(r1, p), qd = P(r1, q); if (glm::dot(glm::cross(qc - qa, qd - qb), gn) > 0) t.addQuad(qa, qb, qc, qd, c, m); else t.addQuad(qa, qd, qc, qb, c, m); }
+                }
+            };
+            part(0.0005f, 0.050f, 0, 2 * PI, 0.f, rgb(0x0c0d0f), MatParams());
+            part(0.050f, 0.056f, 0, 2 * PI, 0.001f, rgb(0x9aa0a6), MatParams());
+            for (int i = 0; i <= 8; i++) { float an = -2.2f + i * 0.55f; part(0.038f, 0.046f, an - 0.035f, an + 0.035f, 0.002f, rgb(0xd8e4ea), MatParams(MAT_EMISSIVE, 1)); }
+            part(0.004f, 0.040f, needle - 0.05f, needle + 0.05f, 0.003f, rgb(0xe03018), MatParams(MAT_EMISSIVE, 1));
+        };
+        dial(0.062f, -1.75f); dial(-0.062f, -2.2f);
         vec3 mr = houseP(0, 0.86f); pod(t, vec3(0, mr.y, mr.z - 0.10f), vec3(0.11f, 0.032f, 0.016f), BLACK, MatParams(MAT_PAINT), 0.5f, 1);
     }
     vec3 wheelCentre() const { return seatPos + vec3(0, 0.30f, 0.44f); }
