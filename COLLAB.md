@@ -31,14 +31,14 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
 
-### 2026-12-24, Claude, for 0.14.0, engines per vehicle (not shipped yet)
+### 2026-12-24, Claude, 0.14.0: engines per vehicle
 - **Changed:** nine engines, one per vehicle, picked by `"engine"` in `data/vehicles.json` (names in `ENGINE_NAMES`, `src/audio/audio.h`). Each has its own idle, red line, starter and horn pitch (`ENGINE_VOICES`). The two diesels have a turbo whistle, and the Bulwark lets air out of its brakes when it stops. A new engine needs an entry in `tools/engine_synth.cpp` and `tools/engine_takes.py`, in the order of `EngineKind`.
 - **Revs:** use `Vehicle::engineRevs()` for sound and dials. `rpm()` is the physics engine speed, which sat at the red line while the tyres or clutch slipped. Physics is unchanged.
 - **Debug:** `BK_ENGINE_TRACE=1` logs engine, revs, gear and speed of the player's car.
 - **Tested:** all nine driven in the game with the right engine and range, `--drivetest` figures unchanged, missions 2 and 4 pass, validation clean, all three builds compile.
 - **Not tested:** by ear, and the ARM build is still unrun.
 
-### 2026-12-24, Claude, for 0.14.0 (not shipped: held until the owner has finished testing 0.13.0, version numbers not raised yet)
+### 2026-12-24, Claude, 0.14.0: modelled engines, Windows on ARM
 - **Engines:** `tools/engine_synth.cpp` works out each kind of engine (cylinders, pipes, silencers, intake, block) at 10 to 12 speeds, pulling and coasting. `tools/engine_takes.py` levels and encodes them and writes `src/audio/engine_takes.h`; never edit that by hand. In the game all takes follow one crankshaft (`EngineSound::engine`), so they blend without beating. Gearshifts lift off the gas (`Vehicle::shifting`), overrun crackles, each car has its own slight voice. The old engine recordings are gone.
 - **Windows on ARM:** `cmake/zig-windows-arm64.cmake`, see README. GPUs built into the processor now start on automatic render scale, FXAA, medium shadows and view (`Settings::builtInGpu`, try it with `BK_BUILTIN=1`). Vulkan translated to Direct3D is only picked when nothing else is there.
 - **Also:** an arrest leaves the player's weapons alone. The weapon name no longer sits under the CAM button on touch.
