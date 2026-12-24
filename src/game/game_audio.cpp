@@ -141,7 +141,8 @@ void Game::updateAudio(float dt) {
     for (auto& e : vehicles) {
         Vehicle& v = *e.v;
         e.crashQuiet = std::max(0.f, e.crashQuiet - dt);
-        float dv = v.lastImpact * 9.81f / 60.f; // m/s lost in an instant
+        float dv = v.blow * 9.81f / 60.f; // m/s lost in an instant
+        if (v.thump > 0.05f && dv < 0.9f && e.crashQuiet <= 0 && glm::length(v.position() - ear) < 60.f) { e.crashQuiet = 0.18f; audio.play(Sfx::Bump, v.position(), 0.18f + 0.45f * v.thump, 0.62f); } // springs taking a kerb or a landing
         if (dv < 0.9f || e.crashQuiet > 0 || glm::length(v.position() - ear) > 250.f) continue;
         e.crashQuiet = 0.22f;
         float deep = 1.06f - 0.14f * saturate(v.def.mass / 3500.f);

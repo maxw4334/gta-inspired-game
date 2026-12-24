@@ -33,6 +33,7 @@ bool VehicleLibrary::loadDefs() {
         d.comHeight = v.value("comHeight", 0.45f); d.comForward = v.value("comForward", 0.05f); d.suspDamp = v.value("suspDamp", 0.5f);
         d.antiRoll = v.value("antiRoll", 6.f); d.topSpeed = v.value("topSpeed", 50.f); d.rearGrip = v.value("rearGrip", 1.05f);
         d.tailGrip = v.value("tailGrip", 0.75f); d.stability = v.value("stability", 1.6f);
+        d.brakes = v.value("brakes", 1.5f);
         d.weight = v.value("weight", 1);
         for (auto& c : v["colors"]) d.colors.push_back(parseHex(c.get<std::string>()));
         if (d.colors.empty()) d.colors.push_back(vec3(0.8f));
@@ -151,8 +152,6 @@ Vehicle::Vehicle(Physics& p, const VehicleDef& d, vec3 pos, float yaw, vec3 col)
     float restLen = d.clearance + 0.1f;                                   // wheel position when standing still
     float sag = 9.81f / std::pow(2.f * PI * d.suspFreq, 2.f);             // how far the car's weight squeezes the springs
     float fz = d.wheelbase * 0.5f, hx = d.track * 0.5f;
-    // brakes: enough for the tyres' grip and a little over, most of it at the front
-    float brakeTorque = d.mass * 9.81f * d.grip * (d.drive == "awd" ? 1.6f : 1.12f) * d.wheelRadius;
     vec3 wp[4] = {{hx, attachY, fz}, {-hx, attachY, fz}, {hx, attachY, -fz}, {-hx, attachY, -fz}};
     for (int i = 0; i < 4; i++) {
         WheelSettingsWV* w = new WheelSettingsWV;
@@ -165,7 +164,7 @@ Vehicle::Vehicle(Physics& p, const VehicleDef& d, vec3 pos, float yaw, vec3 col)
         w->mSuspensionSpring.mDamping = d.suspDamp;
         w->mMaxSteerAngle = front ? d.maxSteer : 0.f;
         w->mMaxHandBrakeTorque = front ? 0.f : 6000.f;
-        w->mMaxBrakeTorque = brakeTorque * 0.5f * (front ? 0.64f : 0.36f);
+        w->mMaxBrakeTorque = 60000.f; // always enough: the pedal works through the tyre's share of grip, below
         // Sideways grip builds with the slip angle, peaks, then falls away gently: past the peak the car is sliding.
         // The rear peaks sooner and holds a touch more, which keeps the car settled until it is provoked.
         float peak = front ? 7.0f : 5.5f, mu = d.grip * (front ? 1.f : d.rearGrip);
@@ -224,8 +223,8 @@ Vehicle::Vehicle(Physics& p, const VehicleDef& d, vec3 pos, float yaw, vec3 col)
     constraint->SetCombineFriction([](uint, float&, float&, const Body&, const SubShapeID&) {}); // tyre figures are the grip on the road
     static_cast<WheeledVehicleController*>(constraint->GetController())->SetTireMaxImpulseCallback(
         [this](uint i, float& outLong, float& outLat, float suspImpulse, float longFriction, float latFriction, float longSlip, float, float) {
-            if (braking && !(handbrakeOn && i >= 2)) longFriction = 1.05f * def.grip; // anti-lock: keep each tyre at its best
-            outLong = longFriction * suspImpulse * gripScale;
+            if (braking && !(handbrakeOn && i >= 2)) longFriction = def.grip * def.brakes * pedal; // anti-lock: stopping force follows the pedal, whatever the wheel is doing
+            outLong = longFriction * suspImpulse * (braking ? lerpf(1.f, gripScale, 0.6f) : gripScale); // the pedal still works in the rain
             float used = std::fabs(constraint->GetWheel(i)->GetLongitudinalLambda()) / std::max(outLong, 1e-3f);
             float left = std::sqrt(std::max(0.f, 1.f - used * used));
             float keep = i < 2 ? 0.8f : (handbrakeOn ? 0.30f : braking ? 0.88f : def.tailGrip);
@@ -242,7 +241,7 @@ Vehicle::Vehicle(Physics& p, const VehicleDef& d, vec3 pos, float yaw, vec3 col)
 
 int Vehicle::bendBudget = 0;
 CarDamage& Vehicle::damage() { if (!dmg) dmg = std::make_unique<CarDamage>(def); return *dmg; }
-void Vehicle::repair() { dmg.reset(); health = 1400.f; flatTyres = false; burnTimer = -1.f; }
+void Vehicle::repair() { dmg.reset(); health = HEALTH; flatTyres = false; burnTimer = -1.f; }
 
 Vehicle::~Vehicle() {
     phys.system()->RemoveStepListener(constraint);
@@ -265,7 +264,8 @@ void Vehicle::setInput(const VehicleInput& in, float dt) {
     // Keyboard-friendly steering: the wheel takes a moment to turn, a little longer at speed, and returns quicker.
     float target = clampf(in.steer, -1, 1);
     float k = saturate((speed() - 8.f) / 30.f);
-    float rate = (std::fabs(target) < std::fabs(steerSmoothed) || target * steerSmoothed < 0) ? lerpf(9.f, 7.f, k) : lerpf(6.5f, 4.2f, k);
+    float heavy = std::pow(clampf(1400.f / def.mass, 0.4f, 1.1f), 0.35f); // big ones answer more slowly
+    float rate = heavy * (std::fabs(target) < std::fabs(steerSmoothed) || target * steerSmoothed < 0 ? lerpf(9.f, 7.f, k) : lerpf(6.5f, 3.8f, k));
     steerSmoothed += clampf(target - steerSmoothed, -rate * dt, rate * dt);
 }
 
@@ -321,7 +321,10 @@ void Vehicle::prePhysics(float dt) {
         if (fwdSpeed < -1.f) brakeIn = input.throttle; else forwardIn = input.throttle;
     }
     if (input.brake > 0.02f) {
-        if (fwdSpeed > 1.f) brakeIn = std::max(brakeIn, input.brake); else forwardIn = -input.brake;
+        float pedal = playerDriving ? std::pow(input.brake, 0.55f) : input.brake; // half the trigger is already a firm stop
+        if (fwdSpeed > 1.f) { brakeIn = std::max(brakeIn, pedal); stopHold = 0.28f; }
+        else if (playerDriving && stopHold > 0) { stopHold -= dt; brakeIn = 1.f; } // come to rest first, then reverse
+        else forwardIn = -input.brake;
     }
     braking = brakeIn > 0.05f || (input.brake > 0.05f && fwdSpeed > 0.5f);
     appliedThrottle = std::fabs(forwardIn);
@@ -364,6 +367,7 @@ void Vehicle::prePhysics(float dt) {
         if (pull > most) forwardIn *= most / pull;
     }
     // Jolt: positive "right" input steers to the right
+    pedal = brakeIn;
     c->SetDriverInput(forwardIn, angle / def.maxSteer, brakeIn, input.handbrake ? 1.f : 0.f);
     if (occupied && (forwardIn != 0 || std::fabs(steerSmoothed) > 0.01f || brakeIn > 0 || input.handbrake)) bi.ActivateBody(body);
 
@@ -423,6 +427,7 @@ void Vehicle::prePhysics(float dt) {
         vec3 down = vec3(0, -1, 0) * spd * spd * (grounded ? 0.8f : 0.f);
         bi.AddForce(body, toJ(drag + down));
     }
+    if (!grounded && spd > 3.f && bi.IsActive(body)) bi.AddForce(body, toJ(vec3(0, -4.5f * def.mass, 0))); // no floating over crests
     // upside-down recovery, for the player's car only (and R / D-pad up any time); others stay on their roof
     if (playerDriving && upDir.y < 0.3f && spd < 2.f) upsideDownTimer += dt; else upsideDownTimer = 0;
     if (upsideDownTimer > 3.f) resetUpright();
@@ -436,6 +441,16 @@ void Vehicle::postPhysics() {
     curRot = fromJ(q);
     vec3 v = velocity();
     lastImpact = glm::length(v - lastVel) * 60.f / 9.81f; // in g
+    blowNext = std::max(blowNext, lastImpact);
+    { // the body rocks on its springs: nose down under the brakes and back again at the stop, leaning out of corners
+        vec3 acc = glm::conjugate(curRot) * ((v - lastVel) * 60.f);
+        float soft = clampf(std::pow(1.35f / def.suspFreq, 2.f), 0.4f, 1.25f) * (wrecked ? 0.f : 1.f);
+        vec2 want = vec2(-clampf(acc.z, -13.f, 9.f) * 0.0024f, clampf(acc.x, -11.f, 11.f) * 0.0026f) * soft; // pitch (+ nose down), roll
+        const float w = 2.f * PI * 1.25f, z = 0.30f, h = 1.f / 60.f;
+        swayPrev = sway;
+        swayRate += ((want - sway) * w * w - swayRate * 2.f * z * w) * h;
+        sway = glm::clamp(sway + swayRate * h, vec2(-0.055f), vec2(0.055f));
+    }
     lastVel = v;
     mat4 bodyInv = glm::inverse(glm::translate(mat4(1.f), curPos) * glm::mat4_cast(curRot));
     float maxSlip = 0;
@@ -447,9 +462,14 @@ void Vehicle::postPhysics() {
             m[c] = vec4(col.GetX(), col.GetY(), col.GetZ(), col.GetW());
         }
         wheelLocal[i] = bodyInv * m;
-        auto* w = static_cast<const WheelWV*>(constraint->GetWheel(i));
+        auto* w = static_cast<WheelWV*>(constraint->GetWheel(i));
+        if (pedal > 0 && !(handbrakeOn && i >= 2) && w->HasContact()) // the library stops a braked wheel dead; anti-lock brakes keep it turning, a little behind the road
+            w->SetAngularVelocity(forwardSpeed() / def.wheelRadius * (1.f - 0.19f * pedal * pedal));
         WheelState& ws = wheels[i];
         ws.contact = w->HasContact();
+        float len = w->GetSuspensionLength();
+        if (ws.contact) thumpNext = std::max(thumpNext, saturate(((wheelLen[i] - len) * 60.f - 1.1f) / 2.2f));
+        wheelLen[i] = len;
         ws.slide = 0;
         if (ws.contact) {
             RVec3 cp = w->GetContactPosition(); ws.point = vec3(cp.GetX(), cp.GetY(), cp.GetZ()); ws.normal = fromJ(w->GetContactNormal());
@@ -478,7 +498,7 @@ void Vehicle::place(vec3 pos, float yaw) {
     vec3 at = pos + vec3(0, def.clearance + bodyHalfH + 0.05f, 0);
     phys.bodies().SetPositionAndRotation(body, toJR(at), toJ(q), EActivation::Activate);
     phys.bodies().SetLinearAndAngularVelocity(body, Vec3::sZero(), Vec3::sZero());
-    curPos = prevPos = at; curRot = prevRot = q; lastVel = vec3(0); lastImpact = 0;
+    curPos = prevPos = at; curRot = prevRot = q; lastVel = vec3(0); lastImpact = blowNext = 0; sway = swayPrev = swayRate = vec2(0);
 }
 
 vec3 Vehicle::doorPosition() const { return curPos + curRot * vec3(def.size.x * 0.5f + 0.9f, -bodyHalfH, 0.2f); }
@@ -492,10 +512,17 @@ InstanceData makeInstance(const mat4& m, dvec3 cam) {
     return d;
 }
 
+mat4 Vehicle::bodyMatrix(float a) const {
+    vec2 s = glm::mix(swayPrev, sway, a);
+    vec3 pivot(0, -bodyHalfH * 0.6f, 0);
+    return glm::translate(mat4(1.f), interpPosition(a)) * glm::mat4_cast(interpRotation(a)) * glm::translate(mat4(1.f), pivot) *
+           glm::mat4_cast(glm::angleAxis(s.x, vec3(1, 0, 0)) * glm::angleAxis(s.y, vec3(0, 0, 1))) * glm::translate(mat4(1.f), -pivot);
+}
+
 void Vehicle::render(Renderer& r, const VehicleLibrary& lib, dvec3 cam, float alpha, bool headlights, float time, bool inside) const {
     vec3 p = interpPosition(alpha);
     quat q = interpRotation(alpha);
-    mat4 bodyM = glm::translate(mat4(1.f), p) * glm::mat4_cast(q);
+    mat4 bodyM = bodyMatrix(alpha), chassis = glm::translate(mat4(1.f), p) * glm::mat4_cast(q);
     float dist = glm::length(vec3(dvec3(p) - cam));
     bool full = dist < r.quality.carDetail;
     InstanceData paintI = makeInstance(bodyM, cam);
@@ -516,7 +543,7 @@ void Vehicle::render(Renderer& r, const VehicleLibrary& lib, dvec3 cam, float al
     r.draw(full ? own ? dmg->mesh(1) : def.trimMesh : farT, trimI, false);
     if (full && !wrecked) r.drawTrans(own ? dmg->mesh(2) : def.glassMesh, makeInstance(bodyM, cam)); // a burnt-out car has lost its windows
     for (int i = 0; i < 4; i++) {
-        mat4 wm = bodyM * wheelLocal[i];
+        mat4 wm = chassis * wheelLocal[i];
         if (dmg && dmg->bent[i] > 0) wm = wm * glm::mat4_cast(glm::angleAxis(dmg->bent[i] * (i & 1 ? 1.f : -1.f), glm::normalize(vec3(glm::inverse(mat3(wheelLocal[i])) * vec3(0, 0.45f, 0.9f)))));
         wm = wm * glm::scale(mat4(1.f), vec3(def.wheelRadius, def.wheelWidth, def.wheelRadius));
         InstanceData wi = makeInstance(wm, cam);

@@ -18,6 +18,7 @@ struct VehicleDef {
     float comHeight = 0.45f, comForward = 0.05f; // centre of mass: above the road, ahead of the middle
     float antiRoll = 6.f, topSpeed = 50.f, stability = 1.6f;
     std::string drive = "fwd";
+    float brakes = 1.5f;      // stopping grip against cornering grip: well above 1, so the pedal feels strong
     std::vector<vec3> colors;
     int weight = 1;
     // GPU meshes (shared by all vehicles of this type)
@@ -101,9 +102,14 @@ public:
     float gripScale = 1.f;    // < 1 on wet roads and loose ground
     bool offRoad = false;     // on sand, grass or dirt
     float scraping = 0;       // 0..1 bodywork dragged along something, fades (for the sound)
-    float lastImpact = 0;     // magnitude of the latest sudden velocity change (for rumble)
+    float lastImpact = 0;     // sudden velocity change in the latest physics step, in g
+    float blow = 0;           // the hardest one since the last drawn frame: physics steps and frames don't line up, so per-frame code reads this
+    float thump = 0;          // 0..1 how hard the suspension was hit since the last drawn frame
+    void newFrame() { blow = blowNext; thump = thumpNext; blowNext = thumpNext = 0; }
+    static constexpr float HEALTH = 1400.f, CRASH_FLOOR = 350.f, BURNS_AT = 200.f; // crashes alone wear a car down to the floor, never to the fire
+    mat4 bodyMatrix(float alpha) const; // the bodywork, rocking on its springs; the wheels don't
     // damage: bullets / crashes / blasts lower health; below 25% the engine burns and the car explodes
-    float health = 1400.f;
+    float health = HEALTH;
     bool wrecked = false;
     float burnTimer = -1.f;
     bool flatTyres = false;   // ran over a police spike strip: little grip until repaired
@@ -130,6 +136,10 @@ private:
     vec3 prevPos{0}, curPos{0};
     quat prevRot{1, 0, 0, 0}, curRot{1, 0, 0, 0};
     vec3 lastVel{0};
+    float blowNext = 0, thumpNext = 0, wheelLen[4]{};
+    vec2 sway{0}, swayPrev{0}, swayRate{0}; // extra pitch and roll of the body, radians
+    float pedal = 0;           // brake pedal now, 0..1
+    float stopHold = 0;        // keeps the brakes on for a moment after stopping, before the pedal means reverse
     mat4 wheelLocal[4];
     float bodyHalfH = 0.5f;
     std::unique_ptr<CarDamage> dmg;

@@ -4,6 +4,7 @@
 #include <Jolt/RegisterTypes.h>
 #include <Jolt/Core/Factory.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
@@ -118,15 +119,40 @@ void Physics::addHeightfield(const std::vector<float>& h, int n, float origin, f
 void Physics::addStaticBoxes(const std::vector<CollisionBox>& boxes) {
     if (boxes.empty()) return;
     StaticCompoundShapeSettings cs;
+    int n = 0;
     for (auto& b : boxes) {
+        if (b.post) continue;
+        n++;
         vec3 hh = glm::max(b.half, vec3(0.06f));
         cs.AddShape(toJ(b.center), toJ(b.rot), new BoxShape(toJ(hh), 0.05f));
     }
+    if (!n) return;
     auto res = cs.Create();
     if (res.HasError()) { LOGE("Compound: %s", res.GetError().c_str()); return; }
     BodyCreationSettings bs(res.Get(), RVec3::sZero(), Quat::sIdentity(), EMotionType::Static, Layers::NON_MOVING);
     bs.mFriction = 0.7f;
     bodies().CreateAndAddBody(bs, EActivation::DontActivate);
+}
+
+BodyID Physics::addPost(vec3 center, vec3 half) {
+    BodyCreationSettings bs(new BoxShape(toJ(half), 0.05f), toJR(center), Quat::sIdentity(), EMotionType::Static, Layers::NON_MOVING);
+    bs.mFriction = 0.5f;
+    return bodies().CreateAndAddBody(bs, EActivation::DontActivate);
+}
+
+BodyID Physics::addFallingPost(vec3 foot, float height, vec3 vel, vec3 spin) {
+    BodyCreationSettings bs(new CapsuleShape(height * 0.5f - 0.12f, 0.11f), toJR(foot + vec3(0, height * 0.5f, 0)), Quat::sIdentity(), EMotionType::Dynamic, Layers::RAGDOLL);
+    bs.mOverrideMassProperties = EOverrideMassProperties::CalculateInertia; bs.mMassPropertiesOverride.mMass = 110.f;
+    bs.mFriction = 0.7f; bs.mRestitution = 0.15f; bs.mAngularDamping = 0.35f;
+    BodyID id = bodies().CreateAndAddBody(bs, EActivation::Activate);
+    bodies().SetLinearAndAngularVelocity(id, toJ(vel), toJ(spin));
+    return id;
+}
+
+void Physics::removeBody(BodyID id) { if (id.IsInvalid()) return; bodies().RemoveBody(id); bodies().DestroyBody(id); }
+void Physics::bodyPose(BodyID id, vec3& p, quat& q) {
+    RVec3 jp; Quat jq; bodies().GetPositionAndRotation(id, jp, jq);
+    p = vec3(jp.GetX(), jp.GetY(), jp.GetZ()); q = fromJ(jq);
 }
 
 namespace {

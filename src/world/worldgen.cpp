@@ -1357,8 +1357,9 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
             if (onRoad(g, lp, 0.3f, &e)) continue;
             float y = lerpf(ya, yb, s / segLen) + (hasSidewalk ? 0.15f : 0.f);
             ChunkData& ch = g.chunk(lp);
-            addStreetLamp(ch.detail, vec3(lp.x, y, lp.y), -vec3(side.x, 0, side.y) * sideSign);
-            ch.boxes.push_back({vec3(lp.x, y + 2.f, lp.y), vec3(0.15f, 2.f, 0.15f)});
+            ch.lamps.push_back({vec3(lp.x, y, lp.y), -side * sideSign});
+            CollisionBox post{vec3(lp.x, y + 2.f, lp.y), vec3(0.15f, 2.f, 0.15f)}; post.post = true;
+            ch.boxes.push_back(post);
         }
         if (e.type != RoadType::Highway && hasSidewalk) {
             Rng r(hash2i((int)pa.x * 7, (int)pb.y * 3, 55));
@@ -2200,3 +2201,5 @@ void generateWorld(WorldData& w, uint32_t seed) {
     for (auto& l : w.landmarks)
         LOGI("  %-26s door %.0f,%.0f%s counter %.1f,%.1f", l.name.c_str(), l.pos.x, l.pos.z, l.enterable ? " (walk-in)" : "", l.counter.x, l.counter.z);
 }
+
+void buildStreetLamp(MeshBuilder& mb) { addStreetLamp(mb, vec3(0), vec3(1, 0, 0)); }

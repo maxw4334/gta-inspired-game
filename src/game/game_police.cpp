@@ -952,7 +952,7 @@ void Game::renderSirens(Lighting& L) {
         quat q = v->interpRotation(alpha);
         for (int k = 0; k < 2; k++) {
             if (!(k == 0 ? rOn : bOn)) continue; // the lens itself is part of the car
-            mat4 m = glm::translate(mat4(1.f), p) * glm::mat4_cast(q) * glm::translate(mat4(1.f), bar + vec3(k == 0 ? -0.32f : 0.32f, 0, 0)) *
+            mat4 m = v->bodyMatrix(alpha) * glm::translate(mat4(1.f), bar + vec3(k == 0 ? -0.32f : 0.32f, 0, 0)) *
                      glm::scale(mat4(1.f), vec3(0.585f, 0.110f, 0.245f));
             InstanceData inst = makeInstance(m, cam.pos);
             inst.color = k == 0 ? vec4(1.f, 0.05f, 0.08f, 1) : vec4(0.1f, 0.25f, 1.f, 1);

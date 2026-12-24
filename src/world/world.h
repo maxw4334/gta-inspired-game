@@ -8,12 +8,23 @@ class World {
 public:
     bool init(Renderer& r, Physics& p, uint32_t seed);
     void destroy(Renderer& r);
-    void submit(Renderer& r, dvec3 cam, const QualitySettings& q, bool tight); // tight: something solid stands within a metre of the camera
+    void submit(Renderer& r, dvec3 cam, const QualitySettings& q, bool tight, float alpha = 1.f); // tight: something solid stands within a metre of the camera
     vec3 nearestRoadPoint(vec3 p) const;
     bool paved(vec2 p) const;   // on a sealed road, its pavement, or in the built-up middle of the city
     WorldData data;
+    // Street lamps stand on their own so that a car can knock them down. They are back up once the player has gone far away.
+    static constexpr float LAMP_H = 7.5f;
+    struct Lamp { vec3 pos; vec2 arm; JPH::BodyID body; int fallen = -1; };
+    struct FallenLamp { int lamp; JPH::BodyID body; vec3 prevP, p; quat prevQ, q; };
+    std::vector<Lamp> lamps;
+    std::vector<FallenLamp> fallen;
+    int lampHit(vec3 at, quat rot, vec3 half, vec3 step) const; // a standing lamp that a box moving by step would run into, or -1
+    void knockLamp(Physics& p, int i, vec3 vel);
+    void updateLamps(Physics& p, vec3 player);   // once per physics step
 
 private:
+    std::vector<std::vector<int>> lampCells; // by chunk
+    GpuMesh* lampMesh = nullptr;
     std::vector<std::vector<uint16_t>> roadCells; // edges near each 64 m square
     void buildRoadCells();
     struct ChunkGpu { GpuMesh* terrain[2]{}; GpuMesh* main = nullptr; GpuMesh* farMesh = nullptr; GpuMesh* detail = nullptr; vec2 mn{0}, mx{0}; };

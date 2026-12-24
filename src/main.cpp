@@ -8,12 +8,15 @@
 #include "platform/input.h"
 #include "game/game.h"
 #include "game/drivetest.h"
+#include "game/weather.h"
+#include <map>
 #include "core/settings.h"
 #include <cstring>
 #include <algorithm>
 
 struct Options {
     std::string shotPath, driveTest, soundTest;
+    int weatherTest = 0;
     int shotFrames = 0;
     int width = 0, height = 0;
     bool validation = false, vsync = true, profile = false, fast = false;
@@ -50,6 +53,7 @@ static Options parseArgs(int argc, char** argv) {
         else if (a == "--mission") o.start.testMission = std::atoi(next().c_str());
         else if (a == "--vehicle") o.start.vehicleId = next();
         else if (a == "--soundtest") o.soundTest = next(); // render the sound mix to WAV files in a folder
+        else if (a == "--weathertest") o.weatherTest = atoi(next().c_str()); // simulate this many game days and print how often each weather comes
         else if (a == "--drivetest") o.driveTest = next(); // handling numbers for one car (or "all"), no window
         else if (a == "--steer") o.start.autoSteer = (float)std::atof(next().c_str());
         else if (a == "--orbit") { std::string v = next(); sscanf(v.c_str(), "%f,%f,%f", &o.start.orbit.x, &o.start.orbit.y, &o.start.orbit.z); }
@@ -95,6 +99,30 @@ static int fatal(SDL_Window* window, const char* what) {
 int main(int argc, char** argv) {
     Options opt = parseArgs(argc, argv);
     if (!opt.soundTest.empty()) return Audio::soundTest(opt.soundTest.c_str());
+    if (opt.weatherTest > 0) { // what the player gets in the first quarter of an hour of a session, over many sessions. BK_BASE: first seed
+        std::map<std::string, float> share; int stormy = 0, wetRuns = 0, claps = 0; float total = 0;
+        int base = getenv("BK_BASE") ? atoi(getenv("BK_BASE")) : 0;
+        for (int run = 0; run < opt.weatherTest; run++) {
+            Weather w; w.init(1000 + (base + run) * 77, [](float x, float z) { return std::fabs(x) < 1000 && std::fabs(z) < 1500 ? 3.f : -5.f; });
+            float hour = (base + run) % 2 ? 18.2f : std::fmod((base + run) * 3.7f, 24.f); // new games start at 18:12, saved ones anywhere
+            vec3 at(1200, 0, -700);
+            w.prewarm(getenv("BK_PRE") ? (float)atof(getenv("BK_PRE")) : 300.f, hour, at);
+            bool st = false, wet = false;
+            for (int t = 0; t < 900; t++) {
+                hour = std::fmod(hour + 24.f / 2880.f, 24.f);
+                w.update(1.f, hour, at);
+                for (auto& th : w.thunder) claps += th.volume > 0.15f;
+                w.thunder.clear();
+                std::string d = w.describe(); if (d == "Clear") d = "Sunny";
+                st |= d == "Thunderstorm"; wet |= w.localRain > 0.1f;
+                share[d]++; total++;
+            }
+            stormy += st; wetRuns += wet;
+        }
+        for (auto& [k, v] : share) printf("SHARE %s %.0f\n", k.c_str(), v);
+        printf("RUNS %d stormy %d wet %d claps %d seconds %.0f\n", opt.weatherTest, stormy, wetRuns, claps, total);
+        return 0;
+    }
     if (!opt.driveTest.empty()) {
         Physics phys; phys.init();
         VehicleLibrary lib;
@@ -192,7 +220,7 @@ int main(int argc, char** argv) {
         Uint64 now = SDL_GetPerformanceCounter();
         float dt = (float)((now - last) / (double)SDL_GetPerformanceFrequency());
         last = now;
-        if (!opt.shotPath.empty() || opt.fast) dt = 1.f / 60.f; // deterministic captures
+        if (!opt.shotPath.empty() || opt.fast) { static const float fps = getenv("BK_FPS") ? (float)atof(getenv("BK_FPS")) : 60.f; dt = 1.f / fps; } // deterministic captures; BK_FPS tests other frame rates
         dt = std::min(dt, 0.1f);
         input.finalize(dt);
         float realFrame = (float)((now - prevFrameStart) / (double)SDL_GetPerformanceFrequency() * 1000.0);

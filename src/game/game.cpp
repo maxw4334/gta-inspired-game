@@ -370,7 +370,9 @@ void Game::fixedStep(float dt) {
             if (glm::length(peds.peds[i].pos - player.position()) < 30.f) peds.damage((int)i, i % 4 == 0 ? 500.f : 40.f, glm::angleAxis((float)i, vec3(0, 1, 0)) * vec3(0, 2.f, 7.f));
     }
     double tp = nowMs();
+    hitLamps(dt);
     physics.step(dt);
+    world.updateLamps(physics, playerTargetPos());
     ragdolls.postStep(dt);
     g_prof.physics += (float)(nowMs() - tp); g_prof.physSteps++;
     updateCrashes(dt);
@@ -384,6 +386,12 @@ void Game::fixedStep(float dt) {
             v->occupied = true;
             if (!strcmp(c, "police")) { vehicles.back().police = true; PoliceUnit u; u.car = v; u.patrol = true; u.mode = PoliceUnit::Leave; u.cruise = 0.1f; units.push_back(std::move(u)); }
             else { DriverAI ai; traffic.join(*v, ai); ai.hold = 3.f; vehicles.back().ai = std::make_unique<DriverAI>(ai); }
+        }
+        if (getenv("BK_LAMP") && !world.lamps.empty()) { // debug: 14 m short of the nearest street lamp, along the kerb
+            const World::Lamp* b = &world.lamps[0];
+            for (auto& l : world.lamps) if (glm::length(l.pos - current->position()) < glm::length(b->pos - current->position())) b = &l;
+            vec3 along(b->arm.y, 0, -b->arm.x);
+            current->place(b->pos - along * 14.f + vec3(0.35f * b->arm.x, 0.1f, 0.35f * b->arm.y), std::atan2(along.x, along.z)); current->postPhysics(); current->newFrame();
         }
         if (const char* l = getenv("BK_LAUNCH")) { physics.bodies().ActivateBody(current->bodyId()); physics.bodies().SetLinearVelocity(current->bodyId(), toJ(current->forward() * (float)atof(l))); } // debug: thrown forward at this speed
         std::vector<DamageEvent> ev;
@@ -493,6 +501,7 @@ void Game::update(float dt) {
     while (accumulator >= FIXED_DT && steps < 5) { fixedStep(FIXED_DT); accumulator -= FIXED_DT; steps++; }
     if (steps == 5) accumulator = 0;
     alpha = accumulator / FIXED_DT;
+    for (auto& e : vehicles) e.v->newFrame();
     updateCombat(dt);
     updateGarage(dt);
     indoors = interiorAt(vec3(cam.pos)) >= 0;
@@ -586,7 +595,7 @@ void Game::update(float dt) {
         vec3 vp = v.v->position();
         if (v.v->speed() > 1.f || v.v.get() == current) v.v->offRoad = !world.paved(vec2(vp.x, vp.z));
         bool chunky = v.v->def.style == "suv" || v.v->def.style == "pickup"; // these don't mind sand and grass
-        v.v->gripScale = (1.f - 0.25f * weather.wetnessAt(vec2(vp.x, vp.z))) * (v.v->flatTyres ? 0.42f : 1.f) * (v.v->offRoad ? (chunky ? 0.94f : 0.8f) : 1.f);
+        v.v->gripScale = (1.f - 0.17f * weather.wetnessAt(vec2(vp.x, vp.z))) * (v.v->flatTyres ? 0.42f : 1.f) * (v.v->offRoad ? (chunky ? 0.94f : 0.8f) : 1.f);
     }
     for (size_t i = 0; i < weather.thunder.size();) {
         auto& t = weather.thunder[i];
@@ -599,8 +608,9 @@ void Game::update(float dt) {
 
     // rumble on crashes
     rumbleCooldown -= dt;
-    if (current && current->lastImpact > 2.5f && rumbleCooldown <= 0) {
-        float k = saturate((current->lastImpact - 2.5f) / 10.f);
+    if (current && current->blow > 2.5f && rumbleCooldown <= 0) {
+        float k = saturate((current->blow - 2.5f) / 10.f);
+        shake = std::max(shake, saturate((current->blow - 6.f) / 60.f) * 1.3f);
         input->rumble(0.4f + k * 0.6f, 0.3f + k * 0.7f, 220);
         rumbleCooldown = 0.3f;
     }
@@ -653,13 +663,13 @@ void Game::updateCamera(float dt) {
             camPitch += (lerpf(-0.19f, -0.13f, saturate(spd / 45.f)) + slope * 0.6f - camPitch) * expDecay(1.8f, dt);
         }
         pivot = p + vec3(0, current->def.size.y * 0.5f + 0.72f, 0);
-        dist = camDist + current->def.size.z * 0.5f - 2.3f + saturate(spd / 50.f) * 0.9f + camSurge * 0.07f;
+        dist = camDist + current->def.size.z * 0.5f - 2.3f + saturate(spd / 50.f) * 0.9f + camSurge * 0.095f;
         fovBoost += (saturate((spd - 10.f) / 45.f) * 0.24f - fovBoost) * expDecay(2.f, dt);
         // a little shudder from rough ground and from real speed
         float buzz = (current->offRoad ? saturate(spd / 18.f) * 0.022f : 0.f) + saturate((spd - 38.f) / 25.f) * 0.008f;
         if (buzz > 0 && !paused) pivot += vec3(std::sin((float)gameTime * 41.f), std::sin((float)gameTime * 53.f + 1.f), std::sin((float)gameTime * 47.f + 2.f)) * buzz;
         if (firstPerson) {
-            vec3 seat = p + q * (current->def.seat + vec3(0, 0.66f, 0.05f)); // the driver's eyes
+            vec3 seat = vec3(current->bodyMatrix(alpha) * vec4(current->def.seat + vec3(0, 0.66f, 0.05f), 1)); // the driver's eyes
             if (lookIdle > 0.4f) { camYaw += wrapAngle(carYaw - camYaw) * expDecay(6.f, dt); camPitch += (-0.05f - camPitch) * expDecay(4.f, dt); }
             cam.pos = dvec3(seat);
             cam.forward = vec3(std::sin(camYaw) * std::cos(camPitch), std::sin(camPitch), std::cos(camYaw) * std::cos(camPitch));
@@ -809,7 +819,7 @@ void Game::renderCrews() {
             e.seats = r.chance(0.3f) ? 2 : 1;
         }
         if (!e.police && !mine) n = e.seats;
-        mat4 body = glm::translate(mat4(1.f), p) * glm::mat4_cast(v.interpRotation(alpha));
+        mat4 body = v.bodyMatrix(alpha);
         for (int i = 0; i < n; i++) {
             const Outfit& o = mine ? player.outfit : e.crew[i];
             HumanPose pose;
@@ -853,7 +863,7 @@ void Game::render() {
         float an = i * PI * 0.25f;
         tight = physics.castRay(vec3(cam.pos), i < 8 ? vec3(std::sin(an), 0, std::cos(an)) : vec3(0, 1, 0), 1.3f, true).hit;
     }
-    world.submit(*renderer, cam.pos, renderer->quality, tight || indoors);
+    world.submit(*renderer, cam.pos, renderer->quality, tight || indoors, alpha);
     bool lights = L.cityLights > 0.3f;
     Vehicle::bendBudget = 1; // spread over frames: a pile-up must not cause a hitch
     for (auto& v : vehicles) v.v->render(*renderer, vehicleLib, cam.pos, alpha, v.v.get() == current ? lights : (lights && v.v->occupied), (float)gameTime, v.v.get() == current && firstPerson);

@@ -57,7 +57,7 @@ void runDriveTest(Physics& phys, const VehicleLibrary& lib, const std::string& w
         }
         float stop = 0, dive = 0;
         { Rig r(phys, d); r.reach(26.8f, 30); vec3 a = r.v->position(); float t = 0;
-          while (r.v->speed() > 0.5f && t < 12.f) { r.step({0, 1, 0, false}); t += DT; dive = std::min(dive, r.pitchDeg()); }
+          while (r.v->speed() > 0.5f && t < 12.f) { r.step({0, 1, 0, false}); t += DT; if (getenv("BK_BRAKE_TRACE") && std::fmod(t, 0.2f) < DT * 0.99f) LOGI("DRIVE brake t=%.2f v %.1f gear %d rpm %.0f %s", t, r.v->speed(), r.v->gear(), r.v->rpm(), r.v->debugWheels().c_str()); dive = std::min(dive, r.pitchDeg()); }
           stop = glm::length(r.v->position() - a); }
         LOGI("DRIVE %-7s 0-60 %.1fs 0-100 %.1fs top %.0f mph | 60-0 %.0f m | squat %.1f dive %.1f deg", d.id.c_str(), t60, t100, top * 2.237f, stop, squat, dive);
         // full lock at several speeds: how hard it turns, how quickly it answers, how much it leans and slides

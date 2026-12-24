@@ -99,6 +99,7 @@ private:
     std::vector<Touch> touches;
     double lastGlass = -1;
     void updateCrashes(float dt);
+    void hitLamps(float dt);      // cars about to run into street lamps
     void crashEvents(Vehicle& v, const std::vector<struct DamageEvent>& ev);
     void renderDebris();
     void hurtPlayer(float dmg, vec3 kick = vec3(0));
@@ -165,7 +166,7 @@ private:
     bool heliRaycast(vec3 from, vec3 dir, float maxDist, float& dist) const;
     void damageHeli(float dmg);
     int wantedStars = 0;
-    float wantedHeat = 0, unseenTime = 0, unitSpawnTimer = 0, losTimer = 0, crimeCooldown = 0, ramCooldown = 0; bool wantedSpotted = false; float dispatchTimer = 0; // spotted: an officer has had eyes on the player this time
+    float wantedHeat = 0, unseenTime = 0, unitSpawnTimer = 0, losTimer = 0, crimeCooldown = 0, ramCooldown = 0; bool wantedSpotted = false;
     float bustTimer = 0, bustedTimer = -1;
     bool copsSeePlayer = false;
     vec3 lastSeenPos{0};

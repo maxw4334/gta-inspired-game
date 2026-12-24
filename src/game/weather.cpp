@@ -3,8 +3,8 @@
 
 // Daily convection: Florida-style afternoon thunderstorms, with a little activity overnight offshore.
 static float convection(float hour) {
-    float d = (hour - 16.f) / 3.2f;
-    return 0.22f + 0.78f * std::exp(-d * d);
+    float d = (hour - 15.5f) / 2.4f;
+    return 0.2f + 0.7f * std::exp(-d * d);
 }
 
 float StormCell::intensity() const {
@@ -17,8 +17,9 @@ void Weather::init(uint32_t seed, std::function<float(float, float)> h) {
     heightAt = std::move(h);
     wet.assign(MAP_N * MAP_N, 0.f);
     map.assign(MAP_N * MAP_N * 4, 0);
-    humidity = humidityTarget = rng.range(0.3f, 0.85f);
+    humidity = humidityTarget = rng.range(0.15f, 0.65f);
     humidityTimer = rng.range(240, 600);
+    stormWait = rng.range(900, 2600); // no session starts with one
     windAngle = windAngleTarget = PI + rng.range(-0.7f, 0.7f); // trade winds from the east
     windBase = rng.range(3, 7);
 }
@@ -69,7 +70,7 @@ float Weather::baseCloud(vec2 p, float hour) const {
     // fair-weather cumulus field drifting with the steering wind; thicker on humid afternoons
     vec2 q = (p - cloudOffset) / 2200.f;
     float f = fbm2(q.x, q.y, 3, 777) * 0.5f + 0.5f;
-    float c0 = humidity * (0.12f + 0.38f * convection(hour));
+    float c0 = humidity * (0.45f + 0.45f * convection(hour));
     if (forceMode == WeatherMode::Clear) c0 *= 0.3f;
     return saturate(c0 * (0.4f + 1.2f * f));
 }
@@ -137,7 +138,7 @@ void Weather::rebuildMap(float dt) {
             float r = rainAt(p), c = cloudAt(p), s = stormAt(p);
             float& w = wet[y * MAP_N + x];
             if (r > 0.03f) w += r * rowDt / 35.f;                           // soaked after ~half a minute of downpour
-            else w -= rowDt * (sunny ? (1.f - c * 0.7f) / 280.f : 1.f / 900.f); // dries in a few minutes of sun
+            else w -= rowDt * (sunny ? (1.f - c * 0.6f) / 130.f : 1.f / 260.f); // dries in a few minutes of sun
             w = saturate(w);
             uint8_t* px = &map[(y * MAP_N + x) * 4];
             px[0] = (uint8_t)(c * 255.f + 0.5f);
@@ -153,14 +154,14 @@ void Weather::strike(StormCell& c, vec3 listener) {
     float a = rng.range(0, 2 * PI);
     vec2 p = c.pos + vec2(std::cos(a), std::sin(a)) * r;
     float dist = glm::length(p - vec2(listener.x, listener.z));
-    if (dist > 14000.f) return;
+    if (dist > 6000.f) return; // too far to matter
     float ground = heightAt ? std::max(heightAt(p.x, p.y), 0.f) : 0.f;
     bool bolt = dist < 9000.f && rng.chance(0.6f); // the rest are in-cloud flashes
-    flashPeak = saturate(1.25f - dist / 6500.f) * (bolt ? 1.f : 0.6f);
+    flashPeak = saturate(1.2f - dist / 3800.f) * (bolt ? 1.f : 0.6f);
     flashT = 0;
     strikePos = vec3(p.x, ground, p.y);
     if (bolt) { boltTime = 0.5f; boltSeed = rng.next(); }
-    thunder.push_back({dist / 343.f, saturate(1.1f - dist / 11000.f) * (bolt ? 1.f : 0.7f), dist < 1100.f ? 0 : dist < 4200.f ? 1 : 2});
+    thunder.push_back({dist / 343.f, saturate(1.1f - dist / 5200.f) * (bolt ? 1.f : 0.7f), dist < 1100.f ? 0 : dist < 4200.f ? 1 : 2});
 }
 
 void Weather::update(float dt, float hour, vec3 listener) {
@@ -173,7 +174,7 @@ void Weather::update(float dt, float hour, vec3 listener) {
     humidityTimer -= dt;
     if (humidityTimer <= 0) {
         float r = rng.f();
-        humidityTarget = r < 0.3f ? rng.range(0.1f, 0.3f) : (r < 0.75f ? rng.range(0.35f, 0.65f) : rng.range(0.7f, 1.f));
+        humidityTarget = r < 0.45f ? rng.range(0.1f, 0.3f) : (r < 0.88f ? rng.range(0.3f, 0.6f) : rng.range(0.7f, 1.f));
         humidityTimer = rng.range(240, 600);
         windAngleTarget = PI + rng.range(-0.9f, 0.9f);
         windBase = rng.range(2.5f, 7.5f);
@@ -197,12 +198,15 @@ void Weather::update(float dt, float hour, vec3 listener) {
         }
     } else if (forceMode == WeatherMode::Dynamic) {
         spawnTimer -= dt;
+        stormWait -= dt;
         if (spawnTimer <= 0) {
-            spawnTimer = rng.range(40, 120);
+            spawnTimer = rng.range(60, 160);
             float p = humidity * conv;
-            int maxCells = 1 + (int)(3.f * p + 0.5f);
-            if ((int)cells.size() < maxCells && rng.chance(0.15f + 0.85f * p)) {
-                bool storm = rng.chance(0.15f + 0.6f * p);
+            int maxCells = 1 + (int)(2.f * p + 0.4f);
+            if ((int)cells.size() < maxCells && rng.chance(0.12f + 0.6f * p)) {
+                // mostly plain showers. A thunderstorm is an event: one at a time, and long gaps between them
+                bool storm = stormWait <= 0 && p > 0.12f && rng.chance(0.25f + 0.5f * p);
+                if (storm) stormWait = rng.range(2400, 5400);
                 bool inland = rng.chance(0.55f * smoothstepf(0.4f, 0.8f, conv));
                 vec2 at(0);
                 if (inland) {
@@ -222,7 +226,7 @@ void Weather::update(float dt, float hour, vec3 listener) {
         float I = c.intensity();
         if (!c.storm || I < 0.45f) continue;
         c.strikeTimer -= dt * I;
-        if (c.strikeTimer <= 0) { c.strikeTimer = rng.range(3, 12); strike(c, listener); }
+        if (c.strikeTimer <= 0) { c.strikeTimer = rng.range(6, 20); strike(c, listener); }
     }
     flashT += dt;
     {

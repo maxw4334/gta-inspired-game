@@ -40,6 +40,10 @@ public:
 
     void addHeightfield(const std::vector<float>& h, int n, float origin, float step);
     void addStaticBoxes(const std::vector<CollisionBox>& boxes);
+    JPH::BodyID addPost(vec3 center, vec3 half);             // a street lamp standing
+    JPH::BodyID addFallingPost(vec3 foot, float height, vec3 vel, vec3 spin); // and one knocked down
+    void removeBody(JPH::BodyID id);
+    void bodyPose(JPH::BodyID id, vec3& p, quat& q);
 
     RayHit castRay(vec3 from, vec3 dir, float maxDist, bool staticOnly, JPH::BodyID ignore = JPH::BodyID());
 

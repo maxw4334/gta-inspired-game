@@ -61,7 +61,7 @@ void Game::damageVehicle(Vehicle* v, float dmg, vec3 at, vec3 dir) {
     v->health -= dmg;
     for (auto& e : vehicles)
         if (e.v.get() == v && e.ai && e.ai->enabled && !e.ai->panic) { e.ai->panic = true; e.ai->panicTimer = 10.f; }
-    if (v->health < 250.f && v->burnTimer < 0) v->burnTimer = aiRng.range(10.f, 16.f); // time to get clear
+    if (v->health < Vehicle::BURNS_AT && v->burnTimer < 0) v->burnTimer = aiRng.range(16.f, 26.f); // time to get clear
     if (glm::length(dir) > 0.5f) {
         std::vector<DamageEvent> ev;
         quat inv = glm::conjugate(v->rotation());
@@ -116,7 +116,7 @@ void Game::explode(vec3 pos, float power, Vehicle* source) {
         float m = v->def.mass;
         physics.bodies().ActivateBody(v->bodyId());
         v->applyImpulse(dir * m * 6.f * k + vec3(0, m * 4.f * k, 0), v->position() + vec3(0, -0.3f, 0));
-        damageVehicle(v, 650.f * k * power, pos, dir); // neighbours catch fire, they don't all go off at once
+        damageVehicle(v, 520.f * k * power, pos, dir); // neighbours are battered, they don't all go off
     }
     if (heli.active) {
         float hd = glm::length(heli.pos - pos);
@@ -364,14 +364,15 @@ void Game::updateCombat(float dt) {
     // vehicle damage from crashes, burning engines
     for (auto& e : vehicles) {
         Vehicle* v = e.v.get();
-        if (getenv("BK_CRASH_TRACE") && v == current && v->lastImpact > 4.f) LOGI("  crash t=%.1f %.1f g at %.0f,%.1f,%.0f speed %.1f vy %.1f health %.0f %s", gameTime, v->lastImpact, v->position().x, v->position().y, v->position().z, v->speed(), v->velocity().y, v->health, v->debugWheels().c_str());
-        float dv = v->lastImpact * 9.81f / 60.f; // m/s of sudden velocity change this step
+        if (getenv("BK_CRASH_TRACE") && v == current && v->blow > 4.f) LOGI("  crash t=%.1f %.1f g at %.0f,%.1f,%.0f speed %.1f vy %.1f health %.0f %s", gameTime, v->blow, v->position().x, v->position().y, v->position().z, v->speed(), v->velocity().y, v->health, v->debugWheels().c_str());
+        float dv = v->blow * 9.81f / 60.f; // m/s of sudden velocity change (once per blow, however many frames are drawn)
         if (dv > 6.f && !v->wrecked) {
-            // crashes dent and smoke a car; only a really violent one (or bullets/blasts) can set it alight
-            float dmg = (dv - 6.f) * 16.f;
+            // crashes dent, smoke and slow a car down; only bullets and blasts can set it alight
+            float dmg = (dv - 6.f) * 14.f;
             bool mark = mission.active && mission.type == MissionType::Takedown && v == mission.car;
             if (mark) dmg *= 1.8f; // ramming the target of a takedown wears it down for real
-            else if (dv < 22.f) dmg = std::min(dmg, std::max(0.f, v->health - 300.f));
+            else dmg = std::min(dmg, std::max(0.f, v->health - Vehicle::CRASH_FLOOR));
+            if (v == current && dv > 11.f) hurtPlayer(std::min((dv - 11.f) * 1.7f, std::max(0.f, playerHealth + playerArmor - 8.f))); // a bad crash hurts, but doesn't kill on its own
             if (dmg > 0) damageVehicle(v, dmg, v->position(), vec3(0));
         }
         if (v->burnTimer >= 0 && !v->wrecked) {

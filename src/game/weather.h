@@ -63,7 +63,7 @@ private:
     WeatherMode forceMode = WeatherMode::Dynamic;
     float humidity = 0.5f, humidityTarget = 0.5f, humidityTimer = 0;
     float windAngle = PI, windAngleTarget = PI, windBase = 5;
-    float spawnTimer = 20, gustPhase = 0, flashT = 10, flashPeak = 0;
+    float stormWait = 0, spawnTimer = 20, gustPhase = 0, flashT = 10, flashPeak = 0;
     double time = 0;
     std::vector<float> wet;
     std::vector<double> rowTime;
