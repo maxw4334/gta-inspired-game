@@ -231,6 +231,13 @@ void Game::enterVehicle(Vehicle* v) {
             e.ai.reset();
         }
     }
+    if (audioOk) {
+        vec3 door = v->doorPosition();
+        bool running = v->occupied || v->speed() > 1.f;
+        audio.play(Sfx::DoorOpen, door);
+        later(0.5f, Sfx::DoorClose, door);
+        if (!running) { later(0.55f, Sfx::CarStart, v->position()); engineDelay = 1.35f; }
+    }
     current = v;
     v->occupied = true;
     v->playerDriving = true;
@@ -249,6 +256,7 @@ void Game::exitVehicle() {
     if (h.hit) door.y = h.point.y + 0.05f;
     else door.y = std::max(door.y, world.data.heightAt(door.x, door.z) + 0.05f);
     float yaw = std::atan2(current->forward().x, current->forward().z);
+    if (audioOk) { audio.play(Sfx::DoorOpen, door); later(0.45f, Sfx::DoorClose, door, 0.9f); }
     current->occupied = false;
     current->playerDriving = false;
     current->setInput({0, 0, 0, true}, FIXED_DT);
@@ -540,7 +548,7 @@ void Game::update(float dt) {
     for (size_t i = 0; i < weather.thunder.size();) {
         auto& t = weather.thunder[i];
         if (t.delay <= 0) {
-            if (audioOk) { audio.params.thunderClose = t.close; audio.params.thunder = t.volume; }
+            if (audioOk) audio.playUI(t.close ? Sfx::ThunderNear : Sfx::ThunderFar, t.volume, 1.f, aiRng.range(-0.6f, 0.6f));
             if (t.volume > 0.6f) input->rumble(0.25f * t.volume, 0.5f * t.volume, t.close ? 500 : 900);
             weather.thunder[i] = weather.thunder.back(); weather.thunder.pop_back();
         } else i++;
@@ -551,36 +559,10 @@ void Game::update(float dt) {
     if (current && current->lastImpact > 2.5f && rumbleCooldown <= 0) {
         float k = saturate((current->lastImpact - 2.5f) / 10.f);
         input->rumble(0.4f + k * 0.6f, 0.3f + k * 0.7f, 220);
-        audio.params.impact = 0.3f + k;
         rumbleCooldown = 0.3f;
     }
-    // audio parameters
-    if (audioOk) {
-        auto& ap = audio.params;
-        ap.engineRpm = current ? current->rpm() : 0.f;
-        ap.engineLoad = current ? current->throttleAmount() : 0.f;
-        ap.tyreSlip = current ? saturate(current->tireSlip() * (current->speed() > 3 ? 1.f : 0.f)) : 0.f;
-        ap.speed = current ? current->speed() : glm::length(player.velocity);
-        ap.horn = current && a.horn;
-        ap.rain = weather.localRain * (indoors ? 0.3f : 1.f); // drumming on the roof
-        ap.wind = weather.windStrength;
-        ap.muffle = current ? 1.f : 0.f;
-        float shoreDist = 1e9f;
-        for (int k = 0; k < 8; k++) {
-            float ang = k * PI / 4;
-            for (float d = 0; d < 120; d += 20) {
-                if (world.data.heightAt(pp.x + std::cos(ang) * d, pp.z + std::sin(ang) * d) < 0) { shoreDist = std::min(shoreDist, d); break; }
-            }
-        }
-        ap.surf = 1.f - saturate(shoreDist / 120.f);
-        District d = world.data.districtAt(pp.x, pp.z);
-        ap.city = (d == District::Downtown || d == District::Midtown) ? 1.f : 0.4f;
-        if (!current && player.pose.speed > 0.5f) {
-            int step = (int)(player.pose.phase / PI);
-            if (step != lastStep) { lastStep = step; ap.footstep = ap.footstep + 1; }
-        }
-    }
     updateCamera(dt);
+    updateAudio(dt);
     if (opts.autoDrive && current && (int)(gameTime * 2) != (int)((gameTime - dt) * 2)) {
         vec3 p = current->position();
         RayHit g = physics.castRay(p + vec3(0, 5, 0), vec3(0, -1, 0), 20, true);

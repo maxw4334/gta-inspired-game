@@ -13,7 +13,7 @@
 #include <algorithm>
 
 struct Options {
-    std::string shotPath, driveTest;
+    std::string shotPath, driveTest, soundTest;
     int shotFrames = 0;
     int width = 0, height = 0;
     bool validation = false, vsync = true, profile = false, fast = false;
@@ -49,6 +49,7 @@ static Options parseArgs(int argc, char** argv) {
         else if (a == "--fast") o.fast = true;   // step the game without drawing (all but the last frames before --shot)
         else if (a == "--mission") o.start.testMission = std::atoi(next().c_str());
         else if (a == "--vehicle") o.start.vehicleId = next();
+        else if (a == "--soundtest") o.soundTest = next(); // render the sound mix to WAV files in a folder
         else if (a == "--drivetest") o.driveTest = next(); // handling numbers for one car (or "all"), no window
         else if (a == "--steer") o.start.autoSteer = (float)std::atof(next().c_str());
         else if (a == "--slide") o.start.autoSlide = (float)std::atof(next().c_str());
@@ -91,6 +92,7 @@ static int fatal(SDL_Window* window, const char* what) {
 
 int main(int argc, char** argv) {
     Options opt = parseArgs(argc, argv);
+    if (!opt.soundTest.empty()) return Audio::soundTest(opt.soundTest.c_str());
     if (!opt.driveTest.empty()) {
         Physics phys; phys.init();
         VehicleLibrary lib;

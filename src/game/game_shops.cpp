@@ -64,7 +64,7 @@ void Game::openShop(int lm) {
     buildShopItems();
     // face the counter
     player.yaw = PI;
-    if (audioOk) { audio.params.cash++; }
+    if (audioOk) { audio.playUI(Sfx::Cash); }
 }
 
 void Game::buildShopItems() {
@@ -153,7 +153,7 @@ void Game::shopBuy(int i) {
     }
     default: break;
     }
-    if (audioOk) audio.params.cash++;
+    if (audioOk) audio.playUI(Sfx::Cash);
     saveProgress();
     buildShopItems();
 }
@@ -209,7 +209,7 @@ void Game::updateGarage(float dt) {
         for (int k = 0; k < 6 && glm::length(np - current->paint) < 0.05f; k++)
             np = cols.size() > 1 ? cols[r.irange(0, (int)cols.size() - 1)] : vec3(r.f(), r.f(), r.f());
         current->paint = np;
-        if (audioOk) audio.params.cash++;
+        if (audioOk) audio.playUI(Sfx::Cash);
         if (hot) clearWanted(nullptr);
         showToast(hot ? "Fresh Coat: new paint, and the cops lost track of you. $150" : "Fresh Coat: repaired and resprayed, $150", 3.f);
         return;

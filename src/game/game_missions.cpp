@@ -250,7 +250,7 @@ void Game::endMission(bool passed, const std::string& why) {
         // one part down, straight on to the next
         mission.pot += pay;
         LOGI("mission part passed: %s", mission.title.c_str());
-        if (audioOk) audio.params.cash++;
+        if (audioOk) audio.playUI(Sfx::Cash);
         if (nextStep()) return;
     }
     releaseCrew();
@@ -266,7 +266,7 @@ void Game::endMission(bool passed, const std::string& why) {
         ct.done++;
         missionsPassed++;
         if (!wasReady && ct.bigReady()) showToast(ct.name + " has something big lined up for you", 6.f);
-        if (audioOk) audio.params.cash++;
+        if (audioOk) audio.playUI(Sfx::Cash);
     } else { bannerSub = why; missionsFailed++; }
     LOGI("mission %s: %s", passed ? "passed" : "failed", bannerSub.c_str());
     mission = Mission{};
@@ -590,7 +590,7 @@ void Game::updateMissions(float dt) {
             m.marker = cp; m.markerOn = true; m.markerR = m.cp + 1 == (int)m.route.size() ? 6.f : 9.f;
             m.objective = m.cp + 1 == (int)m.route.size() ? "Deliver the package to " + dst.name : "Checkpoint " + std::to_string(m.cp + 1) + " of " + std::to_string(m.route.size() - 1);
             if (glm::length(vec2(cp.x - pp.x, cp.z - pp.z)) < m.markerR) {
-                if (audioOk) audio.params.cash++;
+                if (audioOk) audio.playUI(Sfx::Cash);
                 if (++m.cp >= (int)m.route.size()) { m.payout = m.reward + (int)(m.timer * 25.f); endMission(true, ""); return; }
             }
         }

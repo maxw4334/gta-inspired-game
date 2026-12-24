@@ -90,7 +90,7 @@ void Game::explode(vec3 pos, float power, Vehicle* source) {
     effects.explosion(pos, power);
     vec3 listener = current ? current->position() : player.position();
     float d = glm::length(pos - listener);
-    if (audioOk) audio.params.explosion = saturate(1.2f - d / 300.f) * power;
+    if (audioOk) audio.play(Sfx::Explosion, pos, std::min(1.2f, 0.4f + 0.6f * power));
     shake = std::max(shake, saturate(1.f - d / 80.f) * power);
     if (d < 60.f) input->rumble(0.9f * saturate(1.f - d / 60.f), 0.7f * saturate(1.f - d / 60.f), 500);
     float r = 9.f * power;
@@ -128,7 +128,7 @@ void Game::fireWeapon() {
     if (arsenal.cooldown > 0 || arsenal.reloading()) return;
     if (w != W_FIST && arsenal.clip[w] <= 0) {
         if (arsenal.reserve[w] > 0) arsenal.startReload();
-        else if (input->a.firePressed && audioOk) { audio.params.shotKind = 5; audio.params.shotVol = 0.6f; audio.params.shotSeq++; arsenal.cooldown = 0.25f; }
+        else if (input->a.firePressed && audioOk) { shotSound(5, muzzlePos()); arsenal.cooldown = 0.25f; }
         return;
     }
     arsenal.cooldown = d.interval;
@@ -152,7 +152,7 @@ void Game::fireWeapon() {
             peds.damage(best, d.damage, f * d.impulse + vec3(0, 1.5f, 0));
             if (!peds.peds[best].gang) reportCrime(cop ? 40.f : 8.f, cop ? 2 : 1, ppos);
             hitMarker = 0.2f;
-            if (audioOk) { audio.params.shotKind = 0; audio.params.shotVol = 0.9f; audio.params.shotSeq++; }
+            shotSound(0, peds.peds[best].pos + vec3(0, 1.4f, 0));
         }
         return;
     }
@@ -192,7 +192,7 @@ void Game::fireWeapon() {
         if (heliRaycast(rayStart, dir, std::min(hd, pi >= 0 ? pd : 1e9f), cd)) {
             point = rayStart + dir * cd;
             damageHeli(d.damage * 1.2f);
-            effects.impact(point, -dir, true);
+            bulletHit(point, -dir, true);
             hitMarker = 0.12f;
         } else if (pi >= 0 && pd < hd) {
             point = rayStart + dir * pd;
@@ -220,7 +220,7 @@ void Game::fireWeapon() {
                 v->applyImpulse(dir * d.damage * 6.f, point);
                 hitMarker = 0.12f;
             }
-            effects.impact(point, h.normal, v != nullptr);
+            bulletHit(point, h.normal, v != nullptr);
         } else point = rayStart + dir * d.range;
         if (k == 0) firstPoint = point;
         if (k == 0 || aiRng.chance(0.4f)) effects.tracer(muzzle, point);
@@ -230,7 +230,8 @@ void Game::fireWeapon() {
     peds.alarm(ppos, 45.f);
     for (auto& e : vehicles)
         if (e.ai && e.ai->enabled && glm::length(e.v->position() - ppos) < 22.f) { e.ai->panic = true; e.ai->panicTimer = 5.f; }
-    if (audioOk) { audio.params.shotKind = d.sound; audio.params.shotVol = 1.f; audio.params.shotSeq++; }
+    shotSound(d.sound, muzzle);
+    if (w == W_SHOTGUN && arsenal.clip[w] > 0) later(0.32f, Sfx::Rack, muzzle, 0.8f); // pump the next one in
     // recoil kick
     float kick = w == W_SHOTGUN ? 0.05f : (w == W_RIFLE ? 0.018f : (w == W_SMG ? 0.012f : 0.025f));
     camPitch = clampf(camPitch + kick * (aimBlend > 0.6f ? 0.6f : 1.f), -1.3f, 0.9f);

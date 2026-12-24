@@ -24,6 +24,7 @@ struct Ped {
     float health = 100, timer = 0, fall = 0, fallYaw = 0, panic = 0, probe = 0;
     vec3 threat{0};
     bool hasCash = true;
+    int lastStep = 0; // for footstep sounds
     int rag = 0;                  // ragdoll handle while down
     vec3 kick{0};                 // shove waiting to be passed to the ragdoll
     float runOver = 0;            // cooldown between being driven over
@@ -75,6 +76,7 @@ public:
     void remove(uint32_t id);
     std::vector<CollisionBox> cars;     // parked / stopped vehicles near the player: people walk round them (set by the game)
     int killedThisFrame = 0;
+    std::vector<vec3> falls; // people who went down since the last look (for sounds)
     // people the player's car hit / killed this frame (for the wanted level)
     int runOverByPlayer = 0, runOverKilled = 0, copsRunOver = 0;
     float spawnMin = 45.f;              // closest spawn distance (debug: --crowd brings it in)

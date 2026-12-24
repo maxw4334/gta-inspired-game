@@ -56,6 +56,7 @@ struct Rng {
     float f() { return (next() & 0xFFFFFF) / float(0x1000000); }
     float range(float a, float b) { return a + (b - a) * f(); }
     int irange(int a, int b) { return a + (int)(next() % (uint32_t)(b - a + 1)); }
+    float n() { return f() * 2.f - 1.f; }
     bool chance(float p) { return f() < p; }
 };
 

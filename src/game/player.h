@@ -22,6 +22,7 @@ public:
     Outfit outfit;
     bool enabled = true;
     vec3 velocity{0};
+    bool grounded() const { return airTime < 0.1f; }
     JPH::BodyID innerBody() const { return character ? character->GetInnerBodyID() : JPH::BodyID(); }
 
 private:

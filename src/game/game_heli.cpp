@@ -151,15 +151,12 @@ void Game::updateHeli(float dt) {
                 else hurtPlayer(aiRng.range(9.f, 14.f), dir * 2.5f);
             } else {
                 RayHit rh = physics.castRay(muzzle, dir, glm::length(point - muzzle) + 30.f, false, player.innerBody());
-                if (rh.hit) { point = rh.point; effects.impact(point, rh.normal, vehicleForBody(rh.body) != nullptr); }
+                if (rh.hit) { point = rh.point; bulletHit(point, rh.normal, vehicleForBody(rh.body) != nullptr); }
             }
             effects.muzzle(muzzle, dir, 1.f);
             effects.tracer(muzzle, point);
-            if (audioOk) {
-                audio.params.shotKind = 4;
-                audio.params.shotVol = saturate(1.1f - glm::length(muzzle - vec3(cam.pos)) / 200.f) * 0.8f;
-                audio.params.shotSeq++;
-            }
+            shotSound(4, muzzle);
+            bulletPass(muzzle, point);
         }
     }
 }

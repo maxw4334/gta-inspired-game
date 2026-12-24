@@ -1,64 +1,59 @@
 #pragma once
-// Procedural audio: everything is synthesised (engine, tyres, wind, surf, horn).
+// Sound: recordings (data/sounds) played as voices placed in the world, plus engines, tyres, wind and sirens that are
+// modelled live because they never stop changing. The game hands over an AudioScene once a frame and calls play() for events.
 #include "core/common.h"
 #include <atomic>
+#include <memory>
+#include <mutex>
+#include <thread>
 
-struct AudioParams {
-    std::atomic<float> engineRpm{0};      // 0 = engine off
-    std::atomic<float> engineLoad{0};     // throttle 0..1
-    std::atomic<float> engineMaxRpm{6000};
-    std::atomic<float> tyreSlip{0};       // 0..1
-    std::atomic<float> speed{0};          // m/s of the listener
-    std::atomic<float> surf{0};           // 0..1 closeness to the shore
-    std::atomic<float> city{0};           // 0..1 urban ambience
-    std::atomic<float> night{0};
-    std::atomic<bool> horn{false};
-    std::atomic<float> master{0.8f};
-    std::atomic<float> impact{0};         // one-shot crash thump, consumed by the mixer
-    std::atomic<int> footstep{0};         // incremented per step
-    std::atomic<float> rain{0};           // 0..1 rain intensity at the listener
-    std::atomic<float> wind{0};           // 0..1 weather wind (separate from speed wind)
-    std::atomic<float> muffle{0};         // 0..1 inside a vehicle (rain/wind/thunder dulled)
-    std::atomic<float> thunder{0};        // one-shot thunder volume, consumed by the mixer
-    std::atomic<bool> thunderClose{false};
-    // weapons: bump shotSeq after setting shotKind/shotVol to fire one shot voice
-    std::atomic<uint32_t> shotSeq{0};
-    std::atomic<int> shotKind{0};         // 0 punch, 1 pistol, 2 smg, 3 shotgun, 4 rifle, 5 empty click
-    std::atomic<float> shotVol{1};
-    std::atomic<float> explosion{0};      // one-shot blast volume, consumed by the mixer
-    std::atomic<int> cash{0};             // incremented per pickup (coin chime)
-    std::atomic<float> siren{0};          // 0..1 loudness of the nearest police siren
-    std::atomic<float> sirenYelp{0};      // 0 = slow wail, 1 = fast yelp (close pursuit)
-    std::atomic<float> heli{0};           // 0..1 loudness of the police helicopter's rotor
+enum class Sfx : uint8_t {
+    Pistol, Smg, Shotgun, Rifle, Click, ReloadMag, ReloadPistol, ReloadShell, Rack, Whiz, Explosion, ThunderNear, ThunderFar,
+    Wave, DoorOpen, DoorClose, CarStart, Handbrake, Crash, Bump, Glass, HitMetal, HitStone, Punch, Fall, Step, StepSoft, Cash,
+    COUNT
 };
+
+enum class EngineKind : uint8_t { Four, Six, V8, Sports, Diesel, COUNT };
+
+struct CarSound {              // one running car near the listener
+    uint64_t key = 0;          // which car (0 = none); a slot fades out before it takes on another
+    vec3 pos{0}, vel{0};
+    float rpm = 0, load = 0, speed = 0, slip = 0; // slip 0..1: tyres dragged sideways or spinning
+    float wet = 0;
+    EngineKind kind = EngineKind::Four;
+    bool offRoad = false, engineOn = true;
+};
+struct SirenSound { uint64_t key = 0; vec3 pos{0}, vel{0}; bool yelp = false; };
+
+constexpr int AUDIO_CARS = 6, AUDIO_SIRENS = 3;
+struct AudioScene {
+    vec3 ear{0}, right{1, 0, 0}, vel{0};
+    CarSound cars[AUDIO_CARS];     // [0] is the player's own
+    SirenSound sirens[AUDIO_SIRENS];
+    vec3 heliPos{0}; bool heli = false;
+    float rain = 0, wind = 0, city = 0, swamp = 0;
+    float airSpeed = 0;            // rush of air past a driving listener, m/s
+    float muffle = 0;              // 0..1 sat inside a car or a building
+    float enclosure = 0;           // 0 open country .. 1 walls all around (drives the echo)
+    float roomSize = 40;           // metres to those walls
+    bool horn = false;
+};
+
+class AudioMixer;
 
 class Audio {
 public:
+    Audio();
+    ~Audio();
     bool init();
     void shutdown();
     void pause(bool p);
-    AudioParams params;
+    void setScene(const AudioScene& s);
+    // Something happens at a place. vol 1 = as loud as it naturally is; it fades, dulls and arrives later with distance.
+    void play(Sfx s, vec3 pos, float vol = 1.f, float pitch = 1.f);
+    void playUI(Sfx s, float vol = 1.f, float pitch = 1.f, float pan = 0.f);
+    static int soundTest(const char* outDir); // renders set scenes to WAV files without a sound device
 private:
+    std::unique_ptr<AudioMixer> mixer;
     void* device = nullptr;
-    static void callback(void* dev, void* out, const void* in, unsigned frames);
-    void mix(float* out, unsigned frames);
-    // synthesis state
-    double enginePhase = 0, hornPhase1 = 0, hornPhase2 = 0;
-    float rpmSmooth = 0, loadSmooth = 0, slipSmooth = 0, speedSmooth = 0;
-    float lp1 = 0, lp2 = 0, windLp = 0, surfLp = 0, surfLp2 = 0, cityLp = 0, squealPhase = 0;
-    float impactEnv = 0, impactLp = 0;
-    int lastFootstep = 0; float stepEnv = 0, stepLp = 0;
-    float rainSmooth = 0, rainLp = 0, rainHp = 0, dropEnv = 0, dropLp = 0, windSmooth = 0, gustLp = 0, weatherWindLp = 0, weatherWindLp2 = 0;
-    struct Rumble { float env, lp, lp2, crack, t, gain; };
-    Rumble rumbles[4]{};
-    struct Shot { float t = 10, gain = 0, lp = 0, lp2 = 0, hp = 0; int kind = 0; };
-    Shot shots[6];
-    uint32_t lastShotSeq = 0;
-    int lastCash = 0; float cashT = 10;
-    double sirenPhase = 0, sirenLfo = 0; float sirenSmooth = 0, yelpSmooth = 0, sirenLp = 0;
-    double heliPhase = 0; float heliSmooth = 0, heliLp = 0, heliLp2 = 0;
-    uint32_t noiseState = 12345;
-    double time = 0;
-    float sampleRate = 48000;
-    float noise() { noiseState ^= noiseState << 13; noiseState ^= noiseState >> 17; noiseState ^= noiseState << 5; return (noiseState & 0xFFFF) / 32768.f - 1.f; }
 };

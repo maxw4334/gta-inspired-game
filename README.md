@@ -25,7 +25,10 @@ Working now:
   - Wheeled vehicles with suspension, anti-roll bars, an automatic gearbox and a handbrake.
   - A character controller for walking, sprinting and jumping.
 - **Vehicles:** nine data-driven models in `data/vehicles.json`, all procedurally modelled: sedan, sports, muscle, SUV, pickup, van, taxi, police and the SWAT van.
-- **Audio:** a procedural synth for engine, tyre squeal, wind, surf, city ambience, horn, impacts and footsteps.
+- **Audio:** recordings placed in the world, plus live models for what never stops changing.
+  - Gunshots, explosions, crashes, glass, doors, reloads, footsteps, surf, rain, thunder, traffic and the helicopter are recordings (`data/sounds`, credits in `CREDITS.txt`). They pan, dull and arrive late with distance.
+  - Engines are modelled from each cylinder firing into a ringing exhaust: four, six, V8, sports and diesel all sound different, and the nearest five other cars are heard with Doppler.
+  - Echo follows the walls around the listener, from a tight alley to open marsh. Bullets crack past, and loud blasts push the background down.
 - **Weather:** regional and dynamic.
   - Showers and thunderstorms form offshore upwind or pop up over land on humid afternoons, drift across the islands and the city with the steering wind, then decay. It can pour on the keys while downtown stays dry.
   - Rain streaks, wet roads with puddles and lamp reflections, cloud shadows, grey rain curtains seen from a distance.

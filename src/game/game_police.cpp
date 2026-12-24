@@ -622,18 +622,14 @@ void Game::copShoot(Ped& c, float dist, float dt) {
         }
     } else {
         RayHit h = physics.castRay(muzzle, dir, glm::length(point - muzzle) + 25.f, false, player.innerBody());
-        if (h.hit) { point = h.point; effects.impact(point, h.normal, vehicleForBody(h.body) != nullptr); }
+        if (h.hit) { point = h.point; bulletHit(point, h.normal, vehicleForBody(h.body) != nullptr); }
         else point = muzzle + dir * 60.f;
     }
     effects.muzzle(muzzle, dir, 0.8f);
     effects.tracer(muzzle, point);
     peds.alarm(c.pos, 30.f);
-    if (audioOk) {
-        float d = glm::length(c.pos - vec3(cam.pos));
-        audio.params.shotKind = rifle ? 4 : (smg ? 2 : 1);
-        audio.params.shotVol = saturate(1.1f - d / 140.f) * 0.9f;
-        audio.params.shotSeq++;
-    }
+    shotSound(rifle ? 4 : (smg ? 2 : 1), muzzle);
+    bulletPass(muzzle, point);
 }
 
 void Game::finishBust() {
@@ -750,7 +746,7 @@ void Game::updatePolice(float dt) {
                 if (trace) LOGI("spike strip hit at %.0f,%.0f", cp.x, cp.y);
                 current->flatTyres = true;
                 showToast("Spike strip! Your tyres are shredded - a respray shop can fix them", 4.f);
-                if (audioOk) audio.params.impact = 0.4f;
+                if (audioOk) { audio.play(Sfx::Bump, current->position()); audio.play(Sfx::Punch, current->position(), 1.f, 0.7f); }
                 input->rumble(0.5f, 0.7f, 400);
             }
         }
@@ -807,7 +803,7 @@ void Game::updatePolice(float dt) {
                     glm::length(vec2(c->pos.x - pp.x, c->pos.z - pp.z)) < 1.15f) {
                     bustedTimer = 4.f; bustTackled = true; bustTimer = 0;
                     c->vel.x = c->vel.z = 0;
-                    if (audioOk) audio.params.impact = 0.6f;
+                    if (audioOk) audio.play(Sfx::Fall, pp, 1.4f);
                 }
                 continue;
             }
@@ -923,23 +919,12 @@ void Game::updatePolice(float dt) {
             if (current) exitVehicle();
             bustedTimer = 4.f; bustTackled = false;
             bustTimer = 0;
-            if (audioOk) audio.params.impact = 0.5f;
+            if (audioOk) audio.playUI(Sfx::Handbrake, 1.f, 1.35f); // handcuffs
         }
     }
     if (bustedTimer >= 0) {
         bustedTimer -= dt;
         if (bustedTimer < 0) finishBust();
-    }
-
-    // ---- siren sound from the nearest pursuing car
-    if (audioOk) {
-        float best = 1e9f;
-        for (auto& u : units) if (u.car && u.mode == PoliceUnit::Chase && wantedStars > 0) best = std::min(best, glm::length(u.car->position() - vec3(cam.pos)));
-        float vol = best < 1e8f ? std::pow(saturate(1.f - best / 260.f), 1.6f) : 0.f;
-        audio.params.siren = vol;
-        float hd = heli.active ? glm::length(heli.pos - vec3(cam.pos)) : 1e9f;
-        audio.params.heli = heli.active ? std::pow(saturate(1.f - hd / 400.f), 1.4f) : 0.f;
-        audio.params.sirenYelp = best < 45.f ? 1.f : 0.f;
     }
 }
 

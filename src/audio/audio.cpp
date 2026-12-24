@@ -1,38 +1,377 @@
 #include "audio/audio.h"
+#include "audio/engine_sound.h"
+#include "audio/vorbis.h"
 #include "miniaudio.h"
+#include <cstdlib>
+#include <filesystem>
+#include <vector>
 
-static Audio* g_audio = nullptr;
+namespace {
+constexpr float SOUND_SPEED = 343.f;
 
-void Audio::callback(void* dev, void* out, const void*, unsigned frames) {
-    auto* d = (ma_device*)dev;
-    auto* self = (Audio*)d->pUserData;
-    self->mix((float*)out, frames);
-}
+struct Sample { std::vector<int16_t> pcm; int channels = 1; float rate = 44100; int frames = 0; std::atomic<bool> ready{false}; };
+
+struct SfxDef {
+    const char* file; int variants;
+    float vol;
+    float ref;     // metres at which it is at full loudness
+    float reach;   // not played past this
+    float send;    // share that feeds the echo
+    float jitter;  // random pitch spread
+    float duck;    // how much it pushes the background down
+};
+const SfxDef DEFS[(int)Sfx::COUNT] = {
+    {"pistol", 3, 0.95f, 9.f, 700.f, 0.55f, 0.03f, 0.5f},
+    {"smg", 3, 0.80f, 8.f, 600.f, 0.45f, 0.04f, 0.35f},
+    {"shotgun", 2, 1.05f, 11.f, 900.f, 0.6f, 0.03f, 0.6f},
+    {"rifle", 4, 1.05f, 12.f, 1000.f, 0.6f, 0.03f, 0.6f},
+    {"click", 0, 0.30f, 2.f, 20.f, 0.05f, 0.03f, 0},
+    {"reload_mag", 0, 0.45f, 2.f, 30.f, 0.08f, 0.02f, 0},
+    {"reload_pistol", 0, 0.45f, 2.f, 30.f, 0.08f, 0.02f, 0},
+    {"reload_shell", 0, 0.40f, 2.f, 30.f, 0.08f, 0.05f, 0},
+    {"rack", 0, 0.45f, 2.f, 30.f, 0.08f, 0.03f, 0},
+    {"whiz", 3, 0.55f, 2.5f, 20.f, 0.10f, 0.10f, 0.15f},
+    {"explosion", 0, 1.30f, 26.f, 1600.f, 0.7f, 0.06f, 0.8f},
+    {"thunder_near", 0, 0.70f, 1e6f, 1e9f, 0.25f, 0.06f, 0.3f},
+    {"thunder_far", 0, 0.42f, 1e6f, 1e9f, 0.1f, 0.10f, 0},
+    {"wave", 4, 0.42f, 1e6f, 1e9f, 0.02f, 0.08f, 0},
+    {"door_open", 0, 0.40f, 3.f, 40.f, 0.12f, 0.04f, 0},
+    {"door_close", 0, 0.70f, 3.f, 60.f, 0.18f, 0.04f, 0},
+    {"car_start", 0, 0.40f, 3.f, 50.f, 0.12f, 0.05f, 0},
+    {"handbrake", 0, 0.28f, 2.f, 15.f, 0.03f, 0.04f, 0},
+    {"crash", 3, 1.00f, 8.f, 350.f, 0.4f, 0.07f, 0.4f},
+    {"bump", 3, 0.75f, 5.f, 160.f, 0.25f, 0.08f, 0.1f},
+    {"glass", 3, 0.55f, 4.f, 90.f, 0.2f, 0.06f, 0},
+    {"hit_metal", 3, 0.50f, 4.f, 110.f, 0.2f, 0.10f, 0},
+    {"hit_stone", 3, 0.42f, 4.f, 90.f, 0.2f, 0.12f, 0},
+    {"punch", 3, 0.75f, 3.f, 40.f, 0.1f, 0.08f, 0},
+    {"fall", 1, 0.55f, 3.f, 40.f, 0.1f, 0.10f, 0},
+    {"step", 6, 0.20f, 2.f, 25.f, 0.10f, 0.07f, 0},
+    {"step_soft", 4, 0.16f, 2.f, 20.f, 0.02f, 0.08f, 0},
+    {"cash", 0, 0.35f, 2.f, 20.f, 0.f, 0.02f, 0},
+};
+enum LoopId { LOOP_RAIN, LOOP_CITY, LOOP_SWAMP, LOOP_HELI, LOOP_HORN, LOOPS };
+const char* const LOOP_FILES[LOOPS] = {"rain", "city", "swamp", "heli", "horn"};
+
+struct Voice {
+    const Sample* s = nullptr;
+    double at = 0, inc = 1;
+    int wait = 0;           // samples until the sound arrives
+    float gl = 0, gr = 0, send = 0, cut = 1, lpL = 0, lpR = 0;
+};
+
+// Echo off walls: two direct slaps into a network of eight delays that blur into a tail.
+struct Echo {
+    static constexpr int N = 8, SLAP = 48000;
+    const int LEN[N] = {1117, 1367, 1693, 1979, 2213, 2617, 3049, 3559};
+    std::vector<float> d[N], slap;
+    int p[N]{}, sp = 0;
+    float lp[N]{}, g[N]{}, damp = 0.4f, slapGain = 0, tail = 0, slapLp = 0;
+    int slapL = 4000, slapR = 5200;
+    void init() { for (int i = 0; i < N; i++) d[i].assign(LEN[i], 0.f); slap.assign(SLAP, 0.f); set(0, 40, 48000); }
+    void set(float enclosure, float size, float sr) {
+        float t60 = 0.35f + enclosure * lerpf(0.5f, 1.5f, saturate(size / 45.f));
+        for (int i = 0; i < N; i++) g[i] = std::pow(10.f, -3.f * LEN[i] / (t60 * sr));
+        damp = lerpf(0.55f, 0.28f, saturate(size / 60.f));
+        // in the open there is just one faint, late return from far off
+        float far = enclosure < 0.15f ? 160.f : size;
+        slapL = std::min(SLAP - 1, (int)(2.f * far / SOUND_SPEED * sr * 0.93f) + 200);
+        slapR = std::min(SLAP - 1, (int)(2.f * far / SOUND_SPEED * sr * 1.11f) + 260);
+        slapGain = lerpf(0.14f, 0.55f, enclosure);
+        tail = enclosure * enclosure * 0.5f;
+    }
+    void tick(float in, float& l, float& r) {
+        slapLp += (in - slapLp) * 0.35f;
+        slap[sp] = slapLp;
+        float a = slap[(sp + SLAP - slapL) % SLAP], b = slap[(sp + SLAP - slapR) % SLAP];
+        sp = (sp + 1) % SLAP;
+        float x[N], sum = 0;
+        for (int i = 0; i < N; i++) { lp[i] += (d[i][p[i]] - lp[i]) * (1.f - damp); x[i] = lp[i] * g[i]; sum += x[i]; }
+        float feed = (in * 0.4f + (a + b) * 0.35f) * 0.5f;
+        for (int i = 0; i < N; i++) { d[i][p[i]] = feed * (i & 1 ? -1.f : 1.f) + x[i] - sum * (2.f / N) + 1e-18f; if (++p[i] >= LEN[i]) p[i] = 0; }
+        l += (x[0] + x[2] - x[4] + x[6]) * tail + a * slapGain;
+        r += (x[1] + x[3] - x[5] + x[7]) * tail + b * slapGain;
+    }
+};
+} // namespace
+
+class AudioMixer {
+public:
+    float sr = 48000;
+    std::mutex lock;
+    AudioScene next, sc;
+    struct Event { Sfx s; vec3 pos; float vol, pitch, pan; bool ui; };
+    std::vector<Event> queue, work;
+    Sample bank[(int)Sfx::COUNT][6], loops[LOOPS];
+    std::thread loader;
+    std::atomic<bool> quit{false};
+
+    void start(float rate) {
+        sr = rate;
+        echo.init();
+        for (auto& c : cars) c.synth.init(sr, (uint32_t)(&c - cars) * 7919 + 17);
+        queue.reserve(64); work.reserve(64);
+    }
+    void load() {
+        // short, common sounds first; the long beds can arrive a moment later
+        for (int i = 0; i < (int)Sfx::COUNT && !quit; i++)
+            for (int v = 0; v < std::max(1, DEFS[i].variants) && !quit; v++)
+                loadOne(bank[i][v], DEFS[i].variants ? std::string(DEFS[i].file) + "_" + std::to_string(v + 1) : std::string(DEFS[i].file));
+        for (int i = 0; i < LOOPS && !quit; i++) loadOne(loops[i], LOOP_FILES[i]);
+    }
+    ~AudioMixer() { quit = true; if (loader.joinable()) loader.join(); }
+
+    void mix(float* out, int frames) {
+        bool fresh = false;
+        if (std::unique_lock<std::mutex> g(lock, std::try_to_lock); g.owns_lock()) { sc = next; work.swap(queue); fresh = true; }
+        if (fresh) { for (auto& e : work) begin(e); work.clear(); }
+        // work in short blocks so moving things glide
+        while (frames > 0) { int n = std::min(frames, 64); block(out, n); out += n * 2; frames -= n; }
+    }
+
+private:
+    struct Place { float gl = 0, gr = 0, cut = 1; }; // loudness in each ear and how much air dulls it
+    struct CarSlot { EngineSound synth; uint64_t key = 0; CarSound c; float fade = 0, doppler = 1; Place now, to; float lpL = 0, lpR = 0; };
+    struct SirenSlot { uint64_t key = 0; SirenSound c; float fade = 0, doppler = 1, lfo = 0, phase = 0, yelp = 0, b1 = 0, b2 = 0; Place now, to; float lpL = 0, lpR = 0; };
+    struct LoopState { double at = 0; float vol = 0, lpL = 0, lpR = 0; };
+    Voice voices[40];
+    CarSlot cars[AUDIO_CARS];
+    SirenSlot sirens[AUDIO_SIRENS];
+    LoopState ls[LOOPS];
+    Echo echo;
+    Rng rng{991};
+    Place heliNow, heliTo; float heliFade = 0, heliDoppler = 1;
+    float enclosure = 0, room = 40, duck = 0, duckTo = 0, muffle = 0, airSm = 0, windSm = 0, gust = 0.5f, gustTo = 0.5f, limit = 1;
+    float air1 = 0, air2 = 0, w1L = 0, w1R = 0, w2L = 0, w2R = 0, howl1 = 0, howl2 = 0, bedL = 0, bedR = 0, dcL = 0, dcR = 0, pcL = 0, pcR = 0;
+    double time = 0;
+
+    static bool loadOne(Sample& s, const std::string& name) {
+        std::string data; short* pcm = nullptr; int ch = 0, rate = 0;
+        if (!loadGameFile(("data/sounds/" + name + ".ogg").c_str(), data)) { LOGE("Missing sound %s", name.c_str()); return false; }
+        int n = stb_vorbis_decode_memory((const unsigned char*)data.data(), (int)data.size(), &ch, &rate, &pcm);
+        if (n <= 0 || !pcm) { LOGE("Can't read sound %s", name.c_str()); return false; }
+        s.pcm.assign(pcm, pcm + (size_t)n * ch);
+        std::free(pcm);
+        s.channels = ch; s.rate = (float)rate; s.frames = n;
+        s.ready.store(true, std::memory_order_release);
+        return true;
+    }
+    static void read(const Sample& s, double at, bool wrap, float& l, float& r) {
+        int i = (int)at, j = i + 1;
+        if (j >= s.frames) j = wrap ? 0 : i;
+        float f = (float)(at - i);
+        constexpr float K = 1.f / 32768.f;
+        if (s.channels == 1) l = r = (s.pcm[i] + (s.pcm[j] - s.pcm[i]) * f) * K;
+        else { l = (s.pcm[i * 2] + (s.pcm[j * 2] - s.pcm[i * 2]) * f) * K; r = (s.pcm[i * 2 + 1] + (s.pcm[j * 2 + 1] - s.pcm[i * 2 + 1]) * f) * K; }
+    }
+    Place place(vec3 pos, float ref) const {
+        vec3 d = pos - sc.ear;
+        float dist = glm::length(d);
+        float g = ref / (ref + std::max(0.f, dist - ref));
+        float side = dist > 0.3f ? glm::dot(d / dist, sc.right) * saturate(dist / 3.f) : 0.f;
+        float a = (side * 0.85f + 1.f) * PI * 0.25f;
+        Place p;
+        p.gl = std::cos(a) * 1.3f * g; p.gr = std::sin(a) * 1.3f * g;
+        p.cut = 1.f - std::exp(-2.f * PI * (17000.f * std::exp(-dist / 130.f) + 350.f) / sr); // far things lose their edge
+        return p;
+    }
+    float dopplerFor(vec3 pos, vec3 vel) const {
+        vec3 d = pos - sc.ear; float dist = glm::length(d);
+        if (dist < 1.f) return 1.f;
+        d /= dist;
+        return clampf((SOUND_SPEED + glm::dot(sc.vel, d)) / (SOUND_SPEED + glm::dot(vel, d)), 0.7f, 1.4f);
+    }
+    void begin(const Event& e) {
+        const SfxDef& d = DEFS[(int)e.s];
+        const Sample& s = bank[(int)e.s][d.variants ? rng.irange(0, d.variants - 1) : 0];
+        if (!s.ready.load(std::memory_order_acquire)) return;
+        float dist = e.ui ? 0.f : glm::length(e.pos - sc.ear);
+        if (dist > d.reach) return;
+        Voice* v = &voices[0]; float quiet = 1e9f;
+        for (auto& c : voices) {
+            if (!c.s) { v = &c; break; }
+            float q = (c.gl + c.gr) * (1.f - (float)(c.at / c.s->frames));
+            if (q < quiet) { quiet = q; v = &c; }
+        }
+        *v = Voice{};
+        Place p;
+        if (e.ui) { float a = (e.pan * 0.8f + 1.f) * PI * 0.25f; p.gl = std::cos(a) * 1.3f; p.gr = std::sin(a) * 1.3f; }
+        else p = place(e.pos, d.ref);
+        v->s = &s;
+        v->inc = s.rate / sr * e.pitch * rng.range(1.f - d.jitter, 1.f + d.jitter);
+        v->wait = dist > 6.f ? (int)(dist / SOUND_SPEED * sr) : 0;
+        v->gl = p.gl * d.vol * e.vol; v->gr = p.gr * d.vol * e.vol; v->cut = p.cut;
+        // the echo fades with distance more slowly than the sound itself
+        v->send = e.ui ? 0.f : d.send * d.vol * e.vol * std::sqrt(d.ref / (d.ref + std::max(0.f, dist - d.ref)));
+        if (d.duck > 0) duckTo = std::max(duckTo, d.duck * std::min(1.f, (v->gl + v->gr) * 0.6f));
+    }
+    void loopInto(int id, float vol, float cut, double inc, float& l, float& r, float gl = 1, float gr = 1) {
+        const Sample& s = loops[id]; LoopState& st = ls[id];
+        if (!s.ready.load(std::memory_order_acquire)) return;
+        st.vol += (vol - st.vol) * 0.00012f * (id == LOOP_HORN ? 30.f : 1.f);
+        if (st.vol < 0.0004f) return;
+        float a, b; read(s, st.at, true, a, b);
+        st.at += s.rate / sr * inc;
+        while (st.at >= s.frames) st.at -= s.frames;
+        st.lpL += (a - st.lpL) * cut; st.lpR += (b - st.lpR) * cut;
+        l += st.lpL * st.vol * gl; r += st.lpR * st.vol * gr;
+    }
+
+    void block(float* out, int n) {
+        float bt = n / sr;
+        enclosure += (sc.enclosure - enclosure) * (1.f - std::exp(-bt * 1.5f));
+        room += (sc.roomSize - room) * (1.f - std::exp(-bt * 1.5f));
+        muffle += (sc.muffle - muffle) * (1.f - std::exp(-bt * 6.f));
+        echo.set(enclosure, room, sr);
+        if ((gustTo - gust) * (gustTo - gust) < 0.002f) gustTo = rng.range(0.15f, 1.f);
+        gust += (gustTo - gust) * bt * 0.7f;
+        for (int i = 0; i < AUDIO_CARS; i++) {
+            CarSlot& s = cars[i]; const CarSound& c = sc.cars[i];
+            if (s.key != c.key && s.fade < 0.004f) { s.key = c.key; s.c = c; if (c.key) s.synth.setKind(c.kind); s.now = place(c.pos, 4.5f); }
+            bool live = s.key && s.key == c.key;
+            if (live) { s.c = c; s.to = place(c.pos, i == 0 ? 7.f : 4.5f); s.doppler = i == 0 ? 1.f : dopplerFor(c.pos, c.vel); }
+            s.fade += ((live ? 1.f : 0.f) - s.fade) * (1.f - std::exp(-bt * 9.f));
+            if (s.fade < 0.002f && !live) s.fade = 0;
+            s.synth.control(s.c.engineOn ? s.c.rpm : 0.f, s.c.load, s.c.speed, s.c.slip, s.c.wet, s.c.offRoad, s.doppler, bt);
+        }
+        for (int i = 0; i < AUDIO_SIRENS; i++) {
+            SirenSlot& s = sirens[i]; const SirenSound& c = sc.sirens[i];
+            if (s.key != c.key && s.fade < 0.004f) { s.key = c.key; s.now = place(c.pos, 16.f); s.lfo = rng.f(); }
+            bool live = s.key && s.key == c.key;
+            if (live) { s.c = c; s.to = place(c.pos, 16.f); s.doppler = dopplerFor(c.pos, c.vel); }
+            s.yelp += ((s.c.yelp ? 1.f : 0.f) - s.yelp) * (1.f - std::exp(-bt * 2.f));
+            s.fade += ((live ? 1.f : 0.f) - s.fade) * (1.f - std::exp(-bt * 5.f));
+            if (s.fade < 0.002f && !live) s.fade = 0;
+        }
+        if (sc.heli) { heliTo = place(sc.heliPos, 32.f); }
+        heliFade += ((sc.heli ? 1.f : 0.f) - heliFade) * (1.f - std::exp(-bt * 2.f));
+        duckTo *= std::exp(-bt * 3.5f);
+        const float glide = 1.f / n * 0.25f;
+        const float bedCut = lerpf(1.f, 0.09f, muffle), bedVol = lerpf(1.f, 0.55f, muffle);
+        const float rainInc = 1.0;
+        auto step = [&](Place& a, const Place& b) { a.gl += (b.gl - a.gl) * glide; a.gr += (b.gr - a.gr) * glide; a.cut += (b.cut - a.cut) * glide; };
+
+        for (int k = 0; k < n; k++) {
+            float l = 0, r = 0, send = 0, bl = 0, br = 0; // l/r: things, bl/br: the background bed
+            // ---- background
+            loopInto(LOOP_RAIN, std::pow(sc.rain, 0.7f) * 0.75f, 1.f, rainInc, bl, br);
+            loopInto(LOOP_CITY, sc.city * 0.30f, 0.6f, 1.0, bl, br);
+            loopInto(LOOP_SWAMP, sc.swamp * 0.5f, 1.f, 1.0, bl, br);
+            windSm += (sc.wind - windSm) * 0.00003f;
+            if (windSm > 0.02f) { // weather wind: broad rush with a faint whistle that rises on the gusts
+                float g = windSm * windSm * (0.35f + 0.9f * gust), c = 0.010f + 0.045f * windSm * gust;
+                w1L += (rng.n() - w1L) * c; w1R += (rng.n() - w1R) * c; w2L += (w1L - w2L) * c * 3.f; w2R += (w1R - w2R) * c * 3.f;
+                float f = 2.f * std::sin(PI * (380.f + 420.f * gust) / sr);
+                howl1 += f * howl2; howl2 += f * (w1L * 0.5f - howl1 - 0.06f * howl2);
+                bl += (w2L * 5.f + howl2 * 0.12f) * g; br += (w2R * 5.f + howl2 * 0.10f) * g;
+            }
+            bedL += (bl - bedL) * bedCut; bedR += (br - bedR) * bedCut;
+
+            // ---- engines and tyres
+            for (auto& s : cars) {
+                if (s.fade <= 0.f) continue;
+                step(s.now, s.to);
+                float x = s.synth.tick() * s.fade * 0.72f;
+                s.lpL += (x - s.lpL) * s.now.cut; // one filter is enough: both ears hear the same distance
+                l += s.lpL * s.now.gl; r += s.lpL * s.now.gr;
+                send += s.lpL * (s.now.gl + s.now.gr) * 0.10f;
+            }
+            // ---- sirens: an amplifier driving a horn speaker, sweeping slowly or yelping up close
+            for (auto& s : sirens) {
+                if (s.fade <= 0.f) continue;
+                step(s.now, s.to);
+                s.lfo += (0.21f + s.yelp * 3.0f) / sr;
+                if (s.lfo >= 1.f) s.lfo -= 1.f;
+                float up = s.lfo < 0.42f ? 1.f - std::exp(-s.lfo * 7.f) : 0.947f * std::exp(-(s.lfo - 0.42f) * 5.2f);
+                s.phase += (560.f + 960.f * up) * s.doppler / sr;
+                if (s.phase >= 1.f) s.phase -= 1.f;
+                float q = std::sin(s.phase * 2 * PI), x = std::tanh(q * 3.5f) + 0.18f * std::sin(s.phase * 4 * PI + 0.6f);
+                float f = 2.f * std::sin(PI * 1500.f / sr); // the horn's own ring; nothing much below 500 Hz comes out
+                s.b1 += f * s.b2; s.b2 += f * (x - s.b1 - 0.9f * s.b2);
+                float y = (s.b2 * 0.8f + (x - s.b1) * 0.25f) * s.fade * 0.34f;
+                s.lpL += (y - s.lpL) * s.now.cut;
+                l += s.lpL * s.now.gl; r += s.lpL * s.now.gr;
+                send += s.lpL * (s.now.gl + s.now.gr) * 0.35f;
+            }
+            if (heliFade > 0.003f) {
+                step(heliNow, heliTo);
+                float a = 0, b = 0;
+                loopInto(LOOP_HELI, 0.8f, 0.9f, 1.0, a, b);
+                float x = (a + b) * 0.5f * heliFade;
+                l += x * heliNow.gl; r += x * heliNow.gr; send += x * (heliNow.gl + heliNow.gr) * 0.15f;
+            }
+            {
+                float a = 0, b = 0;
+                loopInto(LOOP_HORN, sc.horn ? 0.30f : 0.f, 0.7f, 1.0, a, b);
+                l += a; r += b; send += a * 0.5f;
+            }
+            // ---- air tearing past at speed
+            airSm += (sc.airSpeed - airSm) * 0.0001f;
+            if (airSm > 4.f) {
+                float v = saturate(airSm / 65.f);
+                air1 += (rng.n() - air1) * (0.03f + 0.16f * v); air2 += (air1 - air2) * 0.012f;
+                float x = (air1 - air2) * v * v * 1.15f;
+                l += x; r += x * 0.94f;
+            }
+            // ---- everything that has happened
+            for (auto& v : voices) {
+                if (!v.s) continue;
+                if (v.wait > 0) { v.wait--; continue; }
+                float a, b; read(*v.s, v.at, false, a, b);
+                v.at += v.inc;
+                if (v.at >= v.s->frames - 1) { v.s = nullptr; continue; }
+                v.lpL += (a - v.lpL) * v.cut; v.lpR += (b - v.lpR) * v.cut;
+                l += v.lpL * v.gl; r += v.lpR * v.gr;
+                send += (v.lpL + v.lpR) * 0.5f * v.send;
+            }
+            echo.tick(send, l, r);
+
+            duck += (duckTo - duck) * (duckTo > duck ? 0.004f : 0.00006f);
+            float bed = bedVol * (1.f - 0.6f * duck);
+            l += bedL * bed; r += bedR * bed;
+            // keep the very lowest rumble out, then hold peaks under the ceiling without crushing the rest
+            dcL += (l - dcL) * 0.0028f; dcR += (r - dcR) * 0.0028f;
+            l = (l - dcL) * 0.85f; r = (r - dcR) * 0.85f;
+            float pk = std::max(std::fabs(l), std::fabs(r)) * limit;
+            if (pk > 0.85f) limit += (0.85f / (pk / limit) - limit) * 0.12f; else limit += (1.f - limit) * 0.00012f;
+            out[k * 2] = soft(l * limit); out[k * 2 + 1] = soft(r * limit);
+            time += 1.0 / sr;
+        }
+    }
+    static float soft(float x) { return std::fabs(x) < 0.7f ? x : std::copysign(0.7f + 0.3f * std::tanh((std::fabs(x) - 0.7f) / 0.3f), x); }
+};
+
+Audio::Audio() = default;
+Audio::~Audio() { shutdown(); }
 
 bool Audio::init() {
+    mixer = std::make_unique<AudioMixer>();
     auto* dev = new ma_device;
     ma_device_config cfg = ma_device_config_init(ma_device_type_playback);
     cfg.playback.format = ma_format_f32;
     cfg.playback.channels = 2;
     cfg.sampleRate = 48000;
-    cfg.dataCallback = [](ma_device* d, void* o, const void* i, ma_uint32 n) { Audio::callback(d, o, i, n); };
-    cfg.pUserData = this;
+    cfg.dataCallback = [](ma_device* d, void* o, const void*, ma_uint32 n) {
+        ((AudioMixer*)d->pUserData)->mix((float*)o, (int)n);
+        // debug: BK_AUDIO_DUMP=file keeps the raw mix (48 kHz stereo floats)
+        static FILE* dump = getenv("BK_AUDIO_DUMP") ? std::fopen(getenv("BK_AUDIO_DUMP"), "wb") : nullptr;
+        if (dump) std::fwrite(o, 8, n, dump);
+    };
+    cfg.pUserData = mixer.get();
     cfg.performanceProfile = ma_performance_profile_low_latency;
-    if (ma_device_init(nullptr, &cfg, dev) != MA_SUCCESS) { LOGE("Audio device init failed"); delete dev; return false; }
-    sampleRate = (float)dev->sampleRate;
-    if (ma_device_start(dev) != MA_SUCCESS) { ma_device_uninit(dev); delete dev; return false; }
+    const ma_backend none = ma_backend_null; // with a dump there need be no sound card
+    if ((getenv("BK_AUDIO_DUMP") ? ma_device_init_ex(&none, 1, nullptr, &cfg, dev) : ma_device_init(nullptr, &cfg, dev)) != MA_SUCCESS) { LOGE("Audio device init failed"); delete dev; mixer.reset(); return false; }
+    mixer->start((float)dev->sampleRate);
+    if (ma_device_start(dev) != MA_SUCCESS) { ma_device_uninit(dev); delete dev; mixer.reset(); return false; }
     device = dev;
-    g_audio = this;
+    mixer->loader = std::thread([m = mixer.get()] { m->load(); });
     LOGI("Audio: %u Hz", dev->sampleRate);
     return true;
 }
 
 void Audio::shutdown() {
-    if (!device) return;
-    auto* d = (ma_device*)device;
-    ma_device_uninit(d);
-    delete d;
-    device = nullptr;
+    if (device) { ma_device_uninit((ma_device*)device); delete (ma_device*)device; device = nullptr; }
+    mixer.reset();
 }
 
 void Audio::pause(bool p) {
@@ -40,209 +379,103 @@ void Audio::pause(bool p) {
     if (p) ma_device_stop((ma_device*)device); else ma_device_start((ma_device*)device);
 }
 
-void Audio::mix(float* out, unsigned frames) {
-    float dt = 1.f / sampleRate;
-    float tRpm = params.engineRpm.load(), tLoad = params.engineLoad.load(), tSlip = params.tyreSlip.load();
-    float tSpeed = params.speed.load(), surf = params.surf.load(), city = params.city.load(), master = params.master.load();
-    bool horn = params.horn.load();
-    float imp = params.impact.exchange(0.f);
-    if (imp > 0) impactEnv = std::max(impactEnv, std::min(1.f, imp));
-    int fs = params.footstep.load();
-    if (fs != lastFootstep) { lastFootstep = fs; stepEnv = 1.f; }
-    float tRain = params.rain.load(), tWind = params.wind.load(), muffle = params.muffle.load();
-    float th = params.thunder.exchange(0.f);
-    if (th > 0) {
-        // take the quietest slot
-        int k = 0;
-        for (int j = 1; j < 4; j++) if (rumbles[j].env < rumbles[k].env) k = j;
-        bool close = params.thunderClose.load();
-        rumbles[k] = {1.f, 0, 0, close ? 1.f : 0.f, 0, std::min(th, 1.f)};
-    }
+void Audio::setScene(const AudioScene& s) {
+    if (!mixer) return;
+    std::lock_guard<std::mutex> g(mixer->lock);
+    mixer->next = s;
+}
 
-    uint32_t seq = params.shotSeq.load();
-    if (seq != lastShotSeq) {
-        lastShotSeq = seq;
-        int k = 0;
-        for (int j = 1; j < 6; j++) if (shots[j].t > shots[k].t) k = j;
-        shots[k] = Shot{0.f, std::min(params.shotVol.load(), 1.5f), 0, 0, 0, params.shotKind.load()};
-    }
-    float ex = params.explosion.exchange(0.f);
-    if (ex > 0) {
-        int k = 0;
-        for (int j = 1; j < 4; j++) if (rumbles[j].env < rumbles[k].env) k = j;
-        rumbles[k] = {1.f, 0, 0, 1.f, 0, std::min(ex, 1.f) * 1.6f};
-        impactEnv = std::max(impactEnv, std::min(1.f, ex));
-    }
-    float tSiren = params.siren.load(), tYelp = params.sirenYelp.load(), tHeli = params.heli.load();
-    int cs = params.cash.load();
-    if (cs != lastCash) { lastCash = cs; cashT = 0; }
+void Audio::play(Sfx s, vec3 pos, float vol, float pitch) {
+    if (!mixer || vol <= 0.f) return;
+    std::lock_guard<std::mutex> g(mixer->lock);
+    if (mixer->queue.size() < 60) mixer->queue.push_back({s, pos, vol, pitch, 0.f, false});
+}
 
-    for (unsigned i = 0; i < frames; i++) {
-        float k = 1.f - std::exp(-dt * 8.f);
-        rpmSmooth += (tRpm - rpmSmooth) * k;
-        loadSmooth += (tLoad - loadSmooth) * k;
-        slipSmooth += (tSlip - slipSmooth) * (1.f - std::exp(-dt * 12.f));
-        speedSmooth += (tSpeed - speedSmooth) * (1.f - std::exp(-dt * 3.f));
-        float l = 0, r = 0;
+void Audio::playUI(Sfx s, float vol, float pitch, float pan) {
+    if (!mixer || vol <= 0.f) return;
+    std::lock_guard<std::mutex> g(mixer->lock);
+    if (mixer->queue.size() < 60) mixer->queue.push_back({s, vec3(0), vol, pitch, pan, true});
+}
 
-        // Engine: firing frequency of a V8-ish (rpm/60 * 4) with sub-harmonics and grit.
-        if (rpmSmooth > 100.f) {
-            float f = rpmSmooth / 60.f * 4.f * 0.5f;
-            enginePhase += f * dt;
-            if (enginePhase > 1e6) enginePhase -= 1e6;
-            double ph = enginePhase - std::floor(enginePhase);
-            float saw = (float)(ph * 2.0 - 1.0);
-            float sub = std::sin((float)(enginePhase * 0.5 * 2 * PI));
-            float pulse = ph < 0.3 ? 1.f : -0.4f;
-            float grit = noise() * (0.15f + loadSmooth * 0.35f);
-            float raw = saw * 0.35f + sub * 0.4f + pulse * 0.25f * (0.5f + loadSmooth) + grit * 0.4f;
-            // low-pass that opens with load
-            float cut = 0.04f + loadSmooth * 0.12f + rpmSmooth / 9000.f * 0.15f;
-            lp1 += (raw - lp1) * cut;
-            lp2 += (lp1 - lp2) * cut;
-            float vol = 0.22f + loadSmooth * 0.25f;
-            l += lp2 * vol; r += lp2 * vol;
+// ---- offline renders for checking the mix without a sound card
+int Audio::soundTest(const char* outDir) {
+    std::filesystem::create_directories(outDir);
+    constexpr int SR = 48000, STEP = SR / 60;
+    AudioMixer m;
+    m.start(SR); m.load();
+    double cpu = 0, total = 0;
+    auto run = [&](const char* name, float secs, auto&& fn) {
+        std::vector<float> buf((size_t)(secs * 60) * STEP * 2);
+        double t0 = nowMs();
+        for (int f = 0; f < (int)(secs * 60); f++) {
+            fn(f / 60.f, f);
+            m.mix(buf.data() + (size_t)f * STEP * 2, STEP);
         }
-        // Tyre squeal: band-limited noise around ~900 Hz with wobble
-        if (slipSmooth > 0.15f) {
-            squealPhase += (850.f + 120.f * std::sin((float)time * 13.f)) * dt;
-            float sq = std::sin(squealPhase * 2 * PI) * 0.6f + noise() * 0.25f;
-            float v = saturate((slipSmooth - 0.15f) * 1.5f) * 0.12f;
-            l += sq * v; r += sq * v;
+        cpu += nowMs() - t0; total += secs * 1000;
+        std::vector<int16_t> pcm(buf.size());
+        for (size_t i = 0; i < buf.size(); i++) pcm[i] = (int16_t)(clampf(buf[i], -1.f, 1.f) * 32767.f);
+        if (FILE* fp = std::fopen((std::string(outDir) + "/" + name + ".wav").c_str(), "wb")) {
+            uint32_t bytes = (uint32_t)pcm.size() * 2, h[11] = {0x46464952, 36 + bytes, 0x45564157, 0x20746d66, 16, 1 | (2 << 16), (uint32_t)SR, (uint32_t)SR * 4, 4 | (16 << 16), 0x61746164, bytes};
+            std::fwrite(h, 4, 11, fp); std::fwrite(pcm.data(), 2, pcm.size(), fp); std::fclose(fp);
         }
-        // Wind rises with speed
-        windLp += (noise() - windLp) * (0.02f + saturate(speedSmooth / 60.f) * 0.1f);
-        float wind = windLp * saturate(speedSmooth / 45.f) * 0.5f;
-        l += wind; r += wind * 0.9f;
-        // Surf: slow swelling filtered noise
-        float swell = 0.55f + 0.45f * std::sin((float)time * 0.6f) * std::sin((float)time * 0.23f + 1.f);
-        surfLp += (noise() - surfLp) * 0.06f;
-        surfLp2 += (surfLp - surfLp2) * 0.15f;
-        float sv = surf * swell * 0.35f;
-        l += surfLp2 * sv; r += surfLp * sv * 0.8f;
-        // City bed: very low rumble
-        cityLp += (noise() - cityLp) * 0.008f;
-        l += cityLp * city * 0.25f; r += cityLp * city * 0.25f;
-        // Horn: two detuned square-ish tones
-        if (horn) {
-            hornPhase1 += 415.f * dt; hornPhase2 += 523.f * dt;
-            float h = (std::fmod((float)hornPhase1, 1.f) < 0.5f ? 1.f : -1.f) * 0.5f + (std::fmod((float)hornPhase2, 1.f) < 0.5f ? 1.f : -1.f) * 0.5f;
-            l += h * 0.08f; r += h * 0.08f;
-        }
-        // Impact thump
-        if (impactEnv > 0.001f) {
-            impactLp += (noise() - impactLp) * 0.05f;
-            float th = (impactLp * 2.f + std::sin((float)time * 2 * PI * 55.f) * 0.5f) * impactEnv * 0.6f;
-            l += th; r += th;
-            impactEnv *= 1.f - dt * 9.f;
-        }
-        // Footstep tick
-        if (stepEnv > 0.001f) {
-            stepLp += (noise() - stepLp) * 0.3f;
-            float st = stepLp * stepEnv * 0.15f;
-            l += st; r += st;
-            stepEnv *= 1.f - dt * 40.f;
-        }
-        // Weather: rain hiss (high-passed noise) with random drop ticks, gusty wind, rolling thunder.
-        rainSmooth += (tRain - rainSmooth) * (1.f - std::exp(-dt * 1.5f));
-        windSmooth += (tWind - windSmooth) * (1.f - std::exp(-dt * 1.0f));
-        float dull = 1.f - muffle * 0.6f;
-        if (rainSmooth > 0.005f) {
-            float nz = noise();
-            rainLp += (nz - rainLp) * (0.35f - muffle * 0.25f);
-            rainHp += (rainLp - rainHp) * 0.03f;   // band-pass: drop the rumble, keep the hiss
-            float hiss = (rainLp - rainHp) * 1.6f;
-            if (noise() > 1.f - 0.0006f * rainSmooth * (1 + muffle * 3)) dropEnv = 1.f; // drops on the roof when in a car
-            dropLp += (noise() - dropLp) * 0.5f;
-            float drop = dropLp * dropEnv;
-            dropEnv *= 1.f - dt * 60.f;
-            float rv = rainSmooth * 0.22f * dull;
-            l += hiss * rv + drop * rainSmooth * 0.15f; r += (hiss * 0.9f + noise() * 0.05f) * rv + drop * rainSmooth * 0.12f;
-        }
-        if (windSmooth > 0.02f) {
-            gustLp += (noise() - gustLp) * 0.00004f; // very slow random gusting
-            weatherWindLp += (noise() - weatherWindLp) * (0.012f + windSmooth * 0.03f);
-            weatherWindLp2 += (weatherWindLp - weatherWindLp2) * 0.2f;
-            float g = saturate(0.6f + gustLp * 40.f);
-            float wv = windSmooth * windSmooth * 0.9f * g * dull;
-            l += weatherWindLp2 * wv; r += weatherWindLp * wv * 0.85f;
-        }
-        for (auto& rb : rumbles) {
-            if (rb.env < 0.0005f) continue;
-            rb.t += dt;
-            // crack: a sharp broadband snap for close strikes, then the low roll
-            float crack = rb.crack > 0 && rb.t < 0.25f ? noise() * std::exp(-rb.t * 18.f) * 0.9f : 0.f;
-            rb.lp += (noise() - rb.lp) * 0.02f;
-            rb.lp2 += (rb.lp - rb.lp2) * 0.08f;
-            float roll = 0.65f + 0.35f * std::sin(rb.t * 5.3f + std::sin(rb.t * 1.7f) * 3.f);
-            float attack = saturate(rb.t / (rb.crack > 0 ? 0.03f : 0.6f));
-            float v = (rb.lp2 * 5.f * roll * attack + crack) * rb.env * rb.gain * (1.f - muffle * 0.4f);
-            l += v; r += v * 0.95f;
-            rb.env *= 1.f - dt * (rb.t < 1.5f ? 0.35f : 0.9f);
-        }
-        // Gunshots: a broadband crack, a low body thump and a short filtered tail (street echo)
-        for (auto& sh : shots) {
-            if (sh.t > 1.5f) continue;
-            float t = sh.t;
-            float n = noise();
-            float crackDecay = 70.f, bodyHz = 110.f, bodyDecay = 30.f, tail = 7.f, crackGain = 0.9f, bodyGain = 0.6f;
-            switch (sh.kind) {
-            case 0: crackDecay = 200.f; crackGain = 0.15f; bodyHz = 70.f; bodyDecay = 25.f; bodyGain = 0.7f; tail = 30.f; break; // punch
-            case 2: crackDecay = 90.f; crackGain = 0.7f; bodyHz = 140.f; bodyGain = 0.4f; tail = 10.f; break;
-            case 3: crackDecay = 40.f; crackGain = 1.0f; bodyHz = 70.f; bodyDecay = 14.f; bodyGain = 1.0f; tail = 4.f; break;
-            case 4: crackDecay = 80.f; crackGain = 1.0f; bodyHz = 95.f; bodyGain = 0.6f; tail = 5.f; break;
-            case 5: crackDecay = 400.f; crackGain = 0.25f; bodyGain = 0.f; tail = 200.f; break; // dry click
-            default: break;
-            }
-            sh.hp += (n - sh.hp) * 0.6f;
-            float crack = (n - sh.hp) * std::exp(-t * crackDecay) * crackGain;
-            float body = std::sin(t * 2 * PI * bodyHz * (1.f - t * 2.f)) * std::exp(-t * bodyDecay) * bodyGain;
-            sh.lp += (n - sh.lp) * 0.08f;
-            sh.lp2 += (sh.lp - sh.lp2) * 0.15f;
-            float echo = sh.lp2 * std::exp(-t * tail) * (t > 0.02f ? 1.2f : 0.f);
-            float v = (crack + body + echo) * sh.gain * 0.8f * (1.f - muffle * 0.3f);
-            l += v; r += v * 0.97f;
-            sh.t += dt;
-        }
-        // Cash pickup: two quick bright tones
-        if (cashT < 0.3f) {
-            float f = cashT < 0.08f ? 1318.f : 1760.f;
-            float v = std::sin(cashT * 2 * PI * f) * std::exp(-(cashT < 0.08f ? cashT : cashT - 0.08f) * 18.f) * 0.12f;
-            l += v; r += v;
-            cashT += dt;
-        }
-        // Police siren: a two-tone-ish electronic wail (slow sweep) that switches to a fast yelp up close.
-        sirenSmooth += (tSiren - sirenSmooth) * (1.f - std::exp(-dt * 4.f));
-        yelpSmooth += (tYelp - yelpSmooth) * (1.f - std::exp(-dt * 2.f));
-        if (sirenSmooth > 0.002f) {
-            float rate = 1.f / 4.2f + yelpSmooth * (1.f / 0.32f - 1.f / 4.2f);
-            sirenLfo += rate * dt;
-            if (sirenLfo > 1.0) sirenLfo -= 1.0;
-            float tri = (float)(sirenLfo < 0.5 ? sirenLfo * 2.0 : 2.0 - sirenLfo * 2.0); // 0..1..0
-            float f = 650.f + 750.f * tri;
-            sirenPhase += f * dt;
-            if (sirenPhase > 1e6) sirenPhase -= 1e6;
-            float ph = (float)(sirenPhase - std::floor(sirenPhase));
-            float raw = std::tanh(std::sin(ph * 2 * PI) * 2.5f) + 0.25f * std::sin(ph * 4 * PI);
-            sirenLp += (raw - sirenLp) * (0.35f - muffle * 0.2f);
-            float v = sirenLp * sirenSmooth * 0.22f;
-            l += v; r += v;
-        }
-        // Helicopter: blade slap (noise bursts at ~11 Hz) over a low turbine drone
-        heliSmooth += (tHeli - heliSmooth) * (1.f - std::exp(-dt * 2.f));
-        if (heliSmooth > 0.002f) {
-            heliPhase += 10.8 * dt;
-            if (heliPhase > 1e6) heliPhase -= 1e6;
-            float ph = (float)(heliPhase - std::floor(heliPhase));
-            float slap = std::exp(-ph * 9.f);
-            heliLp += (noise() - heliLp) * 0.08f;
-            heliLp2 += (heliLp - heliLp2) * 0.15f;
-            float drone = std::sin((float)time * 2 * PI * 46.f) * 0.3f + std::sin((float)time * 2 * PI * 92.f) * 0.12f;
-            float v = (heliLp2 * slap * 3.2f + drone * (0.3f + 0.4f * slap)) * heliSmooth * 0.5f;
-            l += v; r += v;
-        }
-        time += dt;
-        out[i * 2] = std::tanh(l * master);
-        out[i * 2 + 1] = std::tanh(r * master);
+        // quiet gap so the next scene starts clean
+        m.next = AudioScene{};
+        std::vector<float> gap(SR * 4 * 2);
+        m.mix(gap.data(), SR * 4);
+    };
+    auto fire = [&](Sfx s, vec3 p, float v = 1.f) { m.queue.push_back({s, p, v, 1.f, 0.f, false}); };
+    const char* names[] = {"engine_four", "engine_six", "engine_v8", "engine_sports", "engine_diesel"};
+    const float red[] = {6300, 5800, 5900, 7800, 3600};
+    for (int e = 0; e < (int)EngineKind::COUNT; e++) {
+        float rpm = 800, v = 0; int gear = 0;
+        const float ratio[] = {130, 78, 54, 41, 33};
+        run(names[e], 14, [&](float t, int) {
+            AudioScene s; CarSound& c = s.cars[0];
+            c.key = 100 + e; c.pos = vec3(0, 0, 5); c.kind = (EngineKind)e;
+            c.load = t < 2 ? 0.f : t < 10 ? 1.f : 0.f;
+            v = std::max(0.f, v + (t < 2 ? 0.f : t < 10 ? 5.5f - v * 0.09f : -3.f) / 60.f);
+            float want = std::max(e == 4 ? 600.f : 800.f, v * ratio[gear] * red[e] / 1500.f);
+            if (want > red[e] * 0.93f && gear < 4) gear++;
+            if (t > 10 && want < red[e] * 0.35f && gear > 0) gear--;
+            rpm += (want - rpm) * 0.25f;
+            c.rpm = rpm; c.speed = v; s.airSpeed = v;
+            m.next = s;
+        });
     }
+    run("skid", 6, [&](float t, int) {
+        AudioScene s; CarSound& c = s.cars[0];
+        c.key = 200; c.pos = vec3(0, 0, 5); c.rpm = 3000; c.load = 0.3f; c.speed = 18;
+        c.slip = t < 1 ? 0 : t < 3 ? saturate((t - 1) * 1.6f) : t < 3.5f ? 0 : 0.6f; c.wet = 0; c.offRoad = t > 5;
+        m.next = s;
+    });
+    run("guns_street", 14, [&](float t, int f) {
+        AudioScene s; s.enclosure = 0.9f; s.roomSize = 14; m.next = s;
+        const Sfx g[] = {Sfx::Pistol, Sfx::Smg, Sfx::Shotgun, Sfx::Rifle};
+        int k = (int)(t / 3.5f); float u = t - k * 3.5f;
+        if (k < 4 && (g[k] == Sfx::Smg ? (u < 1.f && f % 5 == 0) : (std::fabs(u - 0.2f) < 0.008f || std::fabs(u - 1.f) < 0.008f))) fire(g[k], vec3(0.3f, 0, 1));
+    });
+    run("guns_open_far", 8, [&](float, int f) { AudioScene s; m.next = s; if (f % 120 == 30) fire(Sfx::Rifle, vec3(20.f + f * 0.6f, 0, 0)); });
+    run("crash_explosion", 8, [&](float, int f) {
+        AudioScene s; s.enclosure = 0.6f; s.roomSize = 25; m.next = s;
+        if (f == 20) fire(Sfx::Bump, vec3(0, 0, 4)); if (f == 90) { fire(Sfx::Crash, vec3(0, 0, 4)); fire(Sfx::Glass, vec3(0, 0, 4)); }
+        if (f == 200) fire(Sfx::Explosion, vec3(20, 0, 10));
+    });
+    run("passby_siren", 10, [&](float t, int) {
+        AudioScene s; s.enclosure = 0.7f; s.roomSize = 18; s.city = 1;
+        CarSound& c = s.cars[1]; c.key = 300; c.kind = EngineKind::V8; c.vel = vec3(25, 0, 0); c.pos = vec3(-125 + t * 25, 0, 5); c.rpm = 3800; c.load = 0.8f; c.speed = 25;
+        s.sirens[0] = {301, c.pos, c.vel, false};
+        m.next = s;
+    });
+    run("ambience", 16, [&](float t, int f) {
+        AudioScene s; s.city = t < 4 ? 1.f : 0; s.swamp = t > 4 && t < 8 ? 1.f : 0; s.rain = t > 8 && t < 12 ? 0.8f : 0; s.wind = t > 8 && t < 12 ? 0.8f : 0; s.heli = t > 12; s.heliPos = vec3(30, 40, 30);
+        m.next = s;
+        if (f == 60 * 9) fire(Sfx::ThunderNear, vec3(0));
+    });
+    run("feet_doors", 6, [&](float, int f) {
+        m.next = AudioScene{};
+        if (f < 150 && f % 30 == 0) fire(Sfx::Step, vec3(0, 0, 3)); if (f >= 150 && f < 240 && f % 22 == 0) fire(Sfx::StepSoft, vec3(0, 0, 3));
+        if (f == 260) fire(Sfx::DoorOpen, vec3(0, 0, 3)); if (f == 300) fire(Sfx::DoorClose, vec3(0, 0, 3)); if (f == 330) fire(Sfx::Punch, vec3(0, 0, 3));
+    });
+    std::printf("mixing took %.2f%% of real time\n", cpu / total * 100);
+    return 0;
 }

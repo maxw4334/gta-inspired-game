@@ -254,7 +254,7 @@ private:
 
     struct ParkedSlot { bool spawned = false; };
     std::vector<ParkedSlot> slots;
-    struct VehicleEntry { std::unique_ptr<Vehicle> v; int slot = -1; std::unique_ptr<DriverAI> ai; bool police = false; bool mission = false; };
+    struct VehicleEntry { std::unique_ptr<Vehicle> v; int slot = -1; std::unique_ptr<DriverAI> ai; bool police = false; bool mission = false; float crashQuiet = 0; };
     std::vector<VehicleEntry> vehicles;
     Vehicle* current = nullptr;     // vehicle the player is driving
     float streamTimer = 0;
@@ -284,6 +284,11 @@ private:
     std::string toast; float toastTimer = 0;
     float rumbleCooldown = 0;
     int lastStep = 0;
+    struct PendingSound { float t; Sfx s; vec3 pos; float vol, pitch; };
+    std::vector<PendingSound> pendingSounds;
+    float echoDist[8]{}, waveTimer = 0, engineDelay = 0; int echoRay = 0;
+    uint64_t carSlots[AUDIO_CARS]{};
+    bool wasReloading = false, wasHandbrake = false;
     bool jumpQueued = false;
 
     void fixedStep(float dt);
@@ -294,6 +299,11 @@ private:
     void enterVehicle(Vehicle* v);
     void exitVehicle();
     void updateCamera(float dt);
+    void updateAudio(float dt);
+    void later(float delay, Sfx s, vec3 pos, float vol = 1.f, float pitch = 1.f);
+    void shotSound(int kind, vec3 at);
+    void bulletPass(vec3 from, vec3 to);
+    void bulletHit(vec3 at, vec3 normal, bool metal);
     void drawHud(const Lighting& L);
     void drawMinimap(float cx, float cy, float r, float alphaV);
     void drawFullMap();
