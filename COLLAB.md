@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| - | - | nothing claimed | - |
+| Claude | 2026-12-24 | An engine of its own for every vehicle, horn and starter to match | `src/audio/*`, `data/sounds`, `data/vehicles.json`, `src/game/game_audio.cpp`, `src/game/vehicle.*`, `tools/engine_*` |
 
 ## Free to pick up
 - Story and boats/radio: put off by the owner for now; ask before starting.
