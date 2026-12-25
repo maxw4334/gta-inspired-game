@@ -16,7 +16,28 @@ void main() {
         vec2 xz = g.camPos.xz + dir.xz * t;
         vec4 w = weatherAt(xz);
         float cn = cloudNoise(xz);
-        float d = cloudDensityN(cn, w.r);
+        float d = cloudDensityN(cn, w.r), base = 1.0;
+        if (g.weatherInfo2.y > 0.5 && dir.y > 0.02) {
+            // up through the layer in a few steps: heaped tops, ragged edges, flat grey undersides
+            const int N = 9; float pass_ = 1.0, bright = 0.0, th = 0.90 - w.r * 0.98, jit = hash12(gl_FragCoord.xy) * 0.5;
+            vec2 sunStep = sd.xz / max(length(sd.xz), 0.05) * 160.0;
+            // the finest lumps stay put through the layer, or every step would show as its own copy
+            vec2 p0 = (xz + dir.xz / max(dir.y, 0.38) * 160.0 - g.cloudInfo.xy) / 1300.0;
+            float crisp = clamp(dir.y * 5.0, 0.0, 1.0);
+            float lumps = noise2(p0 * 10.9 + 1.3) * 0.08 + ((noise2(p0 * 23.0) - 0.5) * 0.09 + (noise2(p0 * 49.0) - 0.5) * 0.045 * crisp) * crisp;
+            for (int i = 0; i < N; i++) {
+                float h = (float(i) + jit) / float(N);
+                vec2 q = xz + dir.xz / max(dir.y, 0.38) * h * 420.0, p = (q - g.cloudInfo.xy) / 1300.0;
+                float big = noise2(p) * 0.5 + noise2(p * 2.13 + 3.1) * 0.27, fine = noise2(p * 4.7 + 7.7) * 0.15 + lumps;
+                float den = smoothstep(th - 0.07, th + 0.15, big + fine - h * h * 0.16) * 0.50;
+                if (den > 0.003) {
+                    float toSun = noise2((q + sunStep - g.cloudInfo.xy) / 1300.0 * 2.13 + 3.1) - noise2(p * 2.13 + 3.1);
+                    float lightHere = clamp(0.30 + 0.75 * h - toSun * 1.3 + fine * 0.9, 0.12, 1.35);
+                    bright += pass_ * den * lightHere; pass_ *= 1.0 - den;
+                }
+            }
+            d = 1.0 - pass_; base = d > 0.001 ? bright / d * 1.35 : 1.0;
+        }
         // optical thickness: rain/storm cores are dark, broken up by the same noise so bases look lumpy
         float thick = clamp(w.r * 0.3 + (w.g * 0.8 + w.a * 0.5) * smoothstep(0.15, 0.75, cn), 0.0, 1.0);
         vec3 sunC = g.sunColor.rgb * step(0.0, sd.y);
@@ -30,7 +51,7 @@ void main() {
             float ds = length(xz - (g.strike.xz + g.camPos.xz));
             lit += vec3(0.7, 0.75, 1.0) * flash * (0.3 + 3.0 * exp(-ds / 2500.0)) * (0.3 + w.a);
         }
-        lit *= 0.7 + 0.6 * cn; // lumpy self-shadowing
+        lit *= g.weatherInfo2.y > 0.5 ? mix(0.55, 1.15, clamp(base, 0.0, 1.2)) : 0.7 + 0.6 * cn; // lumpy self-shadowing
         float far = exp(-t / 30000.0) * smoothstep(0.0, 0.05, dir.y);
         col = mix(col, lit, d * far * 0.95);
     }

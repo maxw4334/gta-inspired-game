@@ -32,7 +32,9 @@ void main() {
     }
 #endif
     vec3 n = normalize(vNormal);
-    if (!gl_FrontFacing) n = -n;
+    bool fine = g.weatherInfo2.y > 0.5; // the finest detail is left out on phones
+    bool leaf = vParams.x == MAT_FOLIAGE && vParams.z != 0u; // normals of leaves follow the crown, not the card
+    if (!gl_FrontFacing && !leaf) n = -n;
     vec3 world = vRel + g.camPos.xyz;
     // derivatives up front (uniform control flow): road uv → world frame for wet reflections
     vec3 dpx = dFdx(world), dpy = dFdy(world);
@@ -72,7 +74,29 @@ void main() {
         if (abs(n.y) > 0.5) isWin = 0.0;
         float seed = float(vParams.w);
         float r = hash12(id + seed * 7.13);
+        // the wall itself: render with a grain, rain streaks under the sills, damp near the ground, a line at each floor
+        float wallK = 1.0 - smoothstep(12.0, 70.0, camDist), farK = 1.0 - smoothstep(120.0, 420.0, camDist);
+        if (abs(n.y) < 0.5) {
+            float streak = farK > 0.0 && f.y < 0.30 ? noise2(vec2(vUV.x * 2.6 + seed, vUV.y * 0.16)) * 0.6 + noise2(vec2(vUV.x * 7.3, vUV.y * 0.31 + seed)) * 0.4 : 0.0;
+            albedo *= 0.80 + 0.15 * noise2(vUV * 0.21 + seed) + 0.10 * (wallK > 0.0 ? noise2(vUV * vec2(33.0, 37.0)) * wallK : 0.0);
+            albedo *= 1.0 - 0.26 * smoothstep(0.50, 0.85, streak) * smoothstep(0.30, 0.0, f.y) * farK;
+            albedo *= 1.0 - 0.22 * smoothstep(1.3, 0.0, vUV.y);
+            if (style != 3u) {
+                float inX = step(frameX - 0.035, f.x) * step(f.x, 1.035 - frameX);
+                float sill = inX * step(0.215, f.y) * step(f.y, 0.25), shade = inX * smoothstep(0.13, 0.215, f.y) * step(f.y, 0.215);
+                albedo *= 1.0 + (0.28 * sill - 0.30 * shade) * farK * step(3.6, vUV.y);
+                albedo *= 1.0 - 0.16 * step(0.97, f.y) * farK;
+            }
+        }
         vec3 glass = mix(vec3(0.05, 0.08, 0.12), vec3(0.25, 0.35, 0.45), r * 0.5);
+        // set back in the wall: the reveal shades the top and one side, a bar splits the pane, curtains hang in some
+        vec2 g01 = vec2((f.x - frameX) / (1.0 - 2.0 * frameX), (f.y - 0.25) / 0.63);
+        float side = dot(g.sunDir.xz, vec2(n.z, -n.x)) > 0.0 ? 1.0 - g01.x : g01.x;
+        float reveal = style == 3u ? 1.0 : mix(1.0, smoothstep(0.0, 0.16, 1.0 - g01.y) * 0.65 + 0.35, farK) * mix(1.0, smoothstep(0.0, 0.09, side) * 0.5 + 0.5, farK);
+        float barW = 0.012 + camDist * 0.0004, bar = (1.0 - smoothstep(barW, barW * 1.6, abs(g01.x - 0.5))) * farK;
+        float curtain = step(0.52, hash12(id + 23.0)) * step(style == 3u ? 2.0 : 0.62 - 0.35 * hash12(id + 29.0), abs(g01.x - 0.5) * 2.0);
+        glass = mix(glass, vec3(0.30, 0.28, 0.25) * (0.88 + 0.12 * sin(g01.x * 70.0 + 2.0 * sin(g01.x * 17.0)) * wallK), curtain * 0.42);
+        glass = mix(glass, vec3(0.50), bar * 0.8) * reveal;
         albedo = mix(albedo, glass, isWin);
         spec = mix(0.04, 0.6, isWin); gloss = mix(8.0, 96.0, isWin);
         float lit = step(0.62, hash12(id * 1.7 + seed)) * night;
@@ -128,8 +152,20 @@ void main() {
         }
     } else if (mat == MAT_ROAD) {
         // uv.x = metres across (centre 0), uv.y = metres along. style: 0 street, 1 avenue, 2 highway, 3 plain/intersection
-        float grain = noise2(world.xz * 3.0) * 0.08 + noise2(world.xz * 0.15) * 0.08;
-        albedo = vec3(0.16 + grain) * vec3(1.0, 1.0, 1.03);
+        // Asphalt: dark binder with pale stones up close, broad worn patches, the odd repair, cracks sealed with tar.
+        float nearK = 1.0 - smoothstep(6.0, 28.0, camDist), midK = 1.0 - smoothstep(60.0, 160.0, camDist);
+        float broad = noise2(world.xz * 0.11) * 0.6 + noise2(world.xz * 0.37 + 5.0) * 0.4;
+        float tone = 0.078 + 0.030 * broad;
+        float stone = nearK > 0.0 ? (fine ? noise2(world.xz * 41.0) * 0.6 + noise2(world.xz * 97.0) * 0.4 : noise2(world.xz * 53.0)) : 0.5;
+        tone *= 1.0 + (stone - 0.5) * 1.1 * nearK;
+        vec2 rp0 = world.xz * 0.045; vec2 rid = floor(rp0); vec2 rf = fract(rp0); // repairs: squares of newer, darker tarmac
+        float repair = step(0.86, hash12(rid)) * step(0.12, rf.x) * step(rf.x, 0.30 + 0.5 * hash12(rid + 3.0)) * step(0.2, rf.y) * step(rf.y, 0.45 + 0.4 * hash12(rid + 8.0));
+        tone *= 1.0 - 0.28 * repair * midK;
+        if (fine && midK > 0.0) {
+            float cr = abs(noise2(world.xz * 0.55 + noise2(world.xz * 2.7) * 0.7) - 0.5);
+            tone *= 1.0 - 0.45 * (1.0 - smoothstep(0.004, 0.016, cr)) * smoothstep(0.52, 0.66, noise2(world.xz * 0.09 + 40.0)) * midK;
+        }
+        albedo = tone * vec3(1.0, 0.985, 0.96);
         uint style = vParams.z;
         float halfW = float(vParams.w) * 0.5;
         float ax = abs(vUV.x);
@@ -144,15 +180,46 @@ void main() {
                 line = max(line, lane);
             }
         }
-        albedo = mix(albedo, lineCol, line * 0.9);
+        if (style != 3u && midK > 0.0) { // where the wheels run is polished and paler, the middle of each lane carries drips of oil
+            float laneW = style == 0u ? halfW : halfW * 0.5, lx = fract(ax / laneW) * laneW - laneW * 0.5;
+            float track = exp(-pow((abs(lx) - 0.78) * 2.4, 2.0)), oil = exp(-lx * lx * 5.0);
+            albedo *= 1.0 + (0.16 * track - 0.20 * oil * (0.5 + 0.5 * noise2(vec2(ax * 2.0, vUV.y * 0.23)))) * midK;
+            albedo *= 1.0 - 0.22 * smoothstep(0.9, 0.0, halfW - ax); // grime in the gutter
+        }
+        if (line > 0.0) {
+            float wear = mix(0.62, smoothstep(0.24, 0.62, noise2(world.xz * 5.1) * 0.6 + stone * 0.4), nearK * 0.75);
+            albedo = mix(albedo, lineCol * 0.72, line * mix(0.8, wear, 0.8));
+        }
         spec = 0.05 + wet * 0.5; gloss = 24.0 + wet * 100.0;
     } else if (mat == MAT_TERRAIN) {
         float nn = noise2(world.xz * 0.35) * 0.5 + noise2(world.xz * 2.1) * 0.25 + noise2(world.xz * 0.04) * 0.5;
-        albedo *= 0.8 + 0.35 * nn;
+        float nearK = 1.0 - smoothstep(8.0, 45.0, camDist);
+        float veg = smoothstep(-0.02, 0.03, albedo.g - albedo.r); // grass, against sand and rock
+        if (veg > 0.0) {
+            // clumps, dry patches and bare soil, and up close the dark between the blades
+            float clump = noise2(world.xz * 0.9) * 0.55 + noise2(world.xz * 4.3) * 0.45;
+            float dry = smoothstep(0.50, 0.78, noise2(world.xz * 0.075 + 20.0) * 0.6 + noise2(world.xz * 0.31) * 0.4);
+            vec3 grass = mix(albedo, vec3(0.20, 0.165, 0.065), dry * 0.55) * (0.62 + 0.62 * clump);
+            float blades = nearK > 0.0 ? noise2(world.xz * vec2(38.0, 17.0)) * 0.5 + noise2(world.xz * vec2(23.0, 61.0)) * 0.5 : 0.5;
+            grass *= 1.0 + (blades - 0.5) * 1.25 * nearK;
+            float soil = smoothstep(0.70, 0.84, noise2(world.xz * 0.19 + 9.0) * 0.7 + clump * 0.3);
+            grass = mix(grass, vec3(0.115, 0.080, 0.050) * (0.7 + 0.6 * blades), soil * 0.65);
+            albedo = mix(albedo * (0.8 + 0.35 * nn), grass, veg);
+        } else {
+            float ripple = sin(world.x * 5.0 + world.z * 2.2 + noise2(world.xz * 0.6) * 9.0) * 0.5 + 0.5;
+            albedo *= 0.74 + 0.24 * nn + (ripple * 0.10 + (noise2(world.xz * 31.0) - 0.5) * 0.24) * nearK;
+        }
     } else if (mat == MAT_SIDEWALK) {
-        vec2 tile = fract(world.xz / 1.5);
-        float seam = step(0.96, max(tile.x, tile.y));
-        albedo *= (0.92 + 0.1 * noise2(world.xz * 1.3)) * (1.0 - seam * 0.25);
+        // poured slabs: each a little different, dark joints, a brushed grain, chewing gum and leaks
+        float nearK = 1.0 - smoothstep(8.0, 40.0, camDist);
+        vec2 sq = world.xz / 1.5, tile = fract(sq), e0 = min(tile, 1.0 - tile) * 1.5;
+        float wide = 0.012 + camDist * 0.0016, joint = 1.0 - smoothstep(wide * 0.5, wide * 1.5, min(e0.x, e0.y));
+        float slab = hash12(floor(sq)), grit = nearK > 0.0 ? (fine ? noise2(world.xz * 53.0) * 0.6 + noise2(world.xz * 21.0) * 0.4 : noise2(world.xz * 37.0)) : 0.5;
+        float stain = smoothstep(0.55, 0.85, noise2(world.xz * 0.45) * 0.6 + noise2(world.xz * 1.7) * 0.4);
+        albedo *= vec3(0.80, 0.785, 0.75) * (0.84 + 0.15 * slab) * (1.0 + (grit - 0.5) * 0.34 * nearK) * (1.0 - 0.24 * stain);
+        albedo *= 1.0 - joint * 0.50 * (0.012 / wide * 0.7 + 0.3);
+        vec2 gc = floor(world.xz * 1.9); vec2 gf = fract(world.xz * 1.9) - 0.25 - 0.5 * vec2(hash12(gc), hash12(gc + 7.0));
+        albedo *= 1.0 - 0.45 * step(0.80, hash12(gc + 3.0)) * step(dot(gf, gf), 0.0045) * nearK;
         spec = 0.04 + wet * 0.3;
     } else if (mat == MAT_GLASS) {
         spec = 0.8; gloss = 128.0;
@@ -200,9 +267,26 @@ void main() {
         float flick = 0.85 + 0.15 * sin(g.camPos.w * 2.0 + float(vParams.w));
         emissive += albedo * (0.4 + night * 2.2) * flick;
     } else if (mat == MAT_FOLIAGE) {
-        albedo *= 0.85 + 0.3 * noise2(vLocal.xz * 4.0);
+        if (vParams.z == 0u) { // clipped hedges: leaves in the shader
+            vec2 lp = abs(n.y) > 0.6 ? world.xz : vec2(world.x + world.z, world.y);
+            albedo *= 0.35 + 1.1 * (noise2(lp * 9.0) * 0.5 + noise2(lp * 23.0) * 0.5);
+        }
+        if (vParams.z == 2u) { // the same dry patches as the ground it stands on
+            float dry = smoothstep(0.50, 0.78, noise2(world.xz * 0.075 + 20.0) * 0.6 + noise2(world.xz * 0.31) * 0.4);
+            albedo = mix(albedo, vec3(0.24, 0.20, 0.085) * (0.6 + vUV.y * 0.6), dry * 0.6);
+        }
+        spec = 0.04; gloss = 14.0;
     } else if (mat == MAT_ROOF) {
-        albedo *= 0.85 + 0.15 * noise2(world.xz * 0.8);
+        if (n.y < 0.97 && albedo.r > albedo.b * 1.8) { // clay tiles in rows down the slope
+            vec2 dn = normalize(n.xz + vec2(1e-5)); float down = dot(world.xz, dn) / max(n.y, 0.3), side = dot(world.xz, vec2(-dn.y, dn.x));
+            float row = down / 0.36, k = 1.0 - smoothstep(25.0, 90.0, camDist);
+            float curve = abs(fract(side / 0.24 + 0.5 * step(0.5, fract(floor(row) * 0.5))) - 0.5) * 2.0;
+            albedo *= 0.82 + 0.30 * hash12(vec2(floor(side / 0.24), floor(row))) * k;
+            albedo *= mix(1.0, (0.62 + 0.42 * (1.0 - curve * curve)) * (0.72 + 0.28 * smoothstep(0.0, 0.25, fract(row))), k);
+        } else {
+            albedo *= 0.62 + 0.22 * noise2(world.xz * 0.35) + 0.16 * noise2(world.xz * 2.3); // tar, gravel and stains
+            albedo *= 1.0 - 0.22 * step(0.985, max(fract(world.x / 4.0), fract(world.z / 9.0)));
+        }
     }
 #endif
     emissive += albedo * vInst.x * (mat == MAT_EMISSIVE ? 0.0 : 1.0);
@@ -238,6 +322,13 @@ void main() {
         sunLight = g.sunColor.rgb * mix(vec3(ndl), wrap * wrap, step(0.001, sss.r)) * (raw > 0.0 ? sh : mix(1.0, sh, 0.5) * sampleShadow(vRel, vec3(0.0))) * g.sunDir.w;
         float rim = pow(1.0 - max(dot(n, V), 0.0), 3.0);
         sunLight += g.sunColor.rgb * sheen * rim * sh * ndl * g.sunDir.w;
+    }
+#endif
+#ifndef CHARACTER
+    if (leaf) {
+        float raw = dot(n, L), s2 = raw > 0.0 ? sh : sampleShadow(vRel, vec3(0.0)) * cloudShade(world);
+        float glowing = pow(max(dot(-V, L), 0.0), 3.0); // against the sun
+        sunLight = g.sunColor.rgb * g.sunDir.w * s2 * (max(raw * 0.75 + 0.25, 0.0) * 0.85 + vec3(0.55, 0.75, 0.15) * glowing);
     }
 #endif
     vec3 H = normalize(L + V);

@@ -1049,7 +1049,7 @@ void Game::drawHud(const Lighting& L) {
             else ui::text(W - 40 * s, H - (current ? 230 : 90) * s, districtName(lastDistrict), 30 * s, vec4(1, 0.85f, 0.4f, al), 2);
         }
         if (toastTimer > 0) {
-            float toastY = touchHud ? 30 * s + 2 * r + 24 * s : H * 0.16f; // below the top-centre minimap on touch
+            float toastY = touchHud ? 30 * s + 2 * r + 24 * s : H * 0.20f; // below the top-centre minimap on touch
             ui::text(W * 0.5f, toastY, toast.c_str(), 30 * s, vec4(1, 1, 1, saturate(toastTimer)), 1);
         }
     }
@@ -1242,6 +1242,8 @@ QualitySettings qualityFromSettings(bool mobile) {
     q.autoScale = autoScales(mobile) && g_settings.renderScale < 0;
     q.renderScale = q.autoScale ? 1.f : RENDER_SCALES[resolvedScale(mobile)];
     q.farShadowEvery = mobile ? 2 : 1;
+    q.grass = mobile ? 0.f : g_settings.builtInGpu ? 15.f : 28.f;
+    q.fineSky = !mobile;
     if (const char* e = getenv("BK_SCALE")) { q.autoScale = false; q.renderScale = (float)atof(e); } // debug: fixed render scale
     static const uint32_t shSize[] = {1024, 1024, 2048, 2048, 4096};
     static const float shDist[] = {0.f, 150.f, 200.f, 260.f, 380.f}, shC0[] = {30.f, 30.f, 40.f, 45.f, 55.f};

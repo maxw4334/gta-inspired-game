@@ -1,6 +1,7 @@
 #pragma once
 // Deterministic generation of the map: a Florida-style state with a mainland city,
 // a barrier-island beach strip, glades to the west and a chain of keys to the south-east.
+#include "world/foliage.h"
 #include "render/mesh.h"
 
 constexpr float WORLD_HALF = 2048.f;
@@ -49,6 +50,9 @@ struct ChunkData {
     MeshBuilder detail;      // props: palms, lamps, rooftop clutter
     std::vector<CollisionBox> boxes;
     std::vector<StreetLamp> lamps;
+    std::vector<Plant> plants;
+    struct Lawn { vec2 mn, mx; float y; };
+    std::vector<Lawn> lawns; // grass laid on top of a block; elsewhere it grows on the terrain
 };
 
 struct WorldData {

@@ -648,7 +648,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
     u.interiorMax = vec4(vec3(dvec3(L.interiorMax) - cam.pos), 0);
     u.spotPos = vec4(vec3(dvec3(L.spotPos) - cam.pos), L.spotIntensity);
     u.spotDir = vec4(glm::normalize(L.spotDir), L.spotCos);
-    u.weatherInfo2 = vec4(mapRain, 0, 0, 0);
+    u.weatherInfo2 = vec4(mapRain, quality.fineSky ? 1.f : 0.f, 0, 0);
     u.tunnel = vec4(tunnelA - vec2(cam.pos.x, cam.pos.z), tunnelB - vec2(cam.pos.x, cam.pos.z));
     bool nearTunnel = false;
     if (tunnelHalf > 0) {

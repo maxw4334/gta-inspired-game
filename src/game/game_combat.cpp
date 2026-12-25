@@ -414,7 +414,7 @@ void Game::drawCombatHud(float W, float H, float s) {
     // weapon + ammo (under money / weather, top right)
     if (!current) {
         const WeaponDef& d = arsenal.def();
-        float x = W - 40 * s, y = (wantedStars > 0 ? 244 : 150) * s;
+        float x = W - 40 * s, y = (wantedStars > 0 ? 254 : 170) * s;
         if (input->lastDevice == InputDevice::Touch) y = std::max(y, 0.175f * H); // clear of the CAM button
         ui::text(x, y, d.name, 24 * s, vec4(1, 1, 1, 0.95f), 2);
         if (arsenal.current != W_FIST) {

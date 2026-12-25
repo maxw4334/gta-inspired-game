@@ -87,8 +87,8 @@ void buildTunnel(Gen& g) {
                 ChunkData& ch = g.chunk({c.x, c.z});
                 float yaw = std::atan2(d.x, d.y);
                 vec3 half(4.3f, hh, (s1 - s0) * 0.5f);
-                ch.main.addBoxSides(c, half, conc, MatParams(), rgb(0x6d9440), MatParams(MAT_TERRAIN), yaw, 0.85f);
-                ch.farMesh.addBoxSides(c, half, conc, MatParams(), rgb(0x6d9440), MatParams(MAT_TERRAIN), yaw, 0.85f);
+                ch.main.addBoxSides(c, half, conc, MatParams(), rgb(0x5f7a3a), MatParams(MAT_TERRAIN), yaw, 0.85f);
+                ch.farMesh.addBoxSides(c, half, conc, MatParams(), rgb(0x5f7a3a), MatParams(MAT_TERRAIN), yaw, 0.85f);
                 ch.boxes.push_back({c, half, glm::angleAxis(yaw, vec3(0, 1, 0))});
                 if (s > 20.f) runBox(ch, r, sg * (t.half + 0.25f), top + 0.45f, vec3(0.25f, 0.45f, 0), rgb(0xd0ccc4), MatParams(), true);
             }
@@ -247,9 +247,7 @@ void disc(ChunkData& ch, vec3 c, float r, int segs, vec3 col, MatParams m, bool 
     }
 }
 void addTree(ChunkData& ch, vec3 p, float h, Rng& r) {
-    ch.detail.addCylinder(p, 0.28f, h * 0.7f, 5, rgb(0x5a4a3a), MatParams(), 0.14f, false);
-    for (int k = 0; k < 3; k++)
-        ch.detail.addSphere(p + vec3(r.range(-1, 1), h * (0.6f + k * 0.15f), r.range(-1, 1)), r.range(1.5f, 2.6f), 6, glm::mix(rgb(0x3f6a2c), rgb(0x5a8238), r.f()), MatParams(MAT_FOLIAGE));
+    addPlant(ch, PlantKind::Tree, p, h * 1.2f, r, 12);
     ch.boxes.push_back({p + vec3(0, 2, 0), vec3(0.35f, 2, 0.35f)});
 }
 
@@ -374,7 +372,7 @@ void buildIslandSights(Gen& g, const IslandPlan& pl, uint32_t seed) {
             if (built) continue;
             ChunkData& ch = g.chunk(p);
             if (r.chance(treeShare)) addTree(ch, vec3(p.x, y - 0.1f, p.y), r.range(5, 10), r);
-            else { addPalm(ch.detail, vec3(p.x, y - 0.1f, p.y), r.range(6, 11), r); ch.boxes.push_back({vec3(p.x, y + 2, p.y), vec3(0.3f, 2, 0.3f)}); }
+            else { addPalm(ch, vec3(p.x, y - 0.1f, p.y), r.range(6, 11), r); ch.boxes.push_back({vec3(p.x, y + 2, p.y), vec3(0.3f, 2, 0.3f)}); }
         }
     };
     scatter({-1430, 840}, {-960, 1520}, 620, 0.85f);

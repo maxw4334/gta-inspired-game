@@ -19,7 +19,12 @@ bool World::init(Renderer& r, Physics& p, uint32_t seed) {
     Uint64 t1 = SDL_GetTicks();
     size_t tris = 0;
     lampCells.assign(CHUNKS * CHUNKS, {});
+    for (int k = 0; k < (int)PlantKind::COUNT; k++)
+        for (int s = 0; s < PLANT_SHAPES; s++)
+            for (int l = 0; l < PLANT_LODS; l++) plantMesh[k][s][l] = r.createMesh(buildPlant((PlantKind)k, s, l));
+    for (int s = 0; s < GRASS_SHAPES; s++) grassMesh[s] = r.createMesh(buildGrassPatch(s));
     { MeshBuilder mb; buildStreetLamp(mb); lampMesh = r.createMesh(mb); }
+    mapCover();
     for (int z = 0; z < CHUNKS; z++)
         for (int x = 0; x < CHUNKS; x++) {
             ChunkData& c = data.chunks[z][x];
@@ -51,6 +56,8 @@ bool World::init(Renderer& r, Physics& p, uint32_t seed) {
 
 void World::destroy(Renderer& r) {
     r.destroyMesh(lampMesh); lampMesh = nullptr;
+    for (auto& kind : plantMesh) for (auto& shape : kind) for (auto& m : shape) { r.destroyMesh(m); m = nullptr; }
+    for (auto& m : grassMesh) { r.destroyMesh(m); m = nullptr; }
     for (auto& row : gpu)
         for (auto& g : row) {
             for (auto* m : g.terrain) r.destroyMesh(m);
@@ -75,6 +82,15 @@ void World::submit(Renderer& r, dvec3 cam, const QualitySettings& q, bool tight,
             if (!noTerrain) r.draw(nearLod ? g.terrain[0] : g.terrain[1], inst, d < q.shadowDistance, 0, d + 60.f); // after the buildings and roads that cover it
             if (d < 950.f * std::max(scale, 0.55f)) r.draw(g.main, inst, d < q.shadowDistance, tight && d < 2.f, d);
             else r.draw(g.farMesh, inst, false, 0, d);
+            const float ts = std::max(scale, 0.55f), wood = 720.f * ts;
+            if (d < wood) for (auto& p : data.chunks[&row - gpu][&g - row].plants) {
+                float pd = glm::length(vec2(p.pos.x, p.pos.z) - c2);
+                if (pd > wood) continue;
+                float s = p.height / PLANT_H, cs = std::cos(p.yaw) * s, sn = std::sin(p.yaw) * s; vec3 o = p.pos + t;
+                InstanceData pi;
+                pi.row0 = vec4(cs, 0, sn, o.x); pi.row1 = vec4(0, s, 0, o.y); pi.row2 = vec4(-sn, 0, cs, o.z); pi.color = vec4(p.tint, 1);
+                r.draw(plantMesh[(int)p.kind][p.shape][pd < 44.f * ts ? 0 : pd < 150.f * ts ? 1 : 2], pi, pd < q.shadowDistance * 0.8f, pd < 7.f, pd);
+            }
             float reach = 380.f * std::max(scale, 0.6f);
             if (d >= reach) continue;
             r.draw(g.detail, inst, d < q.shadowDistance * 0.7f, d < 2.f, d);
@@ -87,6 +103,7 @@ void World::submit(Renderer& r, dvec3 cam, const QualitySettings& q, bool tight,
                 r.draw(lampMesh, li, ld < q.shadowDistance * 0.7f, ld < 9.f, ld);
             }
         }
+    if (q.grass > 0) submitGrass(r, cam, q.grass);
     for (auto& f : fallen) {
         const Lamp& l = lamps[f.lamp];
         vec3 p = glm::mix(f.prevP, f.p, alpha) + t; mat3 m = glm::mat3_cast(glm::slerp(f.prevQ, f.q, alpha));
@@ -98,6 +115,91 @@ void World::submit(Renderer& r, dvec3 cam, const QualitySettings& q, bool tight,
         li.color = vec4(vec3(0.45f), 1); // its light is out
         r.draw(lampMesh, li, true, 1, glm::length(p));
     }
+}
+
+// Does grass grow here, and at what height? On lawns, or on open ground that is neither road, sand, rock nor built on.
+void World::growGrass(GrassCell& c) const {
+    vec2 p((c.x + 0.5f) * GRASS_CELL, (c.z + 0.5f) * GRASS_CELL);
+    c.on = false; c.tall = 1.f;
+    int cx = (int)((p.x - HM_ORIGIN) / CHUNK_SIZE), cz = (int)((p.y - HM_ORIGIN) / CHUNK_SIZE);
+    if (p.x < HM_ORIGIN || p.y < HM_ORIGIN || cx >= CHUNKS || cz >= CHUNKS) return;
+    bool lawn = false;
+    const int CN = (int)(CHUNKS * CHUNK_SIZE / COVER_CELL), gx = (int)((p.x - HM_ORIGIN) / COVER_CELL), gz = (int)((p.y - HM_ORIGIN) / COVER_CELL);
+    const uint8_t cov = cover.empty() ? 2 : cover[gz * CN + gx];
+    if (cov == 2) return;
+    for (int z = std::max(0, cz - 1); z <= std::min(CHUNKS - 1, cz + 1) && !lawn; z++) // a block belongs to the chunk of its middle
+        for (int x = std::max(0, cx - 1); x <= std::min(CHUNKS - 1, cx + 1) && !lawn; x++)
+            for (auto& l : data.chunks[z][x].lawns)
+                if (p.x > l.mn.x + 0.6f && p.x < l.mx.x - 0.6f && p.y > l.mn.y + 0.6f && p.y < l.mx.y - 0.6f) { lawn = true; c.y = l.y; c.n = vec3(0, 1, 0); break; }
+    if (!lawn) {
+        District d = data.districtAt(p.x, p.y);
+        if (cov || d == District::Ocean || d == District::Beach || d == District::Keys) return;
+        float h = data.heightAt(p.x, p.y);
+        if (h < (d == District::Glades ? 0.25f : 1.2f)) return;
+        c.y = h; c.n = glm::normalize(vec3(data.heightAt(p.x - 1, p.y) - data.heightAt(p.x + 1, p.y), 2.f, data.heightAt(p.x, p.y - 1) - data.heightAt(p.x, p.y + 1)));
+        if (c.n.y < 0.86f) return;
+        c.tall = d == District::Glades ? 2.3f : 1.2f;
+    }
+    for (int z = std::max(0, cz - 1); z <= std::min(CHUNKS - 1, cz + 1); z++)
+        for (int x = std::max(0, cx - 1); x <= std::min(CHUNKS - 1, cx + 1); x++)
+            for (auto& b : data.chunks[z][x].boxes) {
+                vec3 q = glm::conjugate(b.rot) * vec3(p.x - b.center.x, 0, p.y - b.center.z);
+                if (std::fabs(q.x) < b.half.x + 0.55f && std::fabs(q.z) < b.half.z + 0.55f && b.half.x > 0.5f && b.center.y + b.half.y > c.y + 0.02f && b.center.y - b.half.y < c.y + 1.f) return;
+            }
+    c.on = true;
+}
+
+// What lies on the ground, read off the finished meshes: every upward face of roads, blocks, lots and pads close to the soil.
+void World::mapCover() {
+#if !defined(SDL_PLATFORM_ANDROID) // no blades of grass on phones
+    const int N = (int)(CHUNKS * CHUNK_SIZE / COVER_CELL);
+    std::vector<float> hard(N * N, -1e9f), soft(N * N, -1e9f);
+    for (auto& row : data.chunks) for (auto& ch : row) {
+        auto& vs = ch.main.verts; auto& ix = ch.main.idx;
+        for (size_t i = 0; i + 2 < ix.size(); i += 3) {
+            const Vertex &a = vs[ix[i]], &b = vs[ix[i + 1]], &c = vs[ix[i + 2]];
+            if (a.normal[1] < 100) continue;
+            vec2 A(a.pos[0], a.pos[2]), B(b.pos[0], b.pos[2]), C(c.pos[0], c.pos[2]);
+            float area = (B.x - A.x) * (C.y - A.y) - (B.y - A.y) * (C.x - A.x);
+            if (std::fabs(area) < 1e-4f) continue;
+            vec2 mn = glm::min(A, glm::min(B, C)), mx = glm::max(A, glm::max(B, C));
+            auto& top = a.params[0] == MAT_TERRAIN ? soft : hard;
+            for (int z = std::max(0, (int)std::floor(mn.y - HM_ORIGIN)); z <= std::min(N * 2 - 1, (int)(mx.y - HM_ORIGIN)); z++)
+                for (int x = std::max(0, (int)std::floor(mn.x - HM_ORIGIN)); x <= std::min(N * 2 - 1, (int)(mx.x - HM_ORIGIN)); x++) {
+                    vec2 p(HM_ORIGIN + x + 0.5f, HM_ORIGIN + z + 0.5f);
+                    float u = ((p.x - A.x) * (C.y - A.y) - (p.y - A.y) * (C.x - A.x)) / area, v = ((B.x - A.x) * (p.y - A.y) - (B.y - A.y) * (p.x - A.x)) / area;
+                    if (u < -0.01f || v < -0.01f || u + v > 1.01f) continue;
+                    float y = a.pos[1] + (b.pos[1] - a.pos[1]) * u + (c.pos[1] - a.pos[1]) * v;
+                    if (y > data.heightAt(p.x, p.y) + 1.6f) continue; // bridges, roofs
+                    float& t = top[(z / 2) * N + x / 2]; t = std::max(t, y);
+                }
+        }
+    }
+    cover.assign(N * N, 0);
+    for (int i = 0; i < N * N; i++) if (hard[i] > -1e8f || soft[i] > -1e8f) cover[i] = hard[i] > soft[i] - 0.004f ? 2 : 1;
+#endif
+}
+
+void World::submitGrass(Renderer& r, dvec3 cam, float radius) {
+    constexpr int N = 128; // more than the widest radius needs
+    if (grassCells.empty()) grassCells.resize(N * N);
+    int cx = (int)std::floor(cam.x / GRASS_CELL), cz = (int)std::floor(cam.z / GRASS_CELL), R = std::min((int)(radius / GRASS_CELL) + 1, N / 2 - 1), budget = 600;
+    for (int z = cz - R; z <= cz + R; z++)
+        for (int x = cx - R; x <= cx + R; x++) {
+            float d = glm::length(vec2((x + 0.5f) * GRASS_CELL - cam.x, (z + 0.5f) * GRASS_CELL - cam.z));
+            if (d > radius) continue;
+            GrassCell& c = grassCells[(z & (N - 1)) * N + (x & (N - 1))];
+            if (c.x != x || c.z != z) { if (budget-- <= 0) continue; c.x = x; c.z = z; growGrass(c); }
+            if (!c.on) continue;
+            uint32_t h = hash2i(x, z, 77);
+            float edge = saturate((radius - d) / (radius * 0.45f));
+            if ((h & 255) / 255.f > 0.25f + edge * 0.85f) continue; // thins out before it ends
+            float yaw = ((h >> 8) & 3) * PI * 0.5f, tall = c.tall * (0.75f + 0.6f * ((h >> 10) & 255) / 255.f) * (0.35f + 0.65f * edge);
+            vec3 f(std::cos(yaw), 0, std::sin(yaw)); f = glm::normalize(f - c.n * glm::dot(f, c.n)); vec3 s = glm::cross(f, c.n), u = c.n * tall;
+            InstanceData gi; vec3 o((float)((x + 0.5) * GRASS_CELL - cam.x), (float)(c.y - cam.y), (float)((z + 0.5) * GRASS_CELL - cam.z));
+            gi.row0 = vec4(f.x, u.x, s.x, o.x); gi.row1 = vec4(f.y, u.y, s.y, o.y); gi.row2 = vec4(f.z, u.z, s.z, o.z);
+            r.draw(grassMesh[(h >> 18) & (GRASS_SHAPES - 1)], gi, false, d < 4.f, d);
+        }
 }
 
 int World::lampHit(vec3 at, quat rot, vec3 half, vec3 step) const {

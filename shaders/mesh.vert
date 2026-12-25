@@ -30,7 +30,10 @@ void main() {
     // every mesh in 0.2.0).
     uint mat = iParams.y > 0.5 ? uint(iParams.y - 1.0) : inParams.x;
     // Wind: palms (trunk vertices tagged style 7) and foliage lean and sway, more with height above the ground.
-    if (mat == 7u || (mat == 0u && inParams.z == 7u)) {
+    if (mat == 7u && inParams.z == 2u) { // grass: the tips shiver
+        vec2 w = rel.xz + g.camPos.xz; float ws = length(g.wind.xy), t = g.camPos.w;
+        rel.xz += g.wind.xy * inUV.y * (0.0045 + 0.0035 * sin(t * (1.6 + ws * 0.10) + dot(w, vec2(0.9, 0.7))) + 0.0015 * sin(t * 5.1 + dot(w, vec2(4.0, 3.0))));
+    } else if (mat == 7u || (mat == 0u && inParams.z == 7u)) {
         vec3 w = rel + g.camPos.xyz;
         float h = max(w.y - max(terrainHeightAt(w.xz), g.worldInfo.z), 0.0);
         float ws = length(g.wind.xy);

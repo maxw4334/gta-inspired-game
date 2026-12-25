@@ -2,6 +2,7 @@
 #include "world/worldgen.h"
 #include "render/renderer.h"
 #include "game/physics.h"
+#include <climits>
 
 // Runtime side of the world: GPU meshes per chunk, physics, and per-frame chunk submission.
 class World {
@@ -25,6 +26,15 @@ public:
 private:
     std::vector<std::vector<int>> lampCells; // by chunk
     GpuMesh* lampMesh = nullptr;
+    GpuMesh* plantMesh[(int)PlantKind::COUNT][PLANT_SHAPES][PLANT_LODS]{};
+    GpuMesh* grassMesh[GRASS_SHAPES]{};
+    struct GrassCell { int x = INT_MIN, z = 0; float y = 0; vec3 n{0, 1, 0}; float tall = 1; bool on = false; }; // remembered round the camera
+    std::vector<GrassCell> grassCells;
+    void growGrass(GrassCell& c) const;
+    static constexpr float COVER_CELL = 2.f;
+    std::vector<uint8_t> cover;                    // per 2 m square: 0 bare ground, 1 grass laid on a block or a dirt road, 2 something hard
+    void mapCover();
+    void submitGrass(Renderer& r, dvec3 cam, float radius);
     std::vector<std::vector<uint16_t>> roadCells; // edges near each 64 m square
     void buildRoadCells();
     struct ChunkGpu { GpuMesh* terrain[2]{}; GpuMesh* main = nullptr; GpuMesh* farMesh = nullptr; GpuMesh* detail = nullptr; vec2 mn{0}, mx{0}; };

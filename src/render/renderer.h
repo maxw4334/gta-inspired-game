@@ -78,6 +78,8 @@ struct QualitySettings {
     bool bloom = true, vignette = true;
     bool autoScale = false;    // lower the render scale (from renderScale down to half) to hold autoTargetMs on the GPU
     float autoTargetMs = 13.5f;
+    float grass = 0;          // blades of grass out to this many metres (0: none)
+    bool fineSky = true;      // clouds with depth
     int farShadowEvery = 1;    // redraw the far shadow cascade every n-th frame
 };
 

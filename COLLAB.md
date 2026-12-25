@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-25 | 0.15.0: the look of the world: ground, roads, trees and palms, buildings, sky | `shaders/*`, `src/world/worldgen.cpp`, `src/world/islands.inl`, `src/game/sky.cpp`, `src/render/*` |
+| - | - | nothing claimed | - |
 
 ## Free to pick up
 - Story and boats/radio: put off by the owner for now; ask before starting.
@@ -30,6 +30,14 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-25, Claude, 0.15.0: the look of the world
+- **Surfaces:** `shaders/mesh_body.glsl` has new asphalt, pavement, wall, roof, grass and sand. `fine` is false on phones and leaves out the finest noise; noise that has faded with distance is skipped.
+- **Plants:** `src/world/foliage.*` builds palms, trees and cypresses (3 shapes, 3 levels of detail). World generation only records `ChunkData::plants`; `World::submit` draws them as instances. `addPlant` steps the block's random numbers a fixed count so the map stays as it was: keep that.
+- **Grass:** blades within `QualitySettings::grass` metres (28 on PC, 15 on built-in GPUs, 0 on phones). `World::mapCover` finds what is paved from the finished meshes; new lawns laid on a block need an entry in `ChunkData::lawns`.
+- **Sky:** daytime colours are steered to blue in `sky.cpp`; layered clouds when `fineSky` is set. The Glades are grassland, also on the minimap.
+- **HUD:** weapon name and toast moved down so nothing overlaps at small sizes. GPT's pursuit box still fits above the weapon name by layout; not looked at in a chase this round.
+- **Tested:** Vulkan validation clean; all 13,800 collision boxes match 0.14.0 (one tree differs by 1 cm rounding), so the map layout is unchanged; `--drivetest all` runs for all nine vehicles; missions 1 to 4 pass with the bot; day, dusk, night, storm and phone-preset views inspected. On a software renderer the phone preset is about 5 to 7% slower per typical frame than 0.14.0. Not run on a real GPU, phone or Windows on ARM.
 
 ### 2026-12-24, Claude, 0.14.0: engines per vehicle
 - **Changed:** nine engines, one per vehicle, picked by `"engine"` in `data/vehicles.json` (names in `ENGINE_NAMES`, `src/audio/audio.h`). Each has its own idle, red line, starter and horn pitch (`ENGINE_VOICES`). The two diesels have a turbo whistle, and the Bulwark lets air out of its brakes when it stops. A new engine needs an entry in `tools/engine_synth.cpp` and `tools/engine_takes.py`, in the order of `EngineKind`.

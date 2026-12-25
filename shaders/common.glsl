@@ -26,7 +26,7 @@ layout(set = 0, binding = 0, std140) uniform Globals {
     vec4 interiorMax;
     vec4 spotPos;       // police helicopter searchlight: camera-relative position, w = intensity (0 = off)
     vec4 spotDir;       // xyz, w = cos(cutoff)
-    vec4 weatherInfo2;  // x = heaviest rain anywhere on the map
+    vec4 weatherInfo2;  // x = heaviest rain anywhere on the map, y = 1: clouds with depth
     vec4 tunnel;        // undersea tunnel: camera-relative xz of its two mouths
     vec4 tunnelInfo;    // x half width (0: none), y how far the open cuts run inside the mouths (m), z = length
 } g;
@@ -67,7 +67,7 @@ float noise2(vec2 p) {
 vec3 skyColor(vec3 dir, bool withSun) {
     vec3 sd = g.sunDir.xyz;
     float y = dir.y;
-    float hz = 1.0 - clamp(y, 0.0, 1.0), horizonBlend = hz * hz * hz * hz;
+    float hz = 1.0 - clamp(y, 0.0, 1.0), hz4 = hz * hz * hz * hz, horizonBlend = mix(hz4 * hz4, hz4, 0.35);
     vec3 col = mix(g.skyZenith.rgb, g.fogColor.rgb, horizonBlend);
     if (y < 0.0) col = mix(g.fogColor.rgb, g.ambientGround.rgb * 0.6, clamp(-y * 3.0, 0.0, 1.0));
     if (g.sunDir.w > 0.0) {

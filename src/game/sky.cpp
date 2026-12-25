@@ -99,6 +99,16 @@ Lighting computeLighting(float hours, float clouds, float rain, float storm) {
     lum *= 1.f - 0.55f * clouds;
     L.exposure = clampf(0.5f / std::pow(std::max(lum, 0.0005f), 0.5f), 0.35f, 2.6f);
 
+    // What the eye expects over a warm sea at midday: deep blue overhead, pale and clean at the horizon. The scattering
+    // above is too coarse to give it, so it is steered there while the sun is well up; dawn and dusk keep their own colours.
+    {
+        float day = smoothstepf(0.04f, 0.27f, elev);
+        L.zenith = glm::mix(L.zenith, vec3(0.085f, 0.235f, 0.60f) / L.exposure, day * 0.92f);
+        L.horizon = glm::mix(L.horizon, vec3(0.44f, 0.60f, 0.80f) / L.exposure, day * 0.90f);
+        L.ambientSky = glm::mix(L.ambientSky, vec3(0.30f, 0.40f, 0.56f) / L.exposure, day * 0.75f);
+        L.ambientGround = glm::mix(L.ambientGround, vec3(0.200f, 0.190f, 0.170f) / L.exposure, day * 0.75f);
+    }
+
     // Clouds / rain grey things out; storms darken the whole sky.
     float grey = saturate(clouds * 0.6f + rain * 0.3f);
     vec3 overcast = vec3(glm::dot(L.horizon, vec3(0.3f, 0.5f, 0.2f)));

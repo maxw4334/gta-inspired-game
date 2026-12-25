@@ -193,41 +193,15 @@ const uint32_t PAL_INDUSTRIAL[] = {0x8a8f94, 0x5a6f8a, 0x9a5a3a, 0xb0a080, 0x6f7
 template <size_t N> vec3 pick(Rng& r, const uint32_t (&pal)[N]) { return rgb(pal[r.next() % N]); }
 
 // ------------------------------------------------------------------ props
-void addPalm(MeshBuilder& mb, vec3 base, float height, Rng& r) {
-    vec2 lean = vec2(r.range(-1, 1), r.range(-1, 1));
-    if (glm::length(lean) > 0) lean = glm::normalize(lean) * r.range(0.4f, 1.6f);
-    vec3 trunkCol = rgb(0x8b7355);
-    vec3 prev = base;
-    const int segs = 5;
-    for (int i = 1; i <= segs; i++) {
-        float t = (float)i / segs;
-        vec3 p = base + vec3(lean.x * t * t, height * t, lean.y * t * t);
-        mb.addTube(prev, p, 0.24f - 0.1f * (t - 1.f / segs), 0.24f - 0.1f * t, 6, trunkCol * (0.85f + 0.15f * (i & 1)), MatParams(MAT_DEFAULT, 0, 7)); // style 7: sways in the wind (mesh.vert)
-        prev = p;
-    }
-    vec3 top = prev;
-    int leaves = 8;
-    float rot = r.range(0, 2 * PI);
-    for (int i = 0; i < leaves; i++) {
-        float a = rot + 2 * PI * i / leaves + r.range(-0.15f, 0.15f);
-        vec3 dir(std::cos(a), 0, std::sin(a));
-        vec3 side(-dir.z, 0, dir.x);
-        float len = r.range(3.2f, 4.2f);
-        vec3 leafCol = glm::mix(rgb(0x3f7d2a), rgb(0x6a9a3a), r.f());
-        // 3 points along a drooping arc
-        vec3 p0 = top, p1 = top + dir * (len * 0.5f) + vec3(0, 0.6f, 0), p2 = top + dir * len + vec3(0, -1.3f, 0);
-        float w0 = 0.15f, w1 = 0.75f, w2 = 0.05f;
-        vec3 pts[3] = {p0, p1, p2}; float ws[3] = {w0, w1, w2};
-        for (int k = 0; k < 2; k++) {
-            vec3 a0 = pts[k] - side * ws[k], a1 = pts[k] + side * ws[k];
-            vec3 b0 = pts[k + 1] - side * ws[k + 1], b1 = pts[k + 1] + side * ws[k + 1];
-            // slight V fold
-            vec3 fold(0, 0.12f, 0);
-            mb.addQuad(a0, a1, b1 + fold * 0.f, b0, leafCol, MatParams(MAT_FOLIAGE));
-            mb.addQuad(b0, b1, a1, a0, leafCol * 0.9f, MatParams(MAT_FOLIAGE));
-        }
-    }
+// Plants stand on their own and are drawn as instances. Their looks come from where they are, not from r: r also lays out the
+// rest of the block, so it is moved on by a fixed number of steps and the map stays as it was.
+void addPlant(ChunkData& ch, PlantKind kind, vec3 base, float height, Rng& r, int steps) {
+    for (int i = 0; i < steps; i++) r.next();
+    Rng q(hash2i((int)std::lround(base.x * 7), (int)std::lround(base.z * 7), 417));
+    vec3 tint = glm::mix(vec3(0.82f, 0.90f, 0.80f), vec3(1.18f, 1.08f, 0.92f), q.f()) * q.range(0.88f, 1.10f);
+    ch.plants.push_back({base, height, q.range(0, 2 * PI), kind, (uint8_t)q.irange(0, PLANT_SHAPES - 1), tint});
 }
+void addPalm(ChunkData& ch, vec3 base, float height, Rng& r) { addPlant(ch, PlantKind::Palm, base, height, r, 28); }
 
 void addStreetLamp(MeshBuilder& mb, vec3 base, vec3 toRoad) {
     vec3 pole = rgb(0x4a4f55);
@@ -327,7 +301,8 @@ void buildHouse(BuildCtx& b, vec2 mn, vec2 mx) {
     vec2 c = (mn + mx) * 0.5f, sz = mx - mn;
     // yard
     b.c.main.addQuad(vec3(mn.x, b.y + 0.17f, mx.y), vec3(mx.x, b.y + 0.17f, mx.y), vec3(mx.x, b.y + 0.17f, mn.y), vec3(mn.x, b.y + 0.17f, mn.y),
-                     rgb(0x5f8f3a), MatParams(MAT_TERRAIN));
+                     rgb(0x5d7a3a), MatParams(MAT_TERRAIN));
+    b.c.lawns.push_back({mn, mx, b.y + 0.17f});
     vec2 hs(std::min(sz.x * 0.36f, 8.f), std::min(sz.y * 0.36f, 7.f));
     vec2 hc = c + vec2(b.r.range(-1, 1), b.r.range(-1, 1));
     vec3 col = pick(b.r, PAL_PASTEL);
@@ -343,7 +318,7 @@ void buildHouse(BuildCtx& b, vec2 mn, vec2 mx) {
     b.g.footprints.push_back({hc, hs, col});
     if (b.r.chance(0.7f)) {
         vec2 pp = vec2(b.r.chance(0.5f) ? mn.x + 2.f : mx.x - 2.f, b.r.chance(0.5f) ? mn.y + 2.f : mx.y - 2.f);
-        addPalm(b.c.detail, vec3(pp.x, y0, pp.y), b.r.range(6, 10), b.r);
+        addPalm(b.c, vec3(pp.x, y0, pp.y), b.r.range(6, 10), b.r);
         addCollisionBox(b.c, vec3(pp.x, y0 + 2, pp.y), vec3(0.3f, 2, 0.3f));
     }
     if (b.r.chance(0.3f)) { // pool
@@ -384,11 +359,12 @@ void buildContainerYard(BuildCtx& b, vec2 mn, vec2 mx) {
 
 void buildPark(BuildCtx& b, vec2 mn, vec2 mx) {
     float y = b.y + 0.17f;
-    b.c.main.addQuad(vec3(mn.x, y, mx.y), vec3(mx.x, y, mx.y), vec3(mx.x, y, mn.y), vec3(mn.x, y, mn.y), rgb(0x4f8f35), MatParams(MAT_TERRAIN));
+    b.c.main.addQuad(vec3(mn.x, y, mx.y), vec3(mx.x, y, mx.y), vec3(mx.x, y, mn.y), vec3(mn.x, y, mn.y), rgb(0x567a36), MatParams(MAT_TERRAIN));
+    b.c.lawns.push_back({mn, mx, y});
     int n = (int)((mx.x - mn.x) * (mx.y - mn.y) / 140.f);
     for (int i = 0; i < n; i++) {
         vec3 p(b.r.range(mn.x + 2, mx.x - 2), y, b.r.range(mn.y + 2, mx.y - 2));
-        addPalm(b.c.detail, p, b.r.range(6, 12), b.r);
+        addPalm(b.c, p, b.r.range(6, 12), b.r);
         addCollisionBox(b.c, p + vec3(0, 2, 0), vec3(0.3f, 2, 0.3f));
     }
 }
@@ -831,9 +807,10 @@ void placeDocks(BuildCtx& b, vec2 a, vec2 z, Landmark& lm) {
 void placeMansion(BuildCtx& b, vec2 a, vec2 z, Landmark& lm) {
     float y0 = b.y + 0.15f;
     vec2 c = (a + z) * 0.5f;
-    b.c.main.addQuad(vec3(a.x, y0 + 0.01f, z.y), vec3(z.x, y0 + 0.01f, z.y), vec3(z.x, y0 + 0.01f, a.y), vec3(a.x, y0 + 0.01f, a.y), rgb(0x5a9a3a), MatParams(MAT_TERRAIN));
+    b.c.main.addQuad(vec3(a.x, y0 + 0.01f, z.y), vec3(z.x, y0 + 0.01f, z.y), vec3(z.x, y0 + 0.01f, a.y), vec3(a.x, y0 + 0.01f, a.y), rgb(0x567a36), MatParams(MAT_TERRAIN));
+    b.c.lawns.push_back({a, z, y0 + 0.01f});
     // hedge wall with a gate
-    vec3 hedge = rgb(0x2f6a2a);
+    vec3 hedge = rgb(0x4a6a34);
     float gate = 4.f;
     solid(b, vec3(c.x, y0 + 1.1f, a.y), vec3((z.x - a.x) * 0.5f, 1.1f, 0.5f), hedge, MatParams(MAT_FOLIAGE));
     solid(b, vec3(a.x, y0 + 1.1f, c.y), vec3(0.5f, 1.1f, (z.y - a.y) * 0.5f), hedge, MatParams(MAT_FOLIAGE));
@@ -853,7 +830,7 @@ void placeMansion(BuildCtx& b, vec2 a, vec2 z, Landmark& lm) {
     for (int i = 0; i < 6; i++) {
         vec3 p(b.r.range(a.x + 2.f, z.x - 2.f), y0, b.r.range(vz.y + 2.f, z.y - 3.f));
         if (std::fabs(p.x - pc.x) < 7.f && std::fabs(p.z - pc.y) < 4.f) continue;
-        addPalm(b.c.detail, p, b.r.range(7, 11), b.r);
+        addPalm(b.c, p, b.r.range(7, 11), b.r);
         addCollisionBox(b.c, p + vec3(0, 2, 0), vec3(0.3f, 2, 0.3f));
     }
     // fountain at the drive, statues as cover
@@ -1026,7 +1003,7 @@ void buildClippedSlab(Gen& g, ChunkData& ch, vec2 mn, vec2 mx, float y) {
                 vec2 p = co.a + dir * t + co.n * (sg * (co.roadHw + 1.6f));
                 if (p.x < mn.x + 1.5f || p.x > mx.x - 1.5f || p.y < mn.y + 1.5f || p.y > mx.y - 1.5f) continue;
                 Rng pr(hash2i((int)p.x, (int)p.y, 31));
-                addPalm(ch.detail, vec3(p.x, y + 0.15f, p.y), pr.range(8, 12), pr);
+                addPalm(ch, vec3(p.x, y + 0.15f, p.y), pr.range(8, 12), pr);
                 ch.boxes.push_back({vec3(p.x, y + 2.15f, p.y), vec3(0.3f, 2, 0.3f)});
             }
     }
@@ -1121,9 +1098,9 @@ void buildBlock(Gen& g, Gen::Block& blk, int landmark) {
                         vec2 q(px + r.range(-1.5f, 1.5f), pz + r.range(-1.5f, 1.5f));
                         if (std::fabs(g.corridorDist(q, g.corridors[0])) < g.corridors[0].roadHw + 4.f) continue;
                         if (r.chance(0.55f)) {
-                            ch.main.addBoxSides(vec3(q.x, y + 0.45f, q.y), vec3(1.4f, 0.3f, 1.4f), rgb(0xa8a296), MatParams(), rgb(0x4f8f35), MatParams(MAT_TERRAIN));
+                            ch.main.addBoxSides(vec3(q.x, y + 0.45f, q.y), vec3(1.4f, 0.3f, 1.4f), rgb(0xa8a296), MatParams(), rgb(0x567a36), MatParams(MAT_TERRAIN));
                             ch.boxes.push_back({vec3(q.x, y + 0.45f, q.y), vec3(1.4f, 0.3f, 1.4f)});
-                            addPalm(ch.detail, vec3(q.x, y + 0.75f, q.y), r.range(6, 10), r);
+                            addPalm(ch, vec3(q.x, y + 0.75f, q.y), r.range(6, 10), r);
                         } else if (r.chance(0.4f)) {
                             float yaw = r.chance(0.5f) ? 0.f : PI * 0.5f;
                             ch.detail.addBox(vec3(q.x, y + 0.55f, q.y), vec3(0.9f, 0.05f, 0.25f), rgb(0x8a6a4a), MatParams(), yaw);
@@ -1485,18 +1462,18 @@ void buildTerrain(Gen& g) {
     auto colorAt = [&](int i, int j, float h) {
         float x = HM_ORIGIN + i * HM_STEP, z = HM_ORIGIN + j * HM_STEP;
         District d = (District)w.district[j * HM_N + i];
-        vec3 sand = rgb(0xe6d6a8), wetSand = rgb(0xb8a67e), grass = rgb(0x5d8a3a), dry = rgb(0x8f9a55), marsh = rgb(0x6b7a3e);
+        vec3 sand = rgb(0xe6d6a8), wetSand = rgb(0xb8a67e), grass = rgb(0x5a7438), dry = rgb(0x7f8250), marsh = rgb(0x5f6a3a);
         float n = fbm2(x / 30.f, z / 30.f, 2, 3);
-        if (h < 0.05f) return wetSand;
+        if (h < 0.05f) return d == District::Glades ? rgb(0x7d7358) : wetSand;
+        if (d == District::Glades) return glm::mix(rgb(0x6f6a4c), glm::mix(marsh, dry, saturate(n + 0.5f)), smoothstepf(0.05f, 0.35f, h + n * 0.1f));
         if (d == District::Ocean || h < 0.9f) return glm::mix(wetSand, sand, saturate(h / 0.9f));
         if (d == District::Beach && x > 1270) return sand;
         if (d == District::Brava && h > 6.f) { // bare rock where it is steep
             float dx = w.height[j * HM_N + std::min(i + 1, HM_N - 1)] - w.height[j * HM_N + std::max(i - 1, 0)], dz = w.height[std::min(j + 1, HM_N - 1) * HM_N + i] - w.height[std::max(j - 1, 0) * HM_N + i];
             float steep = std::sqrt(dx * dx + dz * dz) / (2 * HM_STEP);
-            return glm::mix(glm::mix(rgb(0x4d7a34), rgb(0x7a9048), saturate(n * 0.8f + 0.3f)), rgb(0x8a7f70), smoothstepf(0.5f, 0.85f, steep + n * 0.12f));
+            return glm::mix(glm::mix(rgb(0x4f6a34), rgb(0x747e4a), saturate(n * 0.8f + 0.3f)), rgb(0x8a7f70), smoothstepf(0.5f, 0.85f, steep + n * 0.12f));
         }
         if (d == District::Keys) return glm::mix(sand, grass, saturate((h - 1.0f) * 3.f) * 0.6f);
-        if (d == District::Glades) return glm::mix(marsh, dry, saturate(n + 0.5f));
         return glm::mix(grass, dry, saturate(n * 0.8f + 0.3f));
     };
     auto normalAt = [&](int i, int j) {
@@ -1568,7 +1545,7 @@ void buildMinimap(Gen& g) {
             else {
                 District d = w.districtAt(wx, wz);
                 c = rgb(0x6f9a52);
-                if (h < 1.f || (d == District::Beach && wx > 1275)) c = rgb(0xe8d9a8);
+                if ((h < 1.f && d != District::Glades) || (d == District::Beach && wx > 1275)) c = rgb(0xe8d9a8);
                 else if (d == District::Glades) c = rgb(0x6a7d45);
                 else if (d == District::Brava && h > 5.f) c = glm::mix(rgb(0x5f8c46), rgb(0x9a9a72), saturate(h / 55.f));
                 else if (d == District::Downtown || d == District::Midtown || d == District::Meridian) c = rgb(0x8a9488);
@@ -1982,7 +1959,7 @@ void generateWorld(WorldData& w, uint32_t seed) {
             if (w.heightAt(x, z) < 0.6f || onRoad(g, {x, z}, 2.f)) continue;
             float y = w.heightAt(x, z);
             ChunkData& ch = w.chunkAt(x, z);
-            addPalm(ch.detail, vec3(x, y, z), r.range(7, 12), r);
+            addPalm(ch, vec3(x, y, z), r.range(7, 12), r);
             ch.boxes.push_back({vec3(x, y + 2, z), vec3(0.3f, 2, 0.3f)});
         }
         for (float z = -1700; z < 200; z += 260) {
@@ -2022,7 +1999,7 @@ void generateWorld(WorldData& w, uint32_t seed) {
                         BuildCtx bc{g, ch, y - 0.15f, District::Keys, r};
                         buildHouse(bc, p - vec2(9), p + vec2(9));
                     } else if (r.chance(0.6f)) {
-                        addPalm(ch.detail, vec3(p.x, y, p.y), r.range(6, 11), r);
+                        addPalm(ch, vec3(p.x, y, p.y), r.range(6, 11), r);
                         ch.boxes.push_back({vec3(p.x, y + 2, p.y), vec3(0.3f, 2, 0.3f)});
                     }
                 }
@@ -2151,9 +2128,7 @@ void generateWorld(WorldData& w, uint32_t seed) {
             } else {
                 // cypress-like tree: trunk + stacked foliage blobs
                 float h = r.range(5, 11);
-                ch.detail.addCylinder(vec3(p.x, y, p.y), 0.3f, h, 5, rgb(0x5a4a3a), MatParams(), 0.15f, false);
-                for (int k = 0; k < 3; k++)
-                    ch.detail.addSphere(vec3(p.x + r.range(-1, 1), y + h * (0.6f + k * 0.15f), p.y + r.range(-1, 1)), r.range(1.4f, 2.6f), 6, rgb(0x4a6a32), MatParams(MAT_FOLIAGE));
+                addPlant(ch, PlantKind::Cypress, vec3(p.x, y - 0.1f, p.y), h * 1.25f, r, 9);
                 ch.boxes.push_back({vec3(p.x, y + 2, p.y), vec3(0.35f, 2, 0.35f)});
             }
         }
