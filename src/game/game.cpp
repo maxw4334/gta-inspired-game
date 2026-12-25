@@ -1,4 +1,6 @@
+#include <cstring>
 #include "game/game.h"
+#include "game/car_damage.h"
 #include "game/sky.h"
 #include "render/ui.h"
 #include <SDL3/SDL.h>
@@ -18,6 +20,15 @@ static const char* landmarkIcon(LandmarkType t) {
     case LandmarkType::CarDealer: return "$";
     case LandmarkType::Garage: return "S";
     case LandmarkType::Bar: return "B";
+    case LandmarkType::GasStation: return "U";
+    case LandmarkType::Diner: return "D";
+    case LandmarkType::Nightclub: return "*";
+    case LandmarkType::Motel: return "M";
+    case LandmarkType::Bank: return "V";
+    case LandmarkType::Construction: return "T";
+    case LandmarkType::Docks: return "A";
+    case LandmarkType::Mansion: return "R";
+    case LandmarkType::Airstrip: return "^";
     }
     return "?";
 }
@@ -47,7 +58,20 @@ bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& o
         MeshBuilder mb; mb.addBox(vec3(0), vec3(0.5f), vec3(1), MatParams(), 0, true);
         cube = renderer->createMesh(mb);
     }
+    initHumans(*renderer, opt.lowQuality);
     slots.resize(world.data.parking.size());
+    effects.ground = [this](vec3 p) { RayHit h = physics.castRay(p + vec3(0, 0.3f, 0), vec3(0, -1, 0), 12.f, true); return h.hit ? h.point.y : p.y - 50.f; };
+    effects.init(*renderer);
+    arsenal.give(W_PISTOL, 48);
+    if (opt.testWeapon >= 0) {
+        for (int w = 1; w < W_COUNT; w++) arsenal.give(w, 300);
+        arsenal.select(opt.testWeapon);
+    }
+    ragdolls.init(&physics);
+    peds.init(&world.data, &physics, &ragdolls, opt.lowQuality);
+    if (opt.crowdTest) peds.spawnMin = 0.f;
+    if (opt.seed) { aiRng = Rng(opt.seed * 7919); peds.seed(opt.seed * 104729); }
+    traffic.init(&world.data, opt.lowQuality);
 
     vec3 spawn = world.data.spawnPos;
     float yaw = world.data.spawnYaw;
@@ -55,12 +79,18 @@ bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& o
     // stand on whatever is there (sidewalk slab, bridge)
     RayHit h = physics.castRay(spawn + vec3(0, 60, 0), vec3(0, -1, 0), 120, true);
     if (h.hit) spawn.y = h.point.y + 0.05f;
+    for (auto& l : world.data.landmarks) // inside a shop: stand on its floor, not its roof
+        if (l.enterable && spawn.x > l.inMn.x && spawn.x < l.inMx.x && spawn.z > l.inMn.y && spawn.z < l.inMx.y)
+            spawn.y = l.floorY + 0.05f;
     player.init(physics, spawn, yaw);
-    camYaw = yaw; camPitch = opt.pitch;
+    LOGI("Spawn at %.1f %.2f %.1f", spawn.x, spawn.y, spawn.z);
+    if (opt.openShop && counterNear(spawn) >= 0) openShop(counterNear(spawn));
+    if (opt.startWanted > 0) { wantedStars = std::min(opt.startWanted, 5); wantedHeat = 0; lastSeenPos = spawn; unitSpawnTimer = 0.5f; }
+    camYaw = yaw; camPitch = opt.pitch; firstPerson = opt.firstPerson;
 
     if (opt.inCar) {
         Rng rr(7);
-        const VehicleDef* d = vehicleLib.get("sports");
+        const VehicleDef* d = vehicleLib.get(opt.vehicleId) ? vehicleLib.get(opt.vehicleId) : vehicleLib.get("sports");
         vec3 p = opt.hasPos ? spawn : spawn + glm::angleAxis(yaw, vec3(0, 1, 0)) * vec3(0, 0, 5.f); // out on the street
         float cy = opt.hasPos ? yaw : yaw + PI * 0.5f;
         RayHit g = physics.castRay(p + vec3(0, 30, 0), vec3(0, -1, 0), 60, true);
@@ -68,7 +98,7 @@ bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& o
         Vehicle* v = spawnVehicle(*d, p + vec3(0, 0.1f, 0), cy, d->colors[0], -1);
         camYaw = cy;
         enterVehicle(v);
-    } else {
+    } else if (interiorAt(spawn) < 0) {
         // a car waiting at the curb next to the safehouse
         const VehicleDef* d = vehicleLib.get("sports");
         vec3 p = spawn + glm::angleAxis(yaw, vec3(0, 1, 0)) * vec3(-4.5f, 0, 3.f); // parked at the kerb
@@ -77,8 +107,51 @@ bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& o
         spawnVehicle(*d, p, yaw + PI * 0.5f, d->colors[1], -1);
     }
     streamVehicles();
+
+    // Weather: start part-way through a session so the sky already has some history.
+    {
+        uint32_t seed = opt.weatherSeed ? opt.weatherSeed : (uint32_t)SDL_GetPerformanceCounter();
+        const WorldData* wd = &world.data;
+        weather.init(seed, [wd](float x, float z) { return wd->heightAt(x, z); });
+        if (opt.weather != WeatherMode::Dynamic) weather.setMode(opt.weather, vec2(spawn.x, spawn.z));
+        weather.prewarm(opt.weather == WeatherMode::Dynamic ? 300.f : 90.f, hour, spawn);
+        renderer->setWeatherMap(weather.map.data(), Weather::MAP_N, Weather::MAP_ORIGIN, Weather::MAP_SIZE);
+        weather.mapDirty = false;
+    }
     audioOk = audio.init();
     showToast("Welcome to Port Solace", 4.f);
+    if (getenv("BK_ROAD_CHECK")) { // debug: run along every lane looking for anything solid or a step in the road
+        int bad = 0;
+        for (size_t ei = 0; ei < world.data.edges.size(); ei++) {
+            const RoadEdge& e = world.data.edges[ei];
+            for (int from : {e.a, e.b}) {
+                TrafficLane l = traffic.lane((int)ei, from);
+                float len = glm::length(l.b - l.a), lastY = -1e9f;
+                vec2 dir = (l.b - l.a) / std::max(len, 0.01f);
+                std::string what;
+                for (float s = 0; s < len && what.empty(); s += 1.f) {
+                    vec2 q = l.a + dir * s;
+                    float yy = lerpf(l.y0, l.y1, s / len);
+                    RayHit g2 = physics.castRay(vec3(q.x, yy + 3.f, q.y), vec3(0, -1, 0), 8.f, true);
+                    if (!g2.hit) { what = "hole"; }
+                    else {
+                        float y = g2.point.y;
+                        if (lastY > -1e8f && std::fabs(y - lastY) > 0.3f) what = "step " + std::to_string(y - lastY);
+                        lastY = y;
+                        for (float side : {-0.8f, 0.f, 0.8f}) {
+                            vec3 o = vec3(q.x, y + 0.7f, q.y) + vec3(-dir.y, 0, dir.x) * side;
+                            if (physics.castRay(o, vec3(dir.x, 0, dir.y), 1.f, true).hit) what = "blocked";
+                        }
+                    }
+                    if (!what.empty()) { bad++; LOGI("road check: lane of edge %zu (%s%s) at %.0f,%.0f: %s", ei, e.bridge ? "bridge " : "", e.type == RoadType::Dirt ? "dirt" : "road", q.x, q.y, what.c_str()); }
+                }
+            }
+        }
+        LOGI("road check: %d bad lanes of %zu", bad, world.data.edges.size() * 2);
+    }
+    initMissions();
+    saveEnabled = !opts.noSave;
+    loadProgress();
     return true;
 }
 
@@ -94,11 +167,17 @@ void Game::streamVehicles() {
     // despawn far, unused vehicles
     for (size_t i = 0; i < vehicles.size();) {
         Vehicle* v = vehicles[i].v.get();
-        if (v != current && glm::length(v->position() - pp) > despawnR) {
+        vec3 rel = v->position() - vec3(cam.pos);
+        float cd = glm::length(rel);
+        bool unseen = cd > 45.f && glm::dot(rel / std::max(cd, 0.1f), cam.forward) < 0.35f;
+        // hopelessly stuck or abandoned traffic is quietly tidied away once nobody is looking
+        bool stale = vehicles[i].ai && unseen && (!vehicles[i].ai->enabled || vehicles[i].ai->blocked > 25.f);
+        if (v != current && !vehicles[i].police && !vehicles[i].mission && (stale || glm::length(v->position() - pp) > despawnR)) {
             if (vehicles[i].slot >= 0) slots[vehicles[i].slot].spawned = false;
             vehicles.erase(vehicles.begin() + i);
         } else i++;
     }
+    spawnTraffic(pp);
     int budget = 6; // spread spawning over frames
     for (size_t s = 0; s < world.data.parking.size() && budget > 0; s++) {
         if (slots[s].spawned) continue;
@@ -115,18 +194,69 @@ void Game::streamVehicles() {
     }
 }
 
+void Game::spawnTraffic(vec3 pp) {
+    int n = 0;
+    for (auto& e : vehicles) if (e.ai && e.ai->enabled) n++;
+    if (n >= traffic.maxCars) return;
+    vec3 pos; float yaw; DriverAI ai;
+    if (!traffic.pickSpawn(pp, vec3(cam.pos), cam.forward, 80.f, 230.f, aiRng, pos, yaw, ai)) return;
+    for (auto& e : vehicles) if (glm::length(e.v->position() - pos) < 14.f) return;
+    RayHit g = physics.castRay(pos + vec3(0, 3.5f, 0), vec3(0, -1, 0), 10, true); // low enough to start under a tunnel roof
+    if (g.hit) pos.y = g.point.y;
+    const VehicleDef* d = vehicleLib.randomCivilian(aiRng);
+    if (world.data.districtAt(pos.x, pos.z) == District::Downtown && aiRng.chance(0.3f)) d = vehicleLib.get("taxi");
+    vec3 col = d->colors[aiRng.next() % d->colors.size()];
+    Vehicle* v = spawnVehicle(*d, pos + vec3(0, 0.15f, 0), yaw, col, -1);
+    v->occupied = true; // someone is driving it (headlights at night, steering assist)
+    vehicles.back().ai = std::make_unique<DriverAI>(ai);
+}
+
 Vehicle* Game::nearestEnterable(float maxDist) {
     Vehicle* best = nullptr; float bd = maxDist;
     for (auto& e : vehicles) {
+        if (e.v->speed() > 5.f) continue;
         float d = glm::length(e.v->position() - player.position());
+        if (e.v.get() == mission.car && d < maxDist) return mission.car; // the one the job is about
         if (d < bd) { bd = d; best = e.v.get(); }
     }
     return best;
 }
 
 void Game::enterVehicle(Vehicle* v) {
+    for (auto& e : vehicles) {
+        if (e.v.get() == v && e.police) policeCarTaken(v);
+        if (e.v.get() == v && e.ai) {
+            // carjacking: the driver bails out and runs
+            if (e.ai->enabled) {
+                e.confront = 0;
+                peds.spawnFleeing(v->doorPosition() + v->rotation() * vec3(-0.8f, 0, 0), player.position(), e.seats > 0 ? &e.crew[0] : nullptr);
+                Ped& driver = peds.peds.back();
+                driver.witness = true; oustedId = driver.id;
+                if (getenv("BK_STREET_TRACE")) LOGI("street %.2f: carjack %s at %.1f %.1f, player %.1f %.1f", gameTime, v->def.id.c_str(), v->position().x, v->position().z, player.position().x, player.position().z);
+                if (boardTime > 0) { driver.transfer = SeatTransfer::make(*v, 0, driver.pos, driver.yaw, false, 0.75f);
+                    driver.transfer.hold = transfer.walk + 0.16f; driver.transfer.remaining = driver.transfer.duration += driver.transfer.hold; // once the door is open
+                    driver.transfer.threshold -= v->forward() * 0.95f; // out toward the back, past whoever is pulling them out
+                    driver.pos = vec3(driver.transfer.threshold.x, driver.pos.y, driver.transfer.threshold.z); }
+                float mood = aiRng.f();
+                if (mood < 0.07f) provoke(driver, true); else if (mood < 0.27f) provoke(driver, false); // not everyone lets it go
+                reportCrime(15.f, 1, v->position(), true);
+            }
+            e.ai.reset();
+        }
+    }
+    if (audioOk) {
+        vec3 door = v->doorPosition();
+        bool running = v->occupied || v->speed() > 1.f;
+        audio.play(Sfx::DoorOpen, door);
+        if (boardTime <= 0) later(0.5f, Sfx::DoorClose, door); // otherwise when the door gets there
+        float on = std::max(0.55f, boardTime - 0.12f);
+        if (!running) { later(on, Sfx::CarStart, v->position(), 1.f, ENGINE_VOICES[v->def.engine].starter); engineDelay = on + 0.8f; }
+    }
+    if (!v->occupied && !v->wrecked)
+        for (auto& e : vehicles) if (e.v.get() == v && e.slot >= 0 && !e.stolen) { e.stolen = true; reportCrime(8.f, 1, v->position(), true); } // breaking into a parked car in front of an officer
     current = v;
     v->occupied = true;
+    v->playerDriving = true;
     player.setEnabled(false);
     physics.bodies().ActivateBody(v->bodyId());
     // vehicle up-right if it was lying on its side
@@ -142,7 +272,9 @@ void Game::exitVehicle() {
     if (h.hit) door.y = h.point.y + 0.05f;
     else door.y = std::max(door.y, world.data.heightAt(door.x, door.z) + 0.05f);
     float yaw = std::atan2(current->forward().x, current->forward().z);
+    if (audioOk) { audio.play(Sfx::DoorOpen, door); if (opts.bot || current->speed() >= 3.f) later(0.45f, Sfx::DoorClose, door, 0.9f); }
     current->occupied = false;
+    current->playerDriving = false;
     current->setInput({0, 0, 0, true}, FIXED_DT);
     current = nullptr;
     player.setEnabled(true);
@@ -151,7 +283,8 @@ void Game::exitVehicle() {
 }
 
 void Game::onFocusLost() {
-    if (!paused) { paused = true; menuIndex = 0; }
+    saveProgress(); // on a phone this may be the last thing that runs
+    if (!paused) { paused = true; menuIndex = 0; menuPage = 0; }
     input->setRelativeMouse(window, false);
 }
 
@@ -159,56 +292,192 @@ void Game::fixedStep(float dt) {
     const Actions& a = input->a;
     if (current) {
         VehicleInput vi{a.throttle, a.brake, a.steer, a.handbrake};
-        if (opts.autoDrive) { vi.throttle = 0.75f; vi.steer = 0.f; }
+        if (opts.autoDrive) { vi.throttle = 0.75f; vi.steer = gameTime > opts.autoSteerAt ? opts.autoSteer : 0.f; vi.brake = 0; vi.handbrake = opts.autoSlide > 0 && gameTime > opts.autoSteerAt && gameTime < opts.autoSteerAt + opts.autoSlide; }
+        if (opts.bot && botDriving) { if (botBrake) vi = {0, 1.f, 0, false}; else policeDrive(botUnit, dt, vi); }
+        if (transfer.remaining > 0) vi = {0, 0, 0, true};
         current->setInput(vi, dt);
     }
+    // what AI drivers must avoid: every vehicle, the player and pedestrians on foot
+    trafficBodies.clear();
     for (auto& e : vehicles) {
-        if (e.v.get() != current) e.v->setInput({0, 0, 0, true}, dt);
-        e.v->prePhysics(dt);
+        vec3 f = e.v->forward();
+        vec2 f2(f.x, f.z);
+        bool driven = (e.ai && e.ai->enabled) || (e.police && e.v->occupied);
+        trafficBodies.push_back({e.v->position(), e.v->velocity(), e.v->def.size.z * 0.5f, e.v.get(), glm::length(f2) > 0.1f ? glm::normalize(f2) : vec2(0), e.v->def.size.x * 0.5f,
+                                 !driven && e.v->speed() < 0.4f});
     }
+    if (!current) trafficBodies.push_back({player.position(), player.velocity, 0.5f, &player});
+    for (auto& p : peds.peds) if (p.state != Ped::Dead) trafficBodies.push_back({p.pos, p.vel, 0.45f, &p});
+    traffic.sirens.clear();
+    if (wantedStars > 0)
+        for (auto& u : units)
+            if (u.car && u.inCar == u.seats && u.mode == PoliceUnit::Chase) traffic.sirens.push_back({u.car->position(), u.car->velocity(), 1.f, u.car});
+    for (auto& e : vehicles) {
+        Vehicle* v = e.v.get();
+        if (v != current) {
+            if (e.police) {
+                PoliceUnit* u = nullptr;
+                for (auto& pu : units) if (pu.car == v) u = &pu;
+                VehicleInput vi{0, 0, 0, true};
+                if (u && u->inCar == u->seats && u->mode != PoliceUnit::OnFoot && (v->rotation() * vec3(0, 1, 0)).y > 0.5f) {
+                    if (u->patrol && u->mode == PoliceUnit::Leave) { // on patrol: drives like everyone else
+                        if (u->lane.edge < 0) traffic.join(*v, u->lane);
+                        traffic.drive(u->lane, *v, trafficBodies, dt, aiRng, vi.throttle, vi.brake, vi.steer);
+                        vi.handbrake = false;
+                        u->lane.enabled = true; u->lane.stuck = 0;
+                    } else { u->lane = DriverAI{}; policeDrive(*u, dt, vi); }
+                }
+                v->setInput(vi, dt);
+                v->occupied = u && u->inCar > 0;
+                v->prePhysics(dt);
+                continue;
+            }
+            if (e.ai && e.ai->enabled && (v->rotation() * vec3(0, 1, 0)).y < 0.5f && v->speed() < 3.f) {
+                // rolled over: the driver crawls out and runs
+                e.ai->enabled = false;
+                peds.spawnFleeing(v->position() + vec3(0, -0.4f, 0) + v->rotation() * vec3(v->def.size.x * 0.5f + 0.9f, 0, 0), v->position() + vec3(0, 0, 1), e.seats > 0 ? &e.crew[0] : nullptr);
+            }
+            if (e.ai && e.ai->enabled) {
+                if (v->lastImpact > 9.f && !e.ai->panic) { e.ai->panic = true; e.ai->panicTimer = 5.f; }
+                VehicleInput vi;
+                traffic.drive(*e.ai, *v, trafficBodies, dt, aiRng, vi.throttle, vi.brake, vi.steer);
+                v->signal = traffic.turnSignal(*e.ai, vec2(v->position().x, v->position().z));
+                v->setInput(vi, dt);
+            } else {
+                if (e.ai) v->occupied = false;
+                v->signal = 0;
+                v->setInput({0, 0, 0, true}, dt);
+            }
+        }
+        v->prePhysics(dt);
+    }
+    static const char* carState = getenv("BK_CAR"); // debug: look at a wreck or at the indicators
+    if (carState && current) { if (carState[0] == 'w') { current->wrecked = true; current->paint = vec3(0.08f); } else current->hazard = true; }
     // player movement relative to the camera
     vec2 mv(0);
     if (!current) {
         float sx = std::sin(camYaw), cz = std::cos(camYaw);
         mv = vec2(sx * a.move.y - cz * a.move.x, cz * a.move.y + sx * a.move.x);
-        player.fixedUpdate(dt, mv, a.sprint, jumpQueued);
+        if (opts.autoRun && bustedTimer < 0) mv = vec2(std::sin((float)gameTime * 0.25f), std::cos((float)gameTime * 0.25f)); // debug: jog in a wide circle
+        if (wastedTimer >= 0) mv = vec2(0);
+        player.fixedUpdate(dt, mv, a.sprint, jumpQueued && wastedTimer < 0, aimingNow(), camYaw);
         jumpQueued = false;
     }
+    if (wastedTimer >= 0 && !current && !playerRag) { // the player drops where they stood
+        BonePose bp;
+        solveHuman(skeleton(player.outfit.female), player.pose, bp);
+        playerRag = ragdolls.spawn(bp, player.position() + vec3(0, 0.02f, 0), glm::angleAxis(player.yaw, vec3(0, 1, 0)), 1.f, player.outfit.female, player.velocity, playerKick);
+        if (!playerRag) playerRag = -1;
+        playerKick = vec3(0);
+    }
+    if (opts.lineup == 5 || opts.lineup == 7) renderLineup(true);
+    static const bool knock = getenv("BK_KNOCK") != nullptr; // debug: everyone nearby is bowled over after a second
+    if (static bool done = false; knock && !done && gameTime > (*getenv("BK_KNOCK") == '2' ? 2.2 : 1.0)) { // 2: everyone nearby is shot, a little later
+        done = true;
+        for (size_t i = 0; i < peds.peds.size(); i++)
+            if (float away = glm::length(peds.peds[i].pos - player.position()); *getenv("BK_KNOCK") == '2') { if (away < 8.f) peds.damage((int)i, 500.f, glm::normalize(peds.peds[i].pos - player.position() + vec3(0, 0.2f, 0)) * 3.f); }
+            else if (away < 30.f) peds.damage((int)i, i % 4 == 0 ? 500.f : 40.f, glm::angleAxis((float)i, vec3(0, 1, 0)) * vec3(0, 2.f, 7.f));
+    }
+    double tp = nowMs();
+    hitLamps(dt);
     physics.step(dt);
-    for (auto& e : vehicles) e.v->postPhysics();
+    world.updateLamps(physics, playerTargetPos());
+    ragdolls.postStep(dt);
+    g_prof.physics += (float)(nowMs() - tp); g_prof.physSteps++;
+    updateCrashes(dt);
+    if (static bool dented = false; !dented && current && gameTime > 0.3) { // debug: BK_CRASH="x,z,dirx,dirz,speed,halfwidth;..." dents the player's car
+        dented = true;
+        if (const char* c = getenv("BK_AHEAD")) { // debug: "police" or a car id, stood 16 m in front with someone in it
+            vec3 at = current->position() + current->forward() * 16.f;
+            float yw = std::atan2(current->forward().x, current->forward().z) + PI * 0.5f;
+            const VehicleDef* d = vehicleLib.get(c);
+            Vehicle* v = spawnVehicle(*d, at, yw, d->colors[0], -1);
+            v->occupied = true;
+            if (!strcmp(c, "police")) { vehicles.back().police = true; PoliceUnit u; u.car = v; u.patrol = true; u.mode = PoliceUnit::Leave; u.cruise = 0.1f; units.push_back(std::move(u)); }
+            else { DriverAI ai; traffic.join(*v, ai); ai.hold = 3.f; vehicles.back().ai = std::make_unique<DriverAI>(ai); }
+        }
+        if (getenv("BK_LAMP") && !world.lamps.empty()) { // debug: 14 m short of the nearest street lamp, along the kerb
+            const World::Lamp* b = &world.lamps[0];
+            for (auto& l : world.lamps) if (glm::length(l.pos - current->position()) < glm::length(b->pos - current->position())) b = &l;
+            vec3 along(b->arm.y, 0, -b->arm.x);
+            current->place(b->pos - along * 14.f + vec3(0.35f * b->arm.x, 0.1f, 0.35f * b->arm.y), std::atan2(along.x, along.z)); current->postPhysics(); current->newFrame();
+        }
+        if (const char* l = getenv("BK_LAUNCH")) { physics.bodies().ActivateBody(current->bodyId()); physics.bodies().SetLinearVelocity(current->bodyId(), toJ(current->forward() * (float)atof(l))); } // debug: thrown forward at this speed
+        std::vector<DamageEvent> ev;
+        if (const char* c = getenv("BK_CRASH"))
+            for (; c && *c; c = strchr(c, ';') ? strchr(c, ';') + 1 : nullptr) {
+                float x, z, dx, dz, sp, w;
+                if (sscanf(c, "%f,%f,%f,%f,%f,%f", &x, &z, &dx, &dz, &sp, &w) != 6) break;
+                vec3 h = current->def.size * 0.5f, dir = glm::normalize(vec3(dx, 0, dz)), at(x * h.x, -0.2f, z * h.z), t(std::fabs(dir.z) > 0.6f ? w : 0.f, 0, std::fabs(dir.z) > 0.6f ? 0.f : w), pts[2] = {at - t, at + t};
+                current->damage().hit(pts, 2, dir, sp, ev);
+            }
+        if (!ev.empty()) crashEvents(*current, ev);
+    }
+    for (auto& e : vehicles) {
+        Vehicle& v = *e.v;
+        v.postPhysics();
+        // tyres dragged over the ground: marks on tarmac, smoke when it's hard, dirt thrown up off the road
+        vec3 vp = v.position();
+        if (v.speed() < 1.f && v.throttleAmount() < 0.5f) continue;
+        if (glm::length(vp - vec3(cam.pos)) > 90.f) continue;
+        bool wet = weather.wetnessAt(vec2(vp.x, vp.z)) > 0.4f;
+        for (int i = 0; i < 4; i++) {
+            const WheelState& w = v.wheel(i);
+            float s = w.contact ? w.slide : 0.f;
+            if (!v.offRoad) effects.skid((uint64_t)(uintptr_t)&v * 4 + i, w.point, w.normal, v.def.wheelWidth * 0.9f, s > 0.2f ? saturate((s - 0.1f) * (wet ? 0.35f : 0.9f)) : 0.f);
+            float roll = v.offRoad ? saturate((v.speed() - 6.f) / 20.f) * 0.5f : 0.f;
+            float puff = std::max(v.offRoad ? s : saturate((s - 0.45f) * 1.8f) * (wet ? 0.3f : 1.f), roll);
+            if (w.contact && puff > 0.05f && aiRng.chance(dt * (8.f + 26.f * puff))) effects.tyreSmoke(w.point, v.velocity(), puff, v.offRoad);
+        }
+    }
 }
 
 void Game::update(float dt) {
+    if (static int testFrames = 0; getenv("BK_TEST_QUALITY") && ++testFrames % 15 == 0 && testFrames <= 60) {
+        // debug: cycle anti-aliasing and shadows at runtime to exercise applyQuality
+        g_settings.antiAliasing = (testFrames / 15) % 5; g_settings.shadows = (testFrames / 15) % 5;
+        renderer->applyQuality(qualityFromSettings(mobileDevice));
+    }
     const Actions& a = input->a;
     fpsFrames++; fpsTimer += dt;
     if (fpsTimer > 0.5f) { fps = fpsFrames / fpsTimer; fpsFrames = 0; fpsTimer = 0; }
-    if (a.fpsTogglePressed) showFps = !showFps;
-    input->setTouchContext(paused || showMap ? TouchContext::Menu : (current ? TouchContext::Vehicle : TouchContext::OnFoot));
+    if (a.fpsTogglePressed) { g_settings.perfOverlay = (g_settings.perfOverlay + 1) % 3; g_settings.save(); }
+    { // the numbers shown, smoothed
+        float k = 0.06f;
+        for (auto m : {&FrameProfile::events, &FrameProfile::update, &FrameProfile::physics, &FrameProfile::stream, &FrameProfile::render, &FrameProfile::gpu, &FrameProfile::gpuShadow, &FrameProfile::gpuWorld, &FrameProfile::gpuPost})
+            gpuShown.*m += (g_prof.*m - gpuShown.*m) * k;
+    }
+    profHistory[profHead] = g_prof; profHead = (profHead + 1) % 240;
+    input->setTouchContext(paused || showMap || shopOpen >= 0 ? TouchContext::Menu : (current ? TouchContext::Vehicle : TouchContext::OnFoot));
 
+    if (a.pausePressed && shopOpen >= 0) { shopOpen = -1; input->a.pausePressed = false; }
     if (a.pausePressed) {
         if (showMap) showMap = false;
-        else { paused = !paused; menuIndex = 0; }
+        else if (paused && menuPage != 0) { menuPage = 0; menuIndex = 1; } // back out of a sub-page first
+        else { paused = !paused; menuIndex = 0; menuPage = 0; }
     }
     if (a.mapPressed && !paused) showMap = !showMap;
     else if (showMap && a.pointerPressed && input->lastDevice == InputDevice::Touch) showMap = false;
     input->setRelativeMouse(window, !paused && !showMap);
     if (audioOk) audio.pause(paused);
     if (paused) {
-        if (a.menuUp) menuIndex = (menuIndex + 2) % 3;
-        if (a.menuDown) menuIndex = (menuIndex + 1) % 3;
-        if (a.confirm) {
-            if (menuIndex == 0) paused = false;
-            else if (menuIndex == 1) showFps = !showFps;
-            else wantsQuit = true;
-        }
+        const int N = pageItems();
+        if (a.back && menuPage != 0) { menuPage = 0; menuIndex = 1; return; }
+        if (a.menuUp || a.menuDown || a.pausePressed) newGameConfirm = 0;
+        if (a.menuUp) menuIndex = (menuIndex + N - 1) % N;
+        if (a.menuDown) menuIndex = (menuIndex + 1) % N;
+        if (a.confirm) pauseActivate(menuIndex, 1);
+        if (a.menuRight) pauseActivate(menuIndex, 1);
+        if (a.menuLeft) pauseActivate(menuIndex, -1);
         if (a.pointerPressed) {
             VkExtent2D e = renderer->screenSize();
             float s = e.height / 1080.f;
-            for (int i = 0; i < 3; i++) {
-                float y = e.height * 0.42f + i * 90 * s;
-                if (std::fabs(a.pointerPos.y - y - 18 * s) < 40 * s && std::fabs(a.pointerPos.x - e.width * 0.5f) < 300 * s) {
+            for (int i = 0; i < N; i++) {
+                float y = e.height * 0.27f + i * 64 * s;
+                float dx = a.pointerPos.x - e.width * 0.5f;
+                if (std::fabs(a.pointerPos.y - y - 14 * s) < 32 * s && std::fabs(dx) < 500 * s) {
                     menuIndex = i;
-                    if (i == 0) paused = false; else if (i == 1) showFps = !showFps; else wantsQuit = true;
+                    pauseActivate(i, isSetting(i) && dx < 0 ? -1 : 1); // the left half of a setting lowers it, the right half raises it
                 }
             }
         }
@@ -217,11 +486,55 @@ void Game::update(float dt) {
     if (a.timeSkip) hour += dt * 0.5f;
     hour = std::fmod(hour + dt * HOURS_PER_SECOND, 24.f);
     gameTime += dt;
+    if (wastedTimer >= 0 || bustedTimer >= 0 || transfer.entering != bool(current)) transfer.remaining = 0;
+    if (transfer.remaining > 0) {
+        transfer.tick(dt);
+        if (transfer.entering) {
+            exitCar = current; // still rolling: keep up with the door
+            vec3 door = SeatTransfer::make(*current, 0, transfer.path[0], transfer.startYaw, true).threshold; door.y = transfer.threshold.y;
+            vec3 moved = door - transfer.threshold;
+            if (Ped* d = oustedId ? peds.find(oustedId) : nullptr; d && d->transfer.remaining > 0) { d->transfer.seat += moved; d->transfer.threshold += moved; d->pos += moved; d->transfer.yaw = std::atan2(current->forward().x, current->forward().z); }
+            transfer.path[transfer.points - 1] = transfer.threshold = door;
+        }
+        bool there = false; for (auto& e : vehicles) there |= e.v.get() == exitCar;
+        if (there) exitCar->openDoor(transfer.side, transfer.remaining > 0 && transfer.doorWanted());
+        else exitCar = nullptr;
+    }
+    for (auto& e : vehicles)
+        if (e.v->swingDoors(dt) && audioOk) audio.play(Sfx::DoorClose, e.v->position() + vec3(0, 0.2f, 0));
+    if (opts.openPause && gameTime > 2.0) { opts.openPause = false; paused = true; menuIndex = 7; }
 
+    updateBot(dt);
+    updateShop(); // strips movement / combat input while the shop menu is open
+    if (bustedTimer >= 0 || transfer.remaining > 0) {
+        Actions& m = input->a;
+        m.move = vec2(0); m.sprint = false; m.jumpPressed = false; m.fire = false; m.aim = false; m.firePressed = false;
+        m.enterExitPressed = false; m.throttle = m.brake = m.steer = 0;
+    }
+    if (static const char* seq = getenv("BK_DOOR"); seq) { // debug: press the enter key at these times
+        float t0 = (float)gameTime - dt;
+        for (const char* q = seq; q && *q; q = strchr(q, ','), q = q ? q + 1 : q) if (float w = (float)atof(q); w > t0 && w <= (float)gameTime) input->a.enterExitPressed = true;
+    }
     if (a.jumpPressed) jumpQueued = true;
-    if (a.enterExitPressed) {
-        if (current) exitVehicle();
-        else if (Vehicle* v = nearestEnterable(4.5f)) enterVehicle(v);
+    if (a.enterExitPressed && wastedTimer < 0) {
+        int shop = current ? -1 : counterNear(player.position());
+        Vehicle* v = current ? current : nearestEnterable(4.5f);
+        if (!current && shop >= 0) openShop(shop);
+        else if (v) {
+            bool entering = !current;
+            vec3 from = player.position();
+            float facing = player.yaw;
+            bool animate = !opts.bot && v->speed() < 3.f && (v->rotation() * vec3(0, 1, 0)).y > 0.7f;
+            bool driver = false;
+            for (auto& e : vehicles) if (e.v.get() == v && e.ai && e.ai->enabled) driver = true;
+            if (animate && entering) {
+                transfer = SeatTransfer::make(*v, 0, from, facing, true, 1.f, driver ? 0.62f : 0.f);
+                boardTime = transfer.duration;
+            }
+            if (entering) enterVehicle(v); else exitVehicle();
+            boardTime = 0;
+            if (animate && !entering && !current) { transfer = SeatTransfer::make(*v, 0, player.position(), facing, false); player.teleport(transfer.threshold, player.yaw); player.velocity = vec3(0); exitCar = v; }
+        }
     }
     if (a.cameraPressed) firstPerson = !firstPerson;
     if (a.resetVehiclePressed && current) current->resetUpright();
@@ -231,10 +544,15 @@ void Game::update(float dt) {
     while (accumulator >= FIXED_DT && steps < 5) { fixedStep(FIXED_DT); accumulator -= FIXED_DT; steps++; }
     if (steps == 5) accumulator = 0;
     alpha = accumulator / FIXED_DT;
+    for (auto& e : vehicles) e.v->newFrame();
+    updateCombat(dt);
+    updateGarage(dt);
+    indoors = interiorAt(vec3(cam.pos)) >= 0;
+    inTunnel = world.data.tunnel.covered(vec3(cam.pos));
 
     // fell in the sea → wash ashore
     vec3 pp = current ? current->position() : player.position();
-    if (pp.y < -2.f) {
+    if (pp.y < -2.f && !(world.data.tunnel.along({pp.x, pp.z}, 0.8f) >= 0 && pp.y > -16.f)) {
         if (current) exitVehicle();
         vec3 shore = world.nearestRoadPoint(pp);
         player.teleport(shore, player.yaw);
@@ -242,40 +560,112 @@ void Game::update(float dt) {
     }
 
     streamTimer -= dt;
-    if (streamTimer <= 0) { streamVehicles(); streamTimer = 0.25f; }
+    if (streamTimer <= 0) { double ts = nowMs(); streamVehicles(); streamTimer = 0.25f; g_prof.stream = (float)(nowMs() - ts); }
+
+    // pedestrians
+    {
+        pedObstacles.clear();
+        for (auto& e : vehicles) {
+            Vehicle* v = e.v.get();
+            vec3 vel = v->velocity();
+            if (glm::length(vel) < 2.5f || glm::length(v->position() - pp) > 180.f) continue;
+            pedObstacles.push_back({v->position(), v->rotation(), v->def.size * 0.5f, vel, v == current});
+        }
+        peds.cars.clear();
+        for (auto& e : vehicles) {
+            Vehicle* v = e.v.get();
+            if (v->speed() > 1.f || (v->rotation() * vec3(0, 1, 0)).y < 0.5f || glm::length(v->position() - pp) > 130.f) continue;
+            vec3 f = v->forward();
+            peds.cars.push_back({v->position(), v->def.size * 0.5f, glm::angleAxis(std::atan2(f.x, f.z), vec3(0, 1, 0))});
+        }
+        peds.update(dt, current ? current->position() : player.position(), vec3(cam.pos), cam.forward, !current, pedObstacles);
+        // a car tearing along the sidewalk scatters people
+        if (current && current->speed() > 12.f) {
+            vec3 ahead = current->position() + current->velocity() * 0.6f;
+            for (auto& p : peds.peds)
+                if (p.state == Ped::Walk || p.state == Ped::Cross)
+                    if (glm::length(p.pos - ahead) < 6.f) peds.alarm(p.pos, 4.f);
+        }
+        if (!current) {
+            int cash = peds.collectPickups(player.position());
+            if (cash > 0) { money += cash; showToast("+$" + std::to_string(cash), 1.5f); }
+        }
+    }
+    updateStreet(dt);
+    updatePolice(dt);
+    updateMissions(dt);
+
+    if ((int)(gameTime / 5.0) != (int)((gameTime - dt) / 5.0)) {
+        int ai = 0, off = 0; float sp = 0;
+        for (auto& e : vehicles) if (e.ai) { if (e.ai->enabled) { ai++; sp += e.v->speed(); } else off++; }
+        int down = 0; for (auto& p : peds.peds) if (p.state == Ped::Dead || p.state == Ped::Down) down++;
+        int leaning = 0; for (auto& e : vehicles) if ((e.v->rotation() * vec3(0, 1, 0)).y < 0.88f && (e.v->rotation() * vec3(0, 1, 0)).y >= 0.5f) leaning++;
+        if (leaning) LOGI("  %d vehicles propped up at an angle", leaning);
+        int flipped = 0; for (auto& e : vehicles) if ((e.v->rotation() * vec3(0, 1, 0)).y < 0.5f) flipped++;
+        if (flipped) LOGI("  %d vehicles on their side or roof", flipped);
+        int wrecks = 0, burning = 0; for (auto& e : vehicles) { wrecks += e.v->wrecked; burning += !e.v->wrecked && e.v->burnTimer >= 0; }
+        if (wrecks || burning) LOGI("  %d wrecks, %d burning", wrecks, burning);
+        if (wantedStars > 0 || !units.empty()) {
+            int cops = 0; for (auto& p : peds.peds) if (p.cop && p.alive()) cops++;
+            float nearest = 1e9f; for (auto& u : units) if (u.car) nearest = std::min(nearest, glm::length(u.car->position() - (current ? current->position() : player.position())));
+            LOGI("  police: %d stars, %zu units, %d officers on foot, nearest car %.0f m, seen=%d unseen=%.1fs health=%.0f busted=%.1f",
+                 wantedStars, units.size(), cops, nearest, (int)copsSeePlayer, unseenTime, playerHealth, bustedTimer);
+        }
+        LOGI("t=%.0f peds=%zu (%d down) traffic=%d (avg %.1f m/s, %d gave up) vehicles=%zu money=%d", gameTime, peds.peds.size(), down, ai, ai ? sp / ai : 0.f, off, vehicles.size(), money);
+    }
+    static const bool policeTrace = getenv("BK_POLICE_TRACE") != nullptr;
+    if (policeTrace && (int)gameTime != (int)(gameTime - dt))
+        for (auto& u : units) if (u.car) {
+            vec3 c = u.car->position();
+            LOGI("  [%.0f] unit %.0f,%.0f spd=%.1f mode=%d route %zu/%zu aim=(%.0f,%.0f) search=%.1f seen=%d lastSeen=(%.0f,%.0f)", gameTime, c.x, c.z, u.car->speed(), (int)u.mode, u.routeAt, u.route.size(),
+                 u.route.empty() ? 0.f : u.route[std::min(u.routeAt, u.route.size() - 1)].x, u.route.empty() ? 0.f : u.route[std::min(u.routeAt, u.route.size() - 1)].y, u.searchTimer, (int)copsSeePlayer, lastSeenPos.x, lastSeenPos.z);
+        }
+    if (policeTrace && (int)gameTime != (int)(gameTime - dt)) {
+        for (auto& c : peds.peds) if (c.cop)
+            LOGI("  [%.0f] cop %u at %.1f,%.1f d=%.1f st=%d tac=%d crouch=%.2f cover=(%.1f,%.1f) peek=(%.1f,%.1f) move=%d aim=%d dive=%.2f hp=%.0f", gameTime, c.id, c.pos.x, c.pos.z,
+                 glm::length(c.pos - pp), (int)c.state, (int)c.tactic, c.pose.crouch, c.cover.x, c.cover.z, c.peek.x, c.peek.z, (int)c.copMove, (int)c.aiming, c.diveT, c.health);
+        if (bustedTimer >= 0) LOGI("  [%.0f] busted %.1f tackled=%d", gameTime, bustedTimer, (int)bustTackled);
+        if (heli.active) LOGI("  [%.0f] heli %.0f,%.0f,%.0f d=%.0f sees=%d hp=%.0f crash=%.1f light=(%.0f,%.0f)", gameTime, heli.pos.x, heli.pos.y, heli.pos.z,
+                              glm::length(heli.pos - pp), (int)heli.sees, heli.health, heli.crash, heli.lightAt.x, heli.lightAt.z);
+    }
+    // weather
+    weather.update(dt, hour, pp);
+    if (weather.mapDirty) {
+        renderer->setWeatherMap(weather.map.data(), Weather::MAP_N, Weather::MAP_ORIGIN, Weather::MAP_SIZE);
+        weather.mapDirty = false;
+    }
+    for (auto& v : vehicles) {
+        vec3 vp = v.v->position();
+        if (v.v->speed() > 1.f || v.v.get() == current) v.v->offRoad = !world.paved(vec2(vp.x, vp.z));
+        bool chunky = v.v->def.style == "suv" || v.v->def.style == "pickup"; // these don't mind sand and grass
+        v.v->gripScale = (1.f - 0.17f * weather.wetnessAt(vec2(vp.x, vp.z))) * (v.v->flatTyres ? 0.42f : 1.f) * (v.v->offRoad ? (chunky ? 0.94f : 0.8f) : 1.f);
+    }
+    for (size_t i = 0; i < weather.thunder.size();) {
+        auto& t = weather.thunder[i];
+        if (t.delay <= 0) {
+            if (audioOk) audio.playUI(t.range == 0 ? Sfx::ThunderNear : t.range == 1 ? Sfx::ThunderMid : Sfx::ThunderFar, t.volume, 1.f, aiRng.range(-0.6f, 0.6f));
+            if (t.volume > 0.6f) input->rumble(0.25f * t.volume, 0.5f * t.volume, t.range == 0 ? 500 : 900);
+            weather.thunder[i] = weather.thunder.back(); weather.thunder.pop_back();
+        } else i++;
+    }
 
     // rumble on crashes
     rumbleCooldown -= dt;
-    if (current && current->lastImpact > 2.5f && rumbleCooldown <= 0) {
-        float k = saturate((current->lastImpact - 2.5f) / 10.f);
+    if (current && current->blow > 2.5f && rumbleCooldown <= 0) {
+        float k = saturate((current->blow - 2.5f) / 10.f);
+        shake = std::max(shake, saturate((current->blow - 6.f) / 60.f) * 1.3f);
         input->rumble(0.4f + k * 0.6f, 0.3f + k * 0.7f, 220);
-        audio.params.impact = 0.3f + k;
         rumbleCooldown = 0.3f;
     }
-    // audio parameters
-    if (audioOk) {
-        auto& ap = audio.params;
-        ap.engineRpm = current ? current->rpm() : 0.f;
-        ap.engineLoad = current ? current->throttleAmount() : 0.f;
-        ap.tyreSlip = current ? saturate(current->tireSlip() * (current->speed() > 3 ? 1.f : 0.f)) : 0.f;
-        ap.speed = current ? current->speed() : glm::length(player.velocity);
-        ap.horn = current && a.horn;
-        float shoreDist = 1e9f;
-        for (int k = 0; k < 8; k++) {
-            float ang = k * PI / 4;
-            for (float d = 0; d < 120; d += 20) {
-                if (world.data.heightAt(pp.x + std::cos(ang) * d, pp.z + std::sin(ang) * d) < 0) { shoreDist = std::min(shoreDist, d); break; }
-            }
-        }
-        ap.surf = 1.f - saturate(shoreDist / 120.f);
-        District d = world.data.districtAt(pp.x, pp.z);
-        ap.city = (d == District::Downtown || d == District::Midtown) ? 1.f : 0.4f;
-        if (!current && player.pose.speed > 0.5f) {
-            int step = (int)(player.pose.phase / PI);
-            if (step != lastStep) { lastStep = step; ap.footstep = ap.footstep + 1; }
-        }
-    }
     updateCamera(dt);
+    updateAudio(dt);
+    if (opts.autoDrive && current && (int)(gameTime * 2) != (int)((gameTime - dt) * 2)) {
+        vec3 p = current->position();
+        RayHit g = physics.castRay(p + vec3(0, 5, 0), vec3(0, -1, 0), 20, true);
+        if (opts.autoSteer != 0) { LOGI("t=%.1f speed=%.1f mph yawRate=%.1f deg/s upY=%.2f", gameTime, current->speed() * 2.237f, current->yawRate() * 57.3f, (current->rotation() * vec3(0, 1, 0)).y); }
+        else LOGI("car pos=(%.1f %.2f %.1f) bodyBottom=%.3f hm=%.3f ray=%.3f%s", p.x, p.y, p.z, p.y - current->bodyBottomOffset(),
+             world.data.heightAt(p.x, p.z), g.hit ? g.point.y : -99.f, current->debugWheels().c_str());
+    }
 
     District d = world.data.districtAt(pp.x, pp.z);
     if (d != lastDistrict && d != District::Ocean) { lastDistrict = d; districtTimer = 4.f; }
@@ -298,18 +688,34 @@ void Game::updateCamera(float dt) {
         vec3 f = q * vec3(0, 0, 1);
         float carYaw = std::atan2(f.x, f.z);
         float spd = current->speed();
+        vec3 vel = current->velocity();
+        // how hard the car is speeding up or braking, smoothed: the camera hangs back, then catches up
+        float fwd = current->forwardSpeed();
+        if (camCar != current) { camCar = current; camFwd = fwd; camSurge = 0; }
+        float acc = dt > 1e-5f ? clampf((fwd - camFwd) / dt, -14.f, 10.f) : 0.f;
+        camFwd = fwd;
+        camSurge += (acc - camSurge) * expDecay(3.f, dt);
         if (lookIdle > 1.0f && spd > 2.f) {
+            // in a slide, look between where the nose points and where the car is actually going
             float target = carYaw;
-            if (current->forwardSpeed() < -3.f) target = carYaw; // keep looking forward when reversing
-            camYaw += wrapAngle(target - camYaw) * expDecay(2.8f, dt);
-            camPitch += (-0.2f - camPitch) * expDecay(1.5f, dt);
+            if (fwd > 3.f) target += clampf(wrapAngle(std::atan2(vel.x, vel.z) - carYaw), -0.9f, 0.9f) * 0.55f * saturate((spd - 4.f) / 6.f);
+            // eases in after the player lets go of the look stick; tighter at speed so fast corners stay in view
+            float follow = lerpf(2.4f, 4.2f, saturate(spd / 35.f)) * saturate((lookIdle - 1.0f) * 1.5f);
+            camYaw += wrapAngle(target - camYaw) * expDecay(follow, dt);
+            float slope = std::asin(clampf(f.y, -0.5f, 0.5f)); // follow the road up and down ramps
+            camPitch += (lerpf(-0.19f, -0.13f, saturate(spd / 45.f)) + slope * 0.6f - camPitch) * expDecay(1.8f, dt);
         }
-        pivot = p + vec3(0, current->def.size.y * 0.45f + 0.9f, 0);
-        dist = camDist + saturate(spd / 50.f) * 1.8f;
-        fovBoost += (saturate((spd - 15.f) / 40.f) * 0.18f - fovBoost) * expDecay(2.f, dt);
+        pivot = p + vec3(0, current->def.size.y * 0.5f + 0.72f, 0);
+        dist = camDist + current->def.size.z * 0.5f - 2.3f + saturate(spd / 50.f) * 0.9f + camSurge * 0.095f;
+        fovBoost += (saturate((spd - 10.f) / 45.f) * 0.24f - fovBoost) * expDecay(2.f, dt);
+        // a little shudder from rough ground and from real speed
+        float buzz = (current->offRoad ? saturate(spd / 18.f) * 0.022f : 0.f) + saturate((spd - 38.f) / 25.f) * 0.008f;
+        if (buzz > 0 && !paused) pivot += vec3(std::sin((float)gameTime * 41.f), std::sin((float)gameTime * 53.f + 1.f), std::sin((float)gameTime * 47.f + 2.f)) * buzz;
         if (firstPerson) {
-            vec3 seat = p + q * vec3(0.38f, current->def.size.y * 0.5f - current->def.clearance * 0.5f - 0.05f, 0.1f);
-            if (lookIdle > 0.4f) { camYaw += wrapAngle(carYaw - camYaw) * expDecay(6.f, dt); camPitch += (-0.05f - camPitch) * expDecay(4.f, dt); }
+            vec3 seat = vec3(current->bodyMatrix(alpha) * vec4(current->def.seat + vec3(0, 0.66f, 0.05f), 1)); // the driver's eyes
+            if (static const bool hold = getenv("BK_HOLD") != nullptr; hold) camYaw = carYaw + opts.yaw, camPitch = opts.pitch; // debug: keep looking where --yaw and --pitch say
+            else if (lookIdle > 0.4f) { camYaw += wrapAngle(carYaw - camYaw) * expDecay(6.f, dt); camPitch += (-0.05f - camPitch) * expDecay(4.f, dt); }
+            if (transfer.remaining > 0) seat = glm::mix(transfer.eyes(player.outfit.female), seat, smoothstepf(0.18f, 0.f, transfer.remaining));
             cam.pos = dvec3(seat);
             cam.forward = vec3(std::sin(camYaw) * std::cos(camPitch), std::sin(camPitch), std::cos(camYaw) * std::cos(camPitch));
             cam.fovY = 1.15f + fovBoost * 0.5f;
@@ -318,11 +724,14 @@ void Game::updateCamera(float dt) {
         }
     } else {
         vec3 p = player.interpPosition(alpha);
-        pivot = p + vec3(0, 1.55f, 0);
-        dist = camDist;
+        if (BonePose bp; playerRag > 0 && ragdolls.pose(playerRag, alpha, bp)) p = bp.b[B_PELVIS].p - vec3(0, 0.75f, 0);
+        pivot = p + vec3(0, 1.55f + 0.08f * aimBlend, 0);
+        dist = lerpf(camDist, 2.5f, aimBlend);
         fovBoost += (0.f - fovBoost) * expDecay(2.f, dt);
-        if (firstPerson) {
-            cam.pos = dvec3(p + vec3(0, 1.68f, 0) + vec3(std::sin(player.yaw), 0, std::cos(player.yaw)) * 0.12f);
+        if (firstPerson && wastedTimer < 0) {
+            vec3 eye = p + vec3(0, 1.68f, 0) + vec3(std::sin(player.yaw), 0, std::cos(player.yaw)) * 0.12f;
+            if (transfer.remaining > 0) eye = glm::mix(transfer.eyes(player.outfit.female), eye, smoothstepf(0.22f, 0.f, transfer.remaining));
+            cam.pos = dvec3(eye);
             cam.forward = vec3(std::sin(camYaw) * std::cos(camPitch), std::sin(camPitch), std::cos(camYaw) * std::cos(camPitch));
             cam.fovY = 1.15f; cam.nearZ = 0.05f;
             return;
@@ -331,47 +740,238 @@ void Game::updateCamera(float dt) {
     if (opts.camDist > 0) dist = opts.camDist;
     vec3 f(std::sin(camYaw) * std::cos(camPitch), std::sin(camPitch), std::cos(camYaw) * std::cos(camPitch));
     vec3 right = glm::normalize(glm::cross(f, vec3(0, 1, 0)));
-    if (!current) pivot += right * 0.35f; // over-the-shoulder
+    if (!current) pivot += right * lerpf(0.35f, 0.62f, aimBlend); // over-the-shoulder
     vec3 want = pivot - f * dist;
     RayHit h = physics.castRay(pivot, -f, dist + 0.3f, true);
     if (h.hit) want = pivot - f * std::max(0.4f, h.fraction * (dist + 0.3f) - 0.3f);
     float ground = world.data.heightAt(want.x, want.z);
     if (want.y < ground + 0.3f) want.y = ground + 0.3f;
-    if (want.y < WATER_LEVEL + 0.4f) want.y = WATER_LEVEL + 0.4f;
+    if (want.y < WATER_LEVEL + 0.4f && world.data.tunnel.along({want.x, want.z}) < 0) want.y = WATER_LEVEL + 0.4f;
     if (opts.fly) {
         want = vec3(opts.x, opts.camHeight > 0 ? opts.camHeight : 60.f, opts.z);
         f = vec3(std::sin(opts.yaw) * std::cos(opts.pitch), std::sin(opts.pitch), std::cos(opts.yaw) * std::cos(opts.pitch));
     }
+    if (opts.camFixed) {
+        want = opts.camPos;
+        f = vec3(std::sin(opts.yaw) * std::cos(opts.pitch), std::sin(opts.pitch), std::cos(opts.yaw) * std::cos(opts.pitch));
+    }
+    if (Vehicle* seen = current ? current : exitCar; opts.orbit.y > 0 && seen) {
+        float ang = std::atan2(seen->forward().x, seen->forward().z) + opts.orbit.x * PI / 180.f;
+        vec3 c = seen->interpPosition(alpha);
+        want = c + vec3(std::sin(ang) * opts.orbit.y, opts.orbit.z, std::cos(ang) * opts.orbit.y);
+        f = glm::normalize(c - want);
+        fovBoost = -0.35f;
+    }
+    if (opts.lineup > 0) { // in front of the people, looking at them
+        vec3 b = player.position(), pf(std::sin(opts.yaw), 0, std::cos(opts.yaw));
+        want = b - pf * opts.lineupCam.x + vec3(0, opts.lineupCam.y, 0) + vec3(-pf.z, 0, pf.x) * opts.lineupCam.z;
+        f = glm::normalize(pf + vec3(0, std::sin(opts.pitch), 0));
+    }
+    static const bool watchHeli = getenv("BK_WATCH_HELI") != nullptr; // debug: look up at the police helicopter
+    if (watchHeli && heli.active) {
+        vec3 pp = playerTargetPos();
+        vec3 d = heli.pos - pp; d.y = 0;
+        d = glm::length(d) > 1.f ? glm::normalize(d) : vec3(0, 0, 1);
+        want = pp - d * 9.f + vec3(0, 2.5f, 0);
+        f = glm::normalize(heli.pos - want);
+    }
+    static const bool watchFall = getenv("BK_KNOCK") && *getenv("BK_KNOCK") != '2'; // debug: follow the first person bowled over
+    if (watchFall) {
+        static uint32_t id = 0;
+        for (auto& p : peds.peds) if (!id && p.state == Ped::Down) id = p.id;
+        if (Ped* p = peds.find(id)) { want = p->pos + vec3(2.6f, 2.0f, 2.2f); f = glm::normalize(p->pos + vec3(0, 0.6f, 0) - want); }
+    }
+    if (shake > 0.001f) {
+        float t = (float)gameTime;
+        f += right * (std::sin(t * 61.f) * 0.02f * shake) + vec3(0, std::sin(t * 47.f + 1.f) * 0.02f * shake, 0);
+    }
     cam.pos = dvec3(want);
     cam.forward = glm::normalize(f);
-    cam.fovY = 0.96f + fovBoost;
+    cam.fovY = 0.96f + fovBoost - 0.22f * aimBlend;
     cam.nearZ = 0.15f;
+}
+
+// Debug (--lineup N): people side by side. 1 outfits, 2 walk to sprint, 3 weapons and actions, 4 the outfits again walking,
+// 5 knocked down (ragdolls), 6 police, SWAT and gangs.
+void Game::renderLineup(bool spawnOnly) {
+    vec3 base = player.position(), f(std::sin(player.yaw), 0, std::cos(player.yaw)), rt(-f.z, 0, f.x);
+    int n = opts.lineup == 3 ? 10 : 9;
+    Rng r(opts.seedPeople);
+    static int dolls[10] = {};
+    const bool draw = !spawnOnly;
+    for (int i = 0; i < n; i++) {
+        HumanPose p; p.seed = i * 0.77f; p.time = (float)gameTime;
+        Outfit o = opts.lineup == 1 || (opts.lineup >= 4 && opts.lineup < 13) ? randomPerson(r) : player.outfit;
+        if (opts.lineup == 2) { static const float V[] = {0, 1.3f, 1.3f, 1.3f, 3.f, 5.2f, 5.2f, 7.6f, 7.6f}; p.move = vec2(0, V[i]); p.phase = i * 1.1f; }
+        if (opts.lineup >= 13) { p.move = vec2(0, opts.lineup * 0.1f); p.phase = i * 2 * PI / 8.f; } // N/10 m/s, one whole stride
+        if (opts.lineup == 4) { p.move = vec2(0, 1.35f); p.phase = (float)gameTime * 2 * PI * 1.35f / strideLength(1.35f) + i; }
+        if (opts.lineup == 3) {
+            if (i < 4) { p.weapon = i + 1; p.aim = 1; }
+            if (i == 4) p.weapon = 4;
+            if (i == 5) { p.weapon = 1; p.aim = 1; p.crouch = 1; }
+            if (i == 6) { p.weapon = 4; p.crouch = 1; }
+            if (i == 7) p.punch = 0.45f;
+            if (i == 8) p.handsUp = 1;
+            if (i == 9) p.airborne = 1;
+        }
+        if (opts.lineup == 6) {
+            static Outfit crew[10];
+            static bool made = false;
+            if (!made) {
+                made = true;
+                std::vector<Ped> keep = peds.peds;
+                static const uint32_t COL[] = {0xb03030, 0x30a050, 0x7a3aa0};
+                for (int k = 0; k < n; k++) {
+                    uint32_t id = k < 6 ? peds.spawnCop(vec3(0), 0, k < 4 ? 1 : 4, -1, k >= 4) : peds.spawnGang(vec3(0), 0, 2, COL[k - 6], 100);
+                    crew[k] = peds.find(id)->outfit;
+                }
+                peds.peds = keep;
+            }
+            o = crew[i];
+            p.weapon = i < 4 ? 0 : (i < 6 ? W_RIFLE : W_SMG); p.twoHanded = true;
+        }
+        vec3 at = base + rt * ((i - (n - 1) * 0.5f) * opts.lineupGap);
+        mat4 root = glm::translate(mat4(1.f), at) * glm::rotate(mat4(1.f), player.yaw + opts.lineupTurn, vec3(0, 1, 0));
+        if (opts.lineup == 7) {
+            p.handsUp = i % 2 ? 0.f : 1.f;
+            quat q = glm::angleAxis(player.yaw + opts.lineupTurn, vec3(0, 1, 0)); BonePose bp;
+            if (!dolls[i]) { solveHuman(skeleton(o.female), p, bp); dolls[i] = ragdolls.spawn(bp, at + vec3(0, 0.02f, 0), q, 1.f, o.female, vec3(0), q * vec3(0, 0, -1.2f)); }
+            if (draw && ragdolls.pose(dolls[i], 1.f, bp)) { drawHumanPosed(*renderer, mat4(1.f), bp, p, o, cam.pos); continue; }
+        }
+        if (opts.lineup == 5) {
+            static const vec3 K[] = {{0, 0.8f, -2.5f}, {0, 0.8f, 2.5f}, {3, 1, 0}, {0, 3, -9}, {0, 4, 9}, {0, 0, 0}, {1, 7, -3}, {-2, 0.5f, 1}, {0, 2.5f, -14}};
+            if (i > 3) p.move = vec2(0, 1.35f), p.phase = (float)i;
+            quat q = glm::angleAxis(player.yaw + opts.lineupTurn, vec3(0, 1, 0));
+            BonePose bp;
+            if (!dolls[i]) { solveHuman(skeleton(o.female), p, bp); dolls[i] = ragdolls.spawn(bp, at + vec3(0, 0.02f, 0), q, 1.f, o.female, q * vec3(0, 0, p.move.y), q * K[i]); }
+            if (draw && ragdolls.pose(dolls[i], 1.f, bp)) { drawHumanPosed(*renderer, mat4(1.f), bp, p, o, cam.pos); continue; }
+        }
+        if (draw) drawHuman(*renderer, root, p, o, cam.pos);
+    }
+}
+
+// Whoever is sitting in the cars near the camera, seen through the glass.
+void Game::renderCrews() {
+    float reach = std::min(renderer->quality.carDetail, 45.f);
+    for (auto& e : vehicles) {
+        Vehicle& v = *e.v;
+        if (v.wrecked) continue;
+        bool mine = &v == current;
+        if (mine && transfer.remaining > 0) continue;
+        bool eyes = mine && firstPerson; // seen from the seat: arms, legs and chest, no head
+        vec3 p = v.interpPosition(alpha);
+        if (glm::length(p - vec3(cam.pos)) > reach || (!mine && !v.occupied && !(e.ai && e.ai->enabled))) continue;
+        int n = 1;
+        if (e.police && !mine) {
+            for (auto& u : units) if (u.car == &v) n = std::min(u.inCar, 2);
+            if (n <= 0) continue;
+        }
+        if (e.seats < 0) {
+            Rng r((uint64_t)(uintptr_t)&v / 64 + 5);
+            for (auto& o : e.crew) o = e.police ? policeOutfit(r, v.def.id == "swat") : randomPerson(r);
+            for (auto& o : e.crew) if (o.hairStyle == HAIR_AFRO) o.hairStyle = HAIR_CURLY; // headroom
+            e.seats = r.chance(0.3f) ? 2 : 1;
+        }
+        if (!e.police && !mine) n = e.seats;
+        mat4 body = v.bodyMatrix(alpha);
+        for (int i = 0; i < n; i++) {
+            const Outfit& o = mine ? player.outfit : e.crew[i];
+            HumanPose pose;
+            pose.seat = 1; pose.driving = i == 0; pose.steer = v.steerAmount(); pose.time = (float)gameTime; pose.seed = (float)((uintptr_t)&v / 64 % 97) + i;
+            pose.seatDrop = v.def.seatDrop;
+            pose.lookYaw = i == 0 ? -v.steerAmount() * 0.45f : 0.15f * std::sin((float)gameTime * 0.4f + pose.seed);
+            pose.bank = clampf(-v.yawRate() * v.forwardSpeed() * 0.02f, -0.25f, 0.25f);
+            if (eyes) { pose.noHead = true; pose.seed = 8; pose.lookYaw = 0; } // 8: the shader's mark for things close to the eye
+            vec3 s = v.def.seat; if (i) s.x = -s.x;
+            mat4 root = body * glm::translate(mat4(1.f), s) * glm::scale(mat4(1.f), vec3(v.def.style == "sports" ? 0.93f : 0.97f));
+            BonePose bp;
+            solveHuman(skeleton(o.female), pose, bp);
+            drawHumanPosed(*renderer, root, bp, pose, o, cam.pos);
+        }
+    }
 }
 
 void Game::render() {
     VkExtent2D e = renderer->screenSize();
     float W = (float)e.width, H = (float)e.height;
-    Lighting L = computeLighting(hour, 0.15f, 0.f);
+    Lighting L = computeLighting(hour, weather.localCloud, weather.localRain, weather.localStorm);
+    L.wind = weather.wind;
+    L.windStrength = weather.windStrength;
+    L.flash = weather.flash;
+    L.cloudOffset = weather.cloudOffset;
+    L.strikePos = weather.strikePos;
+    L.waveScale = 0.7f + 1.5f * weather.windStrength;
+    L.rainVisible = indoors || inTunnel ? 0.f : 1.f;
+    {
+        int in = interiorAt(player.interpPosition(alpha));
+        if (in < 0) in = interiorAt(vec3(cam.pos));
+        if (in >= 0 && !current) {
+            const Landmark& l = world.data.landmarks[in];
+            L.hasInterior = true;
+            L.interiorMin = vec3(l.inMn.x, l.floorY - 0.5f, l.inMn.y);
+            L.interiorMax = vec3(l.inMx.x, l.ceilY, l.inMx.y);
+        }
+    }
     renderer->quality.viewDistance = renderer->quality.viewDistance; // (quality presets live in the renderer)
-    world.submit(*renderer, cam.pos, renderer->quality);
+    bool tight = false; // a wall or ceiling right next to the camera?
+    for (int i = 0; i < 9 && !tight; i++) {
+        float an = i * PI * 0.25f;
+        tight = physics.castRay(vec3(cam.pos), i < 8 ? vec3(std::sin(an), 0, std::cos(an)) : vec3(0, 1, 0), 1.3f, true).hit;
+    }
+    world.submit(*renderer, cam.pos, renderer->quality, tight || indoors, alpha);
     bool lights = L.cityLights > 0.3f;
-    for (auto& v : vehicles) v.v->render(*renderer, vehicleLib.wheelMesh, cam.pos, alpha, v.v.get() == current ? lights : (lights && v.v->occupied));
-    if (!current && !(firstPerson)) {
+    Vehicle::bendBudget = 1; // spread over frames: a pile-up must not cause a hitch
+    for (auto& v : vehicles) v.v->render(*renderer, vehicleLib, cam.pos, alpha, v.v.get() == current ? lights : (lights && v.v->occupied), (float)gameTime, firstPerson && (v.v.get() == current || (transfer.remaining > 0 && v.v.get() == exitCar)));
+    renderDebris();
+    renderCrews();
+    peds.render(*renderer, cube, cam.pos, alpha);
+    renderClerks();
+    if (opts.lineup > 0) renderLineup();
+    effects.render(*renderer, cube, cam.pos);
+    for (auto& g : grenades) {
+        mat4 m = glm::translate(mat4(1.f), g.pos) * glm::rotate(mat4(1.f), g.spin, glm::normalize(vec3(1, 0.3f, 0.2f))) * glm::scale(mat4(1.f), vec3(0.09f, 0.12f, 0.09f));
+        InstanceData inst = makeInstance(m, cam.pos);
+        inst.color = vec4(glm::pow(rgb(0x3a5a2a), vec3(2.2f)), 1);
+        renderer->draw(cube, inst);
+    }
+    {
+        vec3 lp, lc; float lr;
+        if (effects.light(lp, lc, lr)) { L.pointPos = lp; L.pointColor = lc; L.pointRadius = lr; }
+    }
+    renderSirens(L);
+    renderHeli(L);
+    renderMissionMarkers();
+    if (!opts.lineup && transfer.remaining > 0 && wastedTimer < 0 && bustedTimer < 0) {
+        if (current) transfer.seat = vec3(current->bodyMatrix(alpha) * vec4(current->def.seat, 1));
+        transfer.hasHandle = exitCar != nullptr;
+        if (exitCar) transfer.handle = exitCar->doorHandle(transfer.side, alpha);
+        transfer.draw(*renderer, player.outfit, cam.pos, 1.f, firstPerson);
+    } else if (!opts.lineup && !current && (!firstPerson || wastedTimer >= 0)) {
         vec3 p = player.interpPosition(alpha);
         mat4 root = glm::translate(mat4(1.f), p) * glm::rotate(mat4(1.f), player.interpYaw(alpha), vec3(0, 1, 0));
-        drawHuman(*renderer, cube, root, player.pose, player.outfit, cam.pos);
+        if (bustedTimer >= 0 && bustTackled) root = glm::translate(mat4(1.f), p + vec3(0, 0.14f, 0)) * glm::rotate(mat4(1.f), player.yaw, vec3(0, 1, 0)) * glm::rotate(mat4(1.f), PI * 0.5f * saturate((4.f - bustedTimer) * 4.f), vec3(1, 0, 0));
+        if (wastedTimer >= 0) root = glm::translate(mat4(1.f), p + vec3(0, 0.14f, 0)) * glm::rotate(mat4(1.f), player.yaw, vec3(0, 1, 0)) * glm::rotate(mat4(1.f), -PI * 0.5f * saturate((5.f - wastedTimer) * 3.f), vec3(1, 0, 0));
+        if (BonePose bp; playerRag > 0 && ragdolls.pose(playerRag, alpha, bp)) {
+            HumanPose limp = player.pose;
+            limp.weapon = 0; limp.time = -1.f;
+            drawHumanPosed(*renderer, mat4(1.f), bp, limp, player.outfit, cam.pos);
+        } else drawHuman(*renderer, root, player.poseAt(alpha), player.outfit, cam.pos);
     }
+    drawLightning();
     Headlight head;
     if (current && lights) {
         quat q = current->interpRotation(alpha);
         vec3 p = current->interpPosition(alpha);
-        head.on = true;
+        int out = current->damaged() ? current->damaged()->lampsBroken() : 0;
+        head.on = out < 2; head.power = out ? 0.5f : 1.f;
         head.relPos = vec3(dvec3(p + q * vec3(0, 0.1f, current->def.size.z * 0.5f)) - cam.pos);
         head.dir = q * glm::normalize(vec3(0, -0.12f, 1));
     }
     ui::begin(&renderer->ui(), W, H, H / 1080.f);
     drawHud(L);
-    renderer->renderFrame(cam, L, head, (float)gameTime);
+    CameraView shown = cam;
+    shown.fovY = clampf(cam.fovY + g_settings.fovOffset * PI / 180.f, 0.5f, 2.2f);
+    renderer->renderFrame(shown, L, head, (float)gameTime);
 }
 
 const char* Game::buttonName(const char* action) const {
@@ -395,7 +995,7 @@ void Game::drawHud(const Lighting& L) {
         float r = 150 * s;
         float mx = 40 * s + r, my = H - 40 * s - r;
         if (input->lastDevice == InputDevice::Touch) { r = 115 * s; mx = W * 0.5f; my = 30 * s + r; }
-        drawMinimap(mx, my, r, 0.92f);
+        if (shopOpen < 0) drawMinimap(mx, my, r, 0.92f);
         // clock & money
         int hh = (int)hour, mm = (int)((hour - hh) * 60);
         char buf[64];
@@ -406,9 +1006,19 @@ void Game::drawHud(const Lighting& L) {
         ui::text(tx, ty, buf, 34 * s, vec4(1, 1, 1, 0.95f), 2);
         snprintf(buf, sizeof(buf), "$%d", money);
         ui::text(tx, ty + 52 * s, buf, 34 * s, vec4(0.45f, 1.f, 0.55f, 1), 2);
-        if (showFps) {
+        ui::text(tx, ty + 96 * s, weather.describe(), 18 * s, vec4(0.8f, 0.88f, 1.f, 0.85f), 2);
+        drawWantedHud(tx, ty + 124 * s, s);
+        if (g_settings.perfOverlay > 0) {
             snprintf(buf, sizeof(buf), "%.0f FPS  %d draws  %.1fM tris", fps, renderer->drawCalls, renderer->trianglesDrawn / 1e6);
             ui::text(20 * s, 20 * s, buf, 16 * s, vec4(1, 1, 0.6f, 0.85f));
+            const FrameProfile& gp = gpuShown;
+            float cpu = gp.events + gp.update + gp.physics + gp.stream + gp.render;
+            VkExtent2D full = renderer->screenSize();
+            float rs = renderer->currentScale();
+            char line[128];
+            snprintf(line, sizeof(line), "%dx%d (%d%%)  CPU %.1f ms  GPU %.1f ms: shadows %.1f, world %.1f, finish %.1f", (int)(full.width * rs), (int)(full.height * rs), (int)std::lround(rs * 100), cpu, gp.gpu, gp.gpuShadow, gp.gpuWorld, gp.gpuPost);
+            if (touchHud) ui::text(20 * s, 42 * s, line, 14 * s, vec4(1, 1, 0.6f, 0.85f));
+            if (g_settings.perfOverlay > 1 && !touchHud) drawPerfGraph(20 * s, 46 * s, 480 * s, 110 * s);
         }
         // vehicle speed
         if (current) {
@@ -421,10 +1031,12 @@ void Game::drawHud(const Lighting& L) {
             snprintf(buf, sizeof(buf), "MPH   %s", g < 0 ? "R" : (g == 0 ? "N" : std::to_string(g).c_str()));
             ui::text(bx, by + 76 * s, buf, 18 * s, vec4(0.8f, 0.9f, 1, 0.9f), 2);
             // rpm bar
-            float rf = saturate(current->rpm() / current->def.maxRpm);
+            float rf = saturate(current->engineRevs() / current->def.maxRpm);
             ui::rect(bx - 220 * s, by + 104 * s, 220 * s, 8 * s, vec4(0, 0, 0, 0.4f));
             ui::rect(bx - 220 * s, by + 104 * s, 220 * s * rf, 8 * s, rf > 0.85f ? vec4(1, 0.3f, 0.3f, 0.9f) : vec4(1, 0.4f, 0.75f, 0.9f));
-        } else if (Vehicle* v = nearestEnterable(4.5f)) {
+        } else if (counterNear(player.position()) >= 0 || shopOpen >= 0) {
+            drawShopPrompt(W, H, s);
+        } else if (Vehicle* v = wastedTimer < 0 && bustedTimer < 0 && transfer.remaining <= 0 ? nearestEnterable(4.5f) : nullptr) {
             std::string msg = std::string("Press ") + buttonName("enter") + " to drive the " + v->def.name;
             if (input->lastDevice == InputDevice::Touch) msg = "Tap ENTER to drive the " + v->def.name;
             ui::rect(W * 0.5f - ui::textWidth(msg.c_str(), 22 * s) * 0.5f - 18 * s, H * 0.7f - 12 * s, ui::textWidth(msg.c_str(), 22 * s) + 36 * s, 46 * s, vec4(0, 0, 0, 0.5f));
@@ -437,10 +1049,13 @@ void Game::drawHud(const Lighting& L) {
             else ui::text(W - 40 * s, H - (current ? 230 : 90) * s, districtName(lastDistrict), 30 * s, vec4(1, 0.85f, 0.4f, al), 2);
         }
         if (toastTimer > 0) {
-            float toastY = touchHud ? 30 * s + 2 * r + 24 * s : H * 0.16f; // below the top-centre minimap on touch
+            float toastY = touchHud ? 30 * s + 2 * r + 24 * s : H * 0.20f; // below the top-centre minimap on touch
             ui::text(W * 0.5f, toastY, toast.c_str(), 30 * s, vec4(1, 1, 1, saturate(toastTimer)), 1);
         }
     }
+    if (!showMap) drawCombatHud(W, H, s);
+    if (!showMap) drawMissionHud(W, H, s);
+    if (!showMap) drawShop(W, H, s);
     input->drawTouchOverlay(W, H);
     if (paused) drawPause();
 }
@@ -464,6 +1079,41 @@ void Game::drawMinimap(float cx, float cy, float r, float alphaV) {
         ui::circle(cx + sp.x, cy + sp.y, ir, vec4(0.05f, 0.05f, 0.08f, 0.9f));
         ui::text(cx + sp.x, cy + sp.y - ir * 0.45f, landmarkIcon(l.type), ir * 0.95f, vec4(l.color, 1), 1, false);
     }
+    // police: flashing red / blue blips
+    {
+        bool flip = (int)(gameTime * 4.f) % 2 == 0;
+        auto blip = [&](vec3 w, float size) {
+            vec2 d(w.x - pp.x, w.z - pp.z);
+            vec2 sp(glm::dot(d, camR) * k, -glm::dot(d, camF) * k);
+            float len = glm::length(sp);
+            if (len > r * 0.95f) sp *= r * 0.95f / len;
+            ui::circle(cx + sp.x, cy + sp.y, size + 2 * ui::scale(), vec4(0, 0, 0, 0.7f));
+            ui::circle(cx + sp.x, cy + sp.y, size, flip && wantedStars > 0 ? vec4(1, 0.15f, 0.2f, 1) : vec4(0.25f, 0.45f, 1, 1));
+        };
+        for (auto& u : units) if (u.car) blip(u.car->position(), 6 * ui::scale());
+        for (auto& c : peds.peds) if (c.cop && c.alive()) blip(c.pos, 4 * ui::scale());
+        if (heli.active) blip(heli.pos, 7 * ui::scale());
+    }
+    // missions: contacts when free; the objective, enemies and target car on a job
+    {
+        auto dot = [&](vec3 w, float size, vec4 col, bool clampEdge) {
+            vec2 d(w.x - pp.x, w.z - pp.z);
+            vec2 sp(glm::dot(d, camR) * k, -glm::dot(d, camF) * k);
+            float len = glm::length(sp);
+            if (len > r * 0.92f) { if (!clampEdge) return; sp *= r * 0.92f / len; }
+            ui::circle(cx + sp.x, cy + sp.y, size + 2 * ui::scale(), vec4(0, 0, 0, 0.75f));
+            ui::circle(cx + sp.x, cy + sp.y, size, col);
+        };
+        vec4 gold(1.f, 0.8f, 0.1f, 1.f), red(0.95f, 0.15f, 0.12f, 1.f);
+        if (!mission.active) { for (auto& c : contacts) dot(c.pos, 7 * ui::scale(), c.bigReady() ? vec4(1.f, 0.4f, 0.7f, 1.f) : gold, true); }
+        else {
+            if (mission.markerOn) dot(mission.marker, 8 * ui::scale(), gold, true);
+            else if (mission.stage == 0) dot(world.data.landmarks[mission.place].pos, 8 * ui::scale(), gold, true);
+            for (uint32_t id : mission.enemies)
+                if (const Ped* e = peds.find(id); e && e->alive()) dot(e->pos, (id == mission.target ? 6.f : 4.f) * ui::scale(), red, id == mission.target);
+            if (mission.car && mission.type == MissionType::Takedown) dot(mission.car->position(), 7 * ui::scale(), red, true);
+        }
+    }
     // player arrow
     float yawP = current ? std::atan2(current->forward().x, current->forward().z) : player.interpYaw(alpha);
     float ang = -(yawP - camYaw);
@@ -478,6 +1128,51 @@ void Game::drawMinimap(float cx, float cy, float r, float alphaV) {
     ui::text(cx + n.x, cy + n.y - 6 * ui::scale(), "N", 12 * ui::scale(), vec4(1, 1, 1, 1), 1, false);
 }
 
+// A jagged bolt from the cloud base to the strike point, drawn as bright stretched boxes while it flickers.
+void Game::drawLightning() {
+    if (weather.boltTime <= 0) return;
+    int frame = (int)(weather.boltTime * 40.f);
+    if (frame % 4 == 1) return; // flicker
+    Rng r(weather.boltSeed);
+    vec3 ground = weather.strikePos;
+    vec3 top = ground + vec3(r.range(-150, 150), CLOUD_BASE_H, r.range(-150, 150));
+    float glow = 250.f * saturate(weather.boltTime / 0.15f + 0.3f);
+    auto segment = [&](vec3 a, vec3 b, float w) {
+        vec3 d = b - a;
+        float len = glm::length(d);
+        if (len < 0.1f) return;
+        vec3 y = d / len;
+        w = std::max(w, (float)glm::length(dvec3((a + b) * 0.5f) - cam.pos) * 0.005f * w / 4.f); // stay ~2 px wide far away
+        vec3 x = glm::normalize(glm::cross(std::fabs(y.y) > 0.9f ? vec3(1, 0, 0) : vec3(0, 1, 0), y));
+        vec3 z = glm::cross(x, y);
+        mat4 m(vec4(x * w, 0), vec4(y * len, 0), vec4(z * w, 0), vec4((a + b) * 0.5f, 1));
+        InstanceData inst = makeInstance(m, cam.pos);
+        inst.color = vec4(0.85f, 0.9f, 1.f, 1);
+        inst.params = vec4(glow, 0, 0, 0);
+        renderer->draw(cube, inst, false);
+    };
+    const int N = 16;
+    vec3 prev = top;
+    for (int i = 1; i <= N; i++) {
+        float t = (float)i / N;
+        vec3 p = glm::mix(top, ground, t);
+        if (i < N) p += vec3(r.range(-40, 40), r.range(-15, 15), r.range(-40, 40)) * (1.f - t * 0.5f);
+        segment(prev, p, 4.f);
+        // forks
+        if (i > 2 && i < N - 4 && r.chance(0.16f)) {
+            vec3 q = p;
+            float a = r.range(0, 2 * PI);
+            vec3 dir = glm::normalize(vec3(std::cos(a), -0.7f, std::sin(a)));
+            for (int k = 0; k < 3; k++) {
+                vec3 q2 = q + dir * r.range(50, 90) + vec3(r.range(-20, 20), r.range(-10, 10), r.range(-20, 20));
+                segment(q, q2, 2.f);
+                q = q2;
+            }
+        }
+        prev = p;
+    }
+}
+
 void Game::drawFullMap() {
     vec2 sc = ui::screen();
     float s = ui::scale();
@@ -485,6 +1180,24 @@ void Game::drawFullMap() {
     float x0 = (sc.x - size) * 0.5f, y0 = (sc.y - size) * 0.5f;
     ui::rect(0, 0, sc.x, sc.y, vec4(0, 0, 0, 0.6f));
     ui::mapRect(x0, y0, size, size, vec2(0), vec2(1), 1.f);
+    // weather radar: rain from the weather field, green → yellow → red, magenta in thunderstorms
+    {
+        const int N = Weather::MAP_N;
+        float cellW = Weather::MAP_SIZE / N;
+        int i0 = (int)((-WORLD_HALF - Weather::MAP_ORIGIN) / cellW), i1 = (int)((WORLD_HALF - Weather::MAP_ORIGIN) / cellW);
+        float px = size / (i1 - i0);
+        for (int y = i0; y < i1; y++) {
+            for (int x = i0; x < i1; x++) {
+                const uint8_t* c = &weather.map[(y * N + x) * 4];
+                float rr = c[1] / 255.f, st = c[3] / 255.f;
+                if (rr < 0.05f) continue;
+                vec3 col = rr < 0.4f ? glm::mix(vec3(0.1f, 0.8f, 0.3f), vec3(1, 0.9f, 0.2f), rr / 0.4f)
+                                     : glm::mix(vec3(1, 0.9f, 0.2f), vec3(1, 0.2f, 0.15f), saturate((rr - 0.4f) / 0.4f));
+                if (st > 0.6f) col = glm::mix(col, vec3(0.9f, 0.2f, 0.9f), saturate((st - 0.6f) * 3.f));
+                ui::rect(x0 + (x - i0) * px, y0 + (y - i0) * px, px + 0.5f, px + 0.5f, vec4(col, 0.18f + 0.3f * saturate(rr * 1.5f)));
+            }
+        }
+    }
     auto toMap = [&](vec3 p) { return vec2(x0 + (p.x + WORLD_HALF) / (2 * WORLD_HALF) * size, y0 + (p.z + WORLD_HALF) / (2 * WORLD_HALF) * size); };
     for (auto& l : world.data.landmarks) {
         vec2 m = toMap(l.pos);
@@ -498,7 +1211,7 @@ void Game::drawFullMap() {
     // legend
     float lx = x0 + size + 20 * s, ly = y0 + 20 * s;
     if (lx + 260 * s > sc.x) { lx = x0 + 20 * s; }
-    ui::rect(lx - 10 * s, ly - 10 * s, 270 * s, 30 * s * (world.data.landmarks.size() + 1) + 10 * s, vec4(0, 0, 0, 0.6f));
+    ui::rect(lx - 10 * s, ly - 10 * s, 400 * s, 30 * s * (world.data.landmarks.size() + 1) + 10 * s, vec4(0, 0, 0, 0.6f));
     ui::text(lx, ly, "PORT SOLACE", 18 * s, vec4(1, 0.4f, 0.7f, 1));
     int i = 1;
     for (auto& l : world.data.landmarks) {
@@ -508,26 +1221,206 @@ void Game::drawFullMap() {
     }
 }
 
+static const int FPS_LIMITS[] = {0, 30, 60, 120, 144, 165, 240};
+static const float RENDER_SCALES[] = {0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1.0f, 1.25f, 1.5f, 2.0f};
+static const int N_SCALES = 9;
+static const char* AA_NAMES[] = {"Off", "FXAA", "MSAA 2x", "MSAA 4x", "MSAA 8x"};
+static const char* SHADOW_NAMES[] = {"Off", "Low", "Medium", "High", "Ultra"};
+static const char* VIEW_NAMES[] = {"Near", "Medium", "Far", "Max"};
+
+static int resolvedAA(bool mobile) { return g_settings.antiAliasing >= 0 ? std::min(g_settings.antiAliasing, 4) : (mobile || g_settings.builtInGpu ? 1 : 3); }
+static bool autoScales(bool mobile) { return mobile || g_settings.builtInGpu; }
+static int resolvedScale(bool mobile) { return g_settings.renderScale >= 0 ? std::min(g_settings.renderScale, N_SCALES - 1) : (autoScales(mobile) ? 2 : 5); }
+static int resolvedShadows(bool mobile) { return g_settings.shadows >= 0 ? std::min(g_settings.shadows, 4) : (mobile ? 1 : g_settings.builtInGpu ? 2 : 3); }
+static int resolvedView(bool mobile) { return g_settings.viewDistance >= 0 ? std::min(g_settings.viewDistance, 3) : (mobile ? 0 : g_settings.builtInGpu ? 1 : 2); }
+
+QualitySettings qualityFromSettings(bool mobile) {
+    QualitySettings q;
+    int aa = resolvedAA(mobile);
+    q.fxaa = aa == 1;
+    q.msaa = aa >= 2 ? (1u << (aa - 1)) : 1u;
+    q.autoScale = autoScales(mobile) && g_settings.renderScale < 0;
+    q.renderScale = q.autoScale ? 1.f : RENDER_SCALES[resolvedScale(mobile)];
+    q.farShadowEvery = mobile ? 2 : 1;
+    q.grass = mobile ? 0.f : g_settings.builtInGpu ? 15.f : 28.f;
+    q.fineSky = !mobile;
+    if (const char* e = getenv("BK_SCALE")) { q.autoScale = false; q.renderScale = (float)atof(e); } // debug: fixed render scale
+    static const uint32_t shSize[] = {1024, 1024, 2048, 2048, 4096};
+    static const float shDist[] = {0.f, 150.f, 200.f, 260.f, 380.f}, shC0[] = {30.f, 30.f, 40.f, 45.f, 55.f};
+    int sh = resolvedShadows(mobile);
+    q.shadowSize = shSize[sh]; q.shadowDistance = shDist[sh]; q.cascade0 = shC0[sh];
+    static const float vd[] = {1400.f, 2000.f, 2600.f, 3400.f};
+    q.viewDistance = vd[resolvedView(mobile)];
+    q.rainDrops = mobile ? 3500 : 9000;
+    q.carDetail = mobile ? 32.f : 65.f;
+    if (const char* e = getenv("BK_CARDETAIL")) q.carDetail = (float)atof(e); // debug: look at the distant models up close
+    q.bloom = g_settings.bloom; q.vignette = g_settings.vignette;
+    return q;
+}
+
+std::string Game::pauseItemText(int i) const {
+    static const char* overlay[] = {"Off", "FPS", "FPS + frame graph"};
+    char buf[96];
+    if (menuPage == 1) {
+        switch (i) {
+        case 0: {
+            std::string t = std::string("Anti-aliasing: ") + AA_NAMES[resolvedAA(mobileDevice)];
+            if (resolvedAA(mobileDevice) >= 2 && renderer->quality.msaa < (1u << (resolvedAA(mobileDevice) - 1)))
+                t += " (GPU max " + std::to_string(renderer->quality.msaa) + "x)";
+            return t;
+        }
+        case 1:
+            if (renderer->quality.autoScale) { snprintf(buf, sizeof(buf), "Render scale: Auto (%d%% now)", (int)std::lround(renderer->currentScale() * 100)); return buf; }
+            snprintf(buf, sizeof(buf), "Render scale: %d%%", (int)std::lround(RENDER_SCALES[resolvedScale(mobileDevice)] * 100)); return buf;
+        case 2: return std::string("Shadows: ") + SHADOW_NAMES[resolvedShadows(mobileDevice)];
+        case 3: return std::string("View distance: ") + VIEW_NAMES[resolvedView(mobileDevice)];
+        case 4: snprintf(buf, sizeof(buf), "Field of view: %+d", g_settings.fovOffset); return g_settings.fovOffset ? buf : "Field of view: Default";
+        case 5: return std::string("Bloom: ") + (g_settings.bloom ? "On" : "Off");
+        case 6: return std::string("Vignette: ") + (g_settings.vignette ? "On" : "Off");
+        case 7: return "Reset to defaults";
+        default: return "Back";
+        }
+    }
+    switch (i) {
+    case 0: return "Resume";
+    case 1: return "Graphics settings";
+    case 2: return std::string("Performance overlay: ") + overlay[g_settings.perfOverlay];
+    case 3: return std::string("V-Sync: ") + (g_settings.vsync ? "On" : "Off");
+    case 4: return std::string("Frame pacing: ") + (!renderer->context()->presentWaitSupported ? "Not supported" : (g_settings.pacing ? "On" : "Off"));
+    case 5: if (g_settings.fpsLimit) snprintf(buf, sizeof(buf), "FPS limit: %d", g_settings.fpsLimit); else snprintf(buf, sizeof(buf), "FPS limit: Off"); return buf;
+    case 6: { static const char* wm[] = {"Dynamic", "Clear", "Rain", "Storm"}; return std::string("Weather: ") + wm[(int)weather.mode()]; }
+    case 7: return newGameConfirm ? "Erase saved progress? Press again" : "New game";
+    default: return "Quit";
+    }
+}
+
+static int cycle(int v, int n, int dir) { return (v + n + dir) % n; }
+
+void Game::pauseActivate(int i, int dir) {
+    if (menuPage == 1) {
+        switch (i) {
+        case 0: g_settings.antiAliasing = cycle(resolvedAA(mobileDevice), 5, dir); break;
+        case 1: // phones and tablets have one step below 50%: automatic
+            if (autoScales(mobileDevice)) g_settings.renderScale = std::clamp(g_settings.renderScale + dir, -1, N_SCALES - 1);
+            else g_settings.renderScale = std::clamp(resolvedScale(mobileDevice) + dir, 0, N_SCALES - 1);
+            break;
+        case 2: g_settings.shadows = cycle(resolvedShadows(mobileDevice), 5, dir); break;
+        case 3: g_settings.viewDistance = cycle(resolvedView(mobileDevice), 4, dir); break;
+        case 4: g_settings.fovOffset = std::clamp(g_settings.fovOffset + dir * 5, -10, 25); break;
+        case 5: g_settings.bloom = !g_settings.bloom; break;
+        case 6: g_settings.vignette = !g_settings.vignette; break;
+        case 7: { // back to this device's defaults
+            if (dir <= 0) return;
+            Settings d;
+            g_settings.antiAliasing = d.antiAliasing; g_settings.renderScale = d.renderScale; g_settings.shadows = d.shadows;
+            g_settings.viewDistance = d.viewDistance; g_settings.fovOffset = d.fovOffset; g_settings.bloom = d.bloom; g_settings.vignette = d.vignette;
+            break;
+        }
+        default: if (dir > 0) { menuPage = 0; menuIndex = 1; } return;
+        }
+        renderer->applyQuality(qualityFromSettings(mobileDevice));
+        g_settings.save();
+        return;
+    }
+    switch (i) {
+    case 0: if (dir > 0) paused = false; return;
+    case 1: if (dir > 0) { menuPage = 1; menuIndex = 0; } return;
+    case 2: g_settings.perfOverlay = (g_settings.perfOverlay + 3 + dir) % 3; break;
+    case 3: g_settings.vsync = !g_settings.vsync; break;
+    case 4: g_settings.pacing = !g_settings.pacing; break;
+    case 5: {
+        int n = (int)(sizeof(FPS_LIMITS) / sizeof(int)), k = 0;
+        for (int j = 0; j < n; j++) if (FPS_LIMITS[j] == g_settings.fpsLimit) k = j;
+        g_settings.fpsLimit = FPS_LIMITS[(k + n + dir) % n];
+        break;
+    }
+    case 6: {
+        int n = (int)WeatherMode::Count;
+        vec3 pp = current ? current->position() : player.position();
+        weather.setMode((WeatherMode)(((int)weather.mode() + n + dir) % n), vec2(pp.x, pp.z));
+        return; // a testing switch, not saved
+    }
+    case 7:
+        if (dir <= 0) { newGameConfirm = 0; return; }
+        if (!newGameConfirm) { newGameConfirm = 1; return; }
+        newGameConfirm = 0; newGame(); paused = false; return;
+    default: if (dir > 0) wantsQuit = true; return;
+    }
+    g_settings.save();
+}
+
 void Game::drawPause() {
     vec2 sc = ui::screen();
     float s = ui::scale();
     ui::rect(0, 0, sc.x, sc.y, vec4(0.02f, 0.0f, 0.05f, 0.65f));
-    ui::text(sc.x * 0.5f, sc.y * 0.22f, "PAUSED", 64 * s, vec4(1, 0.35f, 0.65f, 1), 1);
-    const char* items[3] = {"Resume", showFps ? "FPS counter: On" : "FPS counter: Off", "Quit"};
-    for (int i = 0; i < 3; i++) {
-        float y = sc.y * 0.42f + i * 90 * s;
+    ui::text(sc.x * 0.5f, sc.y * 0.14f, menuPage == 1 ? "GRAPHICS" : "PAUSED", 64 * s, vec4(1, 0.35f, 0.65f, 1), 1);
+    int n = pageItems();
+    for (int i = 0; i < n; i++) {
+        float y = sc.y * 0.27f + i * 64 * s;
         bool sel = i == menuIndex;
-        if (sel) ui::rect(sc.x * 0.5f - 260 * s, y - 18 * s, 520 * s, 72 * s, vec4(1, 0.3f, 0.6f, 0.35f));
-        ui::text(sc.x * 0.5f, y, items[i], 34 * s, sel ? vec4(1, 1, 1, 1) : vec4(0.8f, 0.8f, 0.85f, 1), 1);
+        if (sel) ui::rect(sc.x * 0.5f - 300 * s, y - 14 * s, 600 * s, 56 * s, vec4(1, 0.3f, 0.6f, 0.35f));
+        std::string t = pauseItemText(i);
+        if (isSetting(i)) // buttons for fingers and the mouse; the whole left / right half of the row works too
+            for (float side : {-1.f, 1.f}) {
+                float bx = sc.x * 0.5f + side * 440 * s, by = y + 14 * s;
+                ui::rect(bx - 44 * s, by - 28 * s, 88 * s, 56 * s, vec4(1, 0.35f, 0.65f, sel ? 0.55f : 0.28f));
+                ui::rect(bx - 13 * s, by - 2.5f * s, 26 * s, 5 * s, vec4(1));
+                if (side > 0) ui::rect(bx - 2.5f * s, by - 13 * s, 5 * s, 26 * s, vec4(1));
+            }
+        ui::text(sc.x * 0.5f, y, t.c_str(), 28 * s, sel ? vec4(1, 1, 1, 1) : vec4(0.8f, 0.8f, 0.85f, 1), 1);
     }
-    ui::text(sc.x * 0.5f, sc.y * 0.85f, "Breakaway milestone 1 - sandbox build", 18 * s, vec4(0.7f, 0.7f, 0.8f, 0.8f), 1);
+    const char* hint = menuPage == 1 ? "The buttons (or left/right) change a setting. It applies at once and is saved."
+                                     : "The buttons (or left/right) change a setting. Settings are saved automatically.";
+    ui::text(sc.x * 0.5f, sc.y * 0.9f, hint, 18 * s, vec4(0.7f, 0.7f, 0.8f, 0.8f), 1);
+}
+
+// Frame-time graph: one bar per frame for the last 240 frames, split into CPU work (pink),
+// waiting for the GPU/display (blue) and the rest of the frame interval (grey).
+void Game::drawPerfGraph(float x, float y, float w, float h) {
+    float s = ui::scale();
+    const float scaleMs = 20.f; // full height = 20 ms
+    ui::rect(x, y, w, h, vec4(0, 0, 0, 0.45f));
+    float bw = w / 240.f;
+    for (int i = 0; i < 240; i++) {
+        const FrameProfile& p = profHistory[(profHead + i) % 240];
+        float cpu = p.events + p.update + p.physics + p.stream + p.render;
+        float waitT = p.wait + p.present;
+        float total = std::max(p.frame, cpu + waitT);
+        float bx = x + i * bw;
+        auto seg = [&](float from, float len, vec4 c) {
+            float y0 = y + h - std::min(from + len, scaleMs) / scaleMs * h;
+            float y1 = y + h - std::min(from, scaleMs) / scaleMs * h;
+            if (y1 > y0) ui::rect(bx, y0, std::max(bw, 1.f), y1 - y0, c);
+        };
+        seg(0, cpu, vec4(1, 0.35f, 0.7f, 0.95f));
+        seg(cpu, waitT, vec4(0.3f, 0.6f, 1, 0.85f));
+        seg(cpu + waitT, total - cpu - waitT, vec4(0.75f, 0.75f, 0.75f, 0.6f));
+    }
+    // reference lines at 60 / 144 / 240 Hz
+    for (float ms : {16.67f, 6.94f, 4.17f}) {
+        float ly = y + h - ms / scaleMs * h;
+        ui::rect(x, ly, w, 1.f, vec4(1, 1, 0.6f, 0.35f));
+    }
+    // averages / worst over the window
+    float avg = 0, worst = 0, cpuAvg = 0;
+    for (auto& p : profHistory) { avg += p.frame; worst = std::max(worst, p.frame); cpuAvg += p.events + p.update + p.physics + p.stream + p.render; }
+    avg /= 240; cpuAvg /= 240;
+    const FrameProfile& l = profHistory[(profHead + 239) % 240];
+    char buf[200];
+    snprintf(buf, sizeof(buf), "frame %.2f ms avg, %.2f worst | CPU %.2f ms (sim %.2f phys %.2f draw %.2f) | wait %.2f present %.2f",
+             avg, worst, cpuAvg, l.update, l.physics, l.render, l.wait, l.present);
+    ui::text(x, y + h + 6 * s, buf, 14 * s, vec4(1, 1, 0.8f, 0.9f));
 }
 
 void Game::shutdown() {
+    saveProgress();
     audio.shutdown();
+    ragdolls.clear();
     vehicles.clear();
     current = nullptr;
     player.shutdown();
+    effects.destroy(*renderer);
+    shutdownHumans(*renderer);
     vehicleLib.destroy(*renderer);
     renderer->destroyMesh(cube);
     world.destroy(*renderer);

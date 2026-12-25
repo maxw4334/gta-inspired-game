@@ -9,7 +9,7 @@ This is a personal test project and is not distributed.
 | ![Aerial](docs/aerial.jpg) | ![Night](docs/night.jpg) |
 | ![Coral Keys](docs/keys.jpg) | ![Touch controls](docs/touchcar.jpg) |
 
-## Status: Milestone 1 (sandbox)
+## Status: Milestone 3 (heat) and first missions
 
 Working now:
 - **World:** a procedural 4×4 km map (seed 1337).
@@ -19,14 +19,64 @@ Working now:
 - **Rendering:**
   - Vulkan 1.3 (dynamic rendering, sync2), volk and VMA, with a reversed-Z infinite projection and camera-relative coordinates.
   - Two-cascade shadows and an HDR pipeline with ACES tonemapping.
+  - Automatic render scale (the default on phones): the resolution follows the GPU's load to hold 60 fps. The frame-rate line on phones shows GPU time by stage.
   - Procedural facade windows that light up at night, and lamp light pools on the streets.
   - Gerstner-wave ocean with depth colour and foam, and a physically based sky with a 48-minute day/night cycle, moon and stars.
 - **Physics:** Jolt.
   - Wheeled vehicles with suspension, anti-roll bars, an automatic gearbox and a handbrake.
   - A character controller for walking, sprinting and jumping.
-- **Vehicles:** eight data-driven models in `data/vehicles.json`, all procedurally modelled: sedan, sports, muscle, SUV, pickup, van, taxi and police.
-- **Audio:** a procedural synth for engine, tyre squeal, wind, surf, city ambience, horn, impacts and footsteps.
-- **HUD:** minimap, full map, clock, money, speedometer, district names, a pause menu and an FPS counter (F3 / D-pad left).
+- **Vehicles:** nine data-driven models in `data/vehicles.json`, all procedurally modelled: sedan, sports, muscle, SUV, pickup, van, taxi, police and the SWAT van.
+  - Curved bodies with panel gaps, trim, lamps and number plates; see-through windows over a full interior (seats, dash, steering wheel, mirrors), and a different wheel for each kind of car.
+  - The driver and passengers are visible: hands turn the wheel, and officers ride in police cars. A carjacked driver is the same person who gets out and runs.
+  - Brake, tail, reversing and headlamps; traffic signals before turning. Paint has a clear coat that reflects the sky. Burnt-out cars are matt and lose their glass.
+  - Crash damage: bodywork bends where it is hit, bonnets fold, paint scrapes to bare metal, lamps and windows break, windscreens craze, mirrors and plates come off, and a hard front hit costs power and pulls the steering. Fresh Coat repairs it.
+  - Simpler models take over in the distance (65 m on PC, 32 m on phones).
+  - First person sits at the driver's eyes, inside the modelled cabin.
+- **Audio:** recordings placed in the world, plus live models for what never stops changing.
+  - Gunshots, explosions, crashes, glass, doors, reloads, footsteps, surf, rain, thunder, traffic and the helicopter are recordings (`data/sounds`, credits in `CREDITS.txt`). They pan, dull and arrive late with distance.
+  - Engines mix recordings of real ones with a model of each cylinder firing into a ringing exhaust: four, six, V8, sports and diesel all sound different, and the nearest five other cars are heard with Doppler.
+  - Echo follows the walls around the listener, from a tight alley to open marsh. Bullets crack past, and loud blasts push the background down.
+- **Weather:** regional and dynamic.
+  - Showers and thunderstorms form offshore upwind or pop up over land on humid afternoons, drift across the islands and the city with the steering wind, then decay. It can pour on the keys while downtown stays dry.
+  - Rain streaks, wet roads with puddles and lamp reflections, cloud shadows, grey rain curtains seen from a distance.
+  - Wind that bends palms, rougher sea with whitecaps, lightning bolts and flashes, thunder delayed by distance, and less grip on wet roads.
+  - A weather radar on the full map.
+- **City layout:** irregular block sizes, merged superblocks and Coral Way, a diagonal boulevard with a planted median that cuts across the grid. Bridges ramp smoothly onto the deck.
+- **People:** smooth skinned bodies with faces, hands, hair, hats and layered clothes, generated in code when the game starts. Nobody on the street is an exact copy of anyone else.
+  - Animation: walking, jogging and sprinting with planted feet, weapon holds and reloads with the left hand on the gun, crouching, punches, flinches, surrender, and heads that turn to look.
+  - Ragdolls: anyone knocked down goes limp, tumbles and settles, then gets up from the position they landed in.
+- **Pedestrians:** up to 48 people walk the sidewalks in both directions, look before crossing at corners, flee from gunfire, speeding cars and explosions, and can be knocked down or killed. Dropped cash can be picked up.
+- **Traffic:** up to 20 AI cars follow the road graph in the right-hand lane, keep their distance, give way at junctions, go round parked cars, brake for people stepping out, panic and speed off when shot at, and can be carjacked.
+- **Weapons:** fists, pistol, SMG, shotgun, assault rifle and grenades, with aiming, reloads, recoil, tracers, muzzle flashes that light the scene, headshots and ragdoll-style knock-downs. Cars take damage, catch fire and explode. Health, body armor, a FLATLINED screen and a hospital respawn.
+- **Shops:** walk-in interiors with a clerk and a counter.
+  - Gulf Coast Arms: weapons, ammo and body armor.
+  - Threadline Clothing: outfits.
+  - Mercy General Hospital: treatment.
+  - The Rusty Pelican on the keys: food and drink.
+  - Sunset Motors: cars delivered to the curb.
+  - Fresh Coat: drive up slowly to be repaired and resprayed for $150.
+- **Wanted levels and police:** a 1–5 star system.
+  - Crimes need a witness: an officer or patrol car with line of sight, or a bystander nearby. Assaults, gunfire, hitting people with a car, carjacking, ramming police and attacking officers all raise heat, and killing a cop jumps straight to 3 stars.
+  - Police units spawn out of sight and route to the player over the road graph with sirens and flashing light bars. They ram getaway cars, and officers get out to chase on foot.
+  - At 1 star officers only fire if the player is armed and aiming or shooting; at 2 they also shoot at a getaway car; from 3 they shoot on sight. Accuracy settles in over a few seconds of eye contact and drops at range and against moving targets.
+  - Stars blink while the cops have lost sight of the player, and the level clears after 12–28 s unseen. Fresh Coat clears it too, if no officer is watching.
+  - ARRESTED at 1–2 stars: officers sprint after a fleeing player and dive to tackle them, or cuff a player who stands still beside them. Released at Police HQ with a fine, minus every weapon but the pistol.
+  - In a gunfight officers run to cover behind parked cars and building corners, crouch, pop up over the car or step out from the corner to fire a few shots, duck again, move up to closer cover after a few volleys, and find new cover when flanked. Crouched officers are harder to hit.
+  - From 3 stars, roadblocks: two cruisers parked across the road ahead of a fleeing car, officers firing from behind them. From 4 stars a spike strip in front shreds the tyres (a respray fixes them).
+  - From 4 stars a police helicopter circles overhead, drops lower when buildings hide the player, lights them up with a searchlight at night, and a marksman fires from the door. Roofs and bridges hide you from it; bullets and grenades can bring it down.
+  - At 5 stars, up to two armoured SWAT vans, each with four officers in helmets and vests carrying rifles.
+  - A patrol car cruises and beat officers walk the pavements when nobody is wanted. They witness crimes and join the chase.
+  - Police cars, officers and the helicopter flash red and blue on the minimap. Stealing a police car is a crime of its own.
+- **Places:** a bank with a columned portico, a gas station, a diner, a neon nightclub, a motel, a half-built tower with a crane, a container port with gantry cranes, a beachfront mansion with a pool, and an airstrip in the Glades with a hangar, a control tower and parked planes.
+- **Missions:** three contacts (Marlon at the Starlite Diner, Vee at Club Neon, Dutch at the Palm Court Motel) offer jobs on demand: walk into the yellow light on foot with no wanted level.
+  - Six job types: a hit on a named target who runs when the shooting starts, a turf war against a whole crew, stealing a car and delivering it (pay drops with damage), a hold-up (keep your gun out until the bag is full, then lose the cops), a courier run through timed checkpoints across the map, and a takedown of a car fleeing at full speed.
+  - Jobs rotate through the places so the same location and type don't repeat back to back. Enemy crews fight from cover like the police.
+  - Big jobs: after three jobs for a contact, their light turns pink and they offer a three-part job with a large payout (Marlon's Night Shift, Vee's Closing Time, Dutch's The Vault Job).
+  - Objective line, timer, minimap blips and MISSION PASSED / FAILED screens; dying or being arrested fails the job.
+- **Saved progress:** money, armor, weapons, outfit, time of day and jobs done are saved after jobs and purchases and on exit. Pause menu → New game starts over.
+- **Car handling:** a low centre of mass and a roll stabiliser keep cars on their wheels in hard turns, but a heavy hit or a ramp can still roll them all the way over. A car stuck on its side tips back onto its wheels, and the underside is fully modelled.
+- **HUD:** minimap, full map, clock, money, weather, speedometer, district names, a pause menu (V-Sync, frame pacing, FPS limit, weather) and a performance overlay with a frame-time graph (F3 / D-pad left).
+- **Graphics settings** (pause menu → Graphics settings, saved between launches): anti-aliasing (off, FXAA, MSAA 2×/4×/8×), render scale (0.5–2.0), shadow quality (off to ultra), view distance, field of view, bloom and vignette. Texture filtering isn't offered because surfaces are shaded procedurally rather than from image textures, so there is nothing for it to filter.
 
 ## Controls
 
@@ -44,7 +94,13 @@ Working now:
 | Camera (1st/3rd person) | V | View / R3 | Create / R3 | CAM |
 | Map | M or Tab | D-pad down | D-pad down | MAP |
 | Pause | Esc or P | Start | Options | PAUSE |
-| Flip car upright | R | D-pad up | D-pad up | — |
+| Aim (on foot) | Right mouse | LT | L2 | AIM (toggle) |
+| Fire / punch | Left mouse | RT | R2 | FIRE |
+| Next / previous weapon | Mouse wheel, 1–6 | RB / LB | R1 / L1 | GUN |
+| Reload | R | B | Circle | — |
+| Shop at a counter | F or E | Y | Triangle | ENTER |
+| Buy / leave (shop menu) | Enter / Esc | A / B | Cross / Circle | Tap an item / Leave |
+| Flip car upright | R (in a car) | D-pad up | D-pad up | — |
 | Fast-forward time | T (hold) | D-pad right (hold) | D-pad right (hold) | — |
 | FPS counter | F3 | D-pad left | D-pad left | — |
 
@@ -65,6 +121,12 @@ build\breakaway.exe
 ```
 cmake -S . -B build-win -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64.cmake
 cmake --build build-win
+```
+
+**Windows on ARM (Surface Pro and similar), cross-compiled from Linux:** `pip install ziglang`, then
+```
+cmake -S . -B build-winarm -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=cmake/zig-windows-arm64.cmake -DZIG=/path/to/ziglang/zig
+cmake --build build-winarm
 ```
 
 **Linux:** use the same CMake commands without the toolchain file.
@@ -90,23 +152,40 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 | `--validation` | Enable the Vulkan validation layers |
 | `--size WxH` | Windowed at W×H |
 | `--shot file.png --frames N` | Capture frame N to a PNG, then exit |
+| `--weather mode` | `dynamic` (default), `clear`, `rain` or `storm` (rain/storm follow the player) |
+| `--weatherseed N` | Fixed weather seed (default: random each launch) |
+| `--vehicle id` | Vehicle for `--car` (sedan, sports, muscle, suv, pickup, van, taxi, police) |
+| `--wanted N` | Start with N wanted stars |
+| `--mission N` | Start a job at once next to its place (0 hit, 1 steal, 2 hold-up, 3 courier, 4 takedown, 5 turf war, 10–12 the big jobs) |
+| `--place NAME` | With `--mission`: use the place whose name contains NAME |
+| `--run` | Debug: the player jogs in a wide circle (tests tackles) |
+| `--god` | Debug: no damage and no arrest |
+| `--bot` | Debug: a test bot plays the `--mission` job, then the game exits |
+| `--fast` | Debug: run the simulation as fast as possible, without drawing |
+| `--save` | Use the saved game even with debug options, which otherwise neither load nor save |
+| `--pause` | Debug: open the pause menu after two seconds |
+| `--profile` | Print frame-time statistics at exit |
+
+`BK_CAR=w` shows the player's car burnt out, `BK_CAR=h` its hazard lights, and `BK_CARDETAIL=0` the distant car models up close. `--fp` starts in first person.
+
+Debug environment variables print traces to the log: `BK_MISSION_TRACE`, `BK_POLICE_TRACE`, `BK_PED_TRACE` (people hit by cars), `BK_NAV_TRACE` (foot path search times), `BK_ROAD_CHECK` (casts along every lane for obstacles) and `BK_LOT_TRACE` (parked cars that can't reach the road).
 
 ## Roadmap
 
 - **M2 – Life:**
-  - pedestrians with procedural animation and ragdolls, plus traffic AI on the road graph;
+  - pedestrians and traffic AI on the road graph;
   - weapons (pistol, SMG, shotgun, rifle, grenades) and melee;
   - explosions and vehicle damage.
+- **Weather, still to do:** volumetric storm towers, drops on the camera in first person, splashes from tyres, and rain kept out from under bridges and roofs.
 - **M3 – Heat:**
-  - a 1–5 star wanted system with line of sight and a last-known-position search;
-  - police patrols, roadblocks and pursuit AI;
-  - fire and ambulance dispatch.
+  - done: 1–5 star wanted system, line of sight, pursuit AI, officers on foot with cover and tackles, arrests, roadblocks and spike strips, a police helicopter at 4+ stars, SWAT at 5, patrols;
+  - still to do: fire and ambulance dispatch.
 - **M4 – Economy:**
-  - enterable shops (guns, ammo, health, clothes, cars), Pay 'n' Spray and safehouse saving;
-  - JSON save games.
+  - enterable shops (guns, ammo, health, clothes, cars), Fresh Coat, JSON save games;
+  - still to do: safehouses.
 - **M5 – Story and polish:**
-  - a data-driven mission runner with a first story arc;
-  - boats with buoyancy, radio, weather, and quality and graphics settings menus.
+  - done: contacts and six procedural job types across the map's places, three-part big jobs, saved progress, a graphics settings menu;
+  - still to do: a written story arc with cutscenes, boats with buoyancy, radio.
 
 ## Layout
 

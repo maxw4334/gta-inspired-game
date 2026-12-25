@@ -1,0 +1,461 @@
+// Combat: weapons, grenades, explosions, vehicle damage, player health and death.
+#include "game/game.h"
+#include "game/car_damage.h"
+#include "render/ui.h"
+#include <algorithm>
+
+static constexpr float FIXED_DT_C = 1.f / 60.f;
+
+bool Game::aimingNow() const { return !current && wastedTimer < 0 && (input->a.aim || fireHold > 0); }
+
+Vehicle* Game::vehicleForBody(JPH::BodyID id) {
+    if (id.IsInvalid()) return nullptr;
+    for (auto& e : vehicles) if (e.v->bodyId() == id) return e.v.get();
+    return nullptr;
+}
+
+vec3 Game::muzzlePos() const {
+    HumanPose pose = player.pose;
+    pose.aim = 1; pose.weapon = arsenal.current; pose.aimPitch = camPitch; pose.reload = -1;
+    mat4 root = glm::rotate(glm::translate(mat4(1.f), player.position()), player.yaw, vec3(0, 1, 0));
+    return humanMuzzle(root, skeleton(player.outfit.female), pose);
+}
+
+void Game::hurtPlayer(float dmg, vec3 kick) {
+    if (wastedTimer >= 0 || dmg <= 0 || opts.god) return;
+    float absorbed = std::min(playerArmor, dmg * 0.7f);
+    playerArmor -= absorbed;
+    playerHealth -= dmg - absorbed;
+    hurtFlash = std::min(1.f, hurtFlash + dmg / 40.f);
+    player.pose.hit = 1.f;
+    input->rumble(0.5f, 0.6f, 180);
+    if (playerHealth <= 0) {
+        playerHealth = 0;
+        playerKick = kick;
+        if (current) exitVehicle();
+        wastedTimer = 5.f;
+        showToast("", 0);
+    }
+}
+
+void Game::respawnAtHospital() {
+    vec3 at = world.data.spawnPos;
+    { float best = 1e9f; for (auto& l : world.data.landmarks) if (float d = glm::length(l.pos - player.position()); l.type == LandmarkType::Hospital && d < best) { best = d; at = l.pos + vec3(0, 0.2f, 2.f); } } // the nearest
+    RayHit h = physics.castRay(at + vec3(0, 30, 0), vec3(0, -1, 0), 60, true);
+    if (h.hit) at.y = h.point.y + 0.05f;
+    if (playerRag > 0) ragdolls.release(playerRag);
+    playerRag = 0;
+    player.teleport(at, 0);
+    playerHealth = 100; playerArmor = 0;
+    int bill = std::min(money, 250);
+    money -= bill;
+    grenades.clear();
+    wastedTimer = -1;
+    clearWanted(nullptr);
+    for (auto& u : units) u.mode = PoliceUnit::Leave;
+    showToast("Mercy General: hospital bill $" + std::to_string(bill), 4.f);
+}
+
+void Game::damageVehicle(Vehicle* v, float dmg, vec3 at, vec3 dir) {
+    if (!v || v->wrecked) return;
+    v->health -= dmg;
+    for (auto& e : vehicles)
+        if (e.v.get() == v && e.ai && e.ai->enabled && !e.ai->panic) { e.ai->panic = true; e.ai->panicTimer = 10.f; }
+    if (v->health < Vehicle::BURNS_AT && v->burnTimer < 0) v->burnTimer = aiRng.range(16.f, 26.f); // time to get clear
+    if (glm::length(dir) > 0.5f) {
+        std::vector<DamageEvent> ev;
+        quat inv = glm::conjugate(v->rotation());
+        vec3 p = inv * (at - v->position()), d = inv * dir;
+        if (dmg < 200.f) v->damage().bullet(p - d * 3.f, d, ev); // through a window?
+        else { vec3 q = -d * glm::length(v->def.size) * 0.3f; v->damage().hit(&q, 1, d, std::min(9.f, dmg / 55.f), ev); }
+        if (!ev.empty()) crashEvents(*v, ev);
+    }
+    if (v->health <= 0) explodeVehicle(v);
+}
+
+void Game::explodeVehicle(Vehicle* v) {
+    if (v->wrecked) return;
+    v->wrecked = true;
+    if (violence > 0 && arsenal.current != W_FIST) reportCrime(35.f, 2, playerTargetPos()); // the player has just been shooting or throwing: their doing
+    v->health = 0;
+    v->burnTimer = -1;
+    { std::vector<DamageEvent> ev; v->damage().blast(ev); crashEvents(*v, ev); }
+    v->paint = v->paint * 0.1f + vec3(0.03f);
+    v->occupied = false;
+    for (auto& e : vehicles) if (e.v.get() == v && e.ai) e.ai->enabled = false;
+    vec3 p = v->position();
+    bool wasDriving = v == current;
+    if (wasDriving) exitVehicle();
+    // pop the wreck up and spin it a little
+    float m = v->def.mass;
+    v->applyImpulse(vec3(aiRng.range(-1, 1) * m * 1.5f, m * 7.5f, aiRng.range(-1, 1) * m * 1.5f),
+                    p + v->rotation() * vec3(aiRng.range(-0.6f, 0.6f), 0, aiRng.range(-1.5f, 1.5f)));
+    physics.bodies().ActivateBody(v->bodyId());
+    explode(p + vec3(0, 0.6f, 0), 1.3f, v);
+    effects.fire(p + vec3(0, 0.5f, 0), 30.f, 1.3f);
+    if (wasDriving) hurtPlayer(1000.f);
+}
+
+void Game::explode(vec3 pos, float power, Vehicle* source) {
+    effects.explosion(pos, power);
+    vec3 listener = current ? current->position() : player.position();
+    float d = glm::length(pos - listener);
+    if (audioOk) audio.play(Sfx::Explosion, pos, std::min(1.2f, 0.4f + 0.6f * power));
+    shake = std::max(shake, saturate(1.f - d / 80.f) * power);
+    if (d < 60.f) input->rumble(0.9f * saturate(1.f - d / 60.f), 0.7f * saturate(1.f - d / 60.f), 500);
+    float r = 9.f * power;
+    peds.explosion(pos, r, 220.f * power);
+    for (auto& e : vehicles) {
+        Vehicle* v = e.v.get();
+        if (v == source) continue;
+        vec3 dv = v->position() - pos;
+        float dist = glm::length(dv);
+        if (dist > r) continue;
+        float k = 1.f - dist / r;
+        vec3 dir = dist > 0.1f ? dv / dist : vec3(0, 1, 0);
+        float m = v->def.mass;
+        physics.bodies().ActivateBody(v->bodyId());
+        v->applyImpulse(dir * m * 6.f * k + vec3(0, m * 4.f * k, 0), v->position() + vec3(0, -0.3f, 0));
+        damageVehicle(v, 520.f * k * power, pos, dir); // neighbours are battered, they don't all go off
+    }
+    if (heli.active) {
+        float hd = glm::length(heli.pos - pos);
+        if (hd < r + 3.f) damageHeli(500.f * (1.f - hd / (r + 3.f)) * power);
+    }
+    if (!current) {
+        float pd = glm::length(player.position() + vec3(0, 1, 0) - pos);
+        vec3 away = player.position() + vec3(0, 1, 0) - pos;
+        if (pd < r) hurtPlayer(140.f * (1.f - pd / r) * power, (away / std::max(pd, 0.3f) * 7.f + vec3(0, 4.f, 0)) * (1.f - pd / r) * power);
+    }
+    // anyone driving nearby panics
+    for (auto& e : vehicles)
+        if (e.ai && e.ai->enabled && glm::length(e.v->position() - pos) < 40.f) { e.ai->panic = true; e.ai->panicTimer = 6.f; }
+}
+
+void Game::fireWeapon() {
+    const WeaponDef& d = arsenal.def();
+    int w = arsenal.current;
+    if (arsenal.cooldown > 0 || arsenal.reloading()) return;
+    if (w != W_FIST && arsenal.clip[w] <= 0) {
+        if (arsenal.reserve[w] > 0) arsenal.startReload();
+        else if (input->a.firePressed && audioOk) { shotSound(5, muzzlePos()); arsenal.cooldown = 0.25f; }
+        return;
+    }
+    arsenal.cooldown = d.interval;
+    fireHold = 0.8f;
+    violence = 5.f;
+    vec3 ppos = player.position();
+    vec3 fwd = glm::normalize(cam.forward);
+
+    if (w == W_FIST) {
+        player.pose.punch = 0.001f; player.pose.punchArm ^= 1;
+        vec3 f(std::sin(camYaw), 0, std::cos(camYaw));
+        int best = -1; float bd = d.range;
+        for (size_t i = 0; i < peds.peds.size(); i++) {
+            const Ped& p = peds.peds[i];
+            if (p.state == Ped::Dead) continue;
+            vec3 rel = p.pos - ppos; rel.y = 0;
+            float dist = glm::length(rel);
+            if (dist < bd && dist > 0.05f && glm::dot(rel / dist, f) > 0.5f) { bd = dist; best = (int)i; }
+        }
+        if (best >= 0) {
+            bool cop = peds.peds[best].cop;
+            peds.damage(best, d.damage, f * d.impulse + vec3(0, 1.5f, 0));
+            if (!peds.peds[best].gang && !peds.peds[best].hostile) { reportCrime(cop ? 40.f : 8.f, cop ? 2 : 1, ppos, !cop); peds.peds[best].witness = !cop; } // a punch: only if an officer sees it, or somebody rings in
+            hitMarker = 0.2f;
+            shotSound(0, peds.peds[best].pos + vec3(0, 1.4f, 0));
+        }
+        return;
+    }
+    if (w == W_GRENADE) {
+        arsenal.clip[w]--;
+        player.pose.punch = 0.001f; player.pose.punchArm = 0;
+        vec3 start = ppos + vec3(0, 1.6f, 0) + vec3(fwd.x, 0, fwd.z) * 0.4f;
+        vec3 vel = fwd * 15.f + vec3(0, 4.f, 0) + player.velocity * 0.5f;
+        grenades.push_back({start, vel, 2.6f, 0});
+        reportCrime(10.f, 1, ppos);
+        if (arsenal.clip[w] <= 0 && arsenal.reserve[w] > 0) arsenal.startReload();
+        if (arsenal.total(w) <= 0) arsenal.cycle(-1);
+        return;
+    }
+
+    arsenal.clip[w]--;
+    player.pose.recoil = 1.f;
+    bool moving = glm::length(vec2(player.velocity.x, player.velocity.z)) > 1.f;
+    float spread = d.spread * (aimBlend > 0.6f ? 1.f : 2.5f) * (moving ? 1.6f : 1.f);
+    vec3 camP(cam.pos);
+    // start the ray level with the player so nothing between the camera and the player gets shot
+    float t0 = std::max(0.f, glm::dot(ppos + vec3(0, 1.4f, 0) - camP, fwd));
+    vec3 rayStart = camP + fwd * t0;
+    vec3 muzzle = muzzlePos();
+    vec3 firstPoint = rayStart + fwd * d.range;
+    vec3 up = std::fabs(fwd.y) < 0.95f ? vec3(0, 1, 0) : vec3(1, 0, 0);
+    vec3 sx = glm::normalize(glm::cross(fwd, up)), sy = glm::cross(sx, fwd);
+    for (int k = 0; k < d.pellets; k++) {
+        float a = aiRng.range(0, 2 * PI), rr = std::sqrt(aiRng.f()) * spread;
+        vec3 dir = glm::normalize(fwd + (sx * std::cos(a) + sy * std::sin(a)) * rr);
+        RayHit h = physics.castRay(rayStart, dir, d.range, false, player.innerBody());
+        float hd = h.hit ? h.fraction * d.range : d.range;
+        float pd;
+        int pi = peds.raycast(rayStart, dir, d.range, pd);
+        vec3 point;
+        float cd;
+        if (heliRaycast(rayStart, dir, std::min(hd, pi >= 0 ? pd : 1e9f), cd)) {
+            point = rayStart + dir * cd;
+            damageHeli(d.damage * 1.2f);
+            bulletHit(point, -dir, true);
+            hitMarker = 0.12f;
+        } else if (pi >= 0 && pd < hd) {
+            point = rayStart + dir * pd;
+            float dmg = d.damage;
+            // headshots: the top of a standing body
+            if (peds.peds[pi].fall < 0.2f && point.y - peds.peds[pi].pos.y > 1.45f * peds.peds[pi].scale) dmg *= peds.peds[pi].swat ? 1.5f : 3.f; // helmets
+            else if (peds.peds[pi].gang) dmg *= 0.65f; // crews shrug off body shots: aim for the head
+            bool cop = peds.peds[pi].cop;
+            peds.damage(pi, dmg, dir * street_motion::bullet(d.impulse));
+            bool killed = peds.peds[pi].state == Ped::Dead;
+            if (cop) reportCrime(killed ? 140.f : 60.f, killed ? 3 : 2, ppos);
+            else if (!peds.peds[pi].gang) { reportCrime(killed ? 45.f : 15.f, 1, ppos); peds.peds[pi].witness = true; }
+            effects.blood(point, dir);
+            hitMarker = 0.2f;
+        } else if (h.hit) {
+            point = h.point;
+            Vehicle* v = vehicleForBody(h.body);
+            if (v) {
+                bool copCar = false;
+                for (auto& e : vehicles) if (e.v.get() == v && e.police) copCar = true;
+                if (copCar) reportCrime(12.f, 2, ppos);
+                bool prize = mission.active && mission.type == MissionType::Steal && v == mission.car; // the guards hide behind it
+                damageVehicle(v, d.damage * (prize ? 0.3f : 1.2f), point, dir);
+                physics.bodies().ActivateBody(v->bodyId());
+                v->applyImpulse(dir * d.damage * 6.f, point);
+                hitMarker = 0.12f;
+            }
+            bulletHit(point, h.normal, v != nullptr);
+        } else point = rayStart + dir * d.range;
+        if (k == 0) firstPoint = point;
+        if (k == 0 || aiRng.chance(0.4f)) effects.tracer(muzzle, point);
+    }
+    effects.muzzle(muzzle, glm::normalize(firstPoint - muzzle), w == W_SHOTGUN ? 1.6f : (w == W_PISTOL ? 0.8f : 1.1f));
+    if (crimeCooldown <= 0) { reportCrime(4.f, 1, ppos); crimeCooldown = 1.5f; } // shots fired
+    peds.alarm(ppos, 45.f);
+    for (auto& e : vehicles)
+        if (e.ai && e.ai->enabled && glm::length(e.v->position() - ppos) < 22.f) { e.ai->panic = true; e.ai->panicTimer = 5.f; }
+    shotSound(d.sound, muzzle);
+    if (w == W_SHOTGUN && arsenal.clip[w] > 0) later(0.32f, Sfx::Rack, muzzle, 0.8f); // pump the next one in
+    // recoil kick
+    float kick = w == W_SHOTGUN ? 0.05f : (w == W_RIFLE ? 0.018f : (w == W_SMG ? 0.012f : 0.025f));
+    camPitch = clampf(camPitch + kick * (aimBlend > 0.6f ? 0.6f : 1.f), -1.3f, 0.9f);
+    camYaw += aiRng.range(-1, 1) * kick * 0.3f;
+    shake = std::max(shake, w == W_SHOTGUN ? 0.25f : 0.08f);
+    input->rumble(w == W_SHOTGUN ? 0.6f : 0.25f, w == W_SHOTGUN ? 0.4f : 0.35f, w == W_SHOTGUN ? 140 : 60);
+    if (arsenal.clip[w] <= 0 && arsenal.reserve[w] > 0) arsenal.startReload();
+}
+
+void Game::updateCombat(float dt) {
+    static const char* aimFor = getenv("BK_AIM"); static const bool holdUp = aimFor != nullptr; // debug: point the gun at whoever is nearest until this many seconds in, don't fire
+    if (holdUp && opts.testWeapon >= 0 && gameTime > atof(aimFor)) arsenal.current = W_FIST;
+    if (holdUp && opts.testWeapon >= 0 && gameTime > 1.0 && gameTime < atof(aimFor) && !current) {
+        vec3 pp = player.position(); float best = 25.f;
+        if (static bool once = getenv("BK_NEAR") == nullptr; !once) { // debug: stand the first few walkers in front of the player
+            once = true; int n = 0;
+            for (auto& p : peds.peds) if (p.alive() && !p.cop && p.state == Ped::Walk && n < 4) { p.pos = pp + vec3(std::sin(player.yaw), 0, std::cos(player.yaw)) * (2.6f + 0.6f * n) + vec3(0.7f * (n % 2), 0, 0); p.yaw = player.yaw + PI; n++; }
+        }
+        for (auto& p : peds.peds)
+            if (float d = glm::length(p.pos - pp); p.alive() && p.state != Ped::Down && d < best) { best = d; vec3 r = p.pos - vec3(cam.pos); camYaw = std::atan2(r.x, r.z); camPitch = std::atan2(r.y + 1.2f, glm::length(vec2(r.x, r.z))); }
+        input->a.aim = true;
+    } else if (!holdUp && opts.testWeapon >= 0 && gameTime > 2.0) {
+        input->a.aim = true;
+        if (gameTime - dt <= 2.0) { // a few targets in front
+            vec3 pp = player.position(), f(std::sin(player.yaw), 0, std::cos(player.yaw));
+            for (int i = 0; i < 4; i++) peds.spawnFleeing(pp + f * (9.f + i * 1.5f) + vec3(f.z, 0, -f.x) * (i - 1.5f) * 1.2f, pp - f * 20.f);
+        }
+        // turn toward the nearest standing pedestrian (tests hits, blood and knock-downs)
+        vec3 pp = player.position(); float best = 30.f; vec3 tgt(0); bool have = false;
+        for (auto& p : peds.peds)
+            if (p.state != Ped::Dead && p.state != Ped::Down && glm::length(p.pos - pp) < best) { best = glm::length(p.pos - pp); tgt = p.pos; have = true; }
+        if (opts.testWeapon == W_RIFLE) { // rifle test: shoot the nearest car until it burns and blows up
+            best = 40.f; have = false;
+            for (auto& e : vehicles)
+                if (!e.v->wrecked && glm::length(e.v->position() - pp) > 12.f && glm::length(e.v->position() - pp) < best) { best = glm::length(e.v->position() - pp); tgt = e.v->position(); have = true; }
+        }
+        if (have) { camYaw = std::atan2(tgt.x - pp.x, tgt.z - pp.z); camPitch = -0.05f; }
+        input->a.fire = (int)(gameTime * 4) % 2 == 0;
+        input->a.firePressed = input->a.fire && (int)((gameTime - dt) * 4) % 2 != 0;
+    }
+    const Actions& a = input->a;
+    effects.update(dt);
+    hitMarker = std::max(0.f, hitMarker - dt);
+    hurtFlash = std::max(0.f, hurtFlash - dt * 1.5f);
+    shake *= std::exp(-6.f * dt);
+    fireHold = std::max(0.f, fireHold - dt);
+    playerHitCooldown -= dt;
+    if (player.pose.punch > 0) { player.pose.punch += dt * 3.f; if (player.pose.punch >= 1.f) player.pose.punch = 0; }
+
+    if (wastedTimer >= 0) {
+        wastedTimer -= dt;
+        if (wastedTimer < 0) respawnAtHospital();
+    }
+
+    arsenal.update(dt);
+    if (!current && wastedTimer < 0) {
+        if (a.weaponNext) arsenal.cycle(1);
+        if (a.weaponPrev) arsenal.cycle(-1);
+        if (a.weaponSlot >= 0) arsenal.select(a.weaponSlot);
+        if (a.reloadPressed) arsenal.startReload();
+        const WeaponDef& d = arsenal.def();
+        bool trigger = d.automatic ? a.fire : a.firePressed;
+        if (trigger) fireWeapon();
+    }
+    bool aiming = aimingNow();
+    aimBlend += ((aiming ? 1.f : 0.f) - aimBlend) * expDecay(12.f, dt);
+    player.pose.aim = (arsenal.current == W_FIST || arsenal.current == W_GRENADE) ? 0.f : aimBlend;
+    player.pose.aimPitch = camPitch;
+    player.pose.weapon = arsenal.current;
+    player.pose.twoHanded = arsenal.def().twoHanded;
+    player.pose.reload = arsenal.reloadTimer > 0 && arsenal.def().reload > 0 ? 1.f - arsenal.reloadTimer / arsenal.def().reload : -1.f;
+    {
+        // the head follows the camera as far as a neck goes
+        float rel = wrapAngle(camYaw - player.yaw);
+        float want = std::fabs(rel) < 1.9f ? clampf(rel, -1.1f, 1.1f) : 0.f;
+        player.pose.lookYaw += (want - player.pose.lookYaw) * expDecay(8.f, dt);
+        player.pose.lookPitch += (clampf(camPitch + 0.15f, -0.5f, 0.6f) - player.pose.lookPitch) * expDecay(8.f, dt);
+        player.pose.handsUp += ((bustedTimer >= 0 && !bustTackled ? 1.f : 0.f) - player.pose.handsUp) * expDecay(7.f, dt);
+    }
+
+    // hurt but standing: some of them hit back
+    violence -= dt;
+    for (uint32_t id : peds.hurtNow)
+        if (Ped* p = peds.find(id); p && !p->hostile && !p->cop && !p->gang && glm::length(p->pos - player.position()) < 25.f && !current && violence > 0) {
+            if (p->temper == Ped::Armed && aiRng.chance(0.8f)) provoke(*p, true);
+            else if (arsenal.current == W_FIST && (p->temper == Ped::Brave ? aiRng.chance(0.9f) : p->temper == Ped::Runner && aiRng.chance(0.25f))) provoke(*p, false);
+        }
+    peds.hurtNow.clear();
+
+    // grenades
+    for (auto& g : grenades) {
+        g.fuse -= dt;
+        g.spin += dt * 10.f;
+        g.vel.y -= 9.81f * dt;
+        vec3 step = g.vel * dt;
+        float len = glm::length(step);
+        if (len > 1e-4f) {
+            RayHit h = physics.castRay(g.pos, step / len, len + 0.08f, false, player.innerBody());
+            if (h.hit) {
+                g.pos = h.point + h.normal * 0.08f;
+                g.vel = glm::reflect(g.vel, h.normal) * 0.35f;
+                if (glm::length(g.vel) < 0.6f) g.vel = vec3(0);
+            } else g.pos += step;
+        }
+        float ground = world.data.heightAt(g.pos.x, g.pos.z);
+        if (g.pos.y < ground + 0.06f) { g.pos.y = ground + 0.06f; g.vel = glm::reflect(g.vel, vec3(0, 1, 0)) * 0.35f; }
+    }
+    for (size_t i = 0; i < grenades.size();) {
+        if (grenades[i].fuse <= 0) {
+            vec3 p = grenades[i].pos;
+            grenades[i] = grenades.back(); grenades.pop_back();
+            int before = peds.killedThisFrame;
+            explode(p, 1.f, nullptr);
+            int kills = peds.killedThisFrame - before;
+            if (kills > 0) reportCrime(45.f * kills, 1, p);
+        } else i++;
+    }
+
+    // vehicle damage from crashes, burning engines
+    for (auto& e : vehicles) {
+        Vehicle* v = e.v.get();
+        if (getenv("BK_CRASH_TRACE") && v == current && v->blow > 4.f) LOGI("  crash t=%.1f %.1f g at %.0f,%.1f,%.0f speed %.1f vy %.1f health %.0f %s", gameTime, v->blow, v->position().x, v->position().y, v->position().z, v->speed(), v->velocity().y, v->health, v->debugWheels().c_str());
+        float dv = v->blow * 9.81f / 60.f; // m/s of sudden velocity change (once per blow, however many frames are drawn)
+        if (dv > 6.f && !v->wrecked) {
+            // crashes dent, smoke and slow a car down; only bullets and blasts can set it alight
+            float dmg = (dv - 6.f) * 14.f;
+            bool mark = mission.active && mission.type == MissionType::Takedown && v == mission.car;
+            if (mark) dmg *= 1.8f; // ramming the target of a takedown wears it down for real
+            else dmg = std::min(dmg, std::max(0.f, v->health - Vehicle::CRASH_FLOOR));
+            if (v == current && dv > 11.f) hurtPlayer(std::min((dv - 11.f) * 1.7f, std::max(0.f, playerHealth + playerArmor - 8.f))); // a bad crash hurts, but doesn't kill on its own
+            if (dmg > 0) damageVehicle(v, dmg, v->position(), vec3(0));
+        }
+        if (v->burnTimer >= 0 && !v->wrecked) {
+            v->burnTimer -= dt;
+            vec3 engine = v->position() + v->rotation() * vec3(0, v->def.size.y * 0.3f, v->def.size.z * 0.38f);
+            if (aiRng.chance(dt * 12.f)) effects.smoke(engine, 0.8f);
+            if (v->burnTimer < 3.f && aiRng.chance(dt * 20.f)) effects.fire(engine, 0.15f, 0.6f);
+            if (v->burnTimer <= 0) explodeVehicle(v);
+        }
+    }
+    // the player being run over
+    if (!current && wastedTimer < 0 && playerHitCooldown <= 0) {
+        vec3 pp = player.position() + vec3(0, 0.9f, 0);
+        for (auto& e : vehicles) {
+            Vehicle* v = e.v.get();
+            vec3 vel = v->velocity();
+            float spd = glm::length(vel);
+            if (spd < 6.f) continue;
+            vec3 local = glm::conjugate(v->rotation()) * (pp - v->position());
+            vec3 lim = v->def.size * 0.5f + vec3(0.45f, 0.9f, 0.45f);
+            if (std::fabs(local.x) < lim.x && std::fabs(local.y) < lim.y && std::fabs(local.z) < lim.z) {
+                hurtPlayer((spd - 6.f) * 5.f, vel * 0.75f + vec3(0, 2.f, 0));
+                playerHitCooldown = 1.f;
+                break;
+            }
+        }
+    }
+}
+
+void Game::drawCombatHud(float W, float H, float s) {
+    // health / armour bars beside the minimap
+    float bx = 40 * s, by = H - 30 * s, bw = 200 * s, bh = 8 * s;
+    ui::rect(bx, by, bw, bh, vec4(0, 0, 0, 0.5f));
+    ui::rect(bx, by, bw * saturate(playerHealth / 100.f), bh, playerHealth < 30 ? vec4(0.9f, 0.15f, 0.1f, 0.95f) : vec4(0.25f, 0.85f, 0.35f, 0.95f));
+    if (playerArmor > 0) {
+        ui::rect(bx, by - 12 * s, bw, bh * 0.75f, vec4(0, 0, 0, 0.5f));
+        ui::rect(bx, by - 12 * s, bw * saturate(playerArmor / 100.f), bh * 0.75f, vec4(0.3f, 0.6f, 1.f, 0.95f));
+    }
+    // weapon + ammo (under money / weather, top right)
+    if (!current) {
+        const WeaponDef& d = arsenal.def();
+        float x = W - 40 * s, y = (wantedStars > 0 ? 254 : 170) * s;
+        if (input->lastDevice == InputDevice::Touch) y = std::max(y, 0.175f * H); // clear of the CAM button
+        ui::text(x, y, d.name, 24 * s, vec4(1, 1, 1, 0.95f), 2);
+        if (arsenal.current != W_FIST) {
+            char buf[64];
+            if (arsenal.current == W_GRENADE) snprintf(buf, sizeof buf, "x%d", arsenal.total(W_GRENADE));
+            else if (arsenal.reloading()) snprintf(buf, sizeof buf, "RELOADING");
+            else snprintf(buf, sizeof buf, "%d / %d", arsenal.clip[arsenal.current], arsenal.reserve[arsenal.current]);
+            ui::text(x, y + 32 * s, buf, 22 * s, vec4(1, 0.85f, 0.4f, 0.95f), 2);
+        }
+        // crosshair
+        bool show = aimBlend > 0.3f || (arsenal.current != W_FIST && fireHold > 0);
+        if (show && arsenal.current != W_FIST) {
+            float cx = W * 0.5f, cy = H * 0.5f;
+            float gap = (7.f + arsenal.def().spread * (aimBlend > 0.6f ? 1.f : 2.5f) * 900.f) * s;
+            vec4 c = hitMarker > 0 ? vec4(1, 0.25f, 0.25f, 1.f) : vec4(1, 1, 1, 0.95f);
+            float t = std::max(2.f, 3.f * s), l = 12.f * s;
+            vec4 sh(0, 0, 0, 0.5f);
+            for (int pass = 0; pass < 2; pass++) {
+                vec4 col = pass == 0 ? sh : c;
+                float o = pass == 0 ? 1.f : 0.f, e = pass == 0 ? 2.f : 0.f;
+                ui::rect(cx - t * 0.5f - o, cy - t * 0.5f - o, t + e, t + e, col);
+                ui::rect(cx - gap - l - o, cy - t * 0.5f - o, l + e, t + e, col);
+                ui::rect(cx + gap - o, cy - t * 0.5f - o, l + e, t + e, col);
+                ui::rect(cx - t * 0.5f - o, cy - gap - l - o, t + e, l + e, col);
+                ui::rect(cx - t * 0.5f - o, cy + gap - o, t + e, l + e, col);
+            }
+        }
+    }
+    if (hurtFlash > 0) {
+        vec4 c(0.7f, 0, 0, 0.35f * hurtFlash);
+        float e = 60 * s;
+        ui::rect(0, 0, W, e, c); ui::rect(0, H - e, W, e, c); ui::rect(0, 0, e, H, c); ui::rect(W - e, 0, e, H, c);
+    }
+    if (bustedTimer >= 0) {
+        float k = saturate((4.f - bustedTimer) / 1.f);
+        ui::rect(0, 0, W, H, vec4(0.02f, 0.05f, 0.2f, 0.45f * k));
+        ui::text(W * 0.5f, H * 0.42f, "ARRESTED", 110 * s, vec4(0.35f, 0.6f, 1.f, k), 1);
+    }
+    if (wastedTimer >= 0) {
+        float k = saturate((5.f - wastedTimer) / 1.5f);
+        ui::rect(0, 0, W, H, vec4(0.25f, 0.02f, 0.02f, 0.45f * k));
+        ui::text(W * 0.5f, H * 0.42f, "FLATLINED", 110 * s, vec4(0.85f, 0.1f, 0.1f, k), 1);
+    }
+}

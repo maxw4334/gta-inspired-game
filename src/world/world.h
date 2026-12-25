@@ -2,17 +2,41 @@
 #include "world/worldgen.h"
 #include "render/renderer.h"
 #include "game/physics.h"
+#include <climits>
 
 // Runtime side of the world: GPU meshes per chunk, physics, and per-frame chunk submission.
 class World {
 public:
     bool init(Renderer& r, Physics& p, uint32_t seed);
     void destroy(Renderer& r);
-    void submit(Renderer& r, dvec3 cam, const QualitySettings& q);
+    void submit(Renderer& r, dvec3 cam, const QualitySettings& q, bool tight, float alpha = 1.f); // tight: something solid stands within a metre of the camera
     vec3 nearestRoadPoint(vec3 p) const;
+    bool paved(vec2 p) const;   // on a sealed road, its pavement, or in the built-up middle of the city
     WorldData data;
+    // Street lamps stand on their own so that a car can knock them down. They are back up once the player has gone far away.
+    static constexpr float LAMP_H = 7.5f;
+    struct Lamp { vec3 pos; vec2 arm; JPH::BodyID body; int fallen = -1; };
+    struct FallenLamp { int lamp; JPH::BodyID body; vec3 prevP, p; quat prevQ, q; };
+    std::vector<Lamp> lamps;
+    std::vector<FallenLamp> fallen;
+    int lampHit(vec3 at, quat rot, vec3 half, vec3 step) const; // a standing lamp that a box moving by step would run into, or -1
+    void knockLamp(Physics& p, int i, vec3 vel);
+    void updateLamps(Physics& p, vec3 player);   // once per physics step
 
 private:
+    std::vector<std::vector<int>> lampCells; // by chunk
+    GpuMesh* lampMesh = nullptr;
+    GpuMesh* plantMesh[(int)PlantKind::COUNT][PLANT_SHAPES][PLANT_LODS]{};
+    GpuMesh* grassMesh[GRASS_SHAPES]{};
+    struct GrassCell { int x = INT_MIN, z = 0; float y = 0; vec3 n{0, 1, 0}; float tall = 1; bool on = false; }; // remembered round the camera
+    std::vector<GrassCell> grassCells;
+    void growGrass(GrassCell& c) const;
+    static constexpr float COVER_CELL = 2.f;
+    std::vector<uint8_t> cover;                    // per 2 m square: 0 bare ground, 1 grass laid on a block or a dirt road, 2 something hard
+    void mapCover();
+    void submitGrass(Renderer& r, dvec3 cam, float radius);
+    std::vector<std::vector<uint16_t>> roadCells; // edges near each 64 m square
+    void buildRoadCells();
     struct ChunkGpu { GpuMesh* terrain[2]{}; GpuMesh* main = nullptr; GpuMesh* farMesh = nullptr; GpuMesh* detail = nullptr; vec2 mn{0}, mx{0}; };
     ChunkGpu gpu[CHUNKS][CHUNKS];
 };

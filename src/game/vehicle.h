@@ -1,6 +1,8 @@
 #pragma once
 #include "game/physics.h"
 #include "render/renderer.h"
+#include "game/car_mesh.h"
+#include <memory>
 #include <Jolt/Physics/Vehicle/VehicleConstraint.h>
 #include <map>
 
@@ -9,27 +11,51 @@ struct VehicleDef {
     float mass = 1400;
     vec3 size{1.85f, 1.45f, 4.7f}; // width, height, length
     float clearance = 0.3f, wheelRadius = 0.34f, wheelWidth = 0.24f, wheelbase = 2.75f, track = 1.58f;
-    float torque = 450, maxRpm = 6000, maxSteer = 0.6f, suspFreq = 1.6f, grip = 1.3f;
+    float torque = 450, maxRpm = 6000, maxSteer = 0.6f, suspFreq = 1.6f, suspDamp = 0.5f;
+    float grip = 1.2f;        // the tyres' grip on a dry road, in g
+    float rearGrip = 1.05f;   // rear tyres against front: above 1 pushes wide, below 1 swings the tail
+    float tailGrip = 0.75f;   // sideways grip left at the rear when power spins the wheels
+    float comHeight = 0.45f, comForward = 0.05f; // centre of mass: above the road, ahead of the middle
+    float antiRoll = 6.f, topSpeed = 50.f, stability = 1.6f;
     std::string drive = "fwd";
+    int engine = 0;           // which engine it sounds like (EngineKind)
+    float brakes = 1.5f;      // stopping grip against cornering grip: well above 1, so the pedal feels strong
     std::vector<vec3> colors;
     int weight = 1;
     // GPU meshes (shared by all vehicles of this type)
     GpuMesh* paintMesh = nullptr;
     GpuMesh* trimMesh = nullptr;
+    GpuMesh* glassMesh = nullptr;
+    GpuMesh *farPaint = nullptr, *farTrim = nullptr;
+    GpuMesh *cabinMesh = nullptr, *fineMesh = nullptr, *steerMesh = nullptr, *needleMesh = nullptr;
+    int wheelStyle = 0;
+    vec3 seat{0.38f, 0, 0};   // the driver's hips, in body space
+    float seatDrop = 0.3f;    // hips above the cabin floor
+    vec3 lightBar{0};         // middle of the police light bar, in body space
+    float cabinF = 0.8f, cabinR = -1.f, deckLow = -0.4f; // the cabin's ends, and a little above the bottom edge of the body
+    // kept in memory so that a crashed car can have its own bent copy
+    std::shared_ptr<CarMeshes> nearSource, farSource;
+    GpuMesh* partMesh[(int)CarPart::COUNT]{};  // parts lying in the road, centred on themselves
+    vec3 partAt[(int)CarPart::COUNT]{};
 };
 
 class VehicleLibrary {
 public:
+    bool loadDefs();         // the numbers only (no graphics)
     bool load(Renderer& r);
     void destroy(Renderer& r);
     const VehicleDef* get(const std::string& id) const;
     const VehicleDef* randomCivilian(Rng& rng) const;
     std::vector<VehicleDef> defs;
-    GpuMesh* wheelMesh = nullptr;
+    GpuMesh* wheelMesh[5][2]{}; // by WheelStyle; full, distant
 };
 
 // Camera-relative instance from a world matrix.
 InstanceData makeInstance(const mat4& m, dvec3 cam);
+
+class CarDamage;
+
+struct WheelState { bool contact = false; float slide = 0; vec3 point{0}, normal{0, 1, 0}; }; // slide: 0 rolling .. 1 scrubbing hard
 
 struct VehicleInput { float throttle = 0, brake = 0, steer = 0; bool handbrake = false; };
 
@@ -40,7 +66,7 @@ public:
     void setInput(const VehicleInput& in, float dt);
     void prePhysics(float dt);   // forces, input → controller
     void postPhysics();          // snapshot transforms for interpolation
-    void render(Renderer& r, GpuMesh* wheelMesh, dvec3 camPos, float alpha, bool headlights) const;
+    void render(Renderer& r, const VehicleLibrary& lib, dvec3 camPos, float alpha, bool headlights, float time, bool inside = false) const;
 
     vec3 position() const { return curPos; }
     quat rotation() const { return curRot; }
@@ -49,32 +75,87 @@ public:
     vec3 velocity() const;
     vec3 forward() const { return curRot * vec3(0, 0, 1); }
     float speed() const { return glm::length(velocity()); }
+    float yawRate() const; // rad/s about world up, + = turning left
     float forwardSpeed() const { return glm::dot(velocity(), forward()); }
-    float rpm() const;
+    float rpm() const;           // the engine in the physics: runs far ahead of the car whenever the tyres or clutch slip
+    float engineRevs() const { return revsShown; } // what a driver hears and reads off the dial
     int gear() const;
+    // Front doors, 0 left 1 right. openDoor asks for it to stand open; it swings there and back by itself.
+    void openDoor(int side, bool open) { doorWant[side & 1] = open ? 1.f : 0.f; }
+    bool swingDoors(float dt);      // once per frame; true when one has just shut
+    float doorOpen(int side) const { return doorAt[side & 1]; }
+    vec3 doorHandle(int side, float a) const; // outside handle, in the world
     float tireSlip() const { return slip; }
+    float brakeWork() const { return braking ? pedal * grip4 : 0.f; } // 0..1, for the sound: pedal while the wheels are on the ground
+    float grip4 = 1;                // share of the wheels touching the road
+    const WheelState& wheel(int i) const { return wheels[i]; }
+    float steerLimit() const;                 // most the front wheels turn at this speed (radians)
+    float steerFor(float wheelAngle) const;   // stick position that gives this wheel angle, for the AI drivers
     float throttleAmount() const { return appliedThrottle; }
+    bool shifting() const { return shiftTime > 0.04f; }
     void resetUpright();
+    void place(vec3 pos, float yaw); // put it somewhere else, standing still
     vec3 doorPosition() const;  // where the driver gets in/out (left side)
+    std::string debugWheels() const; // per-wheel contact / suspension info for diagnostics
+    float bodyBottomOffset() const { return bodyHalfH; }
     JPH::BodyID bodyId() const { return body; }
     const VehicleDef& def;
     vec3 paint;
     bool braking = false;
     bool occupied = false;
+    int signal = 0;           // indicators: 1 left, -1 right
+    bool hazard = false;
+    float steerAmount() const { return steerSmoothed; }
     float upsideDownTimer = 0;
-    float lastImpact = 0;     // magnitude of the latest sudden velocity change (for rumble)
+    bool playerDriving = false; // the player's car rights itself after a while upside down; others stay on their roof
+    float tumble = 0;           // seconds left in which the anti-tip assist is off (after big hits and blasts)
+    float sideTimer = 0;        // resting on its side
+    float gripScale = 1.f;    // < 1 on wet roads and loose ground
+    bool offRoad = false;     // on sand, grass or dirt
+    float scraping = 0;       // 0..1 bodywork dragged along something, fades (for the sound)
+    float lastImpact = 0;     // sudden velocity change in the latest physics step, in g
+    float blow = 0;           // the hardest one since the last drawn frame: physics steps and frames don't line up, so per-frame code reads this
+    float thump = 0;          // 0..1 how hard the suspension was hit since the last drawn frame
+    void newFrame() { blow = blowNext; thump = thumpNext; blowNext = thumpNext = 0; }
+    static constexpr float HEALTH = 1400.f, CRASH_FLOOR = 350.f, BURNS_AT = 200.f; // crashes alone wear a car down to the floor, never to the fire
+    mat4 bodyMatrix(float alpha) const; // the bodywork, rocking on its springs; the wheels don't
+    // damage: bullets / crashes / blasts lower health; below 25% the engine burns and the car explodes
+    float health = HEALTH;
+    bool wrecked = false;
+    float burnTimer = -1.f;
+    bool flatTyres = false;   // ran over a police spike strip: little grip until repaired
+    void applyImpulse(vec3 impulse, vec3 at);
+    CarDamage& damage();                 // made on first use
+    const CarDamage* damaged() const { return dmg.get(); }
+    void repair();
+    static int bendBudget;               // dents that may still be worked into meshes this frame
 
 private:
+    float doorAt[2]{}, doorWant[2]{};
+    struct DoorViews { GpuMesh m[4][5]; };
+    mutable std::unique_ptr<DoorViews> doors; // stretches of the body meshes, drawn apart while a door is open
     Physics& phys;
     JPH::BodyID body;
     JPH::Ref<JPH::VehicleConstraint> constraint;
     VehicleInput input;
     float steerSmoothed = 0;
     float appliedThrottle = 0;
+    bool appliedReverse = false;
     float slip = 0;
+    float drift = 0;           // 1 = sliding on purpose (handbrake), fades out
+    bool handbrakeOn = false;
+    void shiftGears(float forwardIn, float dt);
+    float revsShown = 900;
+    int gearNow = 1; float shiftWait = 0, shiftTime = 0, thrSmooth = 0, finalDrive = 3.4f;
+    WheelState wheels[4];
     vec3 prevPos{0}, curPos{0};
     quat prevRot{1, 0, 0, 0}, curRot{1, 0, 0, 0};
     vec3 lastVel{0};
+    float blowNext = 0, thumpNext = 0, wheelLen[4]{};
+    vec2 sway{0}, swayPrev{0}, swayRate{0}; // extra pitch and roll of the body, radians
+    float pedal = 0;           // brake pedal now, 0..1
+    float stopHold = 0;        // keeps the brakes on for a moment after stopping, before the pedal means reverse
     mat4 wheelLocal[4];
     float bodyHalfH = 0.5f;
+    std::unique_ptr<CarDamage> dmg;
 };

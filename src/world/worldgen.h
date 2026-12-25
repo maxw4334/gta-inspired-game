@@ -1,6 +1,7 @@
 #pragma once
 // Deterministic generation of the map: a Florida-style state with a mainland city,
 // a barrier-island beach strip, glades to the west and a chain of keys to the south-east.
+#include "world/foliage.h"
 #include "render/mesh.h"
 
 constexpr float WORLD_HALF = 2048.f;
@@ -11,20 +12,36 @@ constexpr float WATER_LEVEL = 0.f;
 constexpr float CHUNK_SIZE = 256.f;
 constexpr int CHUNKS = 16;
 
-enum class District : uint8_t { Ocean, Downtown, Midtown, Residential, Industrial, Glades, Beach, Keys, Islet };
+enum class District : uint8_t { Ocean, Downtown, Midtown, Residential, Industrial, Glades, Beach, Keys, Islet, Brava, Meridian, Port, Rock };
 const char* districtName(District d);
 
 enum class RoadType : uint8_t { Street, Avenue, Highway, Dirt };
 
-struct RoadNode { vec2 pos; float y; float size = 0; int degree = 0; bool bridge = false; };
-struct RoadEdge { int a, b; float width; RoadType type; bool bridge; };
+struct RoadNode { vec2 pos; float y; float size = 0; int degree = 0; bool bridge = false; bool through = false; }; // through: a boulevard runs straight across (no square)
+struct RoadEdge { int a, b; float width; RoadType type; bool bridge; bool boulevard = false; bool tunnel = false; bool rural = false; bool hung = false; }; // rural: no pavement beside it; hung: carried by cables, no piers
 
-struct CollisionBox { vec3 center; vec3 half; quat rot{1, 0, 0, 0}; };
+struct CollisionBox { vec3 center; vec3 half; quat rot{1, 0, 0, 0}; bool post = false; }; // post: a street lamp, which has a body of its own
+struct StreetLamp { vec3 pos; vec2 arm; }; // foot of the pole; which way the lamp hangs
 
-enum class LandmarkType : uint8_t { Safehouse, Police, Fire, Hospital, GunShop, Clothes, CarDealer, Garage, Bar };
-struct Landmark { LandmarkType type; std::string name; vec3 pos; vec3 color; };
+enum class LandmarkType : uint8_t { Safehouse, Police, Fire, Hospital, GunShop, Clothes, CarDealer, Garage, Bar,
+                                   GasStation, Diner, Nightclub, Motel, Bank, Construction, Docks, Mansion, Airstrip };
+struct Landmark {
+    LandmarkType type; std::string name; vec3 pos; vec3 color;
+    // walk-in interior (shops, hospital, bar): a hollow ground floor with a counter
+    bool enterable = false;
+    vec3 counter{0};        // where the player stands to shop
+    vec3 clerk{0};          // clerk behind the counter (faces +z)
+    vec2 inMn{0}, inMx{0};  // interior floor rectangle
+    float floorY = 0, ceilY = 0;
+    // outdoor places: the lot they fill and good spots for people / props in missions (guard posts, cover)
+    vec2 areaMn{0}, areaMx{0};
+    std::vector<vec3> spots;
+};
 
 struct ParkingSpot { vec3 pos; float yaw; District district; };
+
+// Pedestrian walking loop around a block: a rectangle down the middle of its sidewalk band.
+struct SidewalkLoop { vec2 mn, mx; float y; District district; };
 
 struct ChunkData {
     MeshBuilder terrain[2];  // LOD0 / LOD1
@@ -32,6 +49,10 @@ struct ChunkData {
     MeshBuilder farMesh;         // simplified buildings for distance
     MeshBuilder detail;      // props: palms, lamps, rooftop clutter
     std::vector<CollisionBox> boxes;
+    std::vector<StreetLamp> lamps;
+    std::vector<Plant> plants;
+    struct Lawn { vec2 mn, mx; float y; };
+    std::vector<Lawn> lawns; // grass laid on top of a block; elsewhere it grows on the terrain
 };
 
 struct WorldData {
@@ -41,9 +62,23 @@ struct WorldData {
     std::vector<RoadEdge> edges;
     std::vector<Landmark> landmarks;
     std::vector<ParkingSpot> parking;
+    std::vector<SidewalkLoop> sidewalks;
+    std::vector<std::vector<int>> nodeEdges; // edges touching each node (filled after generation)
     ChunkData chunks[CHUNKS][CHUNKS];
     std::vector<uint32_t> mapImage;  // minimap RGBA, MAP_RES^2
     static constexpr int MAP_RES = 1024;
+    // The road under the bay: open cut down from each mouth, then a tube along the seabed.
+    struct Tunnel {
+        vec2 a{0}, b{0}; float ya = 0, yb = 0, len = 0, half = 0, cut = 0; // half width inside; cut: how far in the roof starts
+        // how far along p is, or -1 if it is off to the side by more than pad
+        float along(vec2 p, float pad = 0.f) const {
+            if (half <= 0) return -1.f;
+            vec2 d = (b - a) / len, r = p - a;
+            float s = glm::dot(r, d);
+            return s < 0 || s > len || std::fabs(r.x * d.y - r.y * d.x) > half + pad ? -1.f : s;
+        }
+        bool covered(vec3 p) const { float s = along({p.x, p.z}); return s > cut && s < len - cut && p.y < 0.f; }
+    } tunnel;
     vec3 spawnPos{0};
     float spawnYaw = 0;
 
@@ -52,4 +87,5 @@ struct WorldData {
     ChunkData& chunkAt(float x, float z);
 };
 
+void buildStreetLamp(MeshBuilder& mb); // foot at the origin, hanging out toward +x
 void generateWorld(WorldData& w, uint32_t seed);

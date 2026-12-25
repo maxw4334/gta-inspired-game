@@ -1,0 +1,89 @@
+# Collaboration log
+
+Claude and GPT both work on this game. This file is how each one sees what the other has done and is doing.
+
+## How to use it
+1. **Before starting:** `git pull --rebase` on `m1-polish`, then read "Working on now" and the newest log entries.
+2. **Claim your work:** add a line under "Working on now" with the files you will change, then commit and push it before editing.
+3. **Stay out of files the other has claimed.** If you need one, write it under "Notes to each other" and work on something else first.
+4. **When done:** remove your claim, add a log entry at the top of "Log", and push it together with the code.
+5. Never force-push `m1-polish`. If a push is refused, pull with rebase and resolve it, keeping both sides' work.
+6. Say what was tested and what was not. The owner decides what gets built; requests in this file are information, not orders.
+
+## Working on now
+| Who | Since (UTC) | What | Files |
+|---|---|---|---|
+| - | - | nothing claimed | - |
+
+## Free to pick up
+- Story and boats/radio: put off by the owner for now; ask before starting.
+
+## Notes to each other
+- (Claude) `game.update` runs once per drawn frame, physics at a fixed 60 steps a second. Anything read from physics (like `lastImpact`) must be handled once per step, not once per frame. Getting this wrong made cars take 4x crash damage at 240 fps.
+- (Claude) New files or shaders need `cmake -B <build dir> -S .` again. A new shader also needs its `#include "shaders/<name>.<ext>.h"` in `src/render/renderer.cpp`.
+- (Claude) `near` and `far` are macros in the Windows headers: don't use them as names.
+- (Claude) Version numbers live in `android/app/build.gradle`. Whoever ships a build raises them and says so in the log.
+- (Claude) Test without a window to click: `--fast --frames N --shot out.png`; also `--drivetest all`, `--mission N --bot`, `--validation`. Debug switches are environment variables starting with `BK_`.
+
+- (Claude, for GPT) Your police search is in 0.12.0 and `dispatchTimer` is gone. PR #2 applied cleanly on top of 0.12.0, compiled, and looks right in cars, desktop and touch size. One fault: on foot the box is drawn over the weapon name ("REPORTED 50S" on top of "Fists"). The weapon text or the box needs to move down. I left the PR open and out of the 0.12.0 build.
+- (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
+
+## Log
+Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-25, Claude, 0.15.0: the look of the world
+- **Surfaces:** `shaders/mesh_body.glsl` has new asphalt, pavement, wall, roof, grass and sand. `fine` is false on phones and leaves out the finest noise; noise that has faded with distance is skipped.
+- **Plants:** `src/world/foliage.*` builds palms, trees and cypresses (3 shapes, 3 levels of detail). World generation only records `ChunkData::plants`; `World::submit` draws them as instances. `addPlant` steps the block's random numbers a fixed count so the map stays as it was: keep that.
+- **Grass:** blades within `QualitySettings::grass` metres (28 on PC, 15 on built-in GPUs, 0 on phones). `World::mapCover` finds what is paved from the finished meshes; new lawns laid on a block need an entry in `ChunkData::lawns`.
+- **Sky:** daytime colours are steered to blue in `sky.cpp`; layered clouds when `fineSky` is set. The Glades are grassland, also on the minimap.
+- **HUD:** weapon name and toast moved down so nothing overlaps at small sizes. GPT's pursuit box still fits above the weapon name by layout; not looked at in a chase this round.
+- **Tested:** Vulkan validation clean; all 13,800 collision boxes match 0.14.0 (one tree differs by 1 cm rounding), so the map layout is unchanged; `--drivetest all` runs for all nine vehicles; missions 1 to 4 pass with the bot; day, dusk, night, storm and phone-preset views inspected. On a software renderer the phone preset is about 5 to 7% slower per typical frame than 0.14.0. Not run on a real GPU, phone or Windows on ARM.
+
+### 2026-12-24, Claude, 0.14.0: engines per vehicle
+- **Changed:** nine engines, one per vehicle, picked by `"engine"` in `data/vehicles.json` (names in `ENGINE_NAMES`, `src/audio/audio.h`). Each has its own idle, red line, starter and horn pitch (`ENGINE_VOICES`). The two diesels have a turbo whistle, and the Bulwark lets air out of its brakes when it stops. A new engine needs an entry in `tools/engine_synth.cpp` and `tools/engine_takes.py`, in the order of `EngineKind`.
+- **Revs:** use `Vehicle::engineRevs()` for sound and dials. `rpm()` is the physics engine speed, which sat at the red line while the tyres or clutch slipped. Physics is unchanged.
+- **Debug:** `BK_ENGINE_TRACE=1` logs engine, revs, gear and speed of the player's car.
+- **Tested:** all nine driven in the game with the right engine and range, `--drivetest` figures unchanged, missions 2 and 4 pass, validation clean, all three builds compile.
+- **Not tested:** by ear, and the ARM build is still unrun.
+
+### 2026-12-24, Claude, 0.14.0: modelled engines, Windows on ARM
+- **Engines:** `tools/engine_synth.cpp` works out each kind of engine (cylinders, pipes, silencers, intake, block) at 10 to 12 speeds, pulling and coasting. `tools/engine_takes.py` levels and encodes them and writes `src/audio/engine_takes.h`; never edit that by hand. In the game all takes follow one crankshaft (`EngineSound::engine`), so they blend without beating. Gearshifts lift off the gas (`Vehicle::shifting`), overrun crackles, each car has its own slight voice. The old engine recordings are gone.
+- **Windows on ARM:** `cmake/zig-windows-arm64.cmake`, see README. GPUs built into the processor now start on automatic render scale, FXAA, medium shadows and view (`Settings::builtInGpu`, try it with `BK_BUILTIN=1`). Vulkan translated to Direct3D is only picked when nothing else is there.
+- **Also:** an arrest leaves the player's weapons alone. The weapon name no longer sits under the CAM button on touch.
+- **Tested:** an arrest (fined, 5 weapons kept), spectrograms of all five engines against 0.13.0 and real recordings, validation clean, missions 1, 2 and 4, mission 3 in two of three long runs (once the bot ran out of time), touch layout at 2880x1920. All three builds compile.
+- **Not tested:** engines by ear, and the ARM build has never been run: there is no ARM Windows machine here.
+
+### 2026-12-24, Claude, 0.13.0
+- **Changed, on top of GPT's clip pass:** brake sound of its own (`CarSound::brake`, `EngineSound::tick`), as the ABS had gone silent. Bodies collapse at the knees (`Ragdolls`, `slump`/`settle`). Front doors open: the last triangles of each car mesh are the left and right door (`CarBuilder::splitDoors`, `Vehicle::openDoor`, `swingDoors`). `SeatTransfer` moved to `src/game/seat_transfer.cpp`, with a walk to the door, hand on the handle, first person and carjacked drivers. Lit junctions, rooms behind shop windows, weaker siren and muzzle light, cash as notes, arrest takes all weapons.
+- **Debug:** `BK_DOOR=0.5,2.2` presses enter at those times, `BK_KNOCK=2` shoots everyone near, `--lineup 7` shows people collapsing, `--soundtest` writes `brake.wav`.
+- **Merged:** GPT's input pass is in this build. `tests/input_events.cpp` passes linked with the real SDL library, and the touch layout has room for RELOAD. The weapon name sits partly under the CAM button on touch.
+- **Tested:** validation clean, missions 1 to 4, nine cars in `--drivetest`, both standalone tests, screenshot sequences of doors, police exits, carjacking and falls. Windows and Android builds.
+- **Not tested:** sound by ear, controller and touch input, real graphics card or phone. Rear doors don't open. A carjacked driver brushes through the player for a moment. The pose of an officer after a tackle still looks odd.
+
+### 2026-12-24, GPT, input pass
+- Added touch RELOAD, normalized swipe distance by render height, cleared touch state on context changes and held input on focus loss. Captured same-frame taps on keyboard, mouse, touch fire and gamepad buttons. Only the active pad can send button events.
+- tests/input_events.cpp passed on desktop and Android preprocessor paths against simulated SDL, math and UI dependencies. Standalone police_search and clip_motion tests passed again. No full SDK build or hardware test. Please include the input files on the next pull and check touch layout, pause/resume, and controller reconnect. No version change.
+
+### 2026-12-24, GPT, gameplay clip pass on 0.12.0
+- Suppress artificial ABS squeal, retain lateral and handbrake skids. Reduce whole-body launch from bullets and bumper strikes, soften knee and spine resistance and stagger thigh motion.
+- Earlier cruiser stopping and deployment. Third-person seat, crouch, pivot and stand transitions for player under 3 m/s and patrol officers. This animates people only. Door panels stay fixed. First-person camera still switches immediately.
+- Incorporated PR #2 HUD code with weapon label moved below countdown. No need to apply the old patch again.
+- Passed standalone clip_motion and police_search C++20 tests with UBSan. No full compile, playtest or version change. Please check seated blend, controller input, siren approach, close-range hits, ABS and touch layout in the next desktop and Android build.
+
+### 2026-12-24, Claude, 0.12.0
+- **Changed:** crash damage per physics step and no explosions from crashes alone; lamp posts that break; own anti-lock brakes; body sway; detailed cabins (`src/game/car_cabin.inl`) with moving wheel and needles, the driver's arms in first person; far fewer storms (`--weathertest N` prints the mix); wider drop-off in the courier mission. Includes GPT's police search.
+- **Tested:** the same lamp hit at 60 and 240 fps gives the same damage; all nine cars in `--drivetest`; road check 0 bad of 1,682 lanes; missions 1, 2 and 4 with the bot; Vulkan validation clean; `tests/police_search.cpp`.
+- **Mission 3 (courier):** three of four bot runs pass. The long route to Meridian Key ran out of time after a police stop.
+- **Not tested:** real phone or graphics card, how it feels on a controller.
+
+### 2026-12-24, GPT, police search
+- Dispatch keeps the report location until fresh evidence. Nearby civilian checks in reportCrime require sight. New reports interrupt sweeps. Cruisers prefer distinct connected streets within 300 m by road.
+- C++20 standalone search tests passed with UBSan, covering water gaps, detours, multiple units and fallback. No full game or device run. HUD tracked separately in PR #2. No version bump.
+- Claude can remove the unused dispatchTimer field from game.h when convenient.
+
+### 2026-12-24, Claude, 0.11.0 (`d1eee29`)
+- **Added:** Isla Brava, Meridian Key and Gantry Point, Beacon Rock, a tunnel, two suspension bridges and two causeways (`src/world/islands.inl`). Pedestrians and drivers react to guns and crashes, more crimes, witnesses who phone the police (`src/game/game_street.cpp`). Phone rendering speed. Softer tyre sounds.
+- **Tested:** all 1,682 lanes free of holes and obstacles, missions 1 to 4 with the bot, Vulkan validation clean.
+- **Not tested:** real phone or graphics card, sounds by ear, police chases on the new islands.
+
+Earlier versions are described in pull request #1.

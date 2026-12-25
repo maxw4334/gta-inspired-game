@@ -1,41 +1,64 @@
 #pragma once
-// Procedural audio: everything is synthesised (engine, tyres, wind, surf, horn).
+// Sound: recordings (data/sounds) played as voices placed in the world, plus engines, tyres, wind and sirens that are
+// modelled live because they never stop changing. The game hands over an AudioScene once a frame and calls play() for events.
 #include "core/common.h"
 #include <atomic>
+#include <memory>
+#include <mutex>
+#include <thread>
 
-struct AudioParams {
-    std::atomic<float> engineRpm{0};      // 0 = engine off
-    std::atomic<float> engineLoad{0};     // throttle 0..1
-    std::atomic<float> engineMaxRpm{6000};
-    std::atomic<float> tyreSlip{0};       // 0..1
-    std::atomic<float> speed{0};          // m/s of the listener
-    std::atomic<float> surf{0};           // 0..1 closeness to the shore
-    std::atomic<float> city{0};           // 0..1 urban ambience
-    std::atomic<float> night{0};
-    std::atomic<bool> horn{false};
-    std::atomic<float> master{0.8f};
-    std::atomic<float> impact{0};         // one-shot crash thump, consumed by the mixer
-    std::atomic<int> footstep{0};         // incremented per step
+enum class Sfx : uint8_t {
+    Pistol, Smg, Shotgun, Rifle, Click, ReloadMag, ReloadPistol, ReloadShell, Rack, Whiz, Explosion, ThunderNear, ThunderMid, ThunderFar,
+    Wave, DoorOpen, DoorClose, CarStart, Handbrake, Crash, Smash, TyrePop, Bump, Glass, HitMetal, HitStone, Punch, Fall, Step, StepSoft, Cash,
+    COUNT
 };
+
+// One for each sort of vehicle; vehicles.json picks by these names. The order is that of tools/engine_synth.cpp.
+enum class EngineKind : uint8_t { Four, Cab, Six, V8, Cruiser, Truck, Sports, Van, Diesel, COUNT };
+constexpr const char* ENGINE_NAMES[(int)EngineKind::COUNT] = {"four", "cab", "six", "v8", "cruiser", "truck", "sports", "van", "diesel"};
+struct EngineVoice { float idle, redline, starter, horn; }; // rpm it really turns at; pitch of its starter motor and horn
+extern const EngineVoice ENGINE_VOICES[(int)EngineKind::COUNT];
+
+struct CarSound {              // one running car near the listener
+    uint64_t key = 0;          // which car (0 = none); a slot fades out before it takes on another
+    vec3 pos{0}, vel{0};
+    float rpm = 0, load = 0, speed = 0, slip = 0; // slip 0..1: tyres dragged sideways or spinning
+    float brake = 0;           // 0..1: how hard the brakes work against rolling wheels
+    float wet = 0, scrape = 0;     // scrape 0..1: bodywork dragged along something
+    EngineKind kind = EngineKind::Four;
+    bool offRoad = false, engineOn = true;
+};
+struct SirenSound { uint64_t key = 0; vec3 pos{0}, vel{0}; bool yelp = false; };
+
+constexpr int AUDIO_CARS = 6, AUDIO_SIRENS = 3;
+struct AudioScene {
+    vec3 ear{0}, right{1, 0, 0}, vel{0};
+    CarSound cars[AUDIO_CARS];     // [0] is the player's own
+    SirenSound sirens[AUDIO_SIRENS];
+    vec3 heliPos{0}; bool heli = false;
+    float rain = 0, wind = 0, city = 0, swamp = 0;
+    float airSpeed = 0;            // rush of air past a driving listener, m/s
+    float muffle = 0;              // 0..1 sat inside a car or a building
+    float enclosure = 0;           // 0 open country .. 1 walls all around (drives the echo)
+    float roomSize = 40;           // metres to those walls
+    bool horn = false; float hornPitch = 1;
+};
+
+class AudioMixer;
 
 class Audio {
 public:
+    Audio();
+    ~Audio();
     bool init();
     void shutdown();
     void pause(bool p);
-    AudioParams params;
+    void setScene(const AudioScene& s);
+    // Something happens at a place. vol 1 = as loud as it naturally is; it fades, dulls and arrives later with distance.
+    void play(Sfx s, vec3 pos, float vol = 1.f, float pitch = 1.f);
+    void playUI(Sfx s, float vol = 1.f, float pitch = 1.f, float pan = 0.f);
+    static int soundTest(const char* outDir); // renders set scenes to WAV files without a sound device
 private:
+    std::unique_ptr<AudioMixer> mixer;
     void* device = nullptr;
-    static void callback(void* dev, void* out, const void* in, unsigned frames);
-    void mix(float* out, unsigned frames);
-    // synthesis state
-    double enginePhase = 0, hornPhase1 = 0, hornPhase2 = 0;
-    float rpmSmooth = 0, loadSmooth = 0, slipSmooth = 0, speedSmooth = 0;
-    float lp1 = 0, lp2 = 0, windLp = 0, surfLp = 0, surfLp2 = 0, cityLp = 0, squealPhase = 0;
-    float impactEnv = 0, impactLp = 0;
-    int lastFootstep = 0; float stepEnv = 0, stepLp = 0;
-    uint32_t noiseState = 12345;
-    double time = 0;
-    float sampleRate = 48000;
-    float noise() { noiseState ^= noiseState << 13; noiseState ^= noiseState >> 17; noiseState ^= noiseState << 5; return (noiseState & 0xFFFF) / 32768.f - 1.f; }
 };

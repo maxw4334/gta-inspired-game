@@ -1,29 +1,62 @@
 #version 450
 layout(set = 0, binding = 3) uniform sampler2D hdrImage;
-layout(push_constant) uniform PC { vec4 params; } pc; // x = exposure, y = vignette, z = time
+// x = exposure, y = vignette strength, z = time, w = flags (bit 0: FXAA, bit 1: bloom)
+layout(set = 0, binding = 9) uniform sampler2D bloomImage;
+// area: the part of the image in use (xy; the render scale can change without new images) and its last texel centre (zw)
+layout(push_constant) uniform PC { vec4 params; vec4 area; } pc;
 layout(location = 0) in vec2 vUV;
 layout(location = 0) out vec4 outColor;
+
 vec3 aces(vec3 x) {
     const float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
     return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
 }
-void main() {
-    vec3 hdr = texture(hdrImage, vUV).rgb * pc.params.x;
-    // cheap glare: lift very bright pixels' neighbourhood
-    vec2 px = 1.0 / vec2(textureSize(hdrImage, 0));
-    vec3 glow = vec3(0.0);
-    for (int i = 1; i <= 3; i++) {
-        float o = float(i * i) * 2.0;
-        glow += max(texture(hdrImage, vUV + vec2(o, 0) * px).rgb - 1.5, 0.0);
-        glow += max(texture(hdrImage, vUV - vec2(o, 0) * px).rgb - 1.5, 0.0);
-        glow += max(texture(hdrImage, vUV + vec2(0, o) * px).rgb - 1.5, 0.0);
-        glow += max(texture(hdrImage, vUV - vec2(0, o) * px).rgb - 1.5, 0.0);
-    }
-    hdr += glow * 0.03 * pc.params.x;
-    vec3 c = aces(hdr);
-    // slight warm grade + saturation boost for the tropical look
+
+// HDR -> display-referred colour (before gamma), the same grade for every tap.
+vec3 grade(vec3 hdr) {
+    vec3 c = aces(hdr * pc.params.x);
+    // slight saturation boost for the tropical look
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    c = mix(vec3(l), c, 1.12);
+    return clamp(mix(vec3(l), c, 1.12), 0.0, 1.0);
+}
+vec3 tap(vec2 uv) { return grade(texture(hdrImage, min(uv, pc.area.zw)).rgb); }
+float luma(vec3 c) { return dot(sqrt(c), vec3(0.299, 0.587, 0.114)); } // perceptual-ish
+// Brightness as it will be seen, near enough to find edges: a one-line curve in place of the full grade.
+float quickLuma(vec3 hdr) { float l = dot(hdr, vec3(0.299, 0.587, 0.114)) * pc.params.x * 1.6; return sqrt(l / (l + 0.9)); }
+float lumaAt(vec2 uv) { return quickLuma(texture(hdrImage, min(uv, pc.area.zw)).rgb); }
+
+// FXAA (after Lottes' "FXAA 3.11 console" variant): find the local edge direction from a 2x2 luma
+// gradient and blend along it. Runs on graded colour so edges are judged as they will be seen.
+vec3 fxaa(vec2 uv, vec2 px, vec3 hdrM, vec3 cM) {
+    float lNW = lumaAt(uv + vec2(-0.5, -0.5) * px), lNE = lumaAt(uv + vec2(0.5, -0.5) * px);
+    float lSW = lumaAt(uv + vec2(-0.5, 0.5) * px), lSE = lumaAt(uv + vec2(0.5, 0.5) * px), lM = quickLuma(hdrM);
+    float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
+    float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
+    if (lMax - lMin < max(0.0312, lMax * 0.125)) return cM; // no edge worth smoothing
+    vec2 dir = vec2(-((lNW + lNE) - (lSW + lSE)), (lNW + lSW) - (lNE + lSE));
+    float reduce = max((lNW + lNE + lSW + lSE) * 0.25 * (1.0 / 8.0), 1.0 / 128.0);
+    float rcp = 1.0 / (min(abs(dir.x), abs(dir.y)) + reduce);
+    dir = clamp(dir * rcp, vec2(-8.0), vec2(8.0)) * px;
+    // blend after grading, so a bright light against a dark wall still gets a smooth edge
+    vec3 a = 0.5 * (tap(uv + dir * (1.0 / 3.0 - 0.5)) + tap(uv + dir * (2.0 / 3.0 - 0.5)));
+    vec3 e0 = tap(uv - dir * 0.5), e1 = tap(uv + dir * 0.5);
+    vec3 b = a * 0.5 + 0.25 * (e0 + e1);
+    float lb = luma(b), lm = luma(cM), l0 = luma(e0), l1 = luma(e1);
+    lMin = min(lm, min(l0, l1)); lMax = max(lm, max(l0, l1));
+    return (lb < lMin || lb > lMax) ? a : b;
+}
+
+void main() {
+    vec2 px = 1.0 / vec2(textureSize(hdrImage, 0)), uv = vUV * pc.area.xy;
+    int flags = int(pc.params.w + 0.5);
+    vec3 hdr = texture(hdrImage, min(uv, pc.area.zw)).rgb, base = grade(hdr), c = base;
+    if ((flags & 1) != 0) c = fxaa(uv, px, hdr, base);
+    if ((flags & 2) != 0) {
+        vec3 glow = texture(bloomImage, uv).rgb; // bright parts of the picture, blurred at a quarter of its size
+        if (glow.r + glow.g + glow.b > 0.004) {
+            c += max(grade(hdr + glow * 0.45) - base, vec3(0.0));
+        }
+    }
     vec2 d = vUV - 0.5;
     c *= 1.0 - dot(d, d) * pc.params.y;
     c = pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2));

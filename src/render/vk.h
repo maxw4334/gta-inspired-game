@@ -29,6 +29,7 @@ constexpr int FRAMES_IN_FLIGHT = 2;
 struct FrameData {
     VkCommandPool pool = VK_NULL_HANDLE;
     VkCommandBuffer cmd = VK_NULL_HANDLE;
+    VkCommandBuffer cmd2 = VK_NULL_HANDLE; // the part that touches the swapchain image
     VkFence fence = VK_NULL_HANDLE;
     VkSemaphore imageAcquired = VK_NULL_HANDLE;
 };
@@ -46,13 +47,16 @@ public:
 
     // Returns false if the frame should be skipped (minimized / out of date).
     bool beginFrame(VkCommandBuffer& cmdOut);
+    // Hands everything recorded so far to the GPU and returns the buffer for the rest: only the rest has to wait
+    // until the screen gives back an image, so the GPU can start on the world straight away.
+    VkCommandBuffer splitFrame();
     void endFrame();
 
     Buffer createBuffer(VkDeviceSize size, VkBufferUsageFlags usage, bool hostVisible);
     void destroyBuffer(Buffer& b);
     // Uploads through a staging buffer, blocking. Only for load-time data.
     Buffer createStaticBuffer(const void* data, VkDeviceSize size, VkBufferUsageFlags usage);
-    Image createImage(uint32_t w, uint32_t h, VkFormat fmt, VkImageUsageFlags usage, VkImageAspectFlags aspect);
+    Image createImage(uint32_t w, uint32_t h, VkFormat fmt, VkImageUsageFlags usage, VkImageAspectFlags aspect, VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT);
     void destroyImage(Image& i);
     void uploadImage(Image& img, const void* data, size_t bytes); // whole mip 0, leaves SHADER_READ_ONLY
     void immediateSubmit(const std::function<void(VkCommandBuffer)>& fn);
@@ -78,13 +82,27 @@ public:
 
     VkSwapchainKHR swapchain = VK_NULL_HANDLE;
     VkFormat swapFormat = VK_FORMAT_B8G8R8A8_UNORM;
-    VkExtent2D swapExtent{};
+    VkExtent2D swapExtent{};     // as the player sees it
+    VkExtent2D imageExtent{};    // of the swapchain images: sides swapped when the panel is mounted a quarter turn round
+    // Phones scan their panel out in portrait. Drawing the last pass already turned saves the system turning every frame.
+    VkSurfaceTransformFlagBitsKHR swapTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+    vec4 swapRotation() const;   // 2x2 matrix (columns xy, zw) from the picture's clip space to the image's
     std::vector<VkImage> swapImages;
     std::vector<VkImageView> swapViews;
     std::vector<VkSemaphore> renderDone; // one per swapchain image
     bool swapSupportsTransferSrc = false;
     bool vsync = true;
+    // Frame pacing with VK_KHR_present_wait: before starting a frame, wait until the previous one is on screen.
+    // Keeps frame delivery even (and latency low) under FIFO, where borderless windows on Windows otherwise jitter.
+    bool presentWaitSupported = false;
+    bool pacing = true;
+    uint64_t paceBehind = 0;     // 1: wait for the frame before the last instead (the GPU is busy most of the time)
+    uint64_t presentId = 0;      // last id presented
+    uint64_t swapFirstId = 1;    // first id presented on the current swapchain
+    void setVsync(bool on) { if (on != vsync) { vsync = on; swapchainDirty = true; } }
     bool swapchainDirty = false;
+    bool swapSuboptimal = false; // the system says the swapchain could fit better: worth a look, not a rebuild by itself
+    int swapRebuilds = 0;
 
     FrameData frames[FRAMES_IN_FLIGHT];
     uint32_t frameIndex = 0;   // which FrameData

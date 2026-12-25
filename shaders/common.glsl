@@ -16,10 +16,39 @@ layout(set = 0, binding = 0, std140) uniform Globals {
     vec4 headlightDir;  // xyz, w = cos(cutoff)
     vec4 params;        // x = shadow texel, y = cascade0 radius, z = shadow max dist, w = wetness
     vec4 worldInfo;     // x = heightmap origin, y = heightmap size (m), z = water level, w = city lights (0..1)
+    vec4 wind;          // xy = ground wind (m/s, world xz), z = strength 0..1, w = lightning flash 0..1
+    vec4 cloudInfo;     // xy = cloud drift offset (m), z = rain at camera, w = storm at camera
+    vec4 strike;        // xyz = last lightning strike (camera-relative), w = sea state (wave scale)
+    vec4 weatherInfo;   // x = weather map origin, y = weather map size (m), zw = world xz of the cloud shadow map's corner
+    vec4 pointLight;    // xyz camera-relative position, w = radius (0 = off): explosions, muzzle flashes, fires
+    vec4 pointColor;    // rgb radiance
+    vec4 interiorMin;   // camera-relative box of the active walk-in interior, w = on
+    vec4 interiorMax;
+    vec4 spotPos;       // police helicopter searchlight: camera-relative position, w = intensity (0 = off)
+    vec4 spotDir;       // xyz, w = cos(cutoff)
+    vec4 weatherInfo2;  // x = heaviest rain anywhere on the map, y = 1: clouds with depth
+    vec4 tunnel;        // undersea tunnel: camera-relative xz of its two mouths
+    vec4 tunnelInfo;    // x half width (0: none), y how far the open cuts run inside the mouths (m), z = length
 } g;
+
+// Distance in from the nearer mouth of the undersea tunnel, or -1 off to the side of it.
+float tunnelIn(vec3 rel) {
+    if (g.tunnelInfo.x <= 0.0) return -1.0;
+    vec2 d = (g.tunnel.zw - g.tunnel.xy) / g.tunnelInfo.z, r = rel.xz - g.tunnel.xy;
+    if (abs(r.x * d.y - r.y * d.x) > g.tunnelInfo.x + 0.7) return -1.0;
+    float s = dot(r, d);
+    return min(s, g.tunnelInfo.z - s);
+}
+
+bool inInterior(vec3 rel) {
+    return g.interiorMin.w > 0.5 && all(greaterThan(rel, g.interiorMin.xyz)) && all(lessThan(rel, g.interiorMax.xyz));
+}
 
 layout(set = 0, binding = 1) uniform sampler2DShadow shadowMap;
 layout(set = 0, binding = 2) uniform sampler2D heightMap;
+layout(set = 0, binding = 5) uniform sampler2D weatherMap; // r cloud cover, g rain, b ground wetness, a storm
+layout(set = 0, binding = 7) uniform sampler2D noiseMap;   // 256x256 random values, repeating
+layout(set = 0, binding = 8) uniform sampler2D cloudMap;   // how much sun gets through the clouds, drawn each frame (cloud.frag)
 
 float hash12(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -29,7 +58,8 @@ float hash12(vec2 p) {
 float noise2(vec2 p) {
     vec2 i = floor(p), f = fract(p);
     vec2 u = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash12(i), hash12(i + vec2(1, 0)), u.x), mix(hash12(i + vec2(0, 1)), hash12(i + vec2(1, 1)), u.x), u.y);
+    // the four corner values come out of a texture, blended by its filter: one lookup in place of four hashes
+    return textureLod(noiseMap, fract(i / 256.0) + (u + 0.5) / 256.0, 0.0).r;
 }
 
 // Sky radiance: CPU computes the scattering-based zenith/horizon/sun colours each frame,
@@ -37,17 +67,20 @@ float noise2(vec2 p) {
 vec3 skyColor(vec3 dir, bool withSun) {
     vec3 sd = g.sunDir.xyz;
     float y = dir.y;
-    float horizonBlend = pow(1.0 - clamp(y, 0.0, 1.0), 4.0);
+    float hz = 1.0 - clamp(y, 0.0, 1.0), hz4 = hz * hz * hz * hz, horizonBlend = mix(hz4 * hz4, hz4, 0.35);
     vec3 col = mix(g.skyZenith.rgb, g.fogColor.rgb, horizonBlend);
     if (y < 0.0) col = mix(g.fogColor.rgb, g.ambientGround.rgb * 0.6, clamp(-y * 3.0, 0.0, 1.0));
-    float mu = dot(dir, sd);
+    if (g.sunDir.w > 0.0) {
+    float mu = max(dot(dir, sd), 0.0), mu2 = mu * mu, mu8 = mu2 * mu2; mu8 *= mu8;
     // Mie forward glow around the sun, stronger near the horizon (sunsets).
-    float glow = pow(max(mu, 0.0), 8.0) * 0.6 + pow(max(mu, 0.0), 64.0) * 1.2;
+    float mu64 = mu8 * mu8; mu64 *= mu64; mu64 *= mu64;
+    float glow = mu8 * 0.6 + mu64 * 1.2;
     float lowSun = 1.0 - clamp(sd.y * 2.5, 0.0, 1.0);
     col += g.sunColor.rgb * glow * (0.15 + 0.5 * lowSun) * clamp(1.0 - abs(y) * 0.8, 0.0, 1.0) * g.sunDir.w;
-    if (withSun && g.sunDir.w > 0.0) {
+    if (withSun) {
         float disk = smoothstep(0.99955, 0.99975, mu);
         col += g.sunColor.rgb * disk * 40.0;
+    }
     }
     // Moon + stars at night.
     float night = g.sunColor.w;
@@ -66,6 +99,46 @@ vec3 skyColor(vec3 dir, bool withSun) {
     return col;
 }
 
+vec4 weatherAt(vec2 worldXZ) {
+    return texture(weatherMap, (worldXZ - g.weatherInfo.xx) / g.weatherInfo.y);
+}
+
+// Cloud layer shared by the sky (what you see) and the ground (cloud shadows), so they line up.
+const float CLOUD_H = 1500.0;
+float cloudNoise(vec2 worldXZ) {
+    vec2 p = (worldXZ - g.cloudInfo.xy) / 1300.0;
+    return noise2(p) * 0.5 + noise2(p * 2.13 + 3.1) * 0.27 + noise2(p * 4.7 + 7.7) * 0.15 + noise2(p * 10.9 + 1.3) * 0.08;
+}
+float cloudDensityN(float n, float cover) {
+    float th = 1.02 - cover * 1.1;
+    return smoothstep(th - 0.12, th + 0.16, n);
+}
+float cloudDensity(vec2 worldXZ, float cover) { return cloudDensityN(cloudNoise(worldXZ), cover); }
+
+// Cloud shadows: the same cloud field the sky draws, looked up along the sun ray. It is worked out once per frame into a
+// small map around the camera (at ground height) and only read here.
+const float CLOUD_MAP = 6144.0;
+float cloudShade(vec3 world) {
+    if (g.sunDir.y <= 0.02) return 1.0;
+    vec2 q = world.xz - g.sunDir.xz / g.sunDir.y * world.y;
+    return textureLod(cloudMap, (q - g.weatherInfo.zw) / CLOUD_MAP, 0.0).r;
+}
+
+// Lightning: brightens everything a little, more toward the strike.
+vec3 pointLightAt(vec3 rel, vec3 n) {
+    if (g.pointLight.w <= 0.0) return vec3(0.0);
+    vec3 d = g.pointLight.xyz - rel;
+    float dist = length(d);
+    float att = clamp(1.0 - dist / g.pointLight.w, 0.0, 1.0);
+    return g.pointColor.rgb * att * att * (max(dot(n, d / max(dist, 0.01)), 0.0) * 0.8 + 0.2);
+}
+
+vec3 lightningLight(vec3 rel) {
+    if (g.wind.w <= 0.001) return vec3(0.0);
+    float d = length(rel - g.strike.xyz);
+    return vec3(0.75, 0.8, 1.0) * g.wind.w * (0.3 + 3.0 * exp(-d / 900.0));
+}
+
 vec3 applyFog(vec3 col, vec3 rel, vec3 viewDir) {
     float dist = length(rel);
     float worldY = rel.y + g.camPos.y;
@@ -73,7 +146,16 @@ vec3 applyFog(vec3 col, vec3 rel, vec3 viewDir) {
     float heightFactor = exp(-max(worldY, 0.0) * g.fogColor.w);
     float fogAmt = 1.0 - exp(-dist * density * heightFactor);
     vec3 fc = skyColor(normalize(vec3(viewDir.x, max(viewDir.y, 0.02), viewDir.z)), false);
-    return mix(col, fc, clamp(fogAmt, 0.0, 1.0));
+    col = mix(col, fc, clamp(fogAmt, 0.0, 1.0));
+    // Rain curtains: grey out distance through wherever it is raining along the view (sampled at two points),
+    // so a downpour over the keys reads as a grey wall from a dry city.
+    if (g.weatherInfo2.x <= 0.0) return col;
+    vec2 c2 = g.camPos.xz;
+    float r1 = weatherAt(c2 + rel.xz * 0.5).g, r2 = weatherAt(c2 + rel.xz).g;
+    float rainPath = max(r1, r2) * 0.6 + min(r1, r2) * 0.4;
+    float veil = 1.0 - exp(-dist * rainPath * 0.0016);
+    vec3 rainCol = g.ambientSky.rgb * 0.75 + g.fogColor.rgb * 0.25;
+    return mix(col, rainCol, clamp(veil, 0.0, 0.92));
 }
 
 float sampleShadow(vec3 rel, vec3 n) {

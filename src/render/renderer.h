@@ -4,10 +4,20 @@
 
 struct GpuMesh {
     Buffer vbuf, ibuf;
-    uint32_t indexCount = 0;
+    uint32_t indexCount = 0, firstIndex = 0;
+    bool sharedIndices = false; // the index buffer belongs to another mesh
     vec3 center{0};   // bounding sphere in mesh space
     float radius = 0;
 };
+
+// One person: bone matrices (3x4 rows, camera-relative), colours and a few numbers. Mirrors shaders/skin.glsl.
+constexpr int MAX_SKIN_BONES = 32;
+struct SkinInstance {
+    vec4 bones[MAX_SKIN_BONES * 3];
+    vec4 palette[8];
+    vec4 params[2];
+};
+constexpr uint32_t MAX_SKINS = 192;
 
 struct Lighting {
     vec3 sunDir{0, 1, 0};
@@ -23,6 +33,24 @@ struct Lighting {
     float exposure = 1;
     float wetness = 0;
     float clouds = 0;
+    // weather (see game/weather.h)
+    vec2 wind{0};            // ground wind m/s (world xz)
+    float windStrength = 0;  // 0..1
+    float flash = 0;         // lightning brightening 0..1
+    vec2 cloudOffset{0};     // integrated cloud drift (m)
+    float rain = 0;          // rain at the camera 0..1 (streak density)
+    float rainVisible = 1;   // 0 indoors: no streaks
+    float storm = 0;         // storminess at the camera 0..1
+    vec3 strikePos{0};       // world position of the latest lightning strike
+    float waveScale = 1;     // sea state
+    vec3 pointPos{0};        // one dynamic point light (explosion / muzzle flash / fire)
+    vec3 pointColor{0};
+    float pointRadius = 0;   // 0 = off
+    // a searchlight (police helicopter): world position, direction, cos of the cone half-angle, intensity (0 = off)
+    vec3 spotPos{0}, spotDir{0, -1, 0};
+    float spotCos = 0.97f, spotIntensity = 0;
+    // walk-in interior near the player: everything inside this box gets indoor light (no sun/sky, no rain)
+    bool hasInterior = false; vec3 interiorMin{0}, interiorMax{0};
 };
 
 struct CameraView {
@@ -32,7 +60,7 @@ struct CameraView {
     float nearZ = 0.15f;
 };
 
-struct Headlight { bool on = false; vec3 relPos{0}; vec3 dir{0, 0, -1}; };
+struct Headlight { bool on = false; float power = 1.f; vec3 relPos{0}; vec3 dir{0, 0, -1}; };
 
 // Vertex for the 2D overlay (HUD, touch controls, minimap).
 struct UIVertex { float x, y, u, v, tu, tv; uint8_t col[4]; uint8_t mode[4]; };
@@ -43,6 +71,16 @@ struct QualitySettings {
     float viewDistance = 2600.f;
     float shadowDistance = 260.f;
     float cascade0 = 45.f;
+    float carDetail = 60.f;    // metres within which cars show their full model, windows and people
+    uint32_t rainDrops = 9000; // streaks at full rain intensity
+    uint32_t msaa = 1;         // 1, 2, 4 or 8 samples for the scene
+    bool fxaa = false;         // post-process edge smoothing (with msaa == 1)
+    bool bloom = true, vignette = true;
+    bool autoScale = false;    // lower the render scale (from renderScale down to half) to hold autoTargetMs on the GPU
+    float autoTargetMs = 13.5f;
+    float grass = 0;          // blades of grass out to this many metres (0: none)
+    bool fineSky = true;      // clouds with depth
+    int farShadowEvery = 1;    // redraw the far shadow cascade every n-th frame
 };
 
 class Renderer {
@@ -52,12 +90,25 @@ public:
 
     GpuMesh* createMesh(const MeshBuilder& mb);
     void destroyMesh(GpuMesh* m);
+    GpuMesh* shareMesh(const GpuMesh* m);                                 // same triangles, vertices of its own (updateVertices)
+    void updateVertices(GpuMesh* m, const std::vector<Vertex>& v);        // no waiting: the old ones go once the GPU is done with them
 
     void setHeightmap(const std::vector<uint16_t>& halfHeights, uint32_t n, float origin, float size, float waterLevel);
     void setMapImage(const std::vector<uint32_t>& rgba, uint32_t w, uint32_t h);
+    // Weather field (RGBA8 n×n: cloud, rain, wetness, storm) covering [origin, origin+size]² in world xz.
+    // Copied now, uploaded inside the next frame's command buffer.
+    void setWeatherMap(const uint8_t* rgba, uint32_t n, float origin, float size);
 
     // Per-frame submission. Instances are camera-relative.
-    void draw(GpuMesh* mesh, const InstanceData& inst, bool castShadow = true);
+    // fade: may it come within a metre of the camera (0 no, 1 yes, -1 decide from its size)? Those are drawn with a version of
+    // the shader that dissolves what blocks the view, which costs more. key: distance used to draw near things first (-1: work it out).
+    void draw(GpuMesh* mesh, const InstanceData& inst, bool castShadow = true, int fade = -1, float key = -1.f);
+    void drawShadow(GpuMesh* mesh, const InstanceData& inst); // casts a shadow without being seen itself (simpler stand-ins)
+    // See-through surfaces (materials 20 window, 21 tyre mark, 22 puff): blended after everything solid, far to near.
+    void drawTrans(GpuMesh* mesh, const InstanceData& inst);
+    // People: add the skeleton once, then draw any number of parts with it. relCenter / radius bound the whole person.
+    int addSkin(const SkinInstance& s, vec3 relCenter, float radius); // -1 when full
+    void drawSkin(GpuMesh* mesh, GpuMesh* shadowMesh, int skin);
     std::vector<UIVertex>& ui() { return uiVerts; }
 
     // Records and presents a frame. Returns false if nothing was drawn.
@@ -66,11 +117,19 @@ public:
     // Captures the next presented frame to a PNG (debug / testing).
     void requestScreenshot(const std::string& path) { screenshotPath = path; }
 
+    // The undersea tunnel: where its ramps start, half width, and how far each ramp runs before the roof begins.
+    void setTunnel(vec2 a, vec2 b, float half, float cut) { tunnelA = a; tunnelB = b; tunnelHalf = half; tunnelCut = cut; }
+    vec2 tunnelA{0}, tunnelB{0}; float tunnelHalf = 0, tunnelCut = 0;
     VkExtent2D screenSize() const { return ctx->swapExtent; }
+    // Change quality at runtime (rebuilds whatever the change needs: targets, shadow map, pipelines).
+    void applyQuality(const QualitySettings& q);
+    uint32_t maxMsaa() const;
     QualitySettings quality;
     mat4 lastViewProj{1.f};
     int drawCalls = 0;
+    VkContext* context() const { return ctx; }
     uint64_t trianglesDrawn = 0;
+    float currentScale() const { return liveScale; } // render scale in use (moves when autoScale is on)
 
 private:
     VkContext* ctx = nullptr;
@@ -79,22 +138,43 @@ private:
     VkDescriptorSet sets[FRAMES_IN_FLIGHT]{};
     VkPipelineLayout meshLayout = VK_NULL_HANDLE, shadowLayout = VK_NULL_HANDLE, waterLayout = VK_NULL_HANDLE,
                      postLayout = VK_NULL_HANDLE, uiLayout = VK_NULL_HANDLE;
-    VkPipeline meshPipe = VK_NULL_HANDLE, shadowPipe = VK_NULL_HANDLE, skyPipe = VK_NULL_HANDLE,
-               waterPipe = VK_NULL_HANDLE, tonemapPipe = VK_NULL_HANDLE, uiPipe = VK_NULL_HANDLE;
-    VkSampler linearClamp = VK_NULL_HANDLE, shadowSampler = VK_NULL_HANDLE;
+    VkPipeline meshPipe = VK_NULL_HANDLE, skinPipe = VK_NULL_HANDLE, skinShadowPipe = VK_NULL_HANDLE, shadowPipe = VK_NULL_HANDLE, skyPipe = VK_NULL_HANDLE,
+               waterPipe = VK_NULL_HANDLE, waterCutPipe = VK_NULL_HANDLE, tonemapPipe = VK_NULL_HANDLE, uiPipe = VK_NULL_HANDLE,
+               rainPipe = VK_NULL_HANDLE, transPipe = VK_NULL_HANDLE, meshSolidPipe = VK_NULL_HANDLE, skinSolidPipe = VK_NULL_HANDLE,
+               cloudPipe = VK_NULL_HANDLE, bloomPrePipe = VK_NULL_HANDLE, bloomXPipe = VK_NULL_HANDLE, bloomYPipe = VK_NULL_HANDLE;
+    VkPipelineLayout rainLayout = VK_NULL_HANDLE, skinShadowLayout = VK_NULL_HANDLE;
+    VkSampler linearClamp = VK_NULL_HANDLE, shadowSampler = VK_NULL_HANDLE, linearRepeat = VK_NULL_HANDLE;
 
     Buffer ubo[FRAMES_IN_FLIGHT];
     Buffer instanceBuf[FRAMES_IN_FLIGHT];
     Buffer uiBuf[FRAMES_IN_FLIGHT];
+    Buffer skinBuf[FRAMES_IN_FLIGHT];      // SkinInstance[MAX_SKINS]
+    Buffer skinIndexBuf[FRAMES_IN_FLIGHT]; // per-instance vertex data: which skin
+    uint32_t skinIndexCapacity = 0;
+    std::vector<SkinInstance> skins;
+    std::vector<vec4> skinBounds;
+    struct SkinItem { GpuMesh* mesh; uint32_t skin; };
+    std::vector<SkinItem> skinItems, skinShadowItems;
     size_t instanceCapacity = 0, uiCapacity = 0;
 
-    Image hdr, depth, shadowMap, heightTex, mapTex;
+    Image hdr, hdrMsaa, depth, shadowMap, heightTex, mapTex, weatherTex, noiseTex, cloudTex, bloomTex[2];
+    float liveScale = 1.f, scaleTimer = 0; double scaleGpu = 0; int scaleFrames = 0;
+    VkQueryPool queries = VK_NULL_HANDLE; bool queryUsed[FRAMES_IN_FLIGHT]{};
+    struct Cascade { mat4 vp{1.f}; dvec3 cam{0}; bool valid = false; } cascades[2]; // as last drawn
+    uint64_t frameNo = 0;
+    void readTimers();
+    void updateScale();
+    Buffer weatherStaging[FRAMES_IN_FLIGHT];
+    std::vector<uint8_t> weatherPixels;
+    float mapRain = 0; // heaviest rain anywhere on the map
+    bool weatherDirty = false, weatherInitialized = false;
+    float weatherOrigin = -4096.f, weatherSize = 8192.f;
     bool shadowInitialized = false;
     GpuMesh* waterGrid = nullptr;
     float waterLevel = 0, heightOrigin = -2048.f, heightSize = 4096.f;
 
-    struct DrawItem { GpuMesh* mesh; InstanceData inst; bool shadow; };
-    std::vector<DrawItem> items;
+    struct DrawItem { GpuMesh* mesh; InstanceData inst; bool shadow; int8_t fade = -1; bool seen = true; float key = -1.f; };
+    std::vector<DrawItem> items, transItems;
     std::vector<UIVertex> uiVerts;
     std::string screenshotPath;
 
@@ -102,6 +182,7 @@ private:
     void destroyTargets();
     void updateDescriptors();
     bool createPipelines();
+    void destroyPipelines();
     void buildWaterGrid();
     void saveScreenshot(VkCommandBuffer cmd);
     Buffer shotBuf;

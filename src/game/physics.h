@@ -11,7 +11,9 @@
 namespace Layers {
 constexpr JPH::ObjectLayer NON_MOVING = 0;
 constexpr JPH::ObjectLayer MOVING = 1;
-constexpr JPH::ObjectLayer NUM = 2;
+constexpr JPH::ObjectLayer RAGDOLL = 2; // limp bodies: hit the world and cars, not each other or people on foot
+constexpr JPH::ObjectLayer PERSON = 3;  // the player's body
+constexpr JPH::ObjectLayer NUM = 4;
 }
 
 inline JPH::Vec3 toJ(vec3 v) { return JPH::Vec3(v.x, v.y, v.z); }
@@ -24,6 +26,9 @@ struct CollisionBox;
 
 struct RayHit { bool hit = false; float fraction = 1; vec3 point{0}; vec3 normal{0, 1, 0}; JPH::BodyID body; };
 
+// Two solid things touching this step (cars against cars or the world). Normal: from a toward b.
+struct Touch { JPH::BodyID a, b; vec3 p[8]; int n = 0; vec3 normal{0}; float speed = 0, slide = 0; bool fresh = false; };
+
 class Physics {
 public:
     Physics();
@@ -31,9 +36,14 @@ public:
     bool init();
     void shutdown();
     void step(float dt);
+    void takeContacts(std::vector<Touch>& out); // since the last call
 
     void addHeightfield(const std::vector<float>& h, int n, float origin, float step);
     void addStaticBoxes(const std::vector<CollisionBox>& boxes);
+    JPH::BodyID addPost(vec3 center, vec3 half);             // a street lamp standing
+    JPH::BodyID addFallingPost(vec3 foot, float height, vec3 vel, vec3 spin); // and one knocked down
+    void removeBody(JPH::BodyID id);
+    void bodyPose(JPH::BodyID id, vec3& p, quat& q);
 
     RayHit castRay(vec3 from, vec3 dir, float maxDist, bool staticOnly, JPH::BodyID ignore = JPH::BodyID());
 

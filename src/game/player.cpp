@@ -16,14 +16,26 @@ void Player::init(Physics& p, vec3 pos, float yw) {
     s->mMaxStrength = 200.f;
     s->mCharacterPadding = 0.02f;
     s->mInnerBodyShape = capsule;
-    s->mInnerBodyLayer = Layers::MOVING;
+    s->mInnerBodyLayer = Layers::PERSON;
     character = new CharacterVirtual(s, toJR(pos), Quat::sIdentity(), 0, p.system());
     curPos = prevPos = pos;
     yaw = prevYaw = yw;
-    outfit = {rgb(0xc68e6a), rgb(0xe8e2d0), rgb(0x2c3a55), rgb(0xf0f0f0), rgb(0x2a1e16)};
+    outfit = {rgb(0xc89c80), rgb(0xe8e2d0), rgb(0x2c3a55), rgb(0xf0f0f0), rgb(0x2a1e16)};
+    outfit.top = TOP_TEE; outfit.beard = 0.35f; outfit.hairStyle = HAIR_SHORT;
+    pose.seed = 0.5f;
 }
 
 void Player::shutdown() { character = nullptr; }
+
+HumanPose Player::poseAt(float a) const {
+    HumanPose p = pose;
+    const HumanPose& q = prevPose;
+    if (p.phase >= q.phase && p.phase - q.phase < 1.5f) p.phase = lerpf(q.phase, p.phase, a);
+    p.move = glm::mix(q.move, p.move, a); p.accel = glm::mix(q.accel, p.accel, a);
+    p.bank = lerpf(q.bank, p.bank, a); p.airborne = lerpf(q.airborne, p.airborne, a); p.land = lerpf(q.land, p.land, a);
+    p.time = lerpf(q.time, p.time, a);
+    return p;
+}
 
 float Player::interpYaw(float a) const { return prevYaw + wrapAngle(yaw - prevYaw) * a; }
 
@@ -39,20 +51,24 @@ void Player::setEnabled(bool on) {
     if (!on) character->SetPosition(RVec3(0, -500, 0));
 }
 
-void Player::fixedUpdate(float dt, vec2 move, bool sprint, bool jump) {
+void Player::fixedUpdate(float dt, vec2 move, bool sprint, bool jump, bool strafe, float faceYaw) {
     if (!enabled) return;
-    prevPos = curPos; prevYaw = yaw;
+    prevPos = curPos; prevYaw = yaw; prevPose = pose;
     float mag = std::min(1.f, glm::length(move));
     float speed = mag < 0.5f ? mag * 2.f * 2.2f : lerpf(2.2f, 5.2f, (mag - 0.5f) * 2.f);
-    if (sprint && mag > 0.3f) speed = 7.6f;
+    if (sprint && mag > 0.3f && !strafe) speed = 7.6f;
+    if (strafe) speed = std::min(speed, 2.6f);
     vec3 desired(0);
     if (mag > 0.01f) {
         vec2 d = move / glm::length(move);
         desired = vec3(d.x, 0, d.y) * speed;
-        float targetYaw = std::atan2(d.x, d.y);
-        yaw += wrapAngle(targetYaw - yaw) * expDecay(12.f, dt);
-        yaw = wrapAngle(yaw);
+        if (!strafe) {
+            float targetYaw = std::atan2(d.x, d.y);
+            yaw += wrapAngle(targetYaw - yaw) * expDecay(12.f, dt);
+        }
     }
+    if (strafe) yaw += wrapAngle(faceYaw - yaw) * expDecay(25.f, dt);
+    yaw = wrapAngle(yaw);
     character->UpdateGroundVelocity();
     bool grounded = character->GetGroundState() == CharacterBase::EGroundState::OnGround;
     vec3 cur = fromJ(character->GetLinearVelocity());
@@ -72,73 +88,19 @@ void Player::fixedUpdate(float dt, vec2 move, bool sprint, bool jump) {
     us.mStickToFloorStepDown = Vec3(0, -0.5f, 0);
     us.mWalkStairsStepUp = Vec3(0, 0.45f, 0);
     character->ExtendedUpdate(dt, toJ(phys->gravity), us,
-        phys->system()->GetDefaultBroadPhaseLayerFilter(Layers::MOVING),
-        phys->system()->GetDefaultLayerFilter(Layers::MOVING), {}, {}, *phys->temp());
+        phys->system()->GetDefaultBroadPhaseLayerFilter(Layers::PERSON),
+        phys->system()->GetDefaultLayerFilter(Layers::PERSON), {}, {}, *phys->temp());
     curPos = fromJ(Vec3(character->GetPosition()));
     velocity = fromJ(character->GetLinearVelocity());
     float hspeed = glm::length(vec2(velocity.x, velocity.z));
-    pose.speed = hspeed;
-    pose.phase += hspeed * dt * (hspeed > 6 ? 1.55f : 1.85f);
-    pose.airborne += ((grounded ? 0.f : 1.f) - pose.airborne) * saturate(10 * dt);
+    (void)hspeed;
+    airTime = grounded ? 0.f : airTime + dt;
+    pose.airborne += ((airTime > 0.08f ? 1.f : 0.f) - pose.airborne) * saturate(10 * dt); // ignore a step off a kerb
     pose.time += dt;
+    // from the ground covered, not the speed asked for: legs stop when a wall does the stopping
+    vec3 went = (curPos - prevPos) / dt;
+    pose.advance(dt, glm::length(vec2(went.x, went.z)) < 12.f ? went : velocity, yaw);
     // fell out of the world (e.g. into deep water): put back on land is handled by the game
 }
 
 void Player::postPhysics() {}
-
-// ---------------------------------------------------------------- procedural humanoid
-static void part(Renderer& r, GpuMesh* cube, const mat4& m, vec3 size, vec3 col, dvec3 cam) {
-    mat4 mm = m * glm::scale(mat4(1.f), size);
-    InstanceData d = makeInstance(mm, cam);
-    d.color = vec4(glm::pow(col, vec3(2.2f)), 1);
-    r.draw(cube, d);
-}
-
-void drawHuman(Renderer& r, GpuMesh* cube, const mat4& root, const HumanPose& p, const Outfit& o, dvec3 cam) {
-    float run = saturate((p.speed - 2.f) / 4.f);
-    float moving = saturate(p.speed / 1.5f);
-    float s = std::sin(p.phase), c = std::cos(p.phase);
-    float stride = lerpf(0.45f, 0.95f, run) * moving;
-    float bob = std::fabs(std::sin(p.phase)) * 0.06f * moving * (1 + run) - 0.03f * run;
-    float breathe = std::sin(p.time * 2.f) * 0.008f * (1 - moving);
-    float lean = run * 0.18f;
-    float air = p.airborne;
-
-    mat4 pelvis = root * glm::translate(mat4(1.f), vec3(0, 0.95f + bob, 0)) * glm::rotate(mat4(1.f), s * 0.08f * moving, vec3(0, 1, 0));
-    // torso
-    mat4 torso = pelvis * glm::rotate(mat4(1.f), lean, vec3(1, 0, 0)) * glm::rotate(mat4(1.f), -s * 0.12f * moving, vec3(0, 1, 0));
-    part(r, cube, torso * glm::translate(mat4(1.f), vec3(0, 0.28f + breathe, 0)), vec3(0.42f, 0.56f, 0.23f), o.shirt, cam);
-    part(r, cube, pelvis * glm::translate(mat4(1.f), vec3(0, -0.02f, 0)), vec3(0.38f, 0.18f, 0.22f), o.pants, cam);
-    // neck + head
-    mat4 head = torso * glm::translate(mat4(1.f), vec3(0, 0.64f + breathe, 0.01f)) * glm::rotate(mat4(1.f), -lean * 0.6f, vec3(1, 0, 0));
-    part(r, cube, torso * glm::translate(mat4(1.f), vec3(0, 0.6f, 0)), vec3(0.11f, 0.1f, 0.11f), o.skin, cam);
-    part(r, cube, head * glm::translate(mat4(1.f), vec3(0, 0.07f, 0)), vec3(0.21f, 0.25f, 0.23f), o.skin, cam);
-    part(r, cube, head * glm::translate(mat4(1.f), vec3(0, 0.19f, -0.02f)), vec3(0.23f, 0.07f, 0.25f), o.hair, cam);
-    // arms
-    for (int side = -1; side <= 1; side += 2) {
-        float swing = (side < 0 ? s : -s) * lerpf(0.5f, 1.1f, run) * moving;
-        float elbow = lerpf(0.15f, 1.3f, run) * moving + 0.1f;
-        float raise = air * 0.9f;
-        mat4 sh = torso * glm::translate(mat4(1.f), vec3(side * 0.27f, 0.5f, 0)) *
-                  glm::rotate(mat4(1.f), swing - raise, vec3(1, 0, 0)) * glm::rotate(mat4(1.f), side * (0.08f + air * 0.4f), vec3(0, 0, 1));
-        part(r, cube, sh * glm::translate(mat4(1.f), vec3(0, -0.15f, 0)), vec3(0.13f, 0.32f, 0.13f), o.shirt, cam);
-        mat4 el = sh * glm::translate(mat4(1.f), vec3(0, -0.3f, 0)) * glm::rotate(mat4(1.f), -elbow, vec3(1, 0, 0));
-        part(r, cube, el * glm::translate(mat4(1.f), vec3(0, -0.14f, 0)), vec3(0.11f, 0.28f, 0.11f), o.skin, cam);
-        part(r, cube, el * glm::translate(mat4(1.f), vec3(0, -0.31f, 0)), vec3(0.09f, 0.09f, 0.1f), o.skin, cam);
-    }
-    // legs
-    for (int side = -1; side <= 1; side += 2) {
-        float ph = side < 0 ? 0.f : PI;
-        float ls = std::sin(p.phase + ph), lc = std::cos(p.phase + ph);
-        float thigh = ls * stride * 0.6f;
-        float knee = std::max(0.f, -lc) * lerpf(0.5f, 1.5f, run) * moving + 0.05f;
-        thigh -= air * 0.6f * (side < 0 ? 1.f : 0.4f);
-        knee += air * 1.0f;
-        mat4 hip = pelvis * glm::translate(mat4(1.f), vec3(side * 0.11f, -0.05f, 0)) * glm::rotate(mat4(1.f), -thigh, vec3(1, 0, 0));
-        part(r, cube, hip * glm::translate(mat4(1.f), vec3(0, -0.22f, 0)), vec3(0.17f, 0.46f, 0.18f), o.pants, cam);
-        mat4 kn = hip * glm::translate(mat4(1.f), vec3(0, -0.44f, 0)) * glm::rotate(mat4(1.f), knee, vec3(1, 0, 0));
-        part(r, cube, kn * glm::translate(mat4(1.f), vec3(0, -0.21f, 0)), vec3(0.14f, 0.44f, 0.15f), o.pants, cam);
-        mat4 ft = kn * glm::translate(mat4(1.f), vec3(0, -0.45f, 0.05f)) * glm::rotate(mat4(1.f), -knee * 0.3f + thigh * 0.2f, vec3(1, 0, 0));
-        part(r, cube, ft, vec3(0.12f, 0.09f, 0.27f), o.shoes, cam);
-    }
-}

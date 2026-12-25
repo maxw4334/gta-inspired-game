@@ -16,8 +16,11 @@ struct Actions {
     bool jumpPressed = false, enterExitPressed = false, cameraPressed = false, pausePressed = false;
     bool mapPressed = false, fpsTogglePressed = false, timeSkip = false, resetVehiclePressed = false;
     bool anyPressed = false;
-    bool menuUp = false, menuDown = false, confirm = false, back = false;
+    bool menuUp = false, menuDown = false, menuLeft = false, menuRight = false, confirm = false, back = false;
     bool pointerPressed = false; vec2 pointerPos{0};
+    // weapons (on foot)
+    bool firePressed = false, weaponNext = false, weaponPrev = false, reloadPressed = false;
+    int weaponSlot = -1; // number keys 1..6 -> 0..5
 };
 
 struct TouchButton {
@@ -34,7 +37,7 @@ public:
     void beginFrame();                 // clears per-frame edges
     void handleEvent(const SDL_Event& e, int screenW, int screenH);
     void finalize(float dt);           // combine devices into actions
-    void setTouchContext(TouchContext c) { touchCtx = c; }
+    void setTouchContext(TouchContext c);
     void rumble(float low, float high, int ms);
     void drawTouchOverlay(float screenW, float screenH);
     void setRelativeMouse(SDL_Window* w, bool on);
@@ -50,11 +53,15 @@ public:
 private:
     SDL_Gamepad* pad = nullptr;
     bool keys[SDL_SCANCODE_COUNT]{};
-    bool keysPrev[SDL_SCANCODE_COUNT]{};
+    bool keyEdges[SDL_SCANCODE_COUNT]{};
     bool padBtn[SDL_GAMEPAD_BUTTON_COUNT]{};
-    bool padPrev[SDL_GAMEPAD_BUTTON_COUNT]{};
+    bool padEdges[SDL_GAMEPAD_BUTTON_COUNT]{};
     vec2 mouseDelta{0};
-    bool mouseL = false, mouseR = false, mouseClicked = false;
+    bool mouseL = false, mouseR = false, mouseClicked = false, prevFire = false;
+    float wheel = 0;
+    void clearTouch();
+    float touchHeight = 1080.f;
+    bool touchAim = false;
     vec2 mousePos{0};
     bool tapped = false; vec2 tapPos{0};
     float menuStickCooldown = 0;
@@ -66,7 +73,7 @@ private:
     std::vector<TouchButton> footButtons, carButtons;
     std::vector<TouchButton>& buttons() { return touchCtx == TouchContext::Vehicle ? carButtons : footButtons; }
     vec2 buttonPos(const TouchButton& b, float w, float h) const;
-    bool pressedKey(SDL_Scancode s) const { return keys[s] && !keysPrev[s]; }
-    bool pressedPad(SDL_GamepadButton b) const { return padBtn[b] && !padPrev[b]; }
+    bool pressedKey(SDL_Scancode s) const { return keyEdges[s]; }
+    bool pressedPad(SDL_GamepadButton b) const { return padEdges[b]; }
     TouchButton* findButton(const char* label);
 };

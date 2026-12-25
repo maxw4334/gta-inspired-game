@@ -1,0 +1,190 @@
+// What the player hears: gathers the world around the camera for the mixer and turns events into sounds.
+#include "game/game.h"
+
+// The physics gives every engine the same slow idle and a rev limit picked for the gearing. What is heard turns over the
+// range such an engine really has: a heavy diesel is all done where a sports car is getting going.
+static float engineSpeed(const Vehicle& v) {
+    const EngineVoice& e = ENGINE_VOICES[v.def.engine];
+    float r = v.engineRevs(); if (r < 50.f) return 0;
+    return e.idle + clampf((r - 900.f) / (v.def.maxRpm - 900.f), 0.f, 1.02f) * (e.redline - e.idle);
+}
+
+void Game::later(float delay, Sfx s, vec3 pos, float vol, float pitch) {
+    if (audioOk && pendingSounds.size() < 32) pendingSounds.push_back({delay, s, pos, vol, pitch});
+}
+
+void Game::shotSound(int kind, vec3 at) {
+    if (!audioOk) return;
+    const Sfx k[] = {Sfx::Punch, Sfx::Pistol, Sfx::Smg, Sfx::Shotgun, Sfx::Rifle, Sfx::Click};
+    audio.play(k[std::min(std::max(kind, 0), 5)], at);
+}
+
+// Someone else's bullet: a crack and a hiss if it goes past close to the ear.
+void Game::bulletPass(vec3 from, vec3 to) {
+    if (!audioOk) return;
+    vec3 ear(cam.pos), d = to - from;
+    float t = glm::dot(ear - from, d) / std::max(glm::dot(d, d), 1e-3f);
+    if (t < 0.05f || t > 1.f) return;
+    vec3 closest = from + d * t;
+    float miss = glm::length(closest - ear);
+    if (miss < 5.f) audio.play(Sfx::Whiz, closest, 1.f - miss / 6.f);
+}
+
+void Game::bulletHit(vec3 at, vec3 normal, bool metal) {
+    effects.impact(at, normal, metal);
+    if (audioOk) audio.play(metal ? Sfx::HitMetal : Sfx::HitStone, at);
+}
+
+void Game::updateAudio(float dt) {
+    if (!audioOk) return;
+    const Actions& a = input->a;
+    vec3 ear(cam.pos), fwd = cam.forward, pp = current ? current->position() : player.position();
+    vec3 right = glm::cross(fwd, vec3(0, 1, 0));
+    right = glm::length(right) > 1e-3f ? glm::normalize(right) : vec3(1, 0, 0);
+
+    for (size_t i = 0; i < pendingSounds.size();) {
+        auto& p = pendingSounds[i];
+        if ((p.t -= dt) > 0) { i++; continue; }
+        audio.play(p.s, p.pos, p.vol, p.pitch);
+        pendingSounds[i] = pendingSounds.back(); pendingSounds.pop_back();
+    }
+
+    AudioScene s;
+    s.ear = ear; s.right = right;
+    s.vel = current ? current->velocity() : player.velocity;
+    bool inCar = current && firstPerson;
+    s.muffle = inCar ? 0.8f : indoors ? 0.7f : 0.f;
+    s.airSpeed = current ? current->speed() * (inCar ? 0.8f : 1.f) : 0.f;
+    s.horn = current && a.horn;
+    if (current) s.hornPitch = ENGINE_VOICES[current->def.engine].horn;
+    s.rain = weather.localRain;
+    s.wind = weather.windStrength;
+
+    // ---- walls around: one ray a frame, so the echo of a street, an alley or a field is roughly right
+    {
+        int k = echoRay++ & 7;
+        float ang = k * PI / 4 + 0.2f;
+        RayHit h = physics.castRay(ear, glm::normalize(vec3(std::cos(ang), 0.12f, std::sin(ang))), 70.f, true);
+        echoDist[k] = h.hit ? std::max(2.f, h.fraction * 70.f) : 0.f;
+        float hits = 0, sum = 0;
+        for (float d : echoDist) if (d > 0) { hits += saturate(1.6f - d / 50.f); sum += d; }
+        int n = 0; for (float d : echoDist) n += d > 0;
+        s.enclosure = indoors ? 0.55f : saturate(hits / 6.f);
+        s.roomSize = indoors ? 5.f : n ? sum / n : 60.f;
+    }
+
+    // ---- the city, the marsh and the sea
+    District d = world.data.districtAt(pp.x, pp.z);
+    float bed = d == District::Downtown || d == District::Midtown || d == District::Meridian ? 1.f : d == District::Glades || d == District::Rock || d == District::Keys || d == District::Islet ? 0.08f : 0.45f;
+    float quiet = hour < 5.f || hour > 23.f ? 0.55f : 1.f;
+    s.city = bed * quiet;
+    s.swamp = d == District::Glades ? 1.f : 0.f;
+    float shore = 1e9f;
+    for (int k = 0; k < 8; k++) {
+        float ang = k * PI / 4;
+        for (float r = 0; r < 120 && r < shore; r += 20)
+            if (world.data.heightAt(pp.x + std::cos(ang) * r, pp.z + std::sin(ang) * r) < 0) shore = std::min(shore, r);
+    }
+    float surf = 1.f - saturate(shore / 120.f);
+    waveTimer -= dt;
+    if (surf > 0.03f && waveTimer <= 0) { // each wave is its own recording, so the sea never loops
+        audio.playUI(Sfx::Wave, surf * (s.muffle > 0 ? 0.4f : 1.f) * aiRng.range(0.7f, 1.1f), aiRng.range(0.85f, 1.05f), aiRng.range(-0.7f, 0.7f));
+        waveTimer = aiRng.range(1.3f, 2.6f);
+    }
+
+    // ---- running cars: the player's, then the nearest others
+    auto fill = [&](CarSound& c, const Vehicle& v) {
+        c.key = (uint64_t)(uintptr_t)&v;
+        c.pos = v.position(); c.vel = v.velocity();
+        c.rpm = engineSpeed(v); c.load = v.shifting() ? 0.1f : v.throttleAmount(); // off the gas between gears c.speed = v.speed();
+        c.slip = v.speed() > 1.5f || v.throttleAmount() > 0.6f ? saturate(v.tireSlip()) : 0.f;
+        c.brake = v.brakeWork();
+        c.wet = saturate(weather.wetnessAt(vec2(c.pos.x, c.pos.z)));
+        c.kind = (EngineKind)v.def.engine; c.offRoad = v.offRoad; c.scrape = v.scraping;
+    };
+    engineDelay = std::max(0.f, engineDelay - dt);
+    static const bool trace = getenv("BK_ENGINE_TRACE") != nullptr; // debug: what the player's car sounds like, twice a second
+    if (static float next = 0; trace && current && (next -= dt) <= 0) {
+        next = 0.5f;
+        LOGI("engine %s: %s %.0f rpm, gear %d, %.0f mph", current->def.id.c_str(), ENGINE_NAMES[current->def.engine], engineSpeed(*current), current->gear(), current->speed() * 2.237f);
+    }
+    if (current && !current->wrecked) { fill(s.cars[0], *current); s.cars[0].engineOn = engineDelay <= 0 || a.throttle > 0.2f; }
+    std::vector<std::pair<float, Vehicle*>> nearby;
+    for (auto& e : vehicles) {
+        if (e.v.get() == current || e.v->wrecked) continue;
+        bool running = (e.ai && e.ai->enabled) || (e.police && e.v->occupied) || e.v->speed() > 3.f;
+        float dist = glm::length(e.v->position() - ear);
+        if (running && dist < 110.f) nearby.push_back({dist, e.v.get()});
+    }
+    std::sort(nearby.begin(), nearby.end(), [](auto& x, auto& y) { return x.first < y.first; });
+    if (nearby.size() > AUDIO_CARS - 1) nearby.resize(AUDIO_CARS - 1);
+    // a car keeps the slot it already has, so voices don't jump about
+    uint64_t used[AUDIO_CARS]{};
+    for (int pass = 0; pass < 2; pass++)
+        for (auto& [dist, v] : nearby) {
+            uint64_t key = (uint64_t)(uintptr_t)v;
+            int slot = 0;
+            for (int i = 1; i < AUDIO_CARS; i++) if (used[i] == key) slot = -1;
+            if (slot < 0) continue;
+            for (int i = 1; i < AUDIO_CARS && !slot; i++) if (pass == 0 ? carSlots[i] == key : used[i] == 0) slot = i;
+            if (slot > 0) { used[slot] = key; fill(s.cars[slot], *v); }
+        }
+    std::copy(used, used + AUDIO_CARS, carSlots);
+
+    // ---- sirens and the helicopter
+    if (wantedStars > 0) {
+        std::vector<std::pair<float, Vehicle*>> cops;
+        for (auto& u : units) if (u.car && !u.car->wrecked && u.mode == PoliceUnit::Chase) {
+            float dist = glm::length(u.car->position() - ear);
+            if (dist < 450.f) cops.push_back({dist, u.car});
+        }
+        std::sort(cops.begin(), cops.end(), [](auto& x, auto& y) { return x.first < y.first; });
+        for (size_t i = 0; i < cops.size() && i < AUDIO_SIRENS; i++) s.sirens[i] = {(uint64_t)(uintptr_t)cops[i].second, cops[i].second->position(), cops[i].second->velocity(), cops[i].first < 45.f};
+    }
+    s.heli = heli.active; s.heliPos = heli.pos;
+    audio.setScene(s);
+
+    // ---- knocks and crashes, anyone's
+    for (auto& e : vehicles) {
+        Vehicle& v = *e.v;
+        e.crashQuiet = std::max(0.f, e.crashQuiet - dt);
+        float dv = v.blow * 9.81f / 60.f; // m/s lost in an instant
+        if (v.thump > 0.05f && dv < 0.9f && e.crashQuiet <= 0 && glm::length(v.position() - ear) < 60.f) { e.crashQuiet = 0.18f; audio.play(Sfx::Bump, v.position(), 0.18f + 0.45f * v.thump, 0.62f); } // springs taking a kerb or a landing
+        if (dv < 0.9f || e.crashQuiet > 0 || glm::length(v.position() - ear) > 250.f) continue;
+        e.crashQuiet = 0.22f;
+        float deep = 1.06f - 0.14f * saturate(v.def.mass / 3500.f);
+        if (dv > 9.f) audio.play(Sfx::Smash, v.position(), 0.65f + 0.5f * saturate((dv - 9.f) / 12.f), deep);
+        else if (dv > 3.5f) audio.play(Sfx::Crash, v.position(), 0.5f + 0.6f * saturate((dv - 3.5f) / 6.f), deep);
+        else audio.play(Sfx::Bump, v.position(), 0.25f + 0.75f * saturate((dv - 0.9f) / 3.f));
+    }
+
+    // ---- feet
+    auto stepAt = [&](vec3 at, float speed, float vol) {
+        audio.play(world.paved(vec2(at.x, at.z)) || indoors ? Sfx::Step : Sfx::StepSoft, at, vol * (0.55f + 0.75f * saturate(speed / 6.f)), 1.04f - 0.10f * saturate(speed / 7.f));
+    };
+    if (!current && player.pose.speed > 0.5f && player.grounded()) {
+        int step = (int)(player.pose.phase / PI);
+        if (step != lastStep) { lastStep = step; stepAt(player.position(), player.pose.speed, 1.f); }
+    }
+    for (auto& p : peds.peds) {
+        if (p.state == Ped::Dead || p.state == Ped::Down || p.pose.speed < 0.5f || glm::length(p.pos - ear) > 14.f) continue;
+        int step = (int)(p.pose.phase / PI);
+        if (step != p.lastStep) { p.lastStep = step; stepAt(p.pos, p.pose.speed, 0.7f); }
+    }
+    for (vec3 at : peds.falls) later(0.45f, Sfx::Fall, at, 1.f);
+    peds.falls.clear();
+
+    // ---- hands: reloading and the handbrake
+    int w = arsenal.current;
+    if (arsenal.reloading() && !wasReloading && w != W_FIST && w != W_GRENADE) {
+        vec3 at = player.position() + vec3(0, 1.2f, 0);
+        if (w == W_SHOTGUN) {
+            for (float t = 0.1f; t < arsenal.def().reload - 0.6f; t += 0.45f) later(t, Sfx::ReloadShell, at, 0.9f);
+            later(arsenal.def().reload - 0.55f, Sfx::Rack, at);
+        } else later(0.05f, w == W_PISTOL ? Sfx::ReloadPistol : Sfx::ReloadMag, at, 1.f, w == W_PISTOL ? 1.15f : 1.f);
+    }
+    wasReloading = arsenal.reloading();
+    bool hb = current && a.handbrake;
+    if (hb && !wasHandbrake) audio.play(Sfx::Handbrake, pp, 0.7f);
+    wasHandbrake = hb;
+}

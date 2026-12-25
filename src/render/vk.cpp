@@ -58,6 +58,7 @@ bool VkContext::init(SDL_Window* win, bool validation) {
             VkBool32 present = VK_FALSE; vkGetPhysicalDeviceSurfaceSupportKHR(d, i, surface, &present);
             if ((qp[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) && present) {
                 int score = p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 3 : p.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 2 : 1;
+                if (!strncmp(p.deviceName, "Microsoft Direct3D12", 20)) score = 0; // Windows on ARM may also list Vulkan translated to Direct3D: slower than the real driver
                 if (score > bestScore) { bestScore = score; gpu = d; queueFamily = i; gpuProps = p; }
                 break;
             }
@@ -76,10 +77,28 @@ bool VkContext::init(SDL_Window* win, bool validation) {
     f2.pNext = &f13;
     f2.features.samplerAnisotropy = supported.samplerAnisotropy;
     f2.features.depthClamp = supported.depthClamp;
-    const char* devExts[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    std::vector<const char*> devExts = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    {
+        uint32_t en = 0; vkEnumerateDeviceExtensionProperties(gpu, nullptr, &en, nullptr);
+        std::vector<VkExtensionProperties> ep(en); vkEnumerateDeviceExtensionProperties(gpu, nullptr, &en, ep.data());
+        auto has = [&](const char* name) { for (auto& e : ep) if (!strcmp(e.extensionName, name)) return true; return false; };
+        if (has(VK_KHR_PRESENT_ID_EXTENSION_NAME) && has(VK_KHR_PRESENT_WAIT_EXTENSION_NAME)) {
+            VkPhysicalDevicePresentWaitFeaturesKHR pw{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR};
+            VkPhysicalDevicePresentIdFeaturesKHR pid{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR};
+            pid.pNext = &pw;
+            VkPhysicalDeviceFeatures2 q2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2}; q2.pNext = &pid;
+            vkGetPhysicalDeviceFeatures2(gpu, &q2);
+            presentWaitSupported = pid.presentId && pw.presentWait;
+        }
+        if (presentWaitSupported) { devExts.push_back(VK_KHR_PRESENT_ID_EXTENSION_NAME); devExts.push_back(VK_KHR_PRESENT_WAIT_EXTENSION_NAME); }
+    }
+    VkPhysicalDevicePresentWaitFeaturesKHR pwOn{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR};
+    VkPhysicalDevicePresentIdFeaturesKHR pidOn{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR};
+    if (presentWaitSupported) { pwOn.presentWait = VK_TRUE; pidOn.presentId = VK_TRUE; pidOn.pNext = &pwOn; f13.pNext = &pidOn; }
+    LOGI("Present-wait frame pacing: %s", presentWaitSupported ? "available" : "not available");
     VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     dci.pNext = &f2; dci.queueCreateInfoCount = 1; dci.pQueueCreateInfos = &qci;
-    dci.enabledExtensionCount = 1; dci.ppEnabledExtensionNames = devExts;
+    dci.enabledExtensionCount = (uint32_t)devExts.size(); dci.ppEnabledExtensionNames = devExts.data();
     if (vkCreateDevice(gpu, &dci, nullptr, &device) != VK_SUCCESS) { LOGE("vkCreateDevice failed"); return false; }
     volkLoadDevice(device);
     vkGetDeviceQueue(device, queueFamily, 0, &queue);
@@ -107,6 +126,7 @@ bool VkContext::init(SDL_Window* win, bool validation) {
         VkCommandBufferAllocateInfo cai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
         cai.commandPool = f.pool; cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY; cai.commandBufferCount = 1;
         vkAllocateCommandBuffers(device, &cai, &f.cmd);
+        vkAllocateCommandBuffers(device, &cai, &f.cmd2);
         VkFenceCreateInfo fci{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO}; fci.flags = VK_FENCE_CREATE_SIGNALED_BIT;
         vkCreateFence(device, &fci, nullptr, &f.fence);
         VkSemaphoreCreateInfo sci{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
@@ -131,6 +151,13 @@ bool VkContext::createSwapchain() {
         ext.height = std::clamp((uint32_t)ph, caps.minImageExtent.height, caps.maxImageExtent.height);
     }
     if (ext.width == 0 || ext.height == 0) return false; // minimized
+    if (pw > 0 && ph > 0 && (pw > ph) != (ext.width > ext.height) && pw != ph) std::swap(ext.width, ext.height); // the window knows which way up it is
+    VkSurfaceTransformFlagBitsKHR transform = (caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) ? VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR : caps.currentTransform;
+    if (caps.currentTransform & (VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR | VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR | VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR)) transform = caps.currentTransform;
+    static const int testTurn = getenv("BK_TURN") ? atoi(getenv("BK_TURN")) : 0; // debug: draw as if the panel were turned
+    VkSurfaceTransformFlagBitsKHR drawn = testTurn == 90 ? VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR : testTurn == 180 ? VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR : testTurn == 270 ? VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR : transform;
+    VkExtent2D img = ext;
+    if (transform & (VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR | VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR)) std::swap(img.width, img.height);
 
     uint32_t n = 0; vkGetPhysicalDeviceSurfaceFormatsKHR(gpu, surface, &n, nullptr);
     std::vector<VkSurfaceFormatKHR> fmts(n); vkGetPhysicalDeviceSurfaceFormatsKHR(gpu, surface, &n, fmts.data());
@@ -153,18 +180,23 @@ bool VkContext::createSwapchain() {
     VkSwapchainCreateInfoKHR sci{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
     sci.surface = surface; sci.minImageCount = count;
     sci.imageFormat = chosen.format; sci.imageColorSpace = chosen.colorSpace;
-    sci.imageExtent = ext; sci.imageArrayLayers = 1;
+    sci.imageExtent = img; sci.imageArrayLayers = 1;
     sci.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | (swapSupportsTransferSrc ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0);
     sci.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
-    sci.preTransform = (caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) ? VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR : caps.currentTransform;
-    sci.compositeAlpha = (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR) ? VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR : VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
+    sci.preTransform = transform;
+    // Android drivers often only offer INHERIT; take the first mode the surface supports.
+    sci.compositeAlpha = VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
+    for (VkCompositeAlphaFlagBitsKHR a : {VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR,
+                                          VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR, VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR})
+        if (caps.supportedCompositeAlpha & a) { sci.compositeAlpha = a; break; }
     sci.presentMode = mode; sci.clipped = VK_TRUE;
     sci.oldSwapchain = swapchain;
     VkSwapchainKHR newSwap;
     if (vkCreateSwapchainKHR(device, &sci, nullptr, &newSwap) != VK_SUCCESS) { LOGE("Swapchain creation failed"); return false; }
     destroySwapchain();
     swapchain = newSwap;
-    swapExtent = ext;
+    swapExtent = ext; imageExtent = img; swapTransform = drawn;
+    if (testTurn == 90 || testTurn == 270) swapExtent = {ext.height, ext.width};
     vkGetSwapchainImagesKHR(device, swapchain, &n, nullptr);
     swapImages.resize(n); vkGetSwapchainImagesKHR(device, swapchain, &n, swapImages.data());
     for (auto img : swapImages) {
@@ -175,8 +207,9 @@ bool VkContext::createSwapchain() {
         VkSemaphoreCreateInfo semi{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
         VkSemaphore s; vkCreateSemaphore(device, &semi, nullptr, &s); renderDone.push_back(s);
     }
-    swapchainDirty = false;
-    LOGI("Swapchain %ux%u, %zu images, present mode %d", ext.width, ext.height, swapImages.size(), (int)mode);
+    swapchainDirty = false; swapSuboptimal = false; swapRebuilds++;
+    swapFirstId = presentId + 1;
+    LOGI("Swapchain %ux%u, %zu images, present mode %d, transform %d", img.width, img.height, swapImages.size(), (int)mode, (int)transform);
     return true;
 }
 
@@ -209,10 +242,34 @@ bool VkContext::recreateSurface() {
     return createSwapchain();
 }
 
+vec4 VkContext::swapRotation() const {
+    switch (swapTransform) {
+    case VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR: return {0, 1, -1, 0};
+    case VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR: return {-1, 0, 0, -1};
+    case VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR: return {0, -1, 1, 0};
+    default: return {1, 0, 0, 1};
+    }
+}
+
 bool VkContext::beginFrame(VkCommandBuffer& cmdOut) {
     if (!surface) return false;
+    if (swapSuboptimal && swapchain && !swapchainDirty) {
+        // Android reports this on every frame for some setups. Rebuilding means waiting for an idle GPU, so do it only
+        // when the screen has really turned or changed size.
+        swapSuboptimal = false;
+        VkSurfaceCapabilitiesKHR caps;
+        if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(gpu, surface, &caps) == VK_SUCCESS) {
+            bool sized = caps.currentExtent.width != 0xFFFFFFFF;
+            bool turned = (caps.currentTransform & (VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR | VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR | VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR | VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR)) && caps.currentTransform != swapTransform;
+            if ((sized && std::minmax(caps.currentExtent.width, caps.currentExtent.height) != std::minmax(swapExtent.width, swapExtent.height)) || (turned && !getenv("BK_TURN"))) swapchainDirty = true;
+        }
+    }
     if (!swapchain || swapchainDirty) { if (!recreateSwapchain()) return false; }
     FrameData& f = frames[frameIndex];
+    if (presentWaitSupported && pacing && vsync && presentId >= swapFirstId + paceBehind) {
+        VkResult pr = vkWaitForPresentKHR(device, swapchain, presentId - paceBehind, 100ull * 1000 * 1000); // 100 ms safety timeout
+        if (pr == VK_ERROR_OUT_OF_DATE_KHR || pr == VK_ERROR_SURFACE_LOST_KHR) { swapchainDirty = true; return false; }
+    }
     vkWaitForFences(device, 1, &f.fence, VK_TRUE, UINT64_MAX);
 
     // Free resources whose last use has finished.
@@ -223,7 +280,7 @@ bool VkContext::beginFrame(VkCommandBuffer& cmdOut) {
 
     VkResult r = vkAcquireNextImageKHR(device, swapchain, UINT64_MAX, f.imageAcquired, VK_NULL_HANDLE, &imageIndex);
     if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_ERROR_SURFACE_LOST_KHR) { swapchainDirty = true; return false; }
-    if (r == VK_SUBOPTIMAL_KHR) swapchainDirty = true;
+    if (r == VK_SUBOPTIMAL_KHR) swapSuboptimal = true;
     else if (r != VK_SUCCESS) return false;
     vkResetFences(device, 1, &f.fence);
     vkResetCommandPool(device, f.pool, 0);
@@ -234,26 +291,47 @@ bool VkContext::beginFrame(VkCommandBuffer& cmdOut) {
     return true;
 }
 
-void VkContext::endFrame() {
+VkCommandBuffer VkContext::splitFrame() {
     FrameData& f = frames[frameIndex];
     vkEndCommandBuffer(f.cmd);
+    VkCommandBufferSubmitInfo cbi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO};
+    cbi.commandBuffer = f.cmd;
+    VkSubmitInfo2 si{VK_STRUCTURE_TYPE_SUBMIT_INFO_2};
+    si.commandBufferInfoCount = 1; si.pCommandBufferInfos = &cbi;
+    vkQueueSubmit2(queue, 1, &si, VK_NULL_HANDLE);
+    VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    vkBeginCommandBuffer(f.cmd2, &bi);
+    return f.cmd2;
+}
+
+void VkContext::endFrame() {
+    FrameData& f = frames[frameIndex];
+    vkEndCommandBuffer(f.cmd2);
     VkSemaphoreSubmitInfo wait{VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO};
     wait.semaphore = f.imageAcquired; wait.stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_2_TRANSFER_BIT;
     VkSemaphoreSubmitInfo signal{VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO};
     signal.semaphore = renderDone[imageIndex]; signal.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
     VkCommandBufferSubmitInfo cbi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO};
-    cbi.commandBuffer = f.cmd;
+    cbi.commandBuffer = f.cmd2;
     VkSubmitInfo2 si{VK_STRUCTURE_TYPE_SUBMIT_INFO_2};
     si.waitSemaphoreInfoCount = 1; si.pWaitSemaphoreInfos = &wait;
     si.commandBufferInfoCount = 1; si.pCommandBufferInfos = &cbi;
     si.signalSemaphoreInfoCount = 1; si.pSignalSemaphoreInfos = &signal;
+    double tp = nowMs();
     vkQueueSubmit2(queue, 1, &si, f.fence);
 
     VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
     pi.waitSemaphoreCount = 1; pi.pWaitSemaphores = &renderDone[imageIndex];
     pi.swapchainCount = 1; pi.pSwapchains = &swapchain; pi.pImageIndices = &imageIndex;
+    VkPresentIdKHR pidInfo{VK_STRUCTURE_TYPE_PRESENT_ID_KHR};
+    uint64_t thisId = presentId + 1;
+    if (presentWaitSupported) { pidInfo.swapchainCount = 1; pidInfo.pPresentIds = &thisId; pi.pNext = &pidInfo; }
     VkResult r = vkQueuePresentKHR(queue, &pi);
-    if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR || r == VK_ERROR_SURFACE_LOST_KHR) swapchainDirty = true;
+    g_prof.present = (float)(nowMs() - tp);
+    if (presentWaitSupported && r >= 0) presentId = thisId;
+    if (r == VK_SUBOPTIMAL_KHR) swapSuboptimal = true;
+    if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_ERROR_SURFACE_LOST_KHR) swapchainDirty = true;
     frameIndex = (frameIndex + 1) % FRAMES_IN_FLIGHT;
     frameCounter++;
 }
@@ -308,11 +386,11 @@ Buffer VkContext::createStaticBuffer(const void* data, VkDeviceSize size, VkBuff
     return b;
 }
 
-Image VkContext::createImage(uint32_t w, uint32_t h, VkFormat fmt, VkImageUsageFlags usage, VkImageAspectFlags aspect) {
+Image VkContext::createImage(uint32_t w, uint32_t h, VkFormat fmt, VkImageUsageFlags usage, VkImageAspectFlags aspect, VkSampleCountFlagBits samples) {
     Image i; i.w = w; i.h = h; i.format = fmt;
     VkImageCreateInfo ici{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     ici.imageType = VK_IMAGE_TYPE_2D; ici.format = fmt; ici.extent = {w, h, 1};
-    ici.mipLevels = 1; ici.arrayLayers = 1; ici.samples = VK_SAMPLE_COUNT_1_BIT;
+    ici.mipLevels = 1; ici.arrayLayers = 1; ici.samples = samples;
     ici.tiling = VK_IMAGE_TILING_OPTIMAL; ici.usage = usage;
     VmaAllocationCreateInfo aci{}; aci.usage = VMA_MEMORY_USAGE_AUTO;
     if (vmaCreateImage(allocator, &ici, &aci, &i.img, &i.alloc, nullptr) != VK_SUCCESS) { LOGE("Image alloc failed %ux%u", w, h); return {}; }

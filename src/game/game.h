@@ -7,20 +7,51 @@
 #include "game/player.h"
 #include "audio/audio.h"
 #include <memory>
+#include "core/settings.h"
+#include "game/weather.h"
+#include "game/peds.h"
+#include "game/traffic.h"
+#include "game/weapons.h"
+#include "game/effects.h"
 
 struct SDL_Window;
 
 struct GameStartOptions {
+    uint64_t seed = 0; // debug: vary the crowd, police and aim (0 = the usual)
     float hour = 18.2f;
     bool hasPos = false; float x = 0, z = 0;
     float yaw = 0, pitch = -0.15f;
-    bool inCar = false, autoDrive = false, showMap = false, forceTouch = false, lowQuality = false, fly = false;
+    bool inCar = false, autoDrive = false, autoRun = false, showMap = false, forceTouch = false, lowQuality = false, fly = false;
+    bool bot = false, god = false; // --bot: a test bot plays the active job; --god: it can't die
+    std::string testPlace;   // --place name: put the test mission there
+    int lineup = 0; float lineupGap = 0.9f, lineupTurn = 0; vec3 lineupCam{5.5f, 1.3f, 0}; uint64_t seedPeople = 5;
+    bool openPause = false;
+    bool noSave = false;     // debug switches in use: leave the saved game alone
+    int testMission = -1;    // debug: start a mission of this type at once, next to its place
     float camDist = 0, camHeight = 0;
+    bool camFixed = false; vec3 camPos{0}; // --campos x,y,z: fixed debug camera (uses --yaw/--pitch), spawn unaffected
     float simSeconds = 0;
+    std::string vehicleId = "sports"; // --vehicle id (for --car)
+    vec3 orbit{0};          // --orbit angle,dist,height: look at the player's car from this side (0 = from the front)
+    bool firstPerson = false; // --fp
+    float autoSlide = 0;     // --slide t: pull the handbrake for t seconds when --steer kicks in
+    float autoSteerAt = 3.f; // --steerat t: when --steer kicks in
+    float autoSteer = 0; // --steer s: auto-drive steers s (-1..1, + = right) after 3 s (handling tests)
+    WeatherMode weather = WeatherMode::Dynamic; // --weather dynamic|clear|rain|storm
+    uint32_t weatherSeed = 0;                   // --weatherseed n (0 = random)
+    bool crowdTest = false;
+    int startWanted = 0;                        // --wanted n: start with n stars (testing)
+    bool openShop = false;                      // --shop: open the shop menu if spawned at a counter (testing)
+    int testWeapon = -1;                        // --weapon n: give everything, hold weapon n, aim and fire after 2 s (testing)                     // --crowd: spawn pedestrians close by (testing)
 };
+
+constexpr int PAUSE_ITEMS = 9, GRAPHICS_ITEMS = 9;
+// Quality settings from the saved graphics options (mobile picks lighter defaults for "auto").
+QualitySettings qualityFromSettings(bool mobile);
 
 class Game {
 public:
+    bool mobileDevice = false; // lighter graphics defaults (set before init)
     bool init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& opt);
     void update(float dt);
     void render();
@@ -38,13 +69,217 @@ private:
     VehicleLibrary vehicleLib;
     Player player;
     Audio audio;
+    Weather weather;
+    Ragdolls ragdolls;
+    int playerRag = 0;        // the player's body while wasted
+    vec3 playerKick{0};       // what knocked them down
+    PedSystem peds;
+    TrafficSystem traffic;
+    Rng aiRng{2024};
+    std::vector<TrafficBody> trafficBodies;
+    std::vector<PedObstacle> pedObstacles;
+    // combat
+    Effects effects;
+    Arsenal arsenal;
+    float playerHealth = 100, playerArmor = 0;
+    float aimBlend = 0, fireHold = 0, shake = 0, hitMarker = 0, hurtFlash = 0, playerHitCooldown = 0;
+    float wastedTimer = -1;
+    struct Grenade { vec3 pos, vel; float fuse, spin; };
+    std::vector<Grenade> grenades;
+    bool aimingNow() const;
+    void updateCombat(float dt);
+    void fireWeapon();
+    vec3 muzzlePos() const;
+    void explode(vec3 pos, float power, Vehicle* source);
+    void damageVehicle(Vehicle* v, float dmg, vec3 at, vec3 dir);
+    void explodeVehicle(Vehicle* v);
+    // crashes (game_crash.cpp)
+    struct Debris { GpuMesh* mesh = nullptr; vec3 pos{0}, vel{0}, spin{0}, color{1}; quat rot{1, 0, 0, 0}; float age = 0; bool still = false; };
+    std::vector<Debris> debris;
+    std::vector<Touch> touches;
+    double lastGlass = -1;
+    void updateCrashes(float dt);
+    void hitLamps(float dt);      // cars about to run into street lamps
+    void crashEvents(Vehicle& v, const std::vector<struct DamageEvent>& ev);
+    void renderDebris();
+    void hurtPlayer(float dmg, vec3 kick = vec3(0));
+    void respawnAtHospital();
+    Vehicle* vehicleForBody(JPH::BodyID id);
+    void drawCombatHud(float W, float H, float s);
     bool audioOk = false;
     GpuMesh* cube = nullptr;
 
+    // shops (game_shops.cpp): walk-in landmarks with a counter, plus the drive-in Fresh Coat
+    struct ShopItem { std::string label, note; int price; int kind; int arg; };
+    std::vector<ShopItem> shopItems;
+    int shopOpen = -1, shopSel = 0;   // landmark index of the open shop menu
+    float garageCooldown = 0;
+    bool inTunnel = false;
+    bool indoors = false;             // camera inside a walk-in interior (no rain)
+    int interiorAt(vec3 p) const;
+    int counterNear(vec3 p) const;
+    void openShop(int lm);
+    void buildShopItems();
+    void shopBuy(int i);
+    bool updateShop();                // true while the shop menu has the controls
+    void updateGarage(float dt);
+    void renderClerks();
+    void renderLineup(bool spawnOnly = false);
+    void drawShop(float W, float H, float s);
+    void drawShopPrompt(float W, float H, float s);
+
+    // police and wanted level (game_police.cpp)
+    struct PoliceUnit {
+        Vehicle* car = nullptr;
+        uint32_t cops[4] = {0, 0, 0, 0};
+        int seats = 2;                       // crew size (SWAT vans carry four)
+        bool swat = false;
+        bool foot = false;                   // a beat officer who joined in: no car
+        bool patrol = false;                 // cruising the streets while nobody is wanted
+        int inCar = 2;                       // officers still in the car
+        enum Mode { Chase, OnFoot, Leave } mode = Chase;
+        std::vector<vec2> route; size_t routeAt = 0; float routeTimer = 0;
+        float stuck = 0, reverse = 0, exitDelay = 0;
+        vec3 wander{0}; float wanderTimer = 0;
+        vec3 search{0}; float searchTimer = -1; // sweeping the roads around the last-seen point (<0: not yet)
+        int weapon = 1;
+        DriverAI lane;                       // ordinary driving while on patrol
+        float cruise = 17.f;                 // speed when not chasing
+        // roadblock: parked across the road ahead of the player, officers out behind it, until the player is past
+        bool block = false; vec3 blockPos{0}; vec2 blockDir{0}; float blockTimer = 0;
+    };
+    std::vector<PoliceUnit> units;
+    struct SpikeStrip { vec3 a, b; float life; };
+    std::vector<SpikeStrip> spikes;
+    float roadblockTimer = 4.f;
+    bool spawnRoadblock(vec3 pp, vec3 vel);
+    // police helicopter (4+ stars): circles the player, searchlight at night, a marksman in the door
+    struct Heli {
+        bool active = false;
+        vec3 pos{0}, vel{0}, lightAt{0};
+        float yaw = 0, rotor = 0, radius = 30, health = 700, fireTimer = 3, crash = -1, orbit = 0, leave = -1, spin = 0, seenTimer = 0;
+        bool sees = false;
+    } heli;
+    float heliCooldown = 0, heliLos = 0;
+    void updateHeli(float dt);
+    void renderHeli(Lighting& L);
+    bool heliRaycast(vec3 from, vec3 dir, float maxDist, float& dist) const;
+    void damageHeli(float dmg);
+    int wantedStars = 0;
+    float wantedHeat = 0, unseenTime = 0, unitSpawnTimer = 0, losTimer = 0, crimeCooldown = 0, ramCooldown = 0; bool wantedSpotted = false;
+    float bustTimer = 0, bustedTimer = -1;
+    bool copsSeePlayer = false;
+    vec3 lastSeenPos{0};
+    void reportCrime(float heat, int minStars, vec3 at, bool copMustSee = false);
+    void updatePolice(float dt);
+    void policeDrive(PoliceUnit& u, float dt, VehicleInput& vi);
+    void copShoot(Ped& cop, float dist, float dt);
+    bool spawnPoliceUnit(vec3 pp, bool swat = false, bool patrol = false);
+    void updateBeat(float dt);          // foot and car patrols, officers joining and leaving the chase
+    float patrolTimer = 6.f;
+    void eraseVehicle(Vehicle* v);
+    void policeCarTaken(Vehicle* v);
+    void clearWanted(const char* msg);
+    void finishBust();
+    void renderSirens(Lighting& L);
+    void drawWantedHud(float x, float y, float s);
+    std::vector<vec2> findRoute(vec2 from, vec2 to) const;
+    int nearestNode(vec2 p) const;
+    bool lineOfSight(vec3 a, vec3 b);
+    bool coverSight(vec3 a, vec3 b);    // like lineOfSight, but cars block it too
+    enum CopTactic : uint8_t { TacNone, TacMove, TacHide, TacPeek };
+    bool findCover(Ped& c, vec3 pp);
+    void copCombat(Ped& c, float d, vec3 pp, float dt);
+    bool bustTackled = false;           // the current bust started with a tackle (the player is on the ground)
+    float armedSeen = 0;                // seconds the cops still treat the player as armed
+    vec3 playerTargetPos() const { return current ? current->position() : player.position(); }
+
+    void forceWanted(int stars, vec3 at);
+
+    // people reacting to threats, and lesser crimes (game_street.cpp)
+    float streetTimer = 0, aimCrime = 0, callCooldown = 0, fightLos = 0, violence = 0; // violence: seconds since-ish the player last let rip
+    struct VehicleEntry;
+    void updateStreet(float dt);
+    void provoke(Ped& p, bool draw);
+    void facedWithGun(Ped& p, float d);
+    void driverOut(VehicleEntry& e, bool angry);
+    void rammed(VehicleEntry& e, float speed, bool atFault);
+
+    // missions (game_missions.cpp)
+    enum class MissionType : uint8_t { Hit, Steal, Robbery, Courier, Takedown, Turf, Getaway };
+    static constexpr int BIG_JOB_AFTER = 3; // ordinary jobs for a contact before they offer their big one
+    struct Contact { std::string name, intro; int landmark = -1; vec3 pos{0}; std::vector<MissionType> offers; int done = 0; bool bigDone = false; bool bigReady() const { return done >= BIG_JOB_AFTER && !bigDone; } };
+    // one part of a multi-stage job
+    struct JobStep { MissionType type; int place = -1, dest = -1; std::string title, brief; int reward = 0; const char* carId = nullptr; };
+    struct Mission {
+        bool active = false;
+        MissionType type = MissionType::Hit;
+        int contact = -1, place = -1, dest = -1, stage = 0;
+        std::string title, brief, objective, targetName, crewName;
+        const char* carId = "sports";
+        uint32_t crew = 0xc03030;
+        float timer = -1, elapsed = 0, hold = 0, holdNeed = 10, losTimer = 0, crewHp = 0, escape = 0, fled = 0;
+        int crewAlive = 0, reward = 0, payout = 0, cp = 0;
+        std::vector<uint32_t> enemies; uint32_t target = 0;
+        Vehicle* car = nullptr;
+        vec3 marker{0}; bool markerOn = false; float markerR = 4.f;
+        std::vector<vec3> route;
+        bool alerted = false;
+        // big jobs: several parts played one after another, paid out together at the end
+        std::vector<JobStep> steps; int step = 0, pot = 0;
+        std::string bigTitle;
+        bool lastStep() const { return step + 1 >= (int)steps.size(); }
+    };
+    std::vector<Contact> contacts;
+    Mission mission;
+    std::vector<int> recentPlaces;
+    MissionType lastMissionType = MissionType::Turf;
+    int missionsPassed = 0, missionsFailed = 0;
+    float bannerTimer = -1, briefTimer = -1, contactCooldown = 0;
+    bool bannerPassed = false;
+    std::string bannerSub;
+    void initMissions();
+    void updateMissions(float dt);
+    void startMission(int contact, int forceType = -1);
+    bool rollMission(Mission& m, int place = -1, int dest = -1); // fill in place, reward and brief for m.type
+    void beginMission(Mission& m);
+    void startBigJob(int contact);
+    bool nextStep();                    // on to the next part of a big job; false if there isn't one
+    void releaseCrew();
+    void endMission(bool passed, const std::string& why);
+    int pickPlace(std::initializer_list<LandmarkType> types, int avoid);
+    vec3 placeCenter(int landmark) const;
+    void spawnCrew(int count, bool withTarget);
+    Vehicle* spawnRunner(vec3 around, const char* id);
+    bool missionCarAlive();
+    void updateCrew(float dt, vec3 pp);
+    void renderMissionMarkers();
+    void drawMissionHud(float W, float H, float s);
+
+    // progress (game_save.cpp)
+    bool saveEnabled = true;            // off for test runs started with debug switches
+    void loadProgress();
+    void saveProgress();
+    void newGame();
+    int newGameConfirm = 0;
+
+    // test bot (game_bot.cpp)
+    PoliceUnit botUnit;                  // borrows the police cars' route following
+    bool botDriving = false, botBrake = false;
+    float botStuck = 0, botWall = 0, botWanted = 0; float botBlocked = 0;
+    vec3 botLast{0};
+    vec3 botFleeTo{0};
+    std::vector<vec2> botPath; size_t botPathAt = 0;
+    void updateBot(float dt);
+    vec3 botFlee(vec3 pp);
+
     struct ParkedSlot { bool spawned = false; };
     std::vector<ParkedSlot> slots;
-    struct VehicleEntry { std::unique_ptr<Vehicle> v; int slot = -1; };
+    struct VehicleEntry { std::unique_ptr<Vehicle> v; int slot = -1; std::unique_ptr<DriverAI> ai; bool police = false; bool mission = false; float crashQuiet = 0; float ramQuiet = 0, confront = 0; vec3 was{0}; /* velocity a step ago */ bool gunpoint = false; bool stolen = false; Outfit crew[2]; int seats = -1; /* people aboard, decided when first seen */ };
     std::vector<VehicleEntry> vehicles;
+    SeatTransfer transfer;
+    uint32_t oustedId = 0;      // the driver being pulled out of the car the player is taking
+    Vehicle* exitCar = nullptr; // the car the player is climbing out of
     Vehicle* current = nullptr;     // vehicle the player is driving
     float streamTimer = 0;
 
@@ -53,31 +288,53 @@ private:
     bool firstPerson = false;
     CameraView cam;
     float fovBoost = 0;
+    const Vehicle* camCar = nullptr; float camFwd = 0, camSurge = 0; // driving camera: last car, speed and smoothed acceleration
 
     // state
     float hour = 18.2f;
     float accumulator = 0, alpha = 0;
     double gameTime = 0;
-    bool paused = false, showMap = false, showFps = true;
-    int menuIndex = 0;
-    int money = 500;
+    bool paused = false, showMap = false;
+    FrameProfile profHistory[240]; int profHead = 0; // frame-time graph
+    FrameProfile gpuShown; // smoothed, for the overlay
+    std::string pauseItemText(int i) const;
+    void pauseActivate(int i, int dir);
+    void drawPerfGraph(float x, float y, float w, float h);
+    int menuIndex = 0, menuPage = 0; // page 0: main, 1: graphics
+    bool isSetting(int i) const { return menuPage == 1 ? i < GRAPHICS_ITEMS - 2 : (i >= 2 && i <= 6); } // has values to step through
+    int pageItems() const { return menuPage == 1 ? GRAPHICS_ITEMS : PAUSE_ITEMS; }
+    int money = 2500;
     float fps = 0, fpsTimer = 0; int fpsFrames = 0;
     District lastDistrict = District::Ocean; float districtTimer = 0;
     std::string toast; float toastTimer = 0;
     float rumbleCooldown = 0;
     int lastStep = 0;
+    struct PendingSound { float t; Sfx s; vec3 pos; float vol, pitch; };
+    std::vector<PendingSound> pendingSounds;
+    float echoDist[8]{}, waveTimer = 0, engineDelay = 0; int echoRay = 0;
+    uint64_t carSlots[AUDIO_CARS]{};
+    bool wasReloading = false, wasHandbrake = false;
     bool jumpQueued = false;
 
     void fixedStep(float dt);
     void streamVehicles();
+    void spawnTraffic(vec3 pp);
     Vehicle* spawnVehicle(const VehicleDef& d, vec3 pos, float yaw, vec3 color, int slot);
     Vehicle* nearestEnterable(float maxDist);
+    float boardTime = 0.5f;          // how long getting in takes this time
     void enterVehicle(Vehicle* v);
     void exitVehicle();
     void updateCamera(float dt);
+    void renderCrews();
+    void updateAudio(float dt);
+    void later(float delay, Sfx s, vec3 pos, float vol = 1.f, float pitch = 1.f);
+    void shotSound(int kind, vec3 at);
+    void bulletPass(vec3 from, vec3 to);
+    void bulletHit(vec3 at, vec3 normal, bool metal);
     void drawHud(const Lighting& L);
     void drawMinimap(float cx, float cy, float r, float alphaV);
     void drawFullMap();
+    void drawLightning();
     void drawPause();
     void showToast(const std::string& s, float t = 3.f) { toast = s; toastTimer = t; }
     const char* buttonName(const char* action) const;
