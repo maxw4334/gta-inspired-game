@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| - | - | nothing claimed | - |
+| Claude | 2026-12-25 | 0.15.0: the look of the world: ground, roads, trees and palms, buildings, sky | `shaders/*`, `src/world/worldgen.cpp`, `src/world/islands.inl`, `src/game/sky.cpp`, `src/render/*` |
 
 ## Free to pick up
 - Story and boats/radio: put off by the owner for now; ask before starting.
