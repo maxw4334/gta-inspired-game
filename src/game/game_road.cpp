@@ -2,6 +2,7 @@
 // and does a bit of both to the rest; it builds up the longer it goes on. Lights never bring stars. A patrol that sees one
 // run at speed asks the player to pull over: a fine for those who do, a star for those who drive off.
 #include "game/game.h"
+#include "game/stop_rules.h"
 #include <unordered_map>
 
 static bool traceRoad() { static const bool t = getenv("BK_ROAD_TRACE") != nullptr; return t; }
@@ -80,13 +81,14 @@ void Game::updateStop(float dt) {
     vec3 pp = playerTargetPos(); float d = glm::length(u->car->position() - pp), v = current ? current->speed() : glm::length(player.velocity);
     stop.timer += dt;
     if (stop.phase == 1) {
-        if (std::fmod(stop.timer, 6.f) < dt) showToast(std::string("Police: pull over for ") + stop.why, 5.f);
-        stop.still = v < 1.f ? stop.still + dt : 0.f;
-        if (!current && d > 40.f && stop.timer > 3.f) { endStop(true); return; }
-        // a good while to find a place to stop, as long as it looks like that is what they are doing
-        stop.running += v > 17.f ? dt : v > 9.f ? dt * 0.45f : dt * 0.1f;
-        if (stop.running > 11.f || d > 130.f) { endStop(true); return; }
-        if (stop.still > 0.8f && d < 17.f && u->car->speed() < 0.7f && u->inCar == u->seats) {
+        if (stop.timer <= dt) showToast(std::string("Police: pull over for ") + stop.why, 5.f);
+        bool ready = u->car->speed() < 0.7f && u->inCar == u->seats;
+        auto result = stop_rules::pullOver(dt, v, d, current != nullptr, stop.timer, ready, stop.still, stop.running);
+        if (result == stop_rules::Result::Fled) { endStop(true); return; }
+        if (result == stop_rules::Result::Release) {
+            endStop(false); showToast("Stop cancelled - free to go", 3.f); return;
+        }
+        if (result == stop_rules::Result::Approach) {
             vec3 side = u->car->rotation() * vec3(u->car->def.size.x * 0.5f + 0.7f, -0.45f, 0.3f);
             u->cops[0] = peds.spawnCop(u->car->position() + side, std::atan2(u->car->forward().x, u->car->forward().z), u->weapon, (int)(u - units.data()), false);
             if (Ped* o = peds.find(u->cops[0])) {
@@ -98,18 +100,21 @@ void Game::updateStop(float dt) {
         }
         return;
     }
-    if ((v > 4.f && current) || d > 32.f) { endStop(true); return; }
     Ped* o = u->cops[0] ? peds.find(u->cops[0]) : nullptr;
-    if (!o || o->state != Ped::Police) { endStop(o != nullptr); return; }
-    if (o->transfer.remaining > 0) return;
+    if (!o || o->state != Ped::Police) { endStop(false); return; }
     vec3 at = current ? current->doorPosition() : pp;
     float away = glm::length(vec2(at.x - o->pos.x, at.z - o->pos.z));
     o->goal = at; o->aiming = false; o->tactic = 0; o->crouch = 0; o->copMove = away > 1.0f ? 2 : 0;
-    if (away < 1.3f) {
-        vec3 to = pp - o->pos; o->yaw += wrapAngle(std::atan2(to.x, to.z) - o->yaw) * expDecay(8.f, dt);
-        stop.still += dt;
+    bool atDoor = o->transfer.remaining <= 0 && away < 1.3f && std::fabs(at.y - o->pos.y) < 1.6f;
+    auto result = stop_rules::approach(dt, v, d, current != nullptr, stop.timer, atDoor, stop.still);
+    if (result == stop_rules::Result::Fled) { endStop(true); return; }
+    if (result == stop_rules::Result::Release) {
+        endStop(false); showToast("Stop cancelled - free to go", 3.f); return;
     }
-    if (stop.still > 2.6f || stop.timer > 25.f) {
+    if (atDoor) {
+        vec3 to = pp - o->pos; o->yaw += wrapAngle(std::atan2(to.x, to.z) - o->yaw) * expDecay(8.f, dt);
+    }
+    if (result == stop_rules::Result::Ticket) {
         int pay = std::min(stop.fine, money); money -= pay;
         showToast(pay ? "Fined $" + std::to_string(pay) + " for " + stop.why : std::string("Let off with a warning"), 4.f);
         if (audioOk && pay) audio.playUI(Sfx::Cash);

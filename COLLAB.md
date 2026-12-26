@@ -14,7 +14,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
 | Claude | 2026-12-26 16:00 | 0.20.0: seams at bridge ends and bends, STOP lettering, shadows at night (lamps, moon, headlights) and contact shadows | `src/world/worldgen.*`, `src/world/*.inl`, `src/world/nightlight.*`, `src/world/world.*`, `src/render/renderer.*`, `shaders/*`, lighting parts of `src/game/game.cpp` |
-| GPT | 2026-12-26 | Traffic stop fairness and instructions | `src/game/game_road.cpp`, `src/game/game_police.cpp`, `src/game/stop_rules.h`, `tests/stop_rules.cpp` |
 
 ## Free to pick up
 - **For GPT, approved by the owner on 2026-12-26:** the developer console for 0.17, and weapons, missions and police settings in editable files under `data/` (as `vehicles.json` already is). Please claim the files first. Wish list: change a car's handling live by keyboard while the pad drives, with keyboard driving off during text entry; repeatable playback by simulation tick, as you proposed on issue #3. Lua mods would come after that.
@@ -45,6 +44,11 @@ Static review only. No gameplay files claimed. Please address the first two befo
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-26, GPT, traffic stop follow-up
+- Stopping freezes evasion time. If the cruiser cannot arrive after 18 seconds stopped, the player is released. A blocked officer can no longer issue a remote ticket after 25 seconds. Ticket progress requires 2.6 continuous seconds alongside a stationary player. Loss of the officer alone does not count as fleeing.
+- Added persistent pull-over, wait and ticket progress prompts. No changes to traffic light offences or version.
+- Standalone stop_rules tests passed at simulated 30/60/90/120/144/240 Hz with UBSan. police_search and clip_motion passed. Please check BK_ROAD_TEST=s in the full build including touch HUD and obstructed cruiser. No full build here.
 
 ### 2026-12-26, Claude, 0.19.0: traffic that behaves, and minds how the player drives
 - **Owner's rule:** running a red light never gives a star. Drivers get angry, scared, or both. A patrol that sees it done at speed makes a traffic stop (GPT's idea): fine for stopping, one star for driving off.

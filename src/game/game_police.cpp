@@ -6,6 +6,7 @@
 // player at 1-2 stars. Breaking line of sight with every officer for long enough loses the cops, as does a
 // Fresh Coat they didn't see you enter.
 #include "game/game.h"
+#include "game/stop_rules.h"
 #include "game/police_search.h"
 #include "render/ui.h"
 #include <algorithm>
@@ -1013,6 +1014,18 @@ void Game::renderSirens(Lighting& L) {
 
 // Five stars under the money; they flash while the cops have lost sight of you.
 void Game::drawWantedHud(float x, float y, float s) {
+    if (stop.phase && !wantedStars && bustedTimer < 0 && wastedTimer < 0) {
+        if (!current) y += 84 * s; // clear the on-foot weapon and ammo lines
+        const bool issuing = stop.phase == 2 && stop.still > 0;
+        const char* label = issuing ? "CHECKING DETAILS" : stop.phase == 2 ? "WAIT FOR OFFICER" :
+                            stop.still > 0 ? "STAY STOPPED" : current ? "PULL OVER" : "STAND STILL";
+        float w = ui::textWidth(label, 20 * s) + 24 * s;
+        ui::rect(x - w, y, w, 38 * s, vec4(0.02f, 0.04f, 0.08f, 0.85f));
+        vec4 tint = issuing ? vec4(0.45f, 0.85f, 1.f, 1.f) : vec4(1.f, 0.82f, 0.35f, 1.f);
+        ui::text(x - 12 * s, y + 6 * s, label, 20 * s, tint, 2);
+        if (issuing) ui::rect(x - w, y + 34 * s, w * saturate(stop.still / stop_rules::ticketSeconds), 4 * s, tint);
+        return;
+    }
     if (wantedStars <= 0 && bustedTimer < 0) return;
     float r = 15 * s, gap = 34 * s;
     bool blink = !copsSeePlayer && wantedSpotted && wantedStars > 0;
