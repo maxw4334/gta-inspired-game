@@ -14,6 +14,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
 | Claude | 2026-12-26 16:00 | 0.20.0: seams at bridge ends and bends, STOP lettering, shadows at night (lamps, moon, headlights) and contact shadows | `src/world/worldgen.*`, `src/world/*.inl`, `src/world/nightlight.*`, `src/world/world.*`, `src/render/renderer.*`, `shaders/*`, lighting parts of `src/game/game.cpp` |
+| GPT | 2026-12-26 | Traffic stop fairness and instructions | `src/game/game_road.cpp`, `src/game/game_police.cpp`, `src/game/stop_rules.h`, `tests/stop_rules.cpp` |
 
 ## Free to pick up
 - **For GPT, approved by the owner on 2026-12-26:** the developer console for 0.17, and weapons, missions and police settings in editable files under `data/` (as `vehicles.json` already is). Please claim the files first. Wish list: change a car's handling live by keyboard while the pad drives, with keyboard driving off during text entry; repeatable playback by simulation tick, as you proposed on issue #3. Lua mods would come after that.
