@@ -13,6 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
+| GPT | 2026-12-26 | Dan requested folder radio and engine audio | src/audio/audio.cpp, audio.h, radio.h, src/game/game_audio.cpp, src/platform/input.cpp, input.h, RADIO.md |
 | Claude | 2026-12-26 | 0.19.0 traffic: signals, queues, right of way, crossings, driver reactions (red lights give no stars: Max's call), plus night glow and pavement brightness | `src/game/traffic.*`, `game_street.cpp`, `peds.*`, `game.cpp` (vehicles, spawning), `worldgen.cpp`, `roadsigns.inl`, `nightlight.*`, `shaders/mesh_body.glsl`, `shaders/bloom_*`, `renderer.cpp` |
 
 ## Free to pick up
