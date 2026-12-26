@@ -21,7 +21,8 @@ struct RoadNode { vec2 pos; float y; float size = 0; int degree = 0; bool bridge
 struct RoadEdge { int a, b; float width; RoadType type; bool bridge; bool boulevard = false; bool tunnel = false; bool rural = false; bool hung = false; }; // rural: no pavement beside it; hung: carried by cables, no piers
 
 struct CollisionBox { vec3 center; vec3 half; quat rot{1, 0, 0, 0}; bool post = false; }; // post: a street lamp, which has a body of its own
-struct StreetLamp { vec3 pos; vec2 arm; }; // foot of the pole; which way the lamp hangs
+struct StreetLamp { vec3 pos; vec2 arm; int sign = -1; }; // foot of the pole; which way the lamp hangs, or the sign looks (sign: index into WorldData::signs)
+vec3 lampColour(vec3 pos); // white downtown and on the bridges, amber elsewhere
 
 enum class LandmarkType : uint8_t { Safehouse, Police, Fire, Hospital, GunShop, Clothes, CarDealer, Garage, Bar,
                                    GasStation, Diner, Nightclub, Motel, Bank, Construction, Docks, Mansion, Airstrip };
@@ -64,6 +65,7 @@ struct WorldData {
     std::vector<RoadEdge> edges;
     std::vector<Landmark> landmarks;
     std::vector<ParkingSpot> parking;
+    std::vector<MeshBuilder> signs;  // every kind of road sign on a post, looking along +x
     std::vector<SidewalkLoop> sidewalks;
     std::vector<std::vector<int>> nodeEdges; // edges touching each node (filled after generation)
     ChunkData chunks[CHUNKS][CHUNKS];

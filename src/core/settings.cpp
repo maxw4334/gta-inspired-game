@@ -24,12 +24,14 @@ void Settings::load() {
     fovOffset = j.value("fovOffset", fovOffset);
     bloom = j.value("bloom", bloom);
     vignette = j.value("vignette", vignette);
+    hdr = j.value("hdr", hdr); hdrPeak = j.value("hdrPeak", hdrPeak); hdrPaper = j.value("hdrPaper", hdrPaper);
 }
 
 void Settings::save() const {
     nlohmann::json j = {{"perfOverlay", perfOverlay}, {"vsync", vsync}, {"pacing", pacing}, {"fpsLimit", fpsLimit},
                        {"antiAliasing", antiAliasing}, {"renderScale", renderScale}, {"shadows", shadows},
-                       {"viewDistance", viewDistance}, {"fovOffset", fovOffset}, {"bloom", bloom}, {"vignette", vignette}};
+                       {"viewDistance", viewDistance}, {"fovOffset", fovOffset}, {"bloom", bloom}, {"vignette", vignette},
+                       {"hdr", hdr}, {"hdrPeak", hdrPeak}, {"hdrPaper", hdrPaper}};
     std::ofstream f(userDataPath("settings.json"));
     if (f) f << j.dump(2);
 }

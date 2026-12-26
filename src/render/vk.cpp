@@ -21,6 +21,11 @@ bool VkContext::init(SDL_Window* win, bool validation) {
     Uint32 extCount = 0;
     const char* const* sdlExts = SDL_Vulkan_GetInstanceExtensions(&extCount);
     std::vector<const char*> exts(sdlExts, sdlExts + extCount);
+    {   // lets the driver list colour spaces beyond plain sRGB
+        uint32_t en = 0; vkEnumerateInstanceExtensionProperties(nullptr, &en, nullptr);
+        std::vector<VkExtensionProperties> ep(en); vkEnumerateInstanceExtensionProperties(nullptr, &en, ep.data());
+        for (auto& e : ep) if (!strcmp(e.extensionName, VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME)) { exts.push_back(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME); break; }
+    }
     std::vector<const char*> layers;
     if (validation) {
         uint32_t n = 0; vkEnumerateInstanceLayerProperties(&n, nullptr);
@@ -90,6 +95,7 @@ bool VkContext::init(SDL_Window* win, bool validation) {
             vkGetPhysicalDeviceFeatures2(gpu, &q2);
             presentWaitSupported = pid.presentId && pw.presentWait;
         }
+        if (has(VK_EXT_HDR_METADATA_EXTENSION_NAME)) { hdrMetadata = true; devExts.push_back(VK_EXT_HDR_METADATA_EXTENSION_NAME); }
         if (presentWaitSupported) { devExts.push_back(VK_KHR_PRESENT_ID_EXTENSION_NAME); devExts.push_back(VK_KHR_PRESENT_WAIT_EXTENSION_NAME); }
     }
     VkPhysicalDevicePresentWaitFeaturesKHR pwOn{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR};
@@ -118,6 +124,7 @@ bool VkContext::init(SDL_Window* win, bool validation) {
         if (fmtOk(f, VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)) { depthFormat = f; break; }
     hdrFormat = fmtOk(VK_FORMAT_B10G11R11_UFLOAT_PACK32, VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)
         ? VK_FORMAT_B10G11R11_UFLOAT_PACK32 : VK_FORMAT_R16G16B16A16_SFLOAT;
+    smallHdrFormat = hdrFormat;
 
     for (auto& f : frames) {
         VkCommandPoolCreateInfo pci{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
@@ -164,6 +171,20 @@ bool VkContext::createSwapchain() {
     VkSurfaceFormatKHR chosen = fmts[0];
     for (auto& f : fmts)
         if ((f.format == VK_FORMAT_B8G8R8A8_UNORM || f.format == VK_FORMAT_R8G8B8A8_UNORM) && f.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) { chosen = f; break; }
+    // HDR: ten bits with absolute brightness if there is such a format, else floating point.
+    const VkSurfaceFormatKHR *pq = nullptr, *lin = nullptr;
+    for (auto& f : fmts) {
+        if ((f.format == VK_FORMAT_A2B10G10R10_UNORM_PACK32 || f.format == VK_FORMAT_A2R10G10B10_UNORM_PACK32) && f.colorSpace == VK_COLOR_SPACE_HDR10_ST2084_EXT && !pq) pq = &f;
+        if (f.format == VK_FORMAT_R16G16B16A16_SFLOAT && f.colorSpace == VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT) lin = &f;
+    }
+    hdrOffered = pq || lin;
+#if defined(SDL_PLATFORM_WINDOWS)
+    // Drivers may list HDR while Windows has it switched off, and the picture would come out grey.
+    if (!SDL_GetBooleanProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_HDR_ENABLED_BOOLEAN, false)) hdrOffered = false;
+#endif
+    output = Output::Sdr;
+    if (wantHdr && hdrOffered) { chosen = pq ? *pq : *lin; output = pq ? Output::Pq : Output::Linear; }
+    if (static const char* t = getenv("BK_HDR_TEST"); t) output = *t == '2' ? Output::Linear : Output::Pq; // debug: HDR values in an ordinary window, for reading back
     swapFormat = chosen.format;
 
     vkGetPhysicalDeviceSurfacePresentModesKHR(gpu, surface, &n, nullptr);
@@ -209,7 +230,14 @@ bool VkContext::createSwapchain() {
     }
     swapchainDirty = false; swapSuboptimal = false; swapRebuilds++;
     swapFirstId = presentId + 1;
-    LOGI("Swapchain %ux%u, %zu images, present mode %d, transform %d", img.width, img.height, swapImages.size(), (int)mode, (int)transform);
+    LOGI("Swapchain %ux%u, %zu images, present mode %d, transform %d, format %d, %s (HDR %s)", img.width, img.height, swapImages.size(), (int)mode, (int)transform, (int)swapFormat,
+         output == Output::Sdr ? "SDR" : output == Output::Pq ? "HDR10" : "scRGB", hdrOffered ? "offered" : "not offered");
+    if (output == Output::Pq && hdrMetadata && vkSetHdrMetadataEXT) {
+        VkHdrMetadataEXT md{VK_STRUCTURE_TYPE_HDR_METADATA_EXT};
+        md.displayPrimaryRed = {0.708f, 0.292f}; md.displayPrimaryGreen = {0.170f, 0.797f}; md.displayPrimaryBlue = {0.131f, 0.046f}; md.whitePoint = {0.3127f, 0.3290f};
+        md.maxLuminance = hdrPeak; md.minLuminance = 0.0001f; md.maxContentLightLevel = hdrPeak; md.maxFrameAverageLightLevel = hdrPaper;
+        vkSetHdrMetadataEXT(device, 1, &swapchain, &md);
+    }
     return true;
 }
 

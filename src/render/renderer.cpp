@@ -81,15 +81,15 @@ bool Renderer::init(VkContext* c, const QualitySettings& q) {
     si.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE;
     vkCreateSampler(d, &si, nullptr, &shadowSampler);
 
-    VkDescriptorSetLayoutBinding b[11]{};
+    VkDescriptorSetLayoutBinding b[12]{};
     b[0] = {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
     for (int i = 1; i < 6; i++) b[i] = {(uint32_t)i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
-    for (int i = 7; i < 11; i++) b[i] = {(uint32_t)i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+    for (int i = 7; i < 12; i++) b[i] = {(uint32_t)i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
     b[6] = {6, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr};
     VkDescriptorSetLayoutCreateInfo lci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    lci.bindingCount = 11; lci.pBindings = b;
+    lci.bindingCount = 12; lci.pBindings = b;
     vkCreateDescriptorSetLayout(d, &lci, nullptr, &setLayout);
-    VkDescriptorPoolSize ps[3] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, FRAMES_IN_FLIGHT}, {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 9 * FRAMES_IN_FLIGHT}, {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, FRAMES_IN_FLIGHT}};
+    VkDescriptorPoolSize ps[3] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, FRAMES_IN_FLIGHT}, {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 10 * FRAMES_IN_FLIGHT}, {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, FRAMES_IN_FLIGHT}};
     VkDescriptorPoolCreateInfo pci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     pci.maxSets = FRAMES_IN_FLIGHT; pci.poolSizeCount = 3; pci.pPoolSizes = ps;
     vkCreateDescriptorPool(d, &pci, nullptr, &descPool);
@@ -106,7 +106,9 @@ bool Renderer::init(VkContext* c, const QualitySettings& q) {
     uint16_t h0 = floatToHalf(-50.f);
     heightTex = ctx->createImage(1, 1, VK_FORMAT_R16_SFLOAT, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
     ctx->uploadImage(heightTex, &h0, 2);
-    uint32_t white = 0xffffffff;
+    uint32_t white = 0xffffffff, black = 0;
+    nightTex = ctx->createImage(1, 1, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+    ctx->uploadImage(nightTex, &black, 4);
     mapTex = ctx->createImage(1, 1, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
     ctx->uploadImage(mapTex, &white, 4);
     uint32_t dry = 0;
@@ -222,8 +224,8 @@ bool Renderer::createPipelines() {
     shadowLayout = layout(64, VK_SHADER_STAGE_VERTEX_BIT, false);
     skinShadowLayout = layout(64, VK_SHADER_STAGE_VERTEX_BIT, true);
     waterLayout = layout(16, VK_SHADER_STAGE_VERTEX_BIT, true);
-    postLayout = layout(48, VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_VERTEX_BIT, true);
-    uiLayout = layout(32, VK_SHADER_STAGE_VERTEX_BIT, true);
+    postLayout = layout(64, VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_VERTEX_BIT, true);
+    uiLayout = layout(48, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, true);
     rainLayout = layout(32, VK_SHADER_STAGE_VERTEX_BIT, true);
 
 #define SHADER(name) ctx->createShader(spv_##name, sizeof(spv_##name))
@@ -304,6 +306,7 @@ bool Renderer::createPipelines() {
     waterPipe = buildPipeline(d, w);
     w.fs = waterCF; waterCutPipe = buildPipeline(d, w);
 
+    pipeSwapFormat = ctx->swapFormat;
     PipeDesc t;
     t.vs = toneV; t.fs = toneF; t.color = ctx->swapFormat; t.layout = postLayout;
     tonemapPipe = buildPipeline(d, t);
@@ -400,7 +403,7 @@ void Renderer::applyQuality(const QualitySettings& nq) {
 void Renderer::updateDescriptors() {
     for (int i = 0; i < FRAMES_IN_FLIGHT; i++) {
         VkDescriptorBufferInfo bi{ubo[i].buf, 0, sizeof(GlobalsUBO)};
-        VkDescriptorImageInfo ii[9] = {
+        VkDescriptorImageInfo ii[10] = {
             {shadowSampler, shadowMap.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
             {linearClamp, heightTex.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
             {linearClamp, hdr.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
@@ -409,16 +412,17 @@ void Renderer::updateDescriptors() {
             {linearRepeat, noiseTex.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
             {linearClamp, cloudTex.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
             {linearClamp, bloomTex[0].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
-            {linearClamp, bloomTex[1].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
+            {linearClamp, bloomTex[1].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+            {linearClamp, nightTex.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
         VkDescriptorBufferInfo si{skinBuf[i].buf, 0, VK_WHOLE_SIZE};
-        VkWriteDescriptorSet w[11]{};
-        for (int k = 0; k < 11; k++) {
+        VkWriteDescriptorSet w[12]{};
+        for (int k = 0; k < 12; k++) {
             w[k].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             w[k].dstSet = sets[i]; w[k].dstBinding = k; w[k].descriptorCount = 1;
             w[k].descriptorType = k == 0 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : k == 6 ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
             if (k == 0) w[k].pBufferInfo = &bi; else if (k == 6) w[k].pBufferInfo = &si; else w[k].pImageInfo = &ii[k > 6 ? k - 2 : k - 1];
         }
-        vkUpdateDescriptorSets(ctx->device, 11, w, 0, nullptr);
+        vkUpdateDescriptorSets(ctx->device, 12, w, 0, nullptr);
     }
 }
 
@@ -494,6 +498,14 @@ void Renderer::setHeightmap(const std::vector<uint16_t>& h, uint32_t n, float or
     heightTex = ctx->createImage(n, n, VK_FORMAT_R16_SFLOAT, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
     ctx->uploadImage(heightTex, h.data(), h.size() * 2);
     heightOrigin = origin; heightSize = size; waterLevel = wl;
+    updateDescriptors();
+}
+
+void Renderer::setNightLight(const std::vector<uint32_t>& rgba, uint32_t n) {
+    vkDeviceWaitIdle(ctx->device);
+    ctx->destroyImage(nightTex);
+    nightTex = ctx->createImage(n, n, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+    ctx->uploadImage(nightTex, rgba.data(), rgba.size() * 4);
     updateDescriptors();
 }
 
@@ -582,6 +594,14 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
     readTimers();
     updateScale();
     frameNo++;
+    // Turning HDR on or off changes the format of the screen's images and, on a PC, how finely the scene is kept.
+    const VkFormat scene = ctx->output != VkContext::Output::Sdr && quality.fineSky ? VK_FORMAT_R16G16B16A16_SFLOAT : ctx->smallHdrFormat;
+    if (pipeSwapFormat != ctx->swapFormat || scene != ctx->hdrFormat) {
+        vkDeviceWaitIdle(ctx->device);
+        ctx->hdrFormat = scene;
+        destroyPipelines(); createPipelines();
+        destroyTargets(); createTargets();
+    }
     // Render targets follow the swapchain size. With an automatic scale they are made for the largest one and used in part.
     uint32_t wantW = std::max(1u, (uint32_t)(ctx->swapExtent.width * quality.renderScale));
     uint32_t wantH = std::max(1u, (uint32_t)(ctx->swapExtent.height * quality.renderScale));
@@ -1003,8 +1023,9 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tonemapPipe);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, postLayout, 0, 1, &sets[fi], 0, nullptr);
         // w: bit 0 FXAA, bit 1 bloom
-        vec4 tp[3] = {vec4(L.exposure, quality.vignette ? 0.35f : 0.f, time, float((quality.fxaa && quality.msaa == 1 ? 1 : 0) | (quality.bloom ? 2 : 0))), hdrArea, ctx->swapRotation()};
-        vkCmdPushConstants(cmd, postLayout, VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_VERTEX_BIT, 0, 48, tp);
+        const vec4 screen((float)(int)ctx->output, ctx->hdrPaper, std::max(ctx->hdrPeak, ctx->hdrPaper * 1.2f), 0);
+        vec4 tp[4] = {vec4(L.exposure, quality.vignette ? 0.35f : 0.f, time, float((quality.fxaa && quality.msaa == 1 ? 1 : 0) | (quality.bloom ? 2 : 0))), hdrArea, ctx->swapRotation(), screen};
+        vkCmdPushConstants(cmd, postLayout, VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_VERTEX_BIT, 0, 64, tp);
         vkCmdDraw(cmd, 3, 1, 0, 0);
 
         if (!uiVerts.empty()) {
@@ -1017,8 +1038,8 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
             vmaFlushAllocation(ctx->allocator, uiBuf[fi].alloc, 0, VK_WHOLE_SIZE);
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, uiPipe);
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, uiLayout, 0, 1, &sets[fi], 0, nullptr);
-            vec4 sp[2] = {vec4(2.f / ctx->swapExtent.width, 2.f / ctx->swapExtent.height, 0, 0), ctx->swapRotation()};
-            vkCmdPushConstants(cmd, uiLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, 32, sp);
+            vec4 sp[3] = {vec4(2.f / ctx->swapExtent.width, 2.f / ctx->swapExtent.height, 0, 0), ctx->swapRotation(), screen};
+            vkCmdPushConstants(cmd, uiLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 48, sp);
             VkDeviceSize off = 0;
             vkCmdBindVertexBuffers(cmd, 0, 1, &uiBuf[fi].buf, &off);
             vkCmdDraw(cmd, (uint32_t)uiVerts.size(), 1, 0, 0);
@@ -1026,7 +1047,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         vkCmdEndRendering(cmd);
     }
     if (queries) vkCmdWriteTimestamp2(cmd, VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT, queries, fi * 4 + 3);
-    bool shot = !screenshotPath.empty() && ctx->swapSupportsTransferSrc;
+    bool shot = !screenshotPath.empty() && ctx->swapSupportsTransferSrc && ctx->swapFormat != VK_FORMAT_R16G16B16A16_SFLOAT;
     if (shot) saveScreenshot(cmd);
     VkContext::imageBarrier(cmd, swapImg, shot ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
                             shot ? VK_PIPELINE_STAGE_2_TRANSFER_BIT : VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -1060,6 +1081,10 @@ void Renderer::finishScreenshot() {
     VkExtent2D e = ctx->imageExtent;
     auto* px = (uint8_t*)shotBuf.mapped;
     bool bgr = ctx->swapFormat == VK_FORMAT_B8G8R8A8_UNORM || ctx->swapFormat == VK_FORMAT_B8G8R8A8_SRGB;
+    if (ctx->swapFormat == VK_FORMAT_A2B10G10R10_UNORM_PACK32 || ctx->swapFormat == VK_FORMAT_A2R10G10B10_UNORM_PACK32) { // HDR10: the top eight bits, not brought back to SDR
+        bool r = ctx->swapFormat == VK_FORMAT_A2B10G10R10_UNORM_PACK32;
+        for (size_t i = 0; i < (size_t)e.width * e.height; i++) { uint32_t v; memcpy(&v, px + i * 4, 4); px[i * 4 + (r ? 0 : 2)] = (v >> 2) & 255; px[i * 4 + 1] = (v >> 12) & 255; px[i * 4 + (r ? 2 : 0)] = (v >> 22) & 255; }
+    }
     for (size_t i = 0; i < (size_t)e.width * e.height; i++) {
         if (bgr) std::swap(px[i * 4], px[i * 4 + 2]);
         px[i * 4 + 3] = 255;
@@ -1075,7 +1100,7 @@ void Renderer::shutdown() {
     vkDeviceWaitIdle(d);
     if (pipeCache) { vkDestroyPipelineCache(d, pipeCache, nullptr); pipeCache = VK_NULL_HANDLE; }
     destroyTargets();
-    ctx->destroyImage(shadowMap); ctx->destroyImage(heightTex); ctx->destroyImage(mapTex); ctx->destroyImage(weatherTex); ctx->destroyImage(noiseTex); ctx->destroyImage(cloudTex);
+    ctx->destroyImage(shadowMap); ctx->destroyImage(heightTex); ctx->destroyImage(nightTex); ctx->destroyImage(mapTex); ctx->destroyImage(weatherTex); ctx->destroyImage(noiseTex); ctx->destroyImage(cloudTex);
     if (queries) vkDestroyQueryPool(d, queries, nullptr);
     for (auto& b : weatherStaging) ctx->destroyBuffer(b);
     if (waterGrid) { ctx->destroyBuffer(waterGrid->vbuf); ctx->destroyBuffer(waterGrid->ibuf); delete waterGrid; }

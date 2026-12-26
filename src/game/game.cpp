@@ -397,9 +397,9 @@ void Game::fixedStep(float dt) {
             if (!strcmp(c, "police")) { vehicles.back().police = true; PoliceUnit u; u.car = v; u.patrol = true; u.mode = PoliceUnit::Leave; u.cruise = 0.1f; units.push_back(std::move(u)); }
             else { DriverAI ai; traffic.join(*v, ai); ai.hold = 3.f; vehicles.back().ai = std::make_unique<DriverAI>(ai); }
         }
-        if (getenv("BK_LAMP") && !world.lamps.empty()) { // debug: 14 m short of the nearest street lamp, along the kerb
+        if (getenv("BK_LAMP") && !world.lamps.empty()) { // debug: 14 m short of the nearest street lamp (s: road sign), along the kerb
             const World::Lamp* b = &world.lamps[0];
-            for (auto& l : world.lamps) if (glm::length(l.pos - current->position()) < glm::length(b->pos - current->position())) b = &l;
+            for (auto& l : world.lamps) if ((*getenv("BK_LAMP") == 's') == (l.sign >= 0) && glm::length(l.pos - current->position()) < glm::length(b->pos - current->position())) b = &l;
             vec3 along(b->arm.y, 0, -b->arm.x);
             current->place(b->pos - along * 14.f + vec3(0.35f * b->arm.x, 0.1f, 0.35f * b->arm.y), std::atan2(along.x, along.z)); current->postPhysics(); current->newFrame();
         }
@@ -478,9 +478,9 @@ void Game::update(float dt) {
             VkExtent2D e = renderer->screenSize();
             float s = e.height / 1080.f;
             for (int i = 0; i < N; i++) {
-                float y = e.height * 0.27f + i * 64 * s;
+                float y = e.height * menuTop() + i * menuStep() * s;
                 float dx = a.pointerPos.x - e.width * 0.5f;
-                if (std::fabs(a.pointerPos.y - y - 14 * s) < 32 * s && std::fabs(dx) < 500 * s) {
+                if (std::fabs(a.pointerPos.y - y - 14 * s) < menuStep() * 0.5f * s && std::fabs(dx) < 550 * s) {
                     menuIndex = i;
                     pauseActivate(i, isSetting(i) && dx < 0 ? -1 : 1); // the left half of a setting lowers it, the right half raises it
                 }
@@ -508,6 +508,7 @@ void Game::update(float dt) {
     for (auto& e : vehicles)
         if (e.v->swingDoors(dt) && audioOk) audio.play(Sfx::DoorClose, e.v->position() + vec3(0, 0.2f, 0));
     if (opts.openPause && gameTime > 2.0) { opts.openPause = false; paused = true; menuIndex = 7; }
+    if (const char* e = getenv("BK_MENU")) { paused = true; sscanf(e, "%d,%d", &menuPage, &menuIndex); } // debug: open this menu page at this row
 
     updateBot(dt);
     updateShop(); // strips movement / combat input while the shop menu is open
@@ -1316,7 +1317,15 @@ std::string Game::pauseItemText(int i) const {
         case 4: snprintf(buf, sizeof(buf), "Field of view: %+d", g_settings.fovOffset); return g_settings.fovOffset ? buf : "Field of view: Default";
         case 5: return std::string("Bloom: ") + (g_settings.bloom ? "On" : "Off");
         case 6: return std::string("Vignette: ") + (g_settings.vignette ? "On" : "Off");
-        case 7: return "Reset to defaults";
+        case 7: {
+            const VkContext* c = renderer->context();
+            if (!c->hdrOffered) return "HDR: Not available";
+            return std::string("HDR: ") + (c->wantHdr ? "On" : "Off");
+        }
+        case 8: if (!g_settings.hdrPeak) { snprintf(buf, sizeof(buf), "HDR peak brightness: Auto (%.0f nits)", renderer->context()->hdrPeak); return buf; }
+            snprintf(buf, sizeof(buf), "HDR peak brightness: %d nits", g_settings.hdrPeak); return buf;
+        case 9: snprintf(buf, sizeof(buf), "HDR white level: %d nits", g_settings.hdrPaper); return buf;
+        case 10: return "Reset to defaults";
         default: return "Back";
         }
     }
@@ -1348,11 +1357,19 @@ void Game::pauseActivate(int i, int dir) {
         case 4: g_settings.fovOffset = std::clamp(g_settings.fovOffset + dir * 5, -10, 25); break;
         case 5: g_settings.bloom = !g_settings.bloom; break;
         case 6: g_settings.vignette = !g_settings.vignette; break;
-        case 7: { // back to this device's defaults
+        case 7: if (renderer->context()->hdrOffered) g_settings.hdr = renderer->context()->wantHdr ? 0 : 1; break;
+        case 8: {
+            static const int P[] = {0, 400, 600, 800, 1000, 1300, 1600, 2000, 3000, 4000}; int k = 0;
+            for (int j = 0; j < 10; j++) if (P[j] <= g_settings.hdrPeak) k = j;
+            g_settings.hdrPeak = P[std::clamp(k + dir, 0, 9)]; break;
+        }
+        case 9: g_settings.hdrPaper = std::clamp(g_settings.hdrPaper + dir * 20, 100, 400); break;
+        case 10: { // back to this device's defaults
             if (dir <= 0) return;
             Settings d;
             g_settings.antiAliasing = d.antiAliasing; g_settings.renderScale = d.renderScale; g_settings.shadows = d.shadows;
             g_settings.viewDistance = d.viewDistance; g_settings.fovOffset = d.fovOffset; g_settings.bloom = d.bloom; g_settings.vignette = d.vignette;
+            g_settings.hdr = d.hdr; g_settings.hdrPeak = d.hdrPeak; g_settings.hdrPaper = d.hdrPaper;
             break;
         }
         default: if (dir > 0) { menuPage = 0; menuIndex = 1; } return;
@@ -1395,20 +1412,22 @@ void Game::drawPause() {
     ui::text(sc.x * 0.5f, sc.y * 0.14f, menuPage == 1 ? "GRAPHICS" : "PAUSED", 64 * s, vec4(1, 0.35f, 0.65f, 1), 1);
     int n = pageItems();
     for (int i = 0; i < n; i++) {
-        float y = sc.y * 0.27f + i * 64 * s;
+        float y = sc.y * menuTop() + i * menuStep() * s;
         bool sel = i == menuIndex;
-        if (sel) ui::rect(sc.x * 0.5f - 300 * s, y - 14 * s, 600 * s, 56 * s, vec4(1, 0.3f, 0.6f, 0.35f));
+        if (sel) ui::rect(sc.x * 0.5f - 300 * s, y - 11 * s, 600 * s, (menuStep() - 4) * s, vec4(1, 0.3f, 0.6f, 0.35f));
         std::string t = pauseItemText(i);
         if (isSetting(i)) // buttons for fingers and the mouse; the whole left / right half of the row works too
             for (float side : {-1.f, 1.f}) {
-                float bx = sc.x * 0.5f + side * 440 * s, by = y + 14 * s;
-                ui::rect(bx - 44 * s, by - 28 * s, 88 * s, 56 * s, vec4(1, 0.35f, 0.65f, sel ? 0.55f : 0.28f));
+                float bx = sc.x * 0.5f + side * 500 * s, by = y + 14 * s;
+                ui::rect(bx - 44 * s, by - (menuStep() * 0.5f - 3) * s, 88 * s, (menuStep() - 6) * s, vec4(1, 0.35f, 0.65f, sel ? 0.55f : 0.28f));
                 ui::rect(bx - 13 * s, by - 2.5f * s, 26 * s, 5 * s, vec4(1));
                 if (side > 0) ui::rect(bx - 2.5f * s, by - 13 * s, 5 * s, 26 * s, vec4(1));
             }
         ui::text(sc.x * 0.5f, y, t.c_str(), 28 * s, sel ? vec4(1, 1, 1, 1) : vec4(0.8f, 0.8f, 0.85f, 1), 1);
     }
-    const char* hint = menuPage == 1 ? "The buttons (or left/right) change a setting. It applies at once and is saved."
+    const char* hint = menuPage == 1 && menuIndex >= 7 && menuIndex <= 9 ? (renderer->context()->hdrOffered ? "HDR makes lamps, neon and the sun brighter than white. Peak: what your screen can reach. White level: menus and daylight."
+                                                                             : "HDR needs a screen that offers it. On Windows, switch on HDR in the display settings first.")
+                     : menuPage == 1 ? "The buttons (or left/right) change a setting. It applies at once and is saved."
                                      : "The buttons (or left/right) change a setting. Settings are saved automatically.";
     ui::text(sc.x * 0.5f, sc.y * 0.9f, hint, 18 * s, vec4(0.7f, 0.7f, 0.8f, 0.8f), 1);
 }

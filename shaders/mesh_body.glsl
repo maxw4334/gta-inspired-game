@@ -14,7 +14,7 @@ layout(location = 9) flat in vec4 vLook;   // top style, bottom style, hairline 
 layout(location = 0) out vec4 outColor;
 
 const uint MAT_DEFAULT = 0u, MAT_FACADE = 1u, MAT_ROAD = 2u, MAT_TERRAIN = 3u, MAT_GLASS = 4u,
-           MAT_EMISSIVE = 5u, MAT_PAINT = 6u, MAT_FOLIAGE = 7u, MAT_SIDEWALK = 8u, MAT_NEON = 9u, MAT_ROOF = 10u;
+           MAT_EMISSIVE = 5u, MAT_PAINT = 6u, MAT_FOLIAGE = 7u, MAT_SIDEWALK = 8u, MAT_NEON = 9u, MAT_ROOF = 10u, MAT_SIGN = 11u;
 
 #ifdef CHARACTER
 #include "character.glsl"
@@ -187,7 +187,7 @@ void main() {
         glass = mix(glass, vec3(0.50), bar * 0.8) * reveal;
         albedo = mix(albedo, glass, isWin);
         spec = mix(0.04, 0.6, isWin); gloss = mix(8.0, 96.0, isWin);
-        float lit = step(0.79, hash12(id * 1.7 + seed)) * night; // most people are out or asleep
+        float lit = step(style == 3u ? 0.66 : 0.72, hash12(id * 1.7 + seed)) * night; // most people are out or asleep
         vec3 warm = mix(vec3(1.0, 0.75, 0.45), vec3(0.75, 0.85, 1.0), hash12(id + 3.1));
         // fake interior: brighter ceiling light near the top of the pane, blinds on some windows
         float blind = hash12(id + 17.0) > 0.7 ? 0.35 + 0.65 * step(0.5, fract(f.y * 14.0)) : 1.0;
@@ -209,7 +209,7 @@ void main() {
             shade *= mix(1.0, 0.35, furn) * mix(1.15, 0.6, clamp(at.z / 3.2, 0.0, 1.0));
             interior = mix(shade, 0.62, farOff) * blind;
         }
-        emissive += warm * isWin * lit * interior * (0.10 + 0.38 * hash12(id + 9.0) * hash12(id + 11.0) + 0.05);
+        emissive += warm * isWin * lit * interior * (0.16 + 0.55 * hash12(id + 9.0) * hash12(id + 11.0));
         // Storefront band on ground floor: big glass, lit at night.
         if (vUV.y < 3.6 && style != 3u && abs(n.y) < 0.5) {
             float sf = step(0.6, vUV.y) * step(vUV.y, 3.0) * step(0.08, fract(vUV.x / 6.0)) * step(fract(vUV.x / 6.0), 0.92);
@@ -345,7 +345,7 @@ void main() {
     } else if (mat == MAT_EMISSIVE) {
         // vParams.y: 1 = always on, 2 = only at night, 3 = brake/tail (instance driven)
         float on = vParams.y == 2u ? night : 1.0;
-        emissive += albedo * on * 2.5 * (vParams.y == 3u ? vInst.x * 2.2 : 1.0);
+        emissive += albedo * on * (vParams.y == 2u ? 6.0 : 2.5) * (vParams.y == 3u ? vInst.x * 2.2 : 1.0);
         if (vParams.y == 4u) emissive = albedo * vInst.z * 6.0; // headlights
         if (vParams.y >= 5u) { // reversing lamp, then indicators (vInst.w: 1 reverse, 2 left, 4 right)
             uint bits = uint(vInst.w + 0.5);
@@ -492,18 +492,13 @@ void main() {
         float cone = smoothstep(g.spotDir.w, g.spotDir.w + 0.006, dot(ld, g.spotDir.xyz));
         head += vec3(0.92, 0.96, 1.0) * cone * max(dot(n, -ld), 0.0) * g.spotPos.w / (d * d * 0.02 + 1.0);
     }
-    // Street-light pools at night, matching the lamps placed by the world generator:
-    // every 32 m from 12 m along each road edge, alternating sides, arm reaching ~0.8 m inside the kerb.
+    // City light after dark. Lamps stand every LAMP_EVERY m from LAMP_FIRST m along each road, on alternate sides, reaching ~0.8 m inside the kerb.
+    const float LAMP_FIRST = 5.0, LAMP_EVERY = 24.0;
     vec3 street = vec3(0.0);
+    if (night > 0.0 && !indoor) street = nightLight(world, n) * night * (mat == MAT_ROAD ? 1.0 - 0.35 * wet : cabin ? 0.22 : 1.0); // a wet road turns it into reflections
     if (mat == MAT_ROAD && vParams.z != 3u && vParams.y == 0u && night > 0.0) {
         float halfW = float(vParams.w) * 0.5;
-        float k = max(floor((vUV.y - 12.0) / 32.0 + 0.5), 0.0);
-        float sideSign = mod(k, 2.0) > 0.5 ? 1.0 : -1.0;
-        vec2 lampUV = vec2(sideSign * (halfW - 0.8), 12.0 + 32.0 * k);
-        vec2 dd = vUV - lampUV;
-        dd.y = min(abs(dd.y), 14.0); // the pools run into one another: no black gaps
-        float d2 = dot(dd, dd) + 52.0; // lamp is ~7.2 m above the road
-        street = vec3(1.0, 0.72, 0.42) * night * 105.0 / (d2 * d2 * 0.02 + d2) ;
+        float k = max(floor((vUV.y - LAMP_FIRST) / LAMP_EVERY + 0.5), 0.0);
         // Wet tarmac: mirror-like highlights of the nearest lamps, stretched toward the viewer.
         // Road uv is in metres, so screen-space derivatives give the uv → world frame.
         if (wet > 0.05) {
@@ -515,7 +510,7 @@ void main() {
                 for (int j = -1; j <= 1; j++) {
                     float kk = max(k + float(j), 0.0);
                     float sgn = mod(kk, 2.0) > 0.5 ? 1.0 : -1.0;
-                    vec2 luv = vec2(sgn * (halfW - 0.8), 12.0 + 32.0 * kk);
+                    vec2 luv = vec2(sgn * (halfW - 0.8), LAMP_FIRST + LAMP_EVERY * kk);
                     vec2 dl = luv - vUV;
                     vec3 lampRel = vRel + Tu * dl.x + Tv * dl.y + vec3(0.0, 7.2, 0.0);
                     vec3 toL = lampRel - vRel;
@@ -527,13 +522,9 @@ void main() {
                 }
             }
         }
-        street *= 1.0 - 0.35 * wet; // the water film turns diffuse light into reflections
     }
 
-    if (mat == MAT_ROAD && vParams.z == 3u && vParams.w > 0u && vParams.y == 0u && night > 0.0 && !indoor) { // junctions: lit from their corners
-        float hs = max(float(vParams.w) * 0.5, 5.0), r2 = dot(vUV, vUV) / (hs * hs), d2 = 78.0 + 150.0 * r2;
-        street = vec3(1.0, 0.72, 0.42) * night * 105.0 / (d2 * d2 * 0.02 + d2) * (1.0 - 0.35 * wet);
-    }
+    if (mat == MAT_SIGN) { emissive += albedo * head * 1.6; if (vParams.y == 1u) emissive += albedo * night * 0.34; } // the coating sends headlights back
     vec3 col = albedo * (sunLight + moonLight + amb + head + street + pointLightAt(vRel, n)) + specular + refl + emissive;
     col = applyFog(col, vRel, -V);
     outColor = vec4(col, 1.0);

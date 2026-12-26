@@ -84,15 +84,15 @@ Lighting computeLighting(float hours, float clouds, float rain, float storm) {
 
     // Night sky
     float night = 1.f - smoothstepf(-0.27f, -0.08f, elev);
-    vec3 nightZen(0.0016f, 0.0026f, 0.0068f), nightHor(0.0062f, 0.0074f, 0.0125f); // near black over the city's own faint glow
+    vec3 nightZen(0.0010f, 0.0017f, 0.0047f), nightHor(0.0044f, 0.0052f, 0.0092f); // near black over the city's own faint glow
     L.zenith += nightZen * (1 - dayAmt);
     L.horizon += nightHor * (1 - dayAmt);
     L.night = night;
     L.moonIntensity = std::max(0.f, moon.y) > 0.05f ? night * 0.12f : night * 0.03f;
 
     // Ambient from the sky dome; ground bounce tinted by the sun.
-    L.ambientSky = (L.zenith * 0.65f + L.horizon * 0.5f) * 1.1f + vec3(0.0065f, 0.0072f, 0.0105f);
-    L.ambientGround = L.horizon * 0.25f + L.sunColor * 0.06f * sunUp * std::max(elev, 0.f) + vec3(0.0052f, 0.0046f, 0.0044f);
+    L.ambientSky = (L.zenith * 0.65f + L.horizon * 0.5f) * 1.1f + vec3(0.0046f, 0.0051f, 0.0076f);
+    L.ambientGround = L.horizon * 0.25f + L.sunColor * 0.06f * sunUp * std::max(elev, 0.f) + vec3(0.0036f, 0.0032f, 0.0031f);
 
     // Auto exposure keyed on the clear-sky brightness, only partly compensating for cloud, so storms stay dark.
     float lum = glm::dot(L.ambientSky + L.sunColor * L.sunVisible * std::max(elev, 0.f) * 0.5f, vec3(0.2126f, 0.7152f, 0.0722f));

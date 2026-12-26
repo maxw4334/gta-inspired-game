@@ -94,6 +94,7 @@ public:
     void updateVertices(GpuMesh* m, const std::vector<Vertex>& v);        // no waiting: the old ones go once the GPU is done with them
 
     void setHeightmap(const std::vector<uint16_t>& halfHeights, uint32_t n, float origin, float size, float waterLevel);
+    void setNightLight(const std::vector<uint32_t>& rgba, uint32_t n); // lamplight on the ground (world/nightlight.cpp)
     void setMapImage(const std::vector<uint32_t>& rgba, uint32_t w, uint32_t h);
     // Weather field (RGBA8 n×n: cloud, rain, wetness, storm) covering [origin, origin+size]² in world xz.
     // Copied now, uploaded inside the next frame's command buffer.
@@ -122,6 +123,7 @@ public:
     vec2 tunnelA{0}, tunnelB{0}; float tunnelHalf = 0, tunnelCut = 0;
     VkExtent2D screenSize() const { return ctx->swapExtent; }
     // Change quality at runtime (rebuilds whatever the change needs: targets, shadow map, pipelines).
+    VkFormat pipeSwapFormat = VK_FORMAT_UNDEFINED; // what the last pass was built for
     void applyQuality(const QualitySettings& q);
     uint32_t maxMsaa() const;
     QualitySettings quality;
@@ -157,7 +159,7 @@ private:
     std::vector<SkinItem> skinItems, skinShadowItems;
     size_t instanceCapacity = 0, uiCapacity = 0;
 
-    Image hdr, hdrMsaa, depth, shadowMap, heightTex, mapTex, weatherTex, noiseTex, cloudTex, bloomTex[2];
+    Image hdr, hdrMsaa, depth, shadowMap, heightTex, nightTex, mapTex, weatherTex, noiseTex, cloudTex, bloomTex[2];
     float liveScale = 1.f, scaleTimer = 0; double scaleGpu = 0; int scaleFrames = 0;
     VkQueryPool queries = VK_NULL_HANDLE; bool queryUsed[FRAMES_IN_FLIGHT]{};
     struct Cascade { mat4 vp{1.f}; dvec3 cam{0}; bool valid = false; } cascades[2]; // as last drawn

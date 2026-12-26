@@ -126,13 +126,14 @@ void Game::hitLamps(float dt) {
         if (i < 0) continue;
         vec3 foot = world.lamps[i].pos, d(vel.x / s, 0, vel.z / s);
         world.knockLamp(physics, i, vel);
-        float lost = std::min(2200.f / v.def.mass, s * 0.25f);
+        const bool sign = world.lamps[i].sign >= 0; // a thin post: more noise than harm
+        float lost = std::min((sign ? 300.f : 2200.f) / v.def.mass, s * 0.25f);
         v.applyImpulse(-d * lost * v.def.mass, vec3(foot.x, v.position().y, foot.z) * 0.35f + v.position() * 0.65f);
         quat inv = glm::conjugate(v.rotation());
         vec3 p = inv * (vec3(foot.x, v.position().y - 0.05f, foot.z) - v.position()), half = v.def.size * 0.5f;
         p.x = clampf(p.x, -half.x, half.x); p.z = clampf(p.z, -half.z, half.z);
         std::vector<DamageEvent> ev;
-        v.damage().hit(&p, 1, inv * -d, std::min(2.f + s * 0.16f, 7.5f), ev);
+        v.damage().hit(&p, 1, inv * -d, std::min(2.f + s * 0.16f, 7.5f) * (sign ? 0.35f : 1.f), ev);
         vec3 at = v.position() + v.rotation() * p;
         if (glm::length(at - vec3(cam.pos)) < 160.f) { crashEvents(v, ev); effects.crash(at, -d, vel, v.paint, saturate(s / 40.f) * 0.7f); }
         if (audioOk) audio.play(Sfx::Crash, at, 0.45f + 0.4f * saturate(s / 30.f), 1.15f);

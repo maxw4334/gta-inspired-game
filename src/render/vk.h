@@ -82,6 +82,13 @@ public:
 
     VkSwapchainKHR swapchain = VK_NULL_HANDLE;
     VkFormat swapFormat = VK_FORMAT_B8G8R8A8_UNORM;
+    // How the last pass writes its colours. Sdr: gamma 2.2; Pq: HDR10 (BT.2020, absolute brightness); Linear: scRGB, 1.0 = 80 nits.
+    enum class Output { Sdr, Pq, Linear };
+    Output output = Output::Sdr;
+    bool hdrOffered = false;     // the screen takes HDR pictures at the moment
+    bool wantHdr = false;
+    void setHdr(bool on) { if (on != wantHdr) { wantHdr = on; if (hdrOffered) swapchainDirty = true; } }
+    float hdrPeak = 1000.f, hdrPaper = 200.f; // nits: the brightest light, and white as in menus and paper
     VkExtent2D swapExtent{};     // as the player sees it
     VkExtent2D imageExtent{};    // of the swapchain images: sides swapped when the panel is mounted a quarter turn round
     // Phones scan their panel out in portrait. Drawing the last pass already turned saves the system turning every frame.
@@ -109,6 +116,8 @@ public:
     uint64_t frameCounter = 0;
     uint32_t imageIndex = 0;   // current swapchain image
     VkFormat depthFormat = VK_FORMAT_D32_SFLOAT;
+    bool sceneFloat16 = false;   // the screen can show finer steps than hdrFormat holds
+    VkFormat smallHdrFormat = VK_FORMAT_B10G11R11_UFLOAT_PACK32;
     VkFormat hdrFormat = VK_FORMAT_B10G11R11_UFLOAT_PACK32;
 
     VkCommandPool uploadPool = VK_NULL_HANDLE;
@@ -118,5 +127,6 @@ private:
     struct Pending { Buffer b; uint64_t frame; };
     std::vector<Pending> pendingDestroy;
     bool createSwapchain();
+    bool hdrMetadata = false;
     void destroySwapchain();
 };

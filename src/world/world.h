@@ -14,8 +14,8 @@ public:
     bool paved(vec2 p) const;   // on a sealed road, its pavement, or in the built-up middle of the city
     WorldData data;
     // Street lamps stand on their own so that a car can knock them down. They are back up once the player has gone far away.
-    static constexpr float LAMP_H = 7.5f;
-    struct Lamp { vec3 pos; vec2 arm; JPH::BodyID body; int fallen = -1; };
+    static constexpr float LAMP_H = 7.5f, SIGN_H = 2.8f; // road signs give way in the same manner
+    struct Lamp { vec3 pos; vec2 arm; JPH::BodyID body; int fallen = -1; int sign = -1; float height() const { return sign < 0 ? LAMP_H : SIGN_H; } };
     struct FallenLamp { int lamp; JPH::BodyID body; vec3 prevP, p; quat prevQ, q; };
     std::vector<Lamp> lamps;
     std::vector<FallenLamp> fallen;
@@ -26,6 +26,8 @@ public:
 private:
     std::vector<std::vector<int>> lampCells; // by chunk
     GpuMesh* lampMesh = nullptr;
+    std::vector<GpuMesh*> signMesh;
+    JPH::BodyID standPost(Physics& p, const Lamp& l) const;
     GpuMesh* plantMesh[(int)PlantKind::COUNT][PLANT_SHAPES][PLANT_LODS]{};
     GpuMesh* grassMesh[GRASS_SHAPES]{};
     struct GrassCell { int x = INT_MIN, z = 0; float y = 0; vec3 n{0, 1, 0}; float tall = 1; bool on = false; }; // remembered round the camera

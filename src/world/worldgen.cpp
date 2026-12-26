@@ -1,4 +1,5 @@
 #include "world/worldgen.h"
+#include <functional>
 #include <algorithm>
 #include <map>
 #include <array>
@@ -138,6 +139,7 @@ struct Gen {
     std::vector<Footprint> footprints;
     struct Block { vec2 mn, mx; float y; District d; bool used = false; bool crossed = false; };
     std::vector<Block> blocks;
+    std::map<std::string, int> signIds;
     // Boulevards cut across the grid; blocks they cross are clipped (sidewalk polygon, no lots in the band).
     struct Corridor { vec2 a, b, n; float hw, roadHw; };
     std::vector<Corridor> corridors;
@@ -1241,6 +1243,8 @@ bool onRoad(const Gen& g, vec2 p, float pad, const RoadEdge* self = nullptr) {
 
 #include "world/islands.inl"
 
+constexpr float LAMP_FIRST = 5.f, LAMP_EVERY = 24.f; // metres, on alternate sides: the wet-road glints in mesh_body.glsl count on it
+
 void buildRoadEdge(Gen& g, const RoadEdge& e) {
     const RoadNode& A = g.w.nodes[e.a];
     const RoadNode& B = g.w.nodes[e.b];
@@ -1336,13 +1340,22 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
             }
         }
     }
+    if (e.bridge && !e.tunnel) { // lamps on the parapet, by turns on either side
+        int n = std::max(1, (int)std::lround(segLen / 38.f)), odd = (int)(&e - g.w.edges.data());
+        for (int i = 0; i < n; i++) {
+            float t = (i + 0.5f) / n, s = (odd + i) & 1 ? 1.f : -1.f;
+            vec2 lp = glm::mix(pa, pb, t) + side * (s * (hw + 0.35f));
+            if (onRoad(g, lp, 0.2f, &e)) continue;
+            g.chunk(lp).lamps.push_back({vec3(lp.x, lerpf(ya, yb, t) + 0.9f, lp.y), -side * s});
+        }
+    }
     // Street lamps and parked cars along land roads
     if (!e.bridge && e.type != RoadType::Dirt) {
         District dd = g.w.districtAt((pa.x + pb.x) * 0.5f, (pa.y + pb.y) * 0.5f);
         bool hasSidewalk = dd != District::Glades && dd != District::Keys && dd != District::Rock && !e.rural;
-        float spacing = 32.f;
+        float spacing = LAMP_EVERY;
         int idx = 0;
-        for (float s = 12.f; s < segLen - 10.f; s += spacing, idx++) {
+        for (float s = LAMP_FIRST; s < segLen - 4.f; s += spacing, idx++) {
             vec2 p = pa + dir * s;
             float sideSign = (idx & 1) ? 1.f : -1.f;
             float off = hw + (hasSidewalk ? 1.0f : 1.5f);
@@ -1366,6 +1379,8 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
         }
     }
 }
+
+#include "world/roadsigns.inl"
 
 void buildIntersection(Gen& g, const RoadNode& n) {
     if (n.bridge || n.through || n.degree < 3) return;
@@ -1956,6 +1971,7 @@ void generateWorld(WorldData& w, uint32_t seed) {
 
     for (auto& e : w.edges) buildRoadEdge(g, e);
     for (auto& n : w.nodes) buildIntersection(g, n);
+    buildSigns(g);
     {
         std::vector<std::vector<int>> inc(w.nodes.size());
         for (size_t i = 0; i < w.edges.size(); i++) { inc[w.edges[i].a].push_back((int)i); inc[w.edges[i].b].push_back((int)i); }
@@ -2193,4 +2209,8 @@ void generateWorld(WorldData& w, uint32_t seed) {
         LOGI("  %-26s door %.0f,%.0f%s counter %.1f,%.1f", l.name.c_str(), l.pos.x, l.pos.z, l.enterable ? " (walk-in)" : "", l.counter.x, l.counter.z);
 }
 
+vec3 lampColour(vec3 p) {
+    uint32_t h = hash2i((int)std::floor(p.x / 330.f), (int)std::floor(p.z / 330.f), 23) % 10;
+    return h < 4 ? vec3(1.0f, 0.86f, 0.66f) : vec3(1.0f, 0.72f, 0.42f);
+}
 void buildStreetLamp(MeshBuilder& mb) { addStreetLamp(mb, vec3(0), vec3(1, 0, 0)); }

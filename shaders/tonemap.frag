@@ -1,23 +1,35 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
 layout(set = 0, binding = 3) uniform sampler2D hdrImage;
 // x = exposure, y = vignette strength, z = time, w = flags (bit 0: FXAA, bit 1: bloom)
 layout(set = 0, binding = 9) uniform sampler2D bloomImage;
 // area: the part of the image in use (xy; the render scale can change without new images) and its last texel centre (zw)
-layout(push_constant) uniform PC { vec4 params; vec4 area; } pc;
+layout(push_constant) uniform PC { vec4 params; vec4 area; vec4 turn; vec4 screen; } pc;
 layout(location = 0) in vec2 vUV;
 layout(location = 0) out vec4 outColor;
+
+#include "output.glsl"
 
 vec3 aces(vec3 x) {
     const float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
     return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
 }
 
+// The same picture for a screen that goes brighter than paper: alike in the shadows and middle tones, but what SDR squeezes
+// under white is let through, bending towards the screen's peak only near the top. Lamps, neon and the sun keep their colour.
+vec3 brightCurve(vec3 x) {
+    float top = pc.screen.z / pc.screen.y; // peak, in paper whites
+    vec3 y = 1.48 * x * (x * x + 0.00018) / (x * x + 0.00123);
+    return y / (1.0 + y / (top * 1.06));
+}
+
 // HDR -> display-referred colour (before gamma), the same grade for every tap.
 vec3 grade(vec3 hdr) {
-    vec3 c = aces(hdr * pc.params.x);
+    bool bright = pc.screen.x > 0.5;
+    vec3 c = bright ? brightCurve(hdr * pc.params.x) : aces(hdr * pc.params.x);
     // slight saturation boost for the tropical look
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    return clamp(mix(vec3(l), c, 1.12), 0.0, 1.0);
+    return clamp(mix(vec3(l), c, 1.12), 0.0, bright ? pc.screen.z / pc.screen.y : 1.0);
 }
 vec3 tap(vec2 uv) { return grade(texture(hdrImage, min(uv, pc.area.zw)).rgb); }
 float luma(vec3 c) { return dot(sqrt(c), vec3(0.299, 0.587, 0.114)); } // perceptual-ish
@@ -59,6 +71,8 @@ void main() {
     }
     vec2 d = vUV - 0.5;
     c *= 1.0 - dot(d, d) * pc.params.y;
-    c = pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2));
-    outColor = vec4(c, 1.0);
+    c = toScreen(c, pc.screen);
+    // a grain below what can be seen, so that dark skies shade evenly instead of in steps
+    float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
+    outColor = vec4(c + grain * (pc.screen.x < 0.5 ? 1.0 / 255.0 : pc.screen.x < 1.5 ? 1.0 / 1023.0 : 0.0), 1.0);
 }

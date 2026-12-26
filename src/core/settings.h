@@ -14,6 +14,9 @@ struct Settings {
     int viewDistance = -1;  // 0 near, 1 medium, 2 far, 3 max
     int fovOffset = 0;      // degrees added to the camera's field of view
     bool bloom = true, vignette = true;
+    int hdr = -1;           // -1: on when the computer's own HDR is on (phones: off), 0 off, 1 on
+    int hdrPeak = 0;        // nits; 0: what the screen reports
+    int hdrPaper = 200;     // nits for white in menus and sunlit paper
     bool builtInGpu = false; // not saved: a tablet or laptop without its own graphics card, which gets lighter defaults
     void load();
     void save() const;

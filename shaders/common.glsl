@@ -48,6 +48,7 @@ layout(set = 0, binding = 1) uniform sampler2DShadow shadowMap;
 layout(set = 0, binding = 2) uniform sampler2D heightMap;
 layout(set = 0, binding = 5) uniform sampler2D weatherMap; // r cloud cover, g rain, b ground wetness, a storm
 layout(set = 0, binding = 7) uniform sampler2D noiseMap;   // 256x256 random values, repeating
+layout(set = 0, binding = 11) uniform sampler2D nightMap; // rgb lamplight (square roots), a the height it lies at
 layout(set = 0, binding = 8) uniform sampler2D cloudMap;   // how much sun gets through the clouds, drawn each frame (cloud.frag)
 
 float hash12(vec2 p) {
@@ -136,6 +137,14 @@ float cloudShade(vec3 world) {
     if (g.sunDir.y <= 0.02) return 1.0;
     vec2 q = world.xz - g.sunDir.xz / g.sunDir.y * world.y;
     return textureLod(cloudMap, (q - g.weatherInfo.zw) / CLOUD_MAP, 0.0).r;
+}
+
+// Light from lamps, neon and shop windows, worked out when the map was built (world/nightlight.cpp).
+vec3 nightLight(vec3 world, vec3 n) {
+    vec4 t = textureLod(nightMap, (world.xz - g.worldInfo.x) / g.worldInfo.y, 0.0);
+    float h = world.y - (t.a * 127.5 - 12.0); // above the ground or deck it lies on
+    float k = smoothstep(-2.5, -0.8, h) / (1.0 + max(h - 1.0, 0.0) * max(h - 1.0, 0.0) * 0.035);
+    return t.rgb * t.rgb * 3.0 * k * (0.62 + 0.38 * n.y);
 }
 
 // Lightning: brightens everything a little, more toward the strike.

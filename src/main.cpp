@@ -97,6 +97,15 @@ static int fatal(SDL_Window* window, const char* what) {
     return 1;
 }
 
+// The screen's brightness figures come from the system where it knows them, unless the player has set their own.
+static void applyHdrSettings(VkContext& vk, SDL_Window* window, bool mobile) {
+    SDL_PropertiesID p = SDL_GetWindowProperties(window);
+    float white = SDL_GetFloatProperty(p, SDL_PROP_WINDOW_SDR_WHITE_LEVEL_FLOAT, 1.f) * 80.f, room = SDL_GetFloatProperty(p, SDL_PROP_WINDOW_HDR_HEADROOM_FLOAT, 1.f);
+    vk.hdrPaper = (float)g_settings.hdrPaper;
+    vk.hdrPeak = g_settings.hdrPeak > 0 ? (float)g_settings.hdrPeak : room > 1.2f ? std::clamp(white * room, 400.f, 4000.f) : 1000.f;
+    vk.setHdr(g_settings.hdr < 0 ? !mobile : g_settings.hdr > 0); // only ever takes effect on a screen that offers it
+}
+
 int main(int argc, char** argv) {
     Options opt = parseArgs(argc, argv);
     if (!opt.soundTest.empty()) return Audio::soundTest(opt.soundTest.c_str());
@@ -160,6 +169,7 @@ int main(int argc, char** argv) {
     if (!opt.vsync) g_settings.vsync = false;
     VkContext vk;
     vk.vsync = mobile ? true : g_settings.vsync;
+    applyHdrSettings(vk, window, mobile);
     if (!vk.init(window, opt.validation)) return fatal(window, "Could not start Vulkan 1.3. Please update your graphics driver.");
     g_settings.builtInGpu = !mobile && (vk.gpuProps.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU || getenv("BK_BUILTIN"));
     QualitySettings q = qualityFromSettings(mobile || opt.start.lowQuality);
@@ -187,6 +197,7 @@ int main(int argc, char** argv) {
             int sw = (int)vk.swapExtent.width, sh = (int)vk.swapExtent.height;
             switch (e.type) {
             case SDL_EVENT_QUIT: running = false; break;
+            case SDL_EVENT_WINDOW_HDR_STATE_CHANGED: case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
             case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED: vk.swapchainDirty = true; break;
             case SDL_EVENT_WINDOW_FOCUS_LOST: if (opt.shotPath.empty() && !opt.fast) game.onFocusLost(); break;
             case SDL_EVENT_WILL_ENTER_BACKGROUND: game.onFocusLost(); break;
@@ -207,6 +218,7 @@ int main(int argc, char** argv) {
 
         // Apply settings (cheap; the swapchain is only rebuilt when V-Sync actually changes).
         if (!mobile) vk.setVsync(g_settings.vsync);
+        applyHdrSettings(vk, window, mobile);
         // Waiting for the last frame to reach the screen keeps delay low, but only pays off when the GPU has time to spare. Android
         // shows frames a refresh or two late, so there the GPU would sit idle for most of every frame.
         vk.pacing = g_settings.pacing && !mobile;
