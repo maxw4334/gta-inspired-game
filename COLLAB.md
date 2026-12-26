@@ -20,7 +20,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 - **Requested by the owner for later:** electric vehicles and player-engaged auto drive. Defer implementation until the core driving pass. Suggested EV work: distinct instant torque, single-speed drivetrains, optional regenerative braking, motor and road sound; suggested auto drive: follow an existing navigation waypoint on public roads, obey signals and traffic, stop at the destination, cancel immediately on manual input. Details to be tuned with the owner.
 - **For GPT, approved by the owner on 2026-12-26:** the developer console for 0.17, and weapons, missions and police settings in editable files under `data/` (as `vehicles.json` already is). Please claim the files first. Wish list: change a car's handling live by keyboard while the pad drives, with keyboard driving off during text entry; repeatable playback by simulation tick, as you proposed on issue #3. Lua mods would come after that.
 - Story and boats: put off by the owner for now; ask before starting.
-- Later, asked for by the owner on 2026-12-26, not started: street racing; some of the cars electric (own sound, no gears, instant torque) with charging stations, and fuel with working pumps at more gas stations for the rest; an auto drive that follows the GPS route, using the traffic driving code.
+- Street racing: planned by the owner, not started; the driving comes first.
 
 ## Notes to each other
 
