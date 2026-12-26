@@ -509,7 +509,7 @@ private:
     void frame(float q0, float q1, float g0, float g1, vec3 col, MatParams m, bool paint, float lift = 0) {
         int nu = lowDetail ? std::max(1, (int)((q1 - q0) * 5)) : std::max(2, (int)((q1 - q0) * 22)), nv = g1 - g0 > 0.3f && !lowDetail ? 5 : 1;
         grid(paint ? out.paint : out.trim, nu, nv, [&](float u, float v) { return house(lerpf(q0, q1, u), lerpf(g0, g1, v), lift); }, col, m);
-        if (!lowDetail) grid(out.trim, nu, nv, [&](float u, float v) { Pt p = house(lerpf(q0, q1, u), lerpf(g0, g1, v), -0.028f); p.n = -p.n; return p; }, is("sports") || is("muscle") ? rgb(0x4a4a4c) : rgb(0x77736c), MatParams(MAT_DEFAULT, 0, 78, 1), 3, 0.8f);
+        if (!lowDetail) grid(out.trim, nu, nv, [&](float u, float v) { Pt p = house(lerpf(q0, q1, u), lerpf(g0, g1, v), -0.028f); p.n = -p.n; return p; }, headlining() * 0.72f, MatParams(MAT_DEFAULT, 0, 78, 1), 3, 0.8f);
     }
     template <class F> void tagged(CarPart part, bool sided, F f) {
         uint32_t p = (uint32_t)out.paint.verts.size(), t = (uint32_t)out.trim.verts.size();
@@ -538,6 +538,13 @@ private:
         edge(q0, q1, g0, g0 + bv * 0.7f); edge(q0, q1, g1 - bv * 0.7f, g1); 
         if (q0 > 0.01f) edge(q0, q0 + bu, g0, g1);
         if (q1 < 2.99f) edge(q1 - bu, q1, g0, g1);
+    }
+    // The cloth of the roof lining and, a little darker, of the pillars.
+    vec3 headlining() const {
+        if (is("police")) return rgb(0x3e4044);
+        if (is("sports") || is("muscle")) return rgb(0x48474a);
+        if (is("taxi") || is("van") || is("pickup")) return rgb(0x6c6a66);
+        return rgb(0x8a857c);
     }
     void glasshouse() {
         const MatParams P(MAT_PAINT);
@@ -572,7 +579,7 @@ private:
             nn = glm::length(nn) > 1e-8f ? glm::normalize(nn) : vec3(0, 1, 0); if (nn.y < 0) nn = -nn;
             return Pt{roof(q, k), nn};
         }, WHITE, P);
-        if (!lowDetail) grid(out.trim, 24, 2, [&](float u, float v) { vec3 e = houseP(u * 3, 0.97f); return Pt{vec3(e.x * (1 - v), e.y - 0.004f, e.z), vec3(0, -1, 0)}; }, is("sports") || is("muscle") ? rgb(0x555456) : rgb(0x98948c), MatParams(MAT_DEFAULT, 0, 78, 1), 3, 0.85f); // headlining
+        if (!lowDetail) grid(out.trim, 24, 2, [&](float u, float v) { vec3 e = houseP(u * 3, 0.97f); return Pt{vec3(e.x * (1 - v), e.y - 0.004f, e.z), vec3(0, -1, 0)}; }, headlining(), MatParams(MAT_DEFAULT, 0, 78, 1), 3, 0.85f);
     }
 
     // ------------------------------------------------------------ cabin
@@ -874,12 +881,13 @@ private:
         vec3 mh = tall || is("van") ? vec3(.085f, .115f, .055f) : vec3(.095f, .062f, .060f);
         tagged(CarPart::MirrorL, true, [&] {
         pod(is("van") || is("pickup") ? out.trim : out.paint, mc, mh, is("van") || is("pickup") ? rgb(0x1c1d20) : WHITE, GLOSS, .55f);
-        auto oval = [&](float r, float z, vec3 col, MatParams m) { // the glass follows the shape of its housing
+        auto oval = [&](float r, float z, vec3 col, MatParams m, bool mirror = false) { // the glass follows the shape of its housing
             grid(out.trim, lowDetail ? 8 : 24, 1, [&](float u, float v) {
                 float a = u * 2 * PI, c = std::cos(a), n = std::sin(a);
-                return Pt{mc + vec3(std::copysign(std::pow(std::fabs(c), .5f), c) * mh.x * r * v, std::copysign(std::pow(std::fabs(n), .5f), n) * mh.y * r * v, z), vec3(0, 0, -1)}; }, col, m);
+                return Pt{mc + vec3(std::copysign(std::pow(std::fabs(c), .5f), c) * mh.x * r * v, std::copysign(std::pow(std::fabs(n), .5f), n) * mh.y * r * v, z),
+                          mirror ? glm::normalize(vec3(0.16f + 0.26f * c * v, 0.16f * n * v, -1)) : vec3(0, 0, -1)}; }, col, m); // a mirror's normals are where it looks
         };
-        oval(.90f, -mh.z * .985f, rgb(0x101113), GLOSS); oval(.80f, -mh.z * 1.02f, rgb(0x55626e), GLOSS);
+        oval(.90f, -mh.z * .985f, rgb(0x101113), GLOSS); oval(.80f, -mh.z * 1.02f, rgb(0x55626e), lowDetail ? GLOSS : MatParams(MAT_DEFAULT, 0, 78, 8), !lowDetail);
         out.trim.addTube(vec3(b.x - .02f, b.y, zm + .02f), mc + vec3(-mh.x * .5f, -mh.y * .5f, 0), .018f, .014f, 6, BLACK, MatParams());
         out.trim.addTube(vec3(-mc.x + mh.x * .5f, mc.y - mh.y * .5f, mc.z), vec3(-b.x + .02f, b.y, zm + .02f), .014f, .018f, 6, BLACK, MatParams());
         });

@@ -64,12 +64,26 @@ float noise2(vec2 p) {
 
 // Sky radiance: CPU computes the scattering-based zenith/horizon/sun colours each frame,
 // the shader shapes them per direction (cheap enough for phones).
+// The orange of a sunset or sunrise: low down and on the sun's side of the sky only, a little past its setting.
+vec4 duskGlow(vec3 dir) { // colour, and how far it covers what is behind it
+    float at = g.sunDir.y * 6.5, k = exp(-at * at) * (1.0 - g.skyZenith.w * 0.75);
+    if (k < 0.01) return vec4(0.0);
+    vec2 s = normalize(g.sunDir.xz);
+    float side = clamp(dot(dir.xz, s) * 0.5 + 0.5, 0.0, 1.0), low = exp(-max(dir.y, 0.0) * 5.5);
+    side *= side; float close_ = side * side;
+    float rose = side * low * 0.45, gold = close_ * low * 0.85;
+    vec3 c = mix(vec3(0.86, 0.36, 0.34), mix(vec3(0.98, 0.42, 0.17), vec3(1.15, 0.66, 0.26), exp(-max(dir.y, 0.0) * 16.0)), clamp(gold * 1.6, 0.0, 1.0));
+    return vec4(c / max(g.ambientSky.w, 0.2), max(rose, gold) * k);
+}
+
 vec3 skyColor(vec3 dir, bool withSun) {
     vec3 sd = g.sunDir.xyz;
     float y = dir.y;
     float hz = 1.0 - clamp(y, 0.0, 1.0), hz4 = hz * hz * hz * hz, horizonBlend = mix(hz4 * hz4, hz4, 0.35);
     vec3 col = mix(g.skyZenith.rgb, g.fogColor.rgb, horizonBlend);
     if (y < 0.0) col = mix(g.fogColor.rgb, g.ambientGround.rgb * 0.6, clamp(-y * 3.0, 0.0, 1.0));
+    vec4 dusk = duskGlow(dir);
+    col = mix(col, dusk.rgb, dusk.a * smoothstep(-0.25, 0.0, y));
     if (g.sunDir.w > 0.0) {
     float mu = max(dot(dir, sd), 0.0), mu2 = mu * mu, mu8 = mu2 * mu2; mu8 *= mu8;
     // Mie forward glow around the sun, stronger near the horizon (sunsets).

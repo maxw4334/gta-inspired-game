@@ -324,21 +324,22 @@ void fineCabin() {
     // ---- overhead: visors, lamp, mirror, grab handles
     vec3 hd = houseP(0, 0.97f); float ry = hd.y - 0.012f, rz = hd.z - 0.14f;
     for (float m : {1.f, -1.f}) {
-        pod(t, vec3(m * sx, ry - 0.008f, rz - 0.03f), vec3(0.165f, 0.009f, 0.070f), rgb(0x8c8880), in(CLOTH), 0.3f, 1, glm::mat3_cast(glm::angleAxis(0.10f, vec3(1, 0, 0))), 12);
+        pod(t, vec3(m * sx, ry - 0.008f, rz - 0.03f), vec3(0.165f, 0.009f, 0.070f), headlining() * 0.92f, in(CLOTH), 0.3f, 1, glm::mat3_cast(glm::angleAxis(0.10f, vec3(1, 0, 0))), 12);
         if (cargo || pickup) continue;
         vec3 a = houseP(1.32f, 0.93f) * vec3(m, 1, 1) - vec3(m * 0.055f, 0.012f, 0), b = a - vec3(0, 0, 0.17f); vec3 dn(-m * 0.02f, -0.035f, 0);
         t.addTube(a, a + dn - vec3(0, 0, 0.02f), 0.007f, 0.007f, 6, rgb(0x6a6762), in(PLASTIC)); t.addTube(b, b + dn + vec3(0, 0, 0.02f), 0.007f, 0.007f, 6, rgb(0x6a6762), in(PLASTIC)); t.addTube(a + dn - vec3(0, 0, 0.02f), b + dn + vec3(0, 0, 0.02f), 0.008f, 0.008f, 6, rgb(0x6a6762), in(PLASTIC));
     }
-    box(t, vec3(0, ry - 0.004f, rz - 0.13f), vec3(0.070f, 0.010f, 0.045f), rgb(0x7a766f), in(PLASTIC)); box(t, vec3(0, ry - 0.016f, rz - 0.13f), vec3(0.035f, 0.004f, 0.022f), rgb(0xe8e4d8), in(PLASTIC));
+    box(t, vec3(0, ry - 0.004f, rz - 0.13f), vec3(0.070f, 0.010f, 0.045f), headlining() * 0.8f, in(PLASTIC)); box(t, vec3(0, ry - 0.016f, rz - 0.13f), vec3(0.035f, 0.004f, 0.022f), rgb(0xe8e4d8), in(PLASTIC));
     vec3 mr = houseP(0, 0.86f); vec3 mc(0, mr.y, mr.z - 0.10f);
     { mat3 turn = glm::mat3_cast(glm::angleAxis(-0.22f, vec3(0, 1, 0)) * glm::angleAxis(0.08f, vec3(1, 0, 0)));
       pod(t, mc, vec3(0.115f, 0.034f, 0.018f), rgb(0x141517), in(PLASTIC), 0.45f, 1, turn, 14); t.addTube(mc, vec3(0, houseP(0, 0.95f).y, houseP(0, 0.95f).z - 0.02f), 0.008f, 0.010f, 7, rgb(0x141517), in(PLASTIC));
-      Face f{mc + turn * vec3(0, 0, -0.0175f), turn * X, turn * vec3(0, 1, 0), turn * vec3(0, 0, -1)}; slab(t, f, 0, 0, 0.104f, 0.026f, 0.0022f, rgb(0x6c7884), MatParams(MAT_PAINT)); }
+      Face f{mc + turn * vec3(0, 0, -0.0175f), turn * X, turn * vec3(0, 1, 0), turn * vec3(0, 0, -1)}; // the glass: its normals are where it looks, out through the rear window
+      grid(t, 6, 2, [&](float u, float v) { float x = u * 2 - 1, y = v * 2 - 1; return Pt{f.o + f.N * 0.0022f - f.X * (x * 0.104f) + f.U * (y * 0.026f), glm::normalize(vec3(x * 0.34f, y * 0.10f + 0.015f, -1))}; }, rgb(0x6c7884), MatParams(MAT_DEFAULT, 0, 78, 8), 1); }
 
     // ---- what makes each car its own
     if (cop) {
         // laptop on a stand beside the driver, radio with a handset, bars behind the seats, a shotgun in its rack
-        vec3 lp(-0.15f, ct + 0.20f, zs + 0.26f); t.addTube(vec3(-0.10f, ct, lp.z), lp, 0.016f, 0.016f, 8, rgb(0x2a2b2e), in(METAL));
+        vec3 lp(-0.17f, ct + 0.25f, zs + 0.30f); t.addTube(vec3(-0.10f, ct, lp.z), lp, 0.016f, 0.016f, 8, rgb(0x2a2b2e), in(METAL));
         mat3 turn = glm::mat3_cast(glm::angleAxis(-0.55f, vec3(0, 1, 0))); t.addOrientedBox(lp + vec3(0, 0.012f, 0), vec3(0.130f, 0.010f, 0.092f), turn, rgb(0x1a1b1e), in(PLASTIC));
         for (int r = 0; r < 4; r++) for (int k = 0; k < 9; k++) t.addOrientedBox(lp + turn * vec3(-0.100f + k * 0.025f, 0.024f, 0.040f - r * 0.022f), vec3(0.0095f, 0.002f, 0.0085f), turn, rgb(0x34373c), in(PLASTIC));
         mat3 lid = turn * glm::mat3_cast(glm::angleAxis(0.30f, vec3(1, 0, 0))); vec3 lc = lp + turn * vec3(0, 0.110f, 0.115f); t.addOrientedBox(lc, vec3(0.130f, 0.092f, 0.006f), lid, rgb(0x1a1b1e), in(PLASTIC));
@@ -354,6 +355,35 @@ void fineCabin() {
         for (int i = 0; i <= 18; i++) { float x = lerpf(-pw, pw, i / 18.f); t.addTube(vec3(x, hip + 0.10f, pz), vec3(x, py, pz), i % 9 == 0 ? 0.011f : 0.0035f, i % 9 == 0 ? 0.011f : 0.0035f, 5, rgb(0x34373b), in(METAL)); }
         for (int i = 1; i < 7; i++) { float y = lerpf(hip + 0.42f, py, i / 7.f); t.addTube(vec3(-pw, y, pz), vec3(pw, y, pz), 0.0030f, 0.0030f, 4, rgb(0x34373b), in(METAL)); }
         vec3 gu0(0.02f, ct + 0.02f, zs - 0.40f), gu1(0.02f, std::min(ct + 0.86f, py - 0.02f), zs - 0.33f); vec3 gd = glm::normalize(gu1 - gu0); t.addTube(gu0 + gd * 0.28f, gu1, 0.012f, 0.012f, 8, rgb(0x17181a), in(METAL)); t.addTube(gu0 + gd * 0.34f + vec3(0, 0, 0.026f), gu0 + gd * 0.56f + vec3(0, 0, 0.026f), 0.017f, 0.017f, 8, rgb(0x232427), in(PLASTIC)); t.addTube(gu0, gu0 + gd * 0.26f, 0.026f, 0.019f, 8, rgb(0x1c1d1f), in(PLASTIC)); box(t, gu0 + gd * 0.30f, vec3(0.018f, 0.034f, 0.030f), rgb(0x1a1b1d), in(METAL));
+        // radar on top of the dashboard: a red, an amber and a green window, and its aerial against the glass
+        auto digit = [&](const Face& q, float x, float y, int n, vec3 col) {
+            static const int seg[10] = {0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f}; const int b = seg[n];
+            for (int k = 0; k < 7; k++) if (b >> k & 1) {
+                static const float at[7][3] = {{0, 1, 0}, {1, .5f, 1}, {1, -.5f, 1}, {0, -1, 0}, {-1, -.5f, 1}, {-1, .5f, 1}, {0, 0, 0}};
+                bool up = at[k][2] > 0; slab(t, q, x + at[k][0] * 0.0040f, y + at[k][1] * 0.0072f, up ? 0.0008f : 0.0034f, up ? 0.0030f : 0.0008f, 0.0005f, col, LIT);
+            }
+        };
+        {
+            vec3 at = dashP(-0.02f, V(1.6f), 0.030f), rn = glm::normalize(vec3(sx * 0.55f, 0.28f, -1)), rx_ = glm::normalize(glm::cross(vec3(0, 1, 0), rn)), ru = glm::cross(rn, rx_); // turned to the driver
+            Face rd{at, -rx_, ru, rn}; if (glm::dot(rd.X, X) < 0) rd.X = -rd.X;
+            slab(t, {at - rn * 0.055f, rd.X, ru, rn}, 0, 0, 0.082f, 0.024f, 0.055f, rgb(0x1a1b1e), in(PLASTIC));
+            slab(t, {at - rn * 0.045f - ru * 0.030f, rd.X, ru, rn}, 0, 0, 0.030f, 0.010f, 0.030f, rgb(0x101113), in(METAL));
+            const vec3 lamp[3] = {rgb(0xff2a14), rgb(0xffa018), rgb(0x30e060)}; const int num[3][2] = {{4, 7}, {5, 2}, {3, 8}};
+            Face q{at + rn * 0.0032f, rd.X, ru, rn};
+            for (int w = 0; w < 3; w++) { float x = (w - 1) * 0.050f; slab(t, rd, x, 0.004f, 0.021f, 0.0125f, 0.003f, rgb(0x050506), in(SCREEN)); for (int k = 0; k < 2; k++) digit(q, x + (k ? 0.0075f : -0.0075f), 0.004f, num[w][k], lamp[w] * 0.75f); slab(t, rd, x, -0.0165f, 0.012f, 0.0016f, 0.0015f, rgb(0xb8bcc0), in(PLASTIC)); }
+            vec3 ae = dashP(-0.21f, V(1.1f), 0.045f); t.addTube(ae - vec3(0, 0, 0.045f), ae + vec3(0, 0, 0.060f), 0.026f, 0.032f, 14, rgb(0x24262a), in(PLASTIC)); box(t, ae - vec3(0, 0.035f, 0), vec3(0.012f, 0.016f, 0.020f), rgb(0x101113), in(METAL));
+        }
+        // camera behind the mirror, its red lamp toward the crew
+        { vec3 c0(-0.135f, mc.y + 0.004f, mc.z + 0.045f); box(t, c0, vec3(0.034f, 0.024f, 0.022f), rgb(0x141517), in(PLASTIC)); Face cf{c0 - vec3(0, 0, 0.022f), X, vec3(0, 1, 0), vec3(0, 0, -1)}; slab(t, cf, 0.004f, 0.002f, 0.022f, 0.014f, 0.001f, rgb(0x1c3444) * 0.5f, LIT); disc(t, cf, -0.026f, 0.014f, 0, 0.0032f, 0, 2 * PI, 0.002f, rgb(0xff2010), LIT); }
+        // the handle that turns the spotlight outside, on the driver's pillar
+        { vec3 a = houseP(0.93f, 0.16f) + vec3(-0.050f, 0, -0.020f), b = a + vec3(-0.055f, -0.020f, -0.120f); t.addTube(a + vec3(0.04f, 0.005f, 0.03f), b, 0.0085f, 0.0085f, 8, CHROME * 0.8f, in(METAL)); pod(t, b - vec3(0, 0.030f, 0.004f), vec3(0.015f, 0.042f, 0.017f), rgb(0x17181a), in(PLASTIC), 0.6f, 1); disc(t, {b + vec3(0, 0.004f, -0.014f), X, vec3(0, 1, 0), vec3(0, 0, -1)}, 0, 0, 0, 0.005f, 0, 2 * PI, 0.002f, rgb(0xc02018), in(PLASTIC)); }
+        // switches for the lights and siren along the bottom of the dashboard's middle, lit from behind
+        {
+            Face sw{dashP(-0.24f, V(5.f), 0.006f), X, glm::normalize(vec3(0, 1, 0.30f)), glm::normalize(vec3(0, 0.30f, -1))};
+            slab(t, sw, 0, 0, 0.070f, 0.030f, 0.014f, rgb(0x141518), in(METAL)); Face s2{sw.o + sw.N * 0.014f, sw.X, sw.U, sw.N};
+            const vec3 key[8] = {rgb(0xff3020), rgb(0x3070ff), rgb(0xffa020), rgb(0xe8ecf0), rgb(0xe8ecf0), rgb(0xe8ecf0), rgb(0x40d070), rgb(0xe8ecf0)};
+            for (int i = 0; i < 8; i++) { float x = -0.051f + (i % 4) * 0.034f, y = i < 4 ? 0.012f : -0.012f; slab(t, s2, x, y, 0.0130f, 0.0085f, 0.004f, rgb(0x2c2e33), in(PLASTIC)); slab(t, {s2.o + s2.N * 0.004f, s2.X, s2.U, s2.N}, x, y, 0.0075f, 0.0022f, 0.0006f, key[i] * 0.55f, LIT); }
+        }
     } else if (cargo) { // bulkhead
         float pz = zs - 0.46f, py = houseP(1.4f, 0.98f).y - 0.05f;
         grid(t, 14, 6, [&](float u, float v) { float x = lerpf(-1.f, 1.f, u), y = lerpf(floor, py, v); return Pt{vec3(x * (doorP(pz, y, 0.f).x - 0.20f * smoothstepf(0.5f, 1.f, v)), y, pz + 0.006f * std::sin(u * 14 * PI)), vec3(0, 0, 1)}; }, rgb(0x70747a), in(METAL), 1);
@@ -380,7 +410,7 @@ void fineCabin() {
 // Its own mesh, centred on the hub: x across, y toward the driver, z up the rim.
 void steeringWheel(const Style& c, bool sporty, bool muscle) {
     MeshBuilder& t = out.steering;
-    const float R = 0.178f, r = muscle ? 0.0125f : 0.0150f; const vec3 leather = rgb(0x1b1c1f), dark = rgb(0x24262a);
+    const float R = 0.178f, r = muscle ? 0.0125f : 0.0150f; const vec3 leather = rgb(0x2b2c30), dark = rgb(0x303237);
     Face f{vec3(0), vec3(-1, 0, 0), vec3(0, 0, 1), vec3(0, 1, 0)};
     grid(t, 44, 10, [&](float u, float v) {
         float a = u * 2 * PI, b = v * 2 * PI, rr = r * (1.f + (muscle ? 0.08f * std::cos(a * 22) : 0.14f * std::exp(-std::pow((std::fabs(std::sin(a)) - 0.42f) * 6, 2.f))) * (std::cos(b) < 0 ? 1.f : 0.3f)); // thumb rests

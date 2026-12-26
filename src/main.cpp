@@ -68,6 +68,7 @@ static Options parseArgs(int argc, char** argv) {
         else if (a == "--peopleseed" && i + 1 < argc) o.start.seedPeople = (uint64_t)atoi(argv[++i]);
         else if (a == "--pause") o.start.openPause = true;
         else if (a == "--map") o.start.showMap = true;
+        else if (a == "--goto" && i + 1 < argc) o.start.navSet = sscanf(argv[++i], "%f,%f", &o.start.navTo.x, &o.start.navTo.y) == 2;
         else if (a == "--touch") o.start.forceTouch = true;
         else if (a == "--seed" && i + 1 < argc) o.start.seed = strtoull(argv[++i], nullptr, 10);
         else if (a == "--low") o.start.lowQuality = true;

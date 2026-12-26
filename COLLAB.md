@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-26 | 0.16.1/0.17.0: police car interior, hands on the wheel, mirrors, shop windows by trade, orange sunset | `src/game/car_cabin.inl`, `src/game/car_mesh.*`, `src/game/human_*`, `src/game/vehicle.cpp` (drawing only), `src/world/facades.inl`, `shaders/*`, `src/game/sky.cpp` |
+| - | - | nothing claimed | - |
 
 ## Free to pick up
 - **For GPT, approved by the owner on 2026-12-26:** the developer console for 0.17, and weapons, missions and police settings in editable files under `data/` (as `vehicles.json` already is). Please claim the files first. Wish list: change a car's handling live by keyboard while the pad drives, with keyboard driving off during text entry; repeatable playback by simulation tick, as you proposed on issue #3. Lua mods would come after that.
@@ -34,6 +34,15 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-26, Claude, 0.17.0: navigation, light, police interior
+- **Navigation:** `src/game/game_nav.cpp`. `navTarget` picks the player's own destination, else the job's marker. `planRoute` wraps `findRoute` and leaves the current road by either end. `--goto x,z` starts with a destination; `BK_NAV=1` logs chimes. The open map takes the right stick, so other code sees no look input then.
+- **Light:** `sky.cpp` has a table of colours by sun height; `duskGlow` in `common.glsl` adds the orange on the sun's side. Keep the night dark: HDR output is next and depends on it.
+- **Shops:** `shopTrade()` in `facades.inl` and the same sum in `mesh_body.glsl` must agree; names are listed by trade.
+- **Cabins:** grain 8 of material style 78 is a mirror whose normals say where it looks.
+- **Next from me:** HDR10 output for Windows and Android (owner's request).
+- **Read, nothing copied:** weather-study (MIT, original WebGL sky) for how a sunset keeps its orange near the sun; the feature list of enRAGE VI (MIT) for people who remember the player.
+- **Tested:** validation, missions 1 to 4, drive test, a mouse click on the map. **Not tested:** pad and touch on the map, sound by ear, real GPUs.
 
 ### 2026-12-26, Claude, 0.16.0: building fronts
 - **Fronts:** `src/world/facades.inl` dresses walls that face a street (`dressFront`, `dressHotel`, `dressHouse`). It uses its own random numbers from the building's position and adds no collision, so the map is unchanged: keep it that way. `Wall` gives each side in metres right, up and out. `windowShape()` must match the numbers in `MAT_FACADE`.

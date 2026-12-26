@@ -55,9 +55,15 @@ float letters(MeshBuilder& m, const Wall& w, const char* s, float u, float v, fl
     return wide;
 }
 
-const char* const SHOPS[] = {"GULF DELI", "LAUNDROMAT", "PAWN & GOLD", "CAFE SOLACE", "TIDE BOOKS", "NAILS", "PHARMACY", "PIZZA SLICE", "BARBER", "VAPE BAY",
-    "MANGO MARKET", "SURF SHACK", "TACOS EL SOL", "OPTICAL", "HARDWARE", "FLORIST", "RECORDS", "SHOE REPAIR", "PHONES", "LIQUOR", "BAKERY", "TATTOO", "GYM", "TAX HELP",
-    "PET CORNER", "THRIFT", "NOODLE BAR", "COPY SHOP", "BAIT & TACKLE", "DENTIST"};
+// By trade, in the order of shopRoom() in mesh_body.glsl, which paints the matching room behind the glass.
+const char* const SHOPS[6][6] = {
+    {"COASTLINE", "SOL SURF", "THRIFT", "LUCIA MODA", "KICKS", "DENIM & CO"},                    // clothes
+    {"MINI MART", "LIQUOR", "PHARMACY", "BAIT & TACKLE", "PET CORNER", "FRESH FRUIT"},           // shelves of goods
+    {"CAFE ALBA", "PIZZERIA", "NOODLE BAR", "TACOS", "BAKERY", "JUICE BAR"},                     // tables and a counter
+    {"ELECTRONICS", "PHONES", "ARCADE", "HI-FI", "CAMERAS", "GAME VAULT"},                       // screens
+    {"GALLERY", "RECORDS", "FRAMES", "TATTOO", "TRAVEL", "REALTY"},                              // pictures on white walls
+    {"LAUNDRY", "BARBER", "DENTIST", "NAILS", "COPY SHOP", "OPTICIAN"}};                         // machines and mirrors
+inline int shopTrade(int bay, uint8_t seed) { return (bay * 5 + bay / 3 * 2 + seed) % 6; } // the same sum as in the shader
 const char* const HOTELS[] = {"THE CORALINE", "HOTEL AZUL", "SEAGRASS", "THE FLAMENCO", "TIDEWATER", "HOTEL MARLIN", "PALMERA", "THE LAGUNA", "SUNDIAL", "HOTEL MIRA"};
 const char* const FIRMS[] = {"CALUSA", "ORBEX", "GULFCO", "MERIDIAN", "TIDELINE", "NOVAPORT", "HALCYON", "SOLACE LIFE", "BRICKELL & ROWE", "ARGENT", "KEYSTAR", "PELICAN AIR"};
 const char* const BOARDS[] = {"DRINK SOLA COLA", "INJURED? CALL LOU", "ORBEX PHONES", "CALUSA BANK", "RADIO TIDE 98.1", "PELICAN AIR", "SUNSET MOTORS", "STARLITE DINER"};
@@ -102,7 +108,7 @@ void awning(MeshBuilder& m, const Wall& w, float u, float hw, float top, vec3 co
 }
 
 // Shops, doors and signs along the pavement. The shader paints a pane in every 6 m bay from the left end of the wall.
-void groundFloor(BuildCtx& b, const Wall& w, vec3 col, vec3 trim, Rng& q, bool shops) {
+void groundFloor(BuildCtx& b, const Wall& w, vec3 col, vec3 trim, Rng& q, bool shops, uint8_t seed) {
     MeshBuilder& t = b.c.trim;
     int bays = std::max(1, (int)(w.len / 6.f)), door = q.irange(0, bays - 1);
     w.box(b.c.front, w.len * 0.5f, 0.28f, 0.03f, w.len * 0.5f, 0.28f, 0.05f, trim * 0.62f); // plinth
@@ -114,7 +120,7 @@ void groundFloor(BuildCtx& b, const Wall& w, vec3 col, vec3 trim, Rng& q, bool s
         for (float s : {-1.f, 0.f, 1.f}) w.box(t, c + s * hw, 1.8f, 0.04f, 0.05f, 1.2f, 0.05f, rgb(0x34363a), MatParams(MAT_PAINT)); // window bars
         vec3 ac = pick(q, PAL_AWNING);
         bool lit = q.chance(0.45f); int look = q.irange(0, 5);
-        const char* name = pickName(q, SHOPS);
+        const char* name = pickName(q, SHOPS[shopTrade(i, seed)]);
         vec3 back = lit ? rgb(0x1c1e22) : ac, ink = lit ? pick(q, PAL_NEON) : rgb(0xf0e8d6);
         if (look < 5) {
             w.box(b.c.front, c, 3.62f, 0.12f, hw, 0.38f, 0.10f, back);
@@ -202,7 +208,7 @@ void dressFront(BuildCtx& b, vec2 mn, vec2 mx, float height, vec3 col, uint8_t s
             w.box(b.c.front, w.len * 0.5f, 4.6f, 0.12f, w.len * 0.5f, 0.35f, 0.16f, col * 0.6f);
             for (float u = 0.25f; u < w.len; u += s.w * 2) w.box(b.c.front, u, height * 0.5f, 0.05f, 0.05f, height * 0.5f, 0.09f, col * 0.55f + vec3(0.03f), MatParams(MAT_PAINT)); // mullions
         } else {
-            groundFloor(b, w, col, trim, q, shops);
+            groundFloor(b, w, col, trim, q, shops, seed);
             w.box(b.c.front, w.len * 0.5f, 4.06f, 0.09f, w.len * 0.5f + 0.1f, 0.09f, 0.14f, trim);
             w.box(b.c.front, w.len * 0.5f, height - 0.22f, 0.14f, w.len * 0.5f + 0.2f, 0.22f, 0.20f, trim);
             if (kind == Front::Tower) for (float u = 0; u <= w.len + 0.01f; u += w.len / std::max(2, (int)(w.len / 7.f))) w.box(b.c.front, u, height * 0.5f + 2, 0.08f, 0.32f, height * 0.5f - 2, 0.12f, glm::mix(col, trim, 0.4f)); // piers

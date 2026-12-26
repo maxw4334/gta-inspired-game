@@ -7,6 +7,7 @@
 #include "game/player.h"
 #include "audio/audio.h"
 #include <memory>
+#include <functional>
 #include "core/settings.h"
 #include "game/weather.h"
 #include "game/peds.h"
@@ -36,6 +37,7 @@ struct GameStartOptions {
     bool firstPerson = false; // --fp
     float autoSlide = 0;     // --slide t: pull the handbrake for t seconds when --steer kicks in
     float autoSteerAt = 3.f; // --steerat t: when --steer kicks in
+    bool navSet = false; vec2 navTo{0}; // --goto x,z: starts with a destination set
     float autoSteer = 0; // --steer s: auto-drive steers s (-1..1, + = right) after 3 s (handling tests)
     WeatherMode weather = WeatherMode::Dynamic; // --weather dynamic|clear|rain|storm
     uint32_t weatherSeed = 0;                   // --weatherseed n (0 = random)
@@ -335,6 +337,21 @@ private:
     void drawHud(const Lighting& L);
     void drawMinimap(float cx, float cy, float r, float alphaV);
     void drawFullMap();
+    // finding the way (game_nav.cpp)
+    struct Nav {
+        bool picked = false; vec2 dest{0};      // chosen on the map
+        std::vector<vec2> path; std::vector<int> turns; // the way by road; at each point -3..3: round, turn, keep left | right, 0 straight on
+        size_t at = 0; vec2 here{0}, plannedTo{1e9f}; float timer = 0;
+        vec2 warnedAt{1e9f}; int warned = 0;    // the turn last announced: once well ahead, once at the junction
+        vec2 pointer{0.5f}; bool pointing = false;
+    } nav;
+    bool navTarget(vec2& to) const;
+    void setDestination(vec2 at);
+    void planRoute(vec2 from, vec2 to);
+    void updateNav(float dt);
+    void updateMapPointer(float dt);
+    void drawRoute(const std::function<vec2(vec2)>& place, vec2 c, float r, float width) const;
+    void drawTurnPanel(float x, float y, float w) const;
     void drawLightning();
     void drawPause();
     void showToast(const std::string& s, float t = 3.f) { toast = s; toastTimer = t; }

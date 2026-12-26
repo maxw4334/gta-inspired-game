@@ -46,6 +46,7 @@ void main() {
         // bright rims toward the sun, warm at sunset
         float mu = max(dot(dir, sd), 0.0);
         lit += sunC * pow(mu, 5.0) * 0.7 * (1.0 - d * 0.6) * (1.0 - thick * 0.7);
+        vec4 dusk = duskGlow(vec3(dir.x, dir.y * 0.45, dir.z)); lit += dusk.rgb * dusk.a * 0.6 * (1.0 - thick * 0.6); // sunset from below
         // lightning lights the cloud base, mostly around the strike
         if (flash > 0.001) {
             float ds = length(xz - (g.strike.xz + g.camPos.xz));

@@ -9,7 +9,7 @@
 
 enum class Sfx : uint8_t {
     Pistol, Smg, Shotgun, Rifle, Click, ReloadMag, ReloadPistol, ReloadShell, Rack, Whiz, Explosion, ThunderNear, ThunderMid, ThunderFar,
-    Wave, DoorOpen, DoorClose, CarStart, Handbrake, Crash, Smash, TyrePop, Bump, Glass, HitMetal, HitStone, Punch, Fall, Step, StepSoft, Cash,
+    Wave, DoorOpen, DoorClose, CarStart, Handbrake, Crash, Smash, TyrePop, Bump, Glass, HitMetal, HitStone, Punch, Fall, Step, StepSoft, Cash, Chime,
     COUNT
 };
 

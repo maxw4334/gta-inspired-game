@@ -37,6 +37,7 @@ bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& o
     renderer = r; input = in; window = w; opts = opt;
     hour = opt.hour;
     showMap = opt.showMap;
+    if (opt.navSet) { nav.picked = true; nav.dest = opt.navTo; }
 
     // Loading frame
     {
@@ -456,8 +457,11 @@ void Game::update(float dt) {
         else if (paused && menuPage != 0) { menuPage = 0; menuIndex = 1; } // back out of a sub-page first
         else { paused = !paused; menuIndex = 0; menuPage = 0; }
     }
-    if (a.mapPressed && !paused) showMap = !showMap;
-    else if (showMap && a.pointerPressed && input->lastDevice == InputDevice::Touch) showMap = false;
+    if (a.mapPressed && !paused) {
+        showMap = !showMap;
+        vec3 at = current ? current->position() : player.position(); nav.pointer = vec2(at.x + WORLD_HALF, at.z + WORLD_HALF) / (2 * WORLD_HALF); nav.pointing = false;
+    } else if (showMap && !paused) updateMapPointer(dt);
+    if (!paused) updateNav(dt);
     input->setRelativeMouse(window, !paused && !showMap);
     if (audioOk) audio.pause(paused);
     if (paused) {
@@ -1008,6 +1012,10 @@ void Game::drawHud(const Lighting& L) {
         float mx = 40 * s + r, my = H - 40 * s - r;
         if (input->lastDevice == InputDevice::Touch) { r = 115 * s; mx = W * 0.5f; my = 30 * s + r; }
         if (shopOpen < 0) drawMinimap(mx, my, r, 0.92f);
+        if (shopOpen < 0 && briefTimer <= 0) { // the next turn: over the map, or to the left of it on a phone
+            if (input->lastDevice == InputDevice::Touch) drawTurnPanel(mx - r - 24 * s - 270 * s, my - 31 * s, 270 * s);
+            else drawTurnPanel(mx - r, my - r - 84 * s, 2 * r);
+        }
         // clock & money
         int hh = (int)hour, mm = (int)((hour - hh) * 60);
         char buf[64];
@@ -1079,9 +1087,10 @@ void Game::drawMinimap(float cx, float cy, float r, float alphaV) {
     vec2 cuv((pp.x + WORLD_HALF) / (2 * WORLD_HALF), (pp.z + WORLD_HALF) / (2 * WORLD_HALF));
     ui::circle(cx, cy, r + 5 * ui::scale(), vec4(0, 0, 0, 0.55f));
     ui::minimap(cx, cy, r, cuv, uvr, PI - camYaw, alphaV);
-    // landmarks
     vec2 camF(std::sin(camYaw), std::cos(camYaw)), camR(-std::cos(camYaw), std::sin(camYaw));
     float k = r / metersRadius;
+    drawRoute([&](vec2 w) { vec2 d = w - vec2(pp.x, pp.z); return vec2(cx, cy) + vec2(glm::dot(d, camR), -glm::dot(d, camF)) * k; }, vec2(cx, cy), r * 0.985f, 7 * ui::scale());
+    // landmarks
     for (auto& l : world.data.landmarks) {
         vec2 d(l.pos.x - pp.x, l.pos.z - pp.z);
         vec2 sp(glm::dot(d, camR) * k, -glm::dot(d, camF) * k);
@@ -1125,6 +1134,11 @@ void Game::drawMinimap(float cx, float cy, float r, float alphaV) {
                 if (const Ped* e = peds.find(id); e && e->alive()) dot(e->pos, (id == mission.target ? 6.f : 4.f) * ui::scale(), red, id == mission.target);
             if (mission.car && mission.type == MissionType::Takedown) dot(mission.car->position(), 7 * ui::scale(), red, true);
         }
+    }
+    if (nav.picked) { // the chosen place
+        vec2 d = nav.dest - vec2(pp.x, pp.z), sp(glm::dot(d, camR) * k, -glm::dot(d, camF) * k); float len = glm::length(sp);
+        if (len > r * 0.92f) sp *= r * 0.92f / len;
+        ui::circle(cx + sp.x, cy + sp.y, 10 * ui::scale(), vec4(0.1f, 0.02f, 0.1f, 0.9f)); ui::circle(cx + sp.x, cy + sp.y, 7.5f * ui::scale(), vec4(1.f, 0.42f, 0.78f, 1.f));
     }
     // player arrow
     float yawP = current ? std::atan2(current->forward().x, current->forward().z) : player.interpYaw(alpha);
@@ -1211,15 +1225,27 @@ void Game::drawFullMap() {
         }
     }
     auto toMap = [&](vec3 p) { return vec2(x0 + (p.x + WORLD_HALF) / (2 * WORLD_HALF) * size, y0 + (p.z + WORLD_HALF) / (2 * WORLD_HALF) * size); };
+    drawRoute([&](vec2 w) { return toMap(vec3(w.x, 0, w.y)); }, vec2(0), 0.f, 6 * s);
+    auto mark = [&](vec3 p, float rad, vec4 col) { vec2 q = toMap(p); ui::circle(q.x, q.y, rad + 2 * s, vec4(0, 0, 0, 0.8f)); ui::circle(q.x, q.y, rad, col); };
     for (auto& l : world.data.landmarks) {
         vec2 m = toMap(l.pos);
         ui::circle(m.x, m.y, 11 * s, vec4(0.05f, 0.05f, 0.08f, 0.9f));
         ui::text(m.x, m.y - 5 * s, landmarkIcon(l.type), 11 * s, vec4(l.color, 1), 1, false);
     }
     vec3 pp = current ? current->position() : player.position();
+    if (!mission.active) for (auto& c : contacts) mark(c.pos, 6 * s, c.bigReady() ? vec4(1.f, 0.4f, 0.7f, 1.f) : vec4(1.f, 0.8f, 0.1f, 1.f));
+    else if (vec2 to; !nav.picked && navTarget(to)) mark(vec3(to.x, 0, to.y), 8 * s, vec4(1.f, 0.8f, 0.1f, 1.f));
+    if (nav.picked) mark(vec3(nav.dest.x, 0, nav.dest.y), 9 * s, vec4(1.f, 0.42f, 0.78f, 1.f));
     vec2 m = toMap(pp);
     ui::circle(m.x, m.y, 9 * s, vec4(1, 1, 1, 1));
-    ui::circle(m.x, m.y, 5 * s, vec4(1, 0.3f, 0.6f, 1));
+    ui::circle(m.x, m.y, 5 * s, vec4(0.15f, 0.35f, 1.f, 1));
+    if (nav.pointing) { // the pointer
+        vec2 q = vec2(x0, y0) + nav.pointer * size;
+        for (vec2 d : {vec2(1, 0), vec2(-1, 0), vec2(0, 1), vec2(0, -1)}) ui::rect(q.x + d.x * 15 * s - (d.x != 0 ? 7 : 1.5f) * s, q.y + d.y * 15 * s - (d.y != 0 ? 7 : 1.5f) * s, (d.x != 0 ? 14 : 3) * s, (d.y != 0 ? 14 : 3) * s, vec4(1, 1, 1, 0.95f));
+    }
+    const char* how = input->lastDevice == InputDevice::Gamepad ? "RIGHT STICK + A: set a destination" : input->lastDevice == InputDevice::Touch ? "TAP the map to go there, beside it to close" : "CLICK the map to set a destination";
+    ui::rect(sc.x * 0.5f - ui::textWidth(how, 16 * s) * 0.5f - 12 * s, y0 + size - 40 * s, ui::textWidth(how, 16 * s) + 24 * s, 32 * s, vec4(0, 0, 0, 0.6f));
+    ui::text(sc.x * 0.5f, y0 + size - 32 * s, how, 16 * s, vec4(1, 1, 1, 0.95f), 1);
     // legend
     float lx = x0 + size + 20 * s, ly = y0 + 20 * s;
     if (lx + 260 * s > sc.x) { lx = x0 + 20 * s; }

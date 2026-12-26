@@ -83,30 +83,42 @@ Lighting computeLighting(float hours, float clouds, float rain, float storm) {
     L.horizon = horizon * dayAmt;
 
     // Night sky
-    float night = 1.f - smoothstepf(-0.2f, 0.0f, elev);
-    vec3 nightZen(0.004f, 0.007f, 0.018f), nightHor(0.012f, 0.016f, 0.03f);
+    float night = 1.f - smoothstepf(-0.27f, -0.08f, elev);
+    vec3 nightZen(0.0016f, 0.0026f, 0.0068f), nightHor(0.0062f, 0.0074f, 0.0125f); // near black over the city's own faint glow
     L.zenith += nightZen * (1 - dayAmt);
     L.horizon += nightHor * (1 - dayAmt);
     L.night = night;
     L.moonIntensity = std::max(0.f, moon.y) > 0.05f ? night * 0.12f : night * 0.03f;
 
     // Ambient from the sky dome; ground bounce tinted by the sun.
-    L.ambientSky = (L.zenith * 0.65f + L.horizon * 0.5f) * 1.1f + vec3(0.01f, 0.012f, 0.02f);
-    L.ambientGround = L.horizon * 0.25f + L.sunColor * 0.06f * sunUp * std::max(elev, 0.f) + vec3(0.006f, 0.006f, 0.008f);
+    L.ambientSky = (L.zenith * 0.65f + L.horizon * 0.5f) * 1.1f + vec3(0.0065f, 0.0072f, 0.0105f);
+    L.ambientGround = L.horizon * 0.25f + L.sunColor * 0.06f * sunUp * std::max(elev, 0.f) + vec3(0.0052f, 0.0046f, 0.0044f);
 
     // Auto exposure keyed on the clear-sky brightness, only partly compensating for cloud, so storms stay dark.
     float lum = glm::dot(L.ambientSky + L.sunColor * L.sunVisible * std::max(elev, 0.f) * 0.5f, vec3(0.2126f, 0.7152f, 0.0722f));
     lum *= 1.f - 0.55f * clouds;
     L.exposure = clampf(0.5f / std::pow(std::max(lum, 0.0005f), 0.5f), 0.35f, 2.6f);
 
-    // What the eye expects over a warm sea at midday: deep blue overhead, pale and clean at the horizon. The scattering
-    // above is too coarse to give it, so it is steered there while the sun is well up; dawn and dusk keep their own colours.
+    // What the eye expects over a warm sea: deep blue overhead and a clean horizon by day; violet and rose as the sun goes,
+    // with the orange kept to its own side of the sky (duskGlow in common.glsl); then half an hour of blue dusk. The
+    // scattering above is too coarse to give that (it turns everything orange), so it is steered there by the sun's height.
     {
-        float day = smoothstepf(0.04f, 0.27f, elev);
-        L.zenith = glm::mix(L.zenith, vec3(0.085f, 0.235f, 0.60f) / L.exposure, day * 0.92f);
-        L.horizon = glm::mix(L.horizon, vec3(0.44f, 0.60f, 0.80f) / L.exposure, day * 0.90f);
-        L.ambientSky = glm::mix(L.ambientSky, vec3(0.30f, 0.40f, 0.56f) / L.exposure, day * 0.75f);
-        L.ambientGround = glm::mix(L.ambientGround, vec3(0.200f, 0.190f, 0.170f) / L.exposure, day * 0.75f);
+        struct Key { float elev; vec3 zenith, horizon, sky, ground; };
+        static const Key K[] = {
+            {-0.14f, {0.026f, 0.040f, 0.125f}, {0.120f, 0.100f, 0.200f}, {0.070f, 0.074f, 0.135f}, {0.036f, 0.034f, 0.050f}},
+            {-0.01f, {0.100f, 0.130f, 0.340f}, {0.420f, 0.300f, 0.360f}, {0.230f, 0.205f, 0.280f}, {0.140f, 0.110f, 0.105f}},
+            { 0.10f, {0.105f, 0.200f, 0.480f}, {0.520f, 0.480f, 0.520f}, {0.280f, 0.310f, 0.400f}, {0.185f, 0.160f, 0.135f}},
+            { 0.27f, {0.055f, 0.170f, 0.530f}, {0.400f, 0.560f, 0.790f}, {0.235f, 0.300f, 0.465f}, {0.160f, 0.148f, 0.138f}}};
+        int i = 0; while (i < 2 && elev > K[i + 1].elev) i++;
+        float t = smoothstepf(K[i].elev, K[i + 1].elev, elev), w = 0.92f * smoothstepf(-0.28f, -0.14f, elev);
+        auto to = [&](vec3& v, const vec3& a, const vec3& b, float k) { v = glm::mix(v, glm::mix(a, b, t) / L.exposure, w * k); };
+        to(L.zenith, K[i].zenith, K[i + 1].zenith, 1.f); to(L.horizon, K[i].horizon, K[i + 1].horizon, 1.f);
+        float soft = lerpf(1.f, 0.82f, smoothstepf(0.f, 0.27f, elev));
+        to(L.ambientSky, K[i].sky, K[i + 1].sky, soft); to(L.ambientGround, K[i].ground, K[i + 1].ground, soft);
+        // by day a strong, slightly golden sun against cool shade
+        L.sunColor *= glm::mix(vec3(1.f), vec3(1.34f, 1.22f, 1.04f), smoothstepf(0.02f, 0.25f, elev));
+        // the last light is gold and peach, never pure red
+        L.sunColor.y = std::max(L.sunColor.y, L.sunColor.x * 0.52f); L.sunColor.z = std::max(L.sunColor.z, L.sunColor.x * 0.24f);
     }
 
     // Clouds / rain grey things out; storms darken the whole sky.

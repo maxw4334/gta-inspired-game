@@ -20,6 +20,91 @@ const uint MAT_DEFAULT = 0u, MAT_FACADE = 1u, MAT_ROAD = 2u, MAT_TERRAIN = 3u, M
 #include "character.glsl"
 #endif
 
+#ifndef CHARACTER
+// ---- shops seen through their windows: clothes, goods, food, screens, pictures, services
+vec3 shopWall(int trade, float k) {
+    if (trade == 0) return mix(vec3(0.80, 0.74, 0.66), vec3(0.74, 0.60, 0.58), k);
+    if (trade == 1) return mix(vec3(0.78, 0.76, 0.68), vec3(0.62, 0.72, 0.70), k);
+    if (trade == 2) return mix(vec3(0.62, 0.36, 0.22), vec3(0.30, 0.42, 0.38), step(0.5, k));
+    if (trade == 3) return mix(vec3(0.20, 0.23, 0.30), vec3(0.30, 0.22, 0.34), k);
+    if (trade == 4) return vec3(0.84, 0.82, 0.78);
+    return mix(vec3(0.66, 0.78, 0.80), vec3(0.80, 0.80, 0.78), k);
+}
+vec3 shopColour(vec2 id) { return 0.18 + 0.72 * vec3(hash12(id + 1.7), hash12(id + 4.1), hash12(id + 9.3)); }
+float inBox(vec2 p, vec2 c, vec2 h) { vec2 d = abs(p - c); return step(d.x, h.x) * step(d.y, h.y); }
+// One wall of the room: x along it, y up it.
+vec3 shopRoom(int trade, bool back, float x, float y, float id, vec3 wall) {
+    vec3 c = wall * (y < 0.12 ? 0.5 : 0.85);
+    if (trade == 0) { // two rails of clothes on hangers, shoes on a shelf above
+        float rail = y < 1.15 ? 1.08 : 2.05, top = rail - 0.07, group = floor(x / 0.62), gx = fract(x / 0.62), h = hash12(vec2(group, rail) + id);
+        vec3 cloth = shopColour(vec2(group, rail) + id); cloth = mix(vec3(dot(cloth, vec3(0.333))), cloth, 0.55) * (0.50 + 0.22 * sin(x * 78.0) + 0.10 * sin(x * 31.0)); // one colour to a group, in folds
+        float sh_ = 0.05 * abs(sin(x * 39.0)); // shoulders on their hangers
+        if (gx > 0.05 && gx < 0.95 && y < top - sh_ && y > top - 0.52 - 0.28 * h) c = cloth;
+        if (abs(y - rail) < 0.018) c = vec3(0.55);
+        if (y > 2.25 && y < 2.42 && fract(x / 0.32) > 0.3) c = shopColour(vec2(floor(x / 0.32), id)) * 0.8;
+    } else if (trade == 1) { // shelves; tall fridges with lit doors on the back wall of some
+        if (back && hash12(vec2(id, 5.0)) > 0.4 && x > 0.2) {
+            float door = fract(x / 0.75); vec2 cell = vec2(floor(x / 0.085), floor(y / 0.36)) + id;
+            c = y > 2.15 ? vec3(0.15, 0.32, 0.62) : door < 0.05 || door > 0.95 || y < 0.15 ? vec3(0.12) : vec3(0.75, 0.88, 0.95) * 0.55;
+            if (y < 2.1 && y > 0.15 && door > 0.07 && door < 0.93 && fract(y / 0.36) < 0.72 && fract(x / 0.085) > 0.2) c = shopColour(floor(cell / vec2(3.0, 1.0))) * 1.05;
+        } else {
+            float row = y / 0.42, size = 0.09 + 0.10 * hash12(vec2(floor(row), id)), unit = floor(x / size), h = hash12(vec2(floor(unit / 3.0), floor(row)) + id);
+            if (y < 2.1) c = wall * 0.35;
+            if (y < 2.1 && fract(row) > 0.08 && fract(row) < 0.35 + 0.5 * h && fract(x / size) > 0.07) c = shopColour(vec2(floor(unit / 3.0), floor(row)) + id) * 0.8;
+        }
+    } else if (trade == 2) { // a counter with bottles and a menu board behind it, panelling round the sides
+        if (y < 0.95) c = wall * 0.55 * (0.8 + 0.2 * step(0.06, fract(x / 0.5)));
+        if (back) {
+            if (y < 1.08) c = y > 1.02 ? vec3(0.62, 0.52, 0.40) : vec3(0.32, 0.20, 0.13) * (0.85 + 0.15 * step(0.05, fract(x / 0.6)));
+            else if (y > 1.95 && y < 2.75) { float slot = fract(x / 1.45), line = fract(y / 0.13); c = slot > 0.06 && slot < 0.94 ? vec3(0.05, 0.06, 0.06) : vec3(0.35, 0.25, 0.16); if (slot > 0.14 && slot < 0.40 + 0.42 * hash12(vec2(floor(x / 1.45), floor(y / 0.13)) + id) && line > 0.35 && line < 0.6 && y > 2.05 && y < 2.65) c = vec3(0.85, 0.80, 0.66); }
+            else if (y < 1.85) { float sh = fract((y - 1.12) / 0.37), u = floor(x / 0.1), h = hash12(vec2(u, floor((y - 1.12) / 0.37)) + id); if (sh < 0.05) c = vec3(0.45, 0.33, 0.2); else if (sh < 0.35 + 0.4 * h && abs(fract(x / 0.1) - 0.5) < (sh < 0.4 ? 0.33 : 0.13)) c = mix(vec3(0.16, 0.36, 0.20), vec3(0.62, 0.36, 0.12), hash12(vec2(u, 3.0) + id)); }
+        } else if (inBox(vec2(fract(x / 1.6) * 1.6, y), vec2(0.8, 1.65), vec2(0.32, 0.24)) > 0.5) c = shopColour(vec2(floor(x / 1.6), id)) * 0.6;
+    } else if (trade == 3) { // rows of screens, all lit
+        vec2 g_ = vec2(x / 1.05, (y - 0.95) / 0.68), cell = floor(g_), f = fract(g_);
+        if (y > 0.95 && y < 2.3) { if (f.x > 0.06 && f.x < 0.94 && f.y > 0.07 && f.y < 0.93) c = vec3(0.03);
+            if (f.x > 0.09 && f.x < 0.91 && f.y > 0.12 && f.y < 0.88) { vec3 a = shopColour(cell + id), b = shopColour(cell + id + 20.0); c = mix(a, b, smoothstep(0.25, 0.75, f.y + 0.25 * sin(f.x * 7.0 + hash12(cell + id) * 6.0 + g.camPos.w * 0.7))) * 1.35; } }
+        else if (y < 0.85) c = vec3(0.13, 0.14, 0.17) + (y > 0.80 ? vec3(0.1, 0.45, 0.7) : vec3(0.0));
+    } else if (trade == 4) { // pictures, each under its own lamp
+        float cell = floor(x / 1.5), f = fract(x / 1.5) * 1.5 - 0.75; vec2 h = vec2(0.28 + 0.26 * hash12(vec2(cell, id)), 0.25 + 0.28 * hash12(vec2(cell, id + 3.0)));
+        c *= 0.80 + 0.35 * exp(-f * f * 5.0) * smoothstep(0.6, 2.4, y);
+        vec2 p = vec2(f, y - 1.55);
+        if (inBox(p, vec2(0.0), h + 0.035) > 0.5) c = vec3(0.10, 0.08, 0.07);
+        if (inBox(p, vec2(0.0), h) > 0.5) { vec2 s = p / h; float n = noise2(s * (1.0 + 2.5 * hash12(vec2(cell, 9.0))) + cell * 5.0 + id); c = mix(shopColour(vec2(cell, id)), shopColour(vec2(cell, id + 8.0)), smoothstep(0.42, 0.55, n + 0.25 * s.y)); }
+    } else { // tiles; washing machines along the back, mirrors down the sides
+        c *= 0.88 + 0.12 * step(0.04, fract(x / 0.3)) * step(0.04, fract(y / 0.3));
+        if (back && y < 1.75) { vec2 f = vec2(fract(x / 0.78) - 0.5, fract(y / 0.88) - 0.45) * vec2(0.78, 0.88); float r = length(f);
+            c = abs(f.x) > 0.375 ? vec3(0.25) : vec3(0.80, 0.82, 0.84); if (r < 0.25) c = vec3(0.50, 0.53, 0.56); if (r < 0.205) c = mix(vec3(0.07, 0.10, 0.14), shopColour(vec2(floor(x / 0.78), floor(y / 0.88)) + id) * 0.6, step(f.y, -0.03 + 0.05 * sin(f.x * 20.0))); if (f.y > 0.36 && abs(f.x) < 0.3) c = vec3(0.16, 0.18, 0.22); }
+        else if (!back && inBox(vec2(fract(x / 1.3) * 1.3, y), vec2(0.65, 1.55), vec2(0.42, 0.50)) > 0.5) c = vec3(0.58, 0.68, 0.72) * (0.75 + 0.3 * fract(x * 0.7 + y * 0.6));
+    }
+    return c;
+}
+// Things on the floor half way back, as cut-outs: colour and cover.
+vec4 shopFloor(int trade, float x, float y, float id) {
+    float cell = floor(x / 1.7), f = fract(x / 1.7) * 1.7 - 0.85, h = hash12(vec2(cell, id));
+    if (abs(x) > 2.7 || h < 0.25) return vec4(0.0);
+    if (trade == 0) { // a round rail, or a figure wearing the season's best
+        if (h > 0.62) { vec2 p = vec2(f, y); float ax = abs(f);
+            float torso = y > 1.40 ? 0.205 - 0.9 * max(y - 1.44, 0.0) : mix(0.125, 0.205, smoothstep(1.08, 1.40, y)); if (y < 1.08) torso = mix(0.165, 0.125, smoothstep(0.88, 1.08, y));
+            float body = step(0.88, y) * step(y, 1.54) * step(ax, torso) + step(length((p - vec2(0.0, 1.68)) * vec2(1.28, 1.0)), 0.115) + step(ax, 0.045) * step(1.5, y) * step(y, 1.62);
+            body += step(0.08, y) * step(y, 0.90) * step(abs(ax - 0.085), mix(0.045, 0.078, y)) + step(0.92, y) * step(y, 1.44) * step(abs(ax - (0.255 - 0.06 * smoothstep(1.2, 1.44, y))), 0.036); // legs, arms
+            body = min(body + inBox(p, vec2(0.0, 0.04), vec2(0.22, 0.04)), 1.0);
+            return vec4(y > 1.55 || y < 0.12 ? vec3(0.78, 0.74, 0.68) : y > 0.92 ? shopColour(vec2(cell, id)) : shopColour(vec2(cell, id + 2.0)) * 0.6, body); }
+        float hang = step(abs(f), 0.52) * step(y, 1.22) * step(0.42 + 0.02 * sin(x * 70.0), y);
+        vec3 k = shopColour(vec2(cell, id + 5.0)); k = mix(vec3(dot(k, vec3(0.333))), k, 0.6);
+        return vec4(k * (0.55 + 0.25 * sin(x * 70.0)), max(hang, inBox(vec2(f, y), vec2(0.0, 0.2), vec2(0.02, 0.25))));
+    }
+    if (trade == 1) { float s = step(abs(f), 0.62) * step(y, 1.25), r = y / 0.31; vec2 u = vec2(floor(x / 0.31), floor(r)); return vec4(fract(r) < 0.12 ? vec3(0.45) : shopColour(u + id) * (0.55 + 0.35 * step(0.08, fract(x / 0.103))), s); }
+    if (trade == 2) { vec2 p = vec2(f, y); float lamp = inBox(p, vec2(0.0, 2.25), vec2(0.17 - 0.5 * (y - 2.25), 0.12)), cord = inBox(p, vec2(0.0, 2.8), vec2(0.008, 0.45));
+        float table = max(inBox(p, vec2(0.0, 0.74), vec2(0.42, 0.022)), inBox(p, vec2(0.0, 0.36), vec2(0.03, 0.37))), chair = max(inBox(vec2(abs(f), y), vec2(0.62, 0.45), vec2(0.17, 0.022)), max(inBox(vec2(abs(f), y), vec2(0.78, 0.66), vec2(0.018, 0.25)), inBox(vec2(abs(abs(f) - 0.62), y), vec2(0.14, 0.22), vec2(0.014, 0.22))));
+        return lamp > 0.5 ? vec4(2.2, 1.6, 0.9, 1.0) : vec4(table > 0.5 ? vec3(0.55, 0.38, 0.24) : vec3(0.09), max(max(table, chair), cord)); }
+    if (trade == 3) { vec2 p = vec2(f, y); float top = inBox(p, vec2(0.0, 0.92), vec2(0.62, 0.03)), leg = inBox(p, vec2(0.0, 0.45), vec2(0.5, 0.45)), set_ = step(0.95, y) * step(y, 1.10 + 0.10 * hash12(vec2(floor(x / 0.24), id))) * step(0.3, fract(x / 0.24)) * step(abs(f), 0.55);
+        return vec4(set_ > 0.5 ? mix(vec3(0.05), shopColour(vec2(floor(x / 0.24), id)) * 1.2, step(0.42, fract(x / 0.24)) * step(1.0, y)) : top > 0.5 ? vec3(0.85) : vec3(0.62, 0.64, 0.68), max(max(top, leg), set_)); }
+    if (trade == 4) { vec2 p = vec2(f, y); float plinth = inBox(p, vec2(0.0, 0.5), vec2(0.17, 0.5)), art = step(length((p - vec2(0.02 * sin(y * 30.0), 1.22)) * vec2(1.0, 0.62)), 0.13); return h < 0.6 ? vec4(0.0) : vec4(plinth > 0.5 ? vec3(0.80) : shopColour(vec2(cell, id)) * 0.7, max(plinth, art)); }
+    vec2 p = vec2(f, y); float seat = max(max(inBox(p, vec2(0.0, 0.55), vec2(0.27, 0.09)), inBox(p, vec2(0.0, 0.95), vec2(0.22, 0.34))), max(inBox(p, vec2(0.0, 0.25), vec2(0.04, 0.25)), inBox(p, vec2(0.0, 0.03), vec2(0.22, 0.03))));
+    return vec4(y < 0.44 ? vec3(0.65) : shopColour(vec2(id, 3.0)) * 0.55, seat);
+}
+#endif
+
 void main() {
     // Dither out geometry that ends up right in front of the camera (palm trunks, lamp posts, walls the
     // camera is squeezed against) instead of showing its inside.
@@ -102,7 +187,7 @@ void main() {
         glass = mix(glass, vec3(0.50), bar * 0.8) * reveal;
         albedo = mix(albedo, glass, isWin);
         spec = mix(0.04, 0.6, isWin); gloss = mix(8.0, 96.0, isWin);
-        float lit = step(0.62, hash12(id * 1.7 + seed)) * night;
+        float lit = step(0.79, hash12(id * 1.7 + seed)) * night; // most people are out or asleep
         vec3 warm = mix(vec3(1.0, 0.75, 0.45), vec3(0.75, 0.85, 1.0), hash12(id + 3.1));
         // fake interior: brighter ceiling light near the top of the pane, blinds on some windows
         float blind = hash12(id + 17.0) > 0.7 ? 0.35 + 0.65 * step(0.5, fract(f.y * 14.0)) : 1.0;
@@ -124,7 +209,7 @@ void main() {
             shade *= mix(1.0, 0.35, furn) * mix(1.15, 0.6, clamp(at.z / 3.2, 0.0, 1.0));
             interior = mix(shade, 0.62, farOff) * blind;
         }
-        emissive += warm * isWin * lit * interior * (0.20 + 0.34 * hash12(id + 9.0));
+        emissive += warm * isWin * lit * interior * (0.10 + 0.38 * hash12(id + 9.0) * hash12(id + 11.0) + 0.05);
         // Storefront band on ground floor: big glass, lit at night.
         if (vUV.y < 3.6 && style != 3u && abs(n.y) < 0.5) {
             float sf = step(0.6, vUV.y) * step(vUV.y, 3.0) * step(0.08, fract(vUV.x / 6.0)) * step(fract(vUV.x / 6.0), 0.92);
@@ -138,20 +223,20 @@ void main() {
                 float ty = ((into.y > 0.0 ? 3.2 : 0.05) - q.y) / (abs(into.y) < 1e-3 ? 1e-3 : into.y);
                 float tt = min(min(abs(tx), abs(ty)), tz);
                 vec3 at = q + into * tt, c;
-                vec3 wall = mix(vec3(0.78, 0.70, 0.58), vec3(0.62, 0.72, 0.76), kind);
+                int bay = int(shop), trade = (bay * 5 + bay / 3 * 2 + int(vParams.w)) % 6; // shopTrade() in facades.inl
+                vec3 wall = shopWall(trade, kind);
                 if (tt == abs(ty)) {
                     float lamp = smoothstep(0.30, 0.20, abs(fract(at.x / 2.0) - 0.5) * 2.0) * step(0.15, fract(at.z / 1.5));
-                    c = into.y > 0.0 ? vec3(0.45) + lamp * vec3(1.5, 1.45, 1.3) : wall * mix(0.40, 0.30, step(0.5, fract((floor(at.x / 0.6) + floor(at.z / 0.6)) * 0.5)));
-                } else {
-                    float across = tt == tz ? at.x : at.z;
-                    float row = at.y / 0.52, unit = floor(across / 0.17);
-                    vec2 cellId = vec2(unit, floor(row)) + shop * 7.0;
-                    float h = hash12(cellId), goods = step(at.y, 2.1) * step(0.10, fract(row)) * step(fract(row), 0.45 + 0.45 * h) * step(0.08, fract(across / 0.17));
-                    vec3 col = 0.25 + 0.75 * vec3(hash12(cellId + 1.7), hash12(cellId + 4.1), hash12(cellId + 9.3));
-                    c = mix(wall * (at.y < 2.1 ? 0.35 : 0.85), col * 0.75, goods) * (tt == tz ? 0.9 : 0.75);
+                    vec3 floor_ = trade == 0 || trade == 2 || trade == 4 ? vec3(0.42, 0.29, 0.18) * (0.75 + 0.35 * hash12(vec2(floor(at.x / 0.14), floor(at.z / 1.3 + hash12(vec2(floor(at.x / 0.14), 2.0))))))
+                                                                         : wall * mix(0.40, 0.30, step(0.5, fract((floor(at.x / 0.6) + floor(at.z / 0.6)) * 0.5)));
+                    c = into.y > 0.0 ? vec3(0.45) + lamp * vec3(1.5, 1.45, 1.3) : floor_;
+                } else c = shopRoom(trade, tt == tz, tt == tz ? at.x : at.z, at.y, shop * 7.0 + seed, wall) * (tt == tz ? 0.9 : 0.75);
+                if (farOff < 1.0) { // what stands on the floor, half way back
+                    float tm = 1.9 / into.z; vec3 m = q + into * tm;
+                    if (tm < tt && m.y > 0.0) { vec4 thing = shopFloor(trade, m.x, m.y, shop * 3.0 + seed); c = mix(c, thing.rgb, thing.a); if (thing.a > 0.5) at.z = 1.9; }
                 }
                 c *= mix(1.1, 0.65, clamp(at.z / 4.5, 0.0, 1.0));
-                emissive += mix(c, wall * 0.55, farOff) * vec3(1.0, 0.90, 0.74) * 0.42 * sf * glow * mix(1.0 - farOff, 1.0, night);
+                emissive += mix(c, wall * 0.55, farOff) * vec3(1.0, 0.90, 0.74) * 0.36 * sf * glow * mix(1.0 - farOff, 1.0, night);
             }
         }
     } else if (mat == MAT_ROAD) {
@@ -159,7 +244,7 @@ void main() {
         // Asphalt: dark binder with pale stones up close, broad worn patches, the odd repair, cracks sealed with tar.
         float nearK = 1.0 - smoothstep(6.0, 28.0, camDist), midK = 1.0 - smoothstep(60.0, 160.0, camDist);
         float broad = noise2(world.xz * 0.11) * 0.6 + noise2(world.xz * 0.37 + 5.0) * 0.4;
-        float tone = 0.078 + 0.030 * broad;
+        float tone = 0.112 + 0.040 * broad;
         float stone = nearK > 0.0 ? (fine ? noise2(world.xz * 41.0) * 0.6 + noise2(world.xz * 97.0) * 0.4 : noise2(world.xz * 53.0)) : 0.5;
         tone *= 1.0 + (stone - 0.5) * 1.1 * nearK;
         vec2 rp0 = world.xz * 0.045; vec2 rid = floor(rp0); vec2 rf = fract(rp0); // repairs: squares of newer, darker tarmac
@@ -169,7 +254,7 @@ void main() {
             float cr = abs(noise2(world.xz * 0.55 + noise2(world.xz * 2.7) * 0.7) - 0.5);
             tone *= 1.0 - 0.45 * (1.0 - smoothstep(0.004, 0.016, cr)) * smoothstep(0.52, 0.66, noise2(world.xz * 0.09 + 40.0)) * midK;
         }
-        albedo = tone * vec3(1.0, 0.985, 0.96);
+        albedo = tone * vec3(1.0, 0.955, 0.905); // bleached by the sun
         uint style = vParams.z;
         float halfW = float(vParams.w) * 0.5;
         float ax = abs(vUV.x);
@@ -202,8 +287,8 @@ void main() {
         if (veg > 0.0) {
             // clumps, dry patches and bare soil, and up close the dark between the blades
             float clump = noise2(world.xz * 0.9) * 0.55 + noise2(world.xz * 4.3) * 0.45;
-            float dry = smoothstep(0.50, 0.78, noise2(world.xz * 0.075 + 20.0) * 0.6 + noise2(world.xz * 0.31) * 0.4);
-            vec3 grass = mix(albedo, vec3(0.20, 0.165, 0.065), dry * 0.55) * (0.62 + 0.62 * clump);
+            float dry = smoothstep(0.36, 0.70, noise2(world.xz * 0.075 + 20.0) * 0.6 + noise2(world.xz * 0.31) * 0.4);
+            vec3 grass = mix(albedo, vec3(0.255, 0.200, 0.085), dry * 0.72) * (0.62 + 0.62 * clump);
             float blades = nearK > 0.0 ? noise2(world.xz * vec2(38.0, 17.0)) * 0.5 + noise2(world.xz * vec2(23.0, 61.0)) * 0.5 : 0.5;
             grass *= 1.0 + (blades - 0.5) * 1.25 * nearK;
             float soil = smoothstep(0.70, 0.84, noise2(world.xz * 0.19 + 9.0) * 0.7 + clump * 0.3);
@@ -255,6 +340,7 @@ void main() {
         else if (kind == 4u) { float gr = noise2(vec2(vLocal.x * 7.0 + vLocal.z * 5.0, (vLocal.y + vLocal.z * 0.3) * 120.0)); albedo *= 0.62 + 0.75 * gr; spec = 0.45; gloss = 90.0; }
         else if (kind == 5u) { spec = 0.60; gloss = 60.0; albedo *= 0.94 + 0.12 * noise2(vec2(vLocal.x * 20.0, vLocal.y * 700.0)) * near; }
         else if (kind == 6u) { spec = 0.55; gloss = 160.0; }
+        else if (kind == 8u) { albedo = vec3(0.0); }
         else { vec2 w = floor(q * 210.0); float tw = mod(w.x + w.y, 2.0); albedo *= mix(1.0, 0.55 + 0.9 * tw, near); spec = 0.5; gloss = 120.0; }
     } else if (mat == MAT_EMISSIVE) {
         // vParams.y: 1 = always on, 2 = only at night, 3 = brake/tail (instance driven)
@@ -276,8 +362,8 @@ void main() {
             albedo *= 0.35 + 1.1 * (noise2(lp * 9.0) * 0.5 + noise2(lp * 23.0) * 0.5);
         }
         if (vParams.z == 2u) { // the same dry patches as the ground it stands on
-            float dry = smoothstep(0.50, 0.78, noise2(world.xz * 0.075 + 20.0) * 0.6 + noise2(world.xz * 0.31) * 0.4);
-            albedo = mix(albedo, vec3(0.24, 0.20, 0.085) * (0.6 + vUV.y * 0.6), dry * 0.6);
+            float dry = smoothstep(0.36, 0.70, noise2(world.xz * 0.075 + 20.0) * 0.6 + noise2(world.xz * 0.31) * 0.4);
+            albedo = mix(albedo, vec3(0.36, 0.285, 0.13) * (0.6 + vUV.y * 0.6), dry * 0.75);
         }
         spec = 0.04; gloss = 14.0;
     } else if (mat == MAT_ROOF) {
@@ -348,7 +434,8 @@ void main() {
     // ceiling lamps: constant after tone mapping (divide out the sky-driven auto exposure) so a shop looks the same day or night
     if (indoor) amb = amb * 0.15 + vec3(1.0, 0.94, 0.84) * (0.78 + 0.18 * max(-n.y, 0.0) + 0.12 * n.y) * ao * 0.4 / max(g.ambientSky.w, 0.2);
     if (tube > g.tunnelInfo.y) amb *= 0.86 + 0.14 * cos((tube - g.tunnelInfo.y) * 0.6283 - 2.5); // pools of light under the lamps, every 10 m
-    if (cabin) amb = mix(amb, (g.ambientSky.rgb * 0.6 + g.ambientGround.rgb * 0.4) * ao, 0.45) * 1.7 + g.sunColor.rgb * g.sunDir.w * max(L.y, 0.0) * 0.05 * ao + vec3(0.010, 0.012, 0.016) * night; // daylight bounces around in there; the dials' glow at night
+    if (cabin) amb = mix(amb, (g.ambientSky.rgb * 0.6 + g.ambientGround.rgb * 0.4) * ao, 0.45) * 1.7 + g.sunColor.rgb * g.sunDir.w * max(L.y, 0.0) * 0.05 * ao + vec3(0.017, 0.018, 0.021) * night; // daylight bounces around in there; the dials' glow at night
+    if (cabin) amb = mix(amb, vec3(dot(amb, vec3(0.30, 0.59, 0.11))), 0.45); // and loses the blue of the sky on the way
     // Sky reflection for glossy surfaces
     vec3 R = reflect(-V, n);
     float fres = pow(1.0 - max(dot(n, V), 0.0), 5.0);
@@ -367,6 +454,21 @@ void main() {
         vec3 env = mix(ground, skyColor(vec3(R.x, max(R.y, 0.03), R.z), false) * mix(0.55, 1.0, smoothstep(0.05, 0.45, R.y)), line);
         refl = env * coat * mix(0.4, 1.0, ao) * (1.0 - worn);
         specular += (1.0 - worn) * g.sunColor.rgb * pow(max(dot(n, H), 0.0), 900.0) * 18.0 * sh * g.sunDir.w * ndl;
+    }
+    if (cabin && vParams.w == 8u) { // a mirror: sky, a skyline fixed to the compass, and the ground sliding past
+        R = n; // the mesh says where it looks
+        float az = atan(R.x, R.z) * 9.0, cell = floor(az), high = 0.03 + 0.15 * hash12(vec2(cell, 7.0)) * step(0.25, hash12(vec2(cell, 3.0)));
+        vec3 day = g.ambientSky.rgb * 0.5 + g.sunColor.rgb * g.sunDir.w * max(g.sunDir.y, 0.0) * 0.20;
+        refl = skyColor(R, false);
+        if (R.y < high && R.y > 0.0) {
+            vec2 w = vec2(fract(az) * 7.0, R.y * 60.0); float pane = step(0.35, fract(w.x)) * step(0.45, fract(w.y));
+            refl = day * mix(vec3(0.42, 0.40, 0.37), vec3(0.22, 0.24, 0.27), pane) * (0.7 + 0.5 * hash12(vec2(cell, 11.0)));
+            refl += vec3(1.0, 0.72, 0.40) * night * pane * step(0.6, hash12(floor(w) + cell * 13.0)) * 0.55;
+        } else if (R.y <= 0.0) {
+            vec2 at = world.xz + R.xz * min(1.3 / max(-R.y, 0.004), 120.0);
+            refl = mix(day * 0.30 * (0.75 + 0.5 * noise2(at * 0.45)), refl, smoothstep(-0.05, 0.0, R.y) * 0.5);
+        }
+        refl *= 0.85;
     }
 #endif
 
@@ -401,7 +503,7 @@ void main() {
         vec2 dd = vUV - lampUV;
         dd.y = min(abs(dd.y), 14.0); // the pools run into one another: no black gaps
         float d2 = dot(dd, dd) + 52.0; // lamp is ~7.2 m above the road
-        street = vec3(1.0, 0.72, 0.42) * night * 70.0 / (d2 * d2 * 0.02 + d2) ;
+        street = vec3(1.0, 0.72, 0.42) * night * 105.0 / (d2 * d2 * 0.02 + d2) ;
         // Wet tarmac: mirror-like highlights of the nearest lamps, stretched toward the viewer.
         // Road uv is in metres, so screen-space derivatives give the uv → world frame.
         if (wet > 0.05) {
@@ -430,7 +532,7 @@ void main() {
 
     if (mat == MAT_ROAD && vParams.z == 3u && vParams.w > 0u && vParams.y == 0u && night > 0.0 && !indoor) { // junctions: lit from their corners
         float hs = max(float(vParams.w) * 0.5, 5.0), r2 = dot(vUV, vUV) / (hs * hs), d2 = 78.0 + 150.0 * r2;
-        street = vec3(1.0, 0.72, 0.42) * night * 70.0 / (d2 * d2 * 0.02 + d2) * (1.0 - 0.35 * wet);
+        street = vec3(1.0, 0.72, 0.42) * night * 105.0 / (d2 * d2 * 0.02 + d2) * (1.0 - 0.35 * wet);
     }
     vec3 col = albedo * (sunLight + moonLight + amb + head + street + pointLightAt(vRel, n)) + specular + refl + emissive;
     col = applyFog(col, vRel, -V);

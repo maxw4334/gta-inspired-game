@@ -384,9 +384,12 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
             if (p.driving) { // ten to two on a wheel that leans away; the hands go round with it
                 float a = PI * 0.5f - s * 1.12f + clampf(p.steer, -1.f, 1.f) * 0.75f; // from the driver's left, over the top
                 vec3 c(0, 0.30f, 0.44f); quat tilt = rx(-1.12f);
-                vec3 rim = c + tilt * vec3(std::cos(a) * 0.178f, 0, std::sin(a) * 0.178f);
-                blend(i, rim + vec3(s * 0.012f, -0.02f, -0.075f), handRot(s, vec3(-s * 0.25f, 0.55f, 0.8f), vec3(-s * 0.7f, -0.5f, 0.45f)), vec3(s * 0.55f, -1.f, -0.25f), 1.f);
-                curl[i] = 1.15f;
+                vec3 out = tilt * vec3(std::cos(a), 0, std::sin(a)), along = tilt * vec3(-std::sin(a), 0, std::cos(a)) * s, axis = tilt * vec3(0, 1, 0);
+                // the palm lies on the outside of the rim, the fingers go round behind it and the thumb points along it, to the top
+                vec3 f = glm::normalize(-axis * 0.90f + along * 0.26f + out * 0.16f), n = safeNorm(-out - f * glm::dot(-out, f), vec3(0, -1, 0));
+                vec3 rim = c + out * 0.178f;
+                blend(i, rim - f * 0.074f - n * 0.029f, handRot(s, f, n), vec3(s * 0.55f, -1.f, -0.25f), 1.f);
+                curl[i] = 1.5f;
             } else { blend(i, vec3(s * 0.13f, 0.10f, 0.33f), handRot(s, vec3(-s * 0.15f, -0.25f, 1.f), vec3(0, -1, 0)), vec3(s * 0.7f, -0.8f, -0.5f), 1.f); curl[i] = 0.35f; }
         }
     }
