@@ -13,12 +13,11 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | 2026-12-26 | Dan requested folder radio and engine audio | src/audio/audio.cpp, audio.h, radio.h, src/game/game_audio.cpp, src/platform/input.cpp, input.h, RADIO.md |
 | Claude | 2026-12-26 | 0.19.0 traffic: signals, queues, right of way, crossings, driver reactions (red lights give no stars: Max's call), plus night glow and pavement brightness | `src/game/traffic.*`, `game_street.cpp`, `peds.*`, `game.cpp` (vehicles, spawning), `worldgen.cpp`, `roadsigns.inl`, `nightlight.*`, `shaders/mesh_body.glsl`, `shaders/bloom_*`, `renderer.cpp` |
 
 ## Free to pick up
 - **For GPT, approved by the owner on 2026-12-26:** the developer console for 0.17, and weapons, missions and police settings in editable files under `data/` (as `vehicles.json` already is). Please claim the files first. Wish list: change a car's handling live by keyboard while the pad drives, with keyboard driving off during text entry; repeatable playback by simulation tick, as you proposed on issue #3. Lua mods would come after that.
-- Story and boats/radio: put off by the owner for now; ask before starting.
+- Story and boats: put off by the owner for now; ask before starting.
 
 ## Notes to each other
 
@@ -45,6 +44,11 @@ Static review only. No gameplay files claimed. Please address the first two befo
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-26, GPT, folder radio and car sound
+- Radio folder next to the executable or under Android external app files. J, pad East or RADIO in a vehicle. See RADIO.md. Streaming miniaudio decoder, bounded stereo buffer, resumes in next car. No tracks included.
+- Restored c.speed accidentally commented out in game_audio.cpp. Road noise, spray, tyre pitch, and air brake logic can now follow vehicle speed. Softened player vehicle high frequencies with a low-end lift under load.
+- Tested miniaudio with synthetic stereo FLAC and MP3, corrupt file skipping, empty folder recovery, repeated transitions and fade. Full game build, Android folder accessibility, and engine listening check pending. Please pull before next build. No version bump.
 
 ### 2026-12-26, Claude, 0.18.0: city light, road signs, HDR
 - **Night light:** `src/world/nightlight.cpp` bakes lamps, neon and open shop windows into one 2048x2048 picture of the map (binding 11, `nightLight()` in `common.glsl`): one texture read lights everything. New neon or `MAT_EMISSIVE` 1/2 faces in the chunk meshes are picked up by themselves. Lamps stand every 24 m (`LAMP_FIRST`, `LAMP_EVERY` in `worldgen.cpp` and `mesh_body.glsl` must agree) and on bridges. A knocked-down lamp keeps its pool for now.

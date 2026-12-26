@@ -53,6 +53,7 @@ public:
     bool init();
     void shutdown();
     void pause(bool p);
+    const char* updateRadio(bool driving, bool toggle);
     void setScene(const AudioScene& s);
     // Something happens at a place. vol 1 = as loud as it naturally is; it fades, dulls and arrives later with distance.
     void play(Sfx s, vec3 pos, float vol = 1.f, float pitch = 1.f);
@@ -60,5 +61,6 @@ public:
     static int soundTest(const char* outDir); // renders set scenes to WAV files without a sound device
 private:
     std::unique_ptr<AudioMixer> mixer;
+    bool radioOn = false, radioWarned = false;
     void* device = nullptr;
 };

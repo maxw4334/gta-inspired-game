@@ -2,6 +2,8 @@
 #include "audio/engine_sound.h"
 #include "audio/vorbis.h"
 #include "miniaudio.h"
+#include "audio/radio.h"
+#include <SDL3/SDL.h>
 #include <cstdlib>
 #include <filesystem>
 #include <vector>
@@ -99,6 +101,8 @@ struct Echo {
 
 class AudioMixer {
 public:
+    CarRadio radio;
+    float bodyBass = 0, bodyMid = 0;
     float sr = 48000;
     std::mutex lock;
     AudioScene next, sc;
@@ -222,6 +226,8 @@ private:
     }
 
     void block(float* out, int n) {
+        float music[64 * 2]; // mix() splits the callback into at most 64 frames
+        radio.read(music, unsigned(n));
         float bt = n / sr;
         enclosure += (sc.enclosure - enclosure) * (1.f - std::exp(-bt * 1.5f));
         room += (sc.roomSize - room) * (1.f - std::exp(-bt * 1.5f));
@@ -276,6 +282,12 @@ private:
                 if (s.fade <= 0.f) continue;
                 step(s.now, s.to);
                 float x = s.synth.tick() * s.fade * 0.72f;
+                if (&s == &cars[0]) {
+                    // Emphasize low exhaust harmonics under load and soften upper buzz.
+                    bodyBass += (x - bodyBass) * 0.036f;
+                    bodyMid += (x - bodyMid) * 0.29f;
+                    x = x * 0.63f + bodyMid * 0.29f + bodyBass * (0.10f + 0.19f * s.c.load);
+                }
                 s.lpL += (x - s.lpL) * s.now.cut; // one filter is enough: both ears hear the same distance
                 l += s.lpL * s.now.gl; r += s.lpL * s.now.gr;
                 send += s.lpL * (s.now.gl + s.now.gr) * 0.10f;
@@ -336,6 +348,10 @@ private:
             // keep the very lowest rumble out, then hold peaks under the ceiling without crushing the rest
             dcL += (l - dcL) * 0.0028f; dcR += (r - dcR) * 0.0028f;
             l = (l - dcL) * 0.85f; r = (r - dcR) * 0.85f;
+            // Stereo source inside the vehicle, outside the environmental reverb.
+            float musicLevel = 1.f - 0.45f * duck;
+            l += music[k * 2] * musicLevel;
+            r += music[k * 2 + 1] * musicLevel;
             float pk = std::max(std::fabs(l), std::fabs(r)) * limit;
             if (pk > 0.85f) limit += (0.85f / (pk / limit) - limit) * 0.12f; else limit += (1.f - limit) * 0.00012f;
             out[k * 2] = soft(l * limit); out[k * 2 + 1] = soft(r * limit);
@@ -368,6 +384,14 @@ bool Audio::init() {
     mixer->start((float)dev->sampleRate);
     if (ma_device_start(dev) != MA_SUCCESS) { ma_device_uninit(dev); delete dev; mixer.reset(); return false; }
     device = dev;
+#ifdef SDL_PLATFORM_ANDROID
+    const char* radioBase = SDL_GetAndroidExternalStoragePath();
+#else
+    const char* radioBase = SDL_GetBasePath();
+#endif
+    if (radioBase && *radioBase)
+        mixer->radio.start(std::filesystem::u8path(radioBase) / "Radio", dev->sampleRate);
+    else mixer->radio.empty = true;
     mixer->loader = std::thread([m = mixer.get()] { m->load(); });
     LOGI("Audio: %u Hz", dev->sampleRate);
     return true;
@@ -381,6 +405,19 @@ void Audio::shutdown() {
 void Audio::pause(bool p) {
     if (!device) return;
     if (p) ma_device_stop((ma_device*)device); else ma_device_start((ma_device*)device);
+}
+
+const char* Audio::updateRadio(bool driving, bool toggle) {
+    if (!mixer) return nullptr;
+    if (driving && toggle) radioOn = !radioOn;
+    bool playing = driving && radioOn;
+    mixer->radio.enable(playing);
+    bool missing = playing && mixer->radio.empty.load();
+    bool notify = missing && !radioWarned;
+    radioWarned = missing;
+    if (notify) return "Radio: add MP3 or FLAC files to Radio";
+    if (driving && toggle) return radioOn ? "Radio on - shuffle" : "Radio off";
+    return nullptr;
 }
 
 void Audio::setScene(const AudioScene& s) {

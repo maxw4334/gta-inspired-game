@@ -38,6 +38,8 @@ void Game::bulletHit(vec3 at, vec3 normal, bool metal) {
 void Game::updateAudio(float dt) {
     if (!audioOk) return;
     const Actions& a = input->a;
+    if (const char* status = audio.updateRadio(current && !current->wrecked, a.radioPressed))
+        showToast(status, 2.5f);
     vec3 ear(cam.pos), fwd = cam.forward, pp = current ? current->position() : player.position();
     vec3 right = glm::cross(fwd, vec3(0, 1, 0));
     right = glm::length(right) > 1e-3f ? glm::normalize(right) : vec3(1, 0, 0);
@@ -96,7 +98,8 @@ void Game::updateAudio(float dt) {
     auto fill = [&](CarSound& c, const Vehicle& v) {
         c.key = (uint64_t)(uintptr_t)&v;
         c.pos = v.position(); c.vel = v.velocity();
-        c.rpm = engineSpeed(v); c.load = v.shifting() ? 0.1f : v.throttleAmount(); // off the gas between gears c.speed = v.speed();
+        c.rpm = engineSpeed(v); c.load = v.shifting() ? 0.1f : v.throttleAmount(); // off the gas between gears
+        c.speed = v.speed();
         c.slip = v.speed() > 1.5f || v.throttleAmount() > 0.6f ? saturate(v.tireSlip()) : 0.f;
         c.brake = v.brakeWork();
         c.wet = saturate(weather.wetnessAt(vec2(c.pos.x, c.pos.z)));
