@@ -35,8 +35,21 @@ const Skeleton& skeleton(bool female);
 enum Top : uint8_t { TOP_TEE, TOP_SHIRT, TOP_HOODIE, TOP_TANK, TOP_JACKET, TOP_POLO, TOP_FLORAL, TOP_STRIPED, TOP_UNIFORM, TOP_TACTICAL, TOP_SUIT, TOP_SCRUBS };
 enum Bottom : uint8_t { BOT_JEANS, BOT_SLACKS, BOT_SHORTS, BOT_SKIRT };
 enum Shoe : uint8_t { SHOE_SNEAKER, SHOE_BOOT, SHOE_DRESS };
-enum Hair : uint8_t { HAIR_NONE, HAIR_BUZZ, HAIR_SHORT, HAIR_QUIFF, HAIR_CURLY, HAIR_AFRO, HAIR_LONG, HAIR_BOB, HAIR_PONY, HAIR_BUN };
-enum Hat : uint8_t { HAT_NONE, HAT_CAP, HAT_POLICE, HAT_HELMET, HAT_BEANIE };
+enum Hair : uint8_t { HAIR_NONE, HAIR_BUZZ, HAIR_SHORT, HAIR_QUIFF, HAIR_CURLY, HAIR_AFRO, HAIR_LONG, HAIR_BOB, HAIR_PONY, HAIR_BUN, HAIR_UNDER, HAIR_CURLS, HAIR_LOCS, HAIR_RECEDE };
+enum Hat : uint8_t { HAT_NONE, HAT_CAP, HAT_POLICE, HAT_HELMET, HAT_BEANIE, HAT_BUCKET, HAT_STRAW, HAT_PHONES };
+enum Pattern : uint8_t { PAT_NONE, PAT_HOOPS, PAT_CHECKS, PAT_PIN, PAT_DOTS, PAT_YOKE, PAT_SLEEVES, PAT_CAMO, PAT_DYE, PAT_BAND, PAT_FADE, PAT_HALVES };
+
+// What makes a face, a haircut and the fit of the clothes their own. All zero is the plain mesh.
+struct Looks {
+    float headW = 0, jaw = 0, chin = 0, noseL = 0, noseW = 0, eyeGap = 0, brow = 0, lips = 0; // -1..1
+    float hairTop = 0, hairSide = 0, hairLen = 0;  // -1..1
+    float loose = 0, shirtLen = 0, legW = 0;       // 0..1, -1..1, -1..1
+    float age = 0, freckles = 0;                   // 0..1
+    float patSize = 0.04f;
+    uint8_t pattern = PAT_NONE, beard = 0, trousers = 0; // beard: 0 full, 1 round the mouth, 2 moustache, 3 jaw, 4 chin. trousers: 1 side stripe, 2 worn knees, 3 cargo, 4 checks
+    bool lipstick = false, ink = false, backpack = false, glasses = false, chain = false;
+    vec3 streak{-1};                               // second hair colour, negative for none
+};
 
 struct Outfit {
     vec3 skin{0.7f}, shirt{1}, pants{0.2f}, shoes{1}, hair{0.1f};
@@ -48,6 +61,7 @@ struct Outfit {
     float beard = 0;      // 0..1 stubble to full
     float build = 0;      // -1 slim .. 1 heavy
     vec3 shirt2{0.95f}, hatColor{0.1f}, eyes{0.25f, 0.15f, 0.08f};
+    Looks looks;
 };
 
 struct HumanPose {
@@ -101,6 +115,8 @@ float dutyFactor(float speed);
 
 // Someone off the street.
 Outfit randomPerson(Rng& r);
+float alike(const Outfit& a, const Outfit& b); // how much two people look alike, 0 .. about 1
+void wearPlain(Outfit& o);                      // no patterns or personal fit: for uniforms
 Outfit policeOutfit(Rng& r, bool swat);
 // Meshes are generated once at start-up (needs the renderer).
 void initHumans(Renderer& r, bool lowEnd);

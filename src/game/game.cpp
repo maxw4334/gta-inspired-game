@@ -203,8 +203,8 @@ void Game::streamVehicles() {
         if (!rr.chance(0.75f)) { slots[s].spawned = true; continue; } // leave some spots empty (stay empty until streamed out)
         const VehicleDef* d = vehicleLib.randomCivilian(rr);
         if (ps.district == District::Downtown && rr.chance(0.25f)) d = vehicleLib.get("taxi");
-        vec3 col = d->colors[rr.next() % d->colors.size()];
-        spawnVehicle(*d, ps.pos, ps.yaw, col, (int)s);
+        vec3 col = VehicleLibrary::randomPaint(*d, rr);
+        spawnVehicle(*d, ps.pos, ps.yaw, col, (int)s)->dress(rr);
         budget--;
     }
 }
@@ -220,8 +220,16 @@ void Game::spawnTraffic(vec3 pp) {
     if (g.hit) pos.y = g.point.y;
     const VehicleDef* d = vehicleLib.randomCivilian(aiRng);
     if (world.data.districtAt(pos.x, pos.z) == District::Downtown && aiRng.chance(0.3f)) d = vehicleLib.get("taxi");
-    vec3 col = d->colors[aiRng.next() % d->colors.size()];
+    vec3 col = VehicleLibrary::randomPaint(*d, aiRng);
+    for (int t = 0; t < 5; t++) { // not the same model as one already about, if it can be helped
+        bool twin = false;
+        for (auto& e : vehicles) twin |= &e.v->def == d && glm::length(e.v->position() - pos) < 90.f && (t < 2 || glm::length(e.v->paint - col) < 0.25f);
+        if (!twin) break;
+        if (d->id != "taxi") d = vehicleLib.randomCivilian(aiRng);
+        col = VehicleLibrary::randomPaint(*d, aiRng);
+    }
     Vehicle* v = spawnVehicle(*d, pos + vec3(0, 0.15f, 0), yaw, col, -1);
+    v->dress(aiRng);
     v->occupied = true; // someone is driving it (headlights at night, steering assist)
     vehicles.back().ai = std::make_unique<DriverAI>(ai);
 }
@@ -677,7 +685,20 @@ void Game::update(float dt) {
         vec3 vp = v.v->position();
         if (v.v->speed() > 1.f || v.v.get() == current) v.v->offRoad = !world.paved(vec2(vp.x, vp.z));
         bool chunky = v.v->def.style == "suv" || v.v->def.style == "pickup"; // these don't mind sand and grass
-        v.v->gripScale = (1.f - 0.17f * weather.wetnessAt(vec2(vp.x, vp.z))) * (v.v->flatTyres ? 0.42f : 1.f) * (v.v->offRoad ? (chunky ? 0.94f : 0.8f) : 1.f);
+        v.v->gripScale = (1.f - 0.17f * weather.wetnessAt(vec2(vp.x, vp.z))) * (v.v->flatTyres ? 0.42f : 1.f) * (v.v->offRoad && v.v.get() != current ? (chunky ? 0.94f : 0.8f) : 1.f);
+        if (v.v.get() == current) { // wheel by wheel, and the hole other cars punch in the air
+            for (int i = 0; i < 4; i++) {
+                vec3 w = v.v->wheel(i).contact ? v.v->wheel(i).point : vp;
+                v.v->wheelGrip[i] = world.paved(vec2(w.x, w.z)) ? 1.f : chunky ? 0.94f : 0.76f;
+            }
+            float draft = 0; vec3 f = v.v->forward();
+            if (v.v->speed() > 18.f) for (auto& o : vehicles) {
+                vec3 d = o.v->position() - vp; float ahead = glm::dot(d, f);
+                if (o.v.get() == current || ahead < 3.f || ahead > 28.f || glm::dot(o.v->velocity(), f) < 14.f) continue;
+                draft = std::max(draft, saturate(1.6f - glm::length(d - f * ahead) / 1.6f) * saturate((30.f - ahead) / 18.f));
+            }
+            v.v->draft += (draft - v.v->draft) * expDecay(2.5f, dt);
+        } else { std::fill(v.v->wheelGrip, v.v->wheelGrip + 4, 1.f); v.v->draft = 0; }
     }
     for (size_t i = 0; i < weather.thunder.size();) {
         auto& t = weather.thunder[i];

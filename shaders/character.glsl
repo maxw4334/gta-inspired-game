@@ -27,15 +27,31 @@ void face(inout vec3 albedo, inout vec3 n, inout float spec, inout float gloss, 
     // lips
     float lipTop = 1.6098 - 0.0022 * exp(-ax * ax / 0.000012) - ax * ax * 9.0, lipBot = 1.5905 + ax * ax * 14.0;
     float lips = smoothstep(lipBot - aa, lipBot + aa + 0.0008, p.y) * (1.0 - smoothstep(lipTop - aa - 0.0008, lipTop + aa, p.y)) * (1.0 - smoothstep(0.0225, 0.0255, ax)) * front;
-    vec3 lipC = albedo * mix(vec3(0.90, 0.58, 0.55), vec3(0.95, 0.38, 0.40), fem);
+    vec3 lipC = albedo * mix(vec3(0.90, 0.58, 0.55), vec3(0.95, 0.46, 0.47), fem);
+    bool made = mod(vExtra.w, 2.0) > 0.5;
+    if (made) { float t = fract(vInst.w * 3.17); lipC = t < 0.4 ? vec3(0.42, 0.03, 0.05) : t < 0.7 ? vec3(0.40, 0.09, 0.12) : vec3(0.20, 0.03, 0.05); }
     albedo = mix(albedo, lipC, lips * 0.85);
+    float speck = vOwn.w;
+    if (speck > 0.0) { // freckles over the nose and cheeks, and a mole somewhere
+        float s = smoothstep(0.66, 0.80, n3(p * 520.0)) * exp(-pow((p.y - 1.645) / 0.020, 2.0)) * smoothstep(0.070, 0.045, ax) * front;
+        albedo *= 1.0 - vec3(0.25, 0.42, 0.50) * s * speck;
+    }
+    { vec2 m = vec2(p.x - (fract(vInst.w * 7.7) - 0.5) * 0.09, p.y - 1.600 - 0.05 * fract(vInst.w * 5.3)); if (fract(vInst.w * 2.9) > 0.72) albedo *= 1.0 - 0.65 * (1.0 - smoothstep(0.0010, 0.0016 + aa, length(m))) * front; }
+    if (vOwn.z > 0.0) { // lines: forehead, from nose to mouth, under the eyes
+        float l = band(p.y + 0.004 * cos(p.x * 40.0), 1.7115, 0.0007, aa) + band(p.y + 0.004 * cos(p.x * 40.0), 1.7225, 0.0007, aa); l *= 1.0 - smoothstep(0.030, 0.045, ax);
+        l += band(ax - 0.016 - (1.632 - p.y) * 0.42, 0.0, 0.0009, aa + 0.0006) * smoothstep(1.594, 1.602, p.y) * smoothstep(1.636, 1.628, p.y);
+        l += band(p.y - 1.6545 + ax * ax * 2.0, 0.0, 0.0010, aa + 0.0010) * smoothstep(0.016, 0.022, ax) * smoothstep(0.050, 0.042, ax);
+        albedo *= 1.0 - vec3(0.30, 0.38, 0.40) * clamp(l, 0.0, 1.0) * front * vOwn.z;
+    }
+    if (made) { vec2 q = vec2((ax - 0.033) / 0.017, (p.y - 1.6745) / 0.0065); albedo *= 1.0 - vec3(0.35, 0.50, 0.42) * exp(-dot(q, q)) * front; }
     albedo *= 1.0 - 0.55 * band(p.y, 1.6022 - ax * ax * 1.5, 0.0008, aa) * (1.0 - smoothstep(0.020, 0.026, ax)) * front;
     spec = mix(spec, 0.22 + 0.12 * fem, lips); gloss = mix(gloss, 40.0, lips);
     // brows
     vec2 bp = vec2(ax, p.y);
     float bx = (ax - 0.012) / 0.040;
     float by = 1.6895 + 0.0070 * sin(clamp(bx, 0.0, 1.0) * 2.3) - 0.002;
-    float bw = mix(0.0042, 0.0014, clamp(bx, 0.0, 1.0)) * mix(1.0, 0.70, fem);
+    float bw = mix(0.0042, 0.0014, clamp(bx, 0.0, 1.0)) * mix(1.0, 0.70, fem) * (1.0 + 0.55 * vOwn.x);
+    by += 0.0022 * vOwn.y - 0.0030 * vOwn.x * (1.0 - bx) * 0.5;
     float brow = band(p.y, by, bw, aa + 0.0010) * smoothstep(-0.04, 0.08, bx) * (1.0 - smoothstep(0.90, 1.05, bx)) * front;
     brow *= 0.75 + 0.35 * n3(vec3(p.x * 900.0, p.y * 350.0, 1.0));
     albedo = mix(albedo, hair * 0.55 + vec3(0.004), clamp(brow, 0.0, 1.0) * 0.9);
@@ -45,6 +61,12 @@ void face(inout vec3 albedo, inout vec3 n, inout float spec, inout float gloss, 
         float line = smoothstep(1.640, 1.618, p.y - ax * 0.35 + 0.012) * smoothstep(1.525, 1.550, p.y);
         float tash = band(p.y, 1.6165, 0.0055, 0.002) * (1.0 - smoothstep(0.022, 0.030, ax));
         float side = smoothstep(0.050, 0.060, ax) * smoothstep(1.665, 1.640, p.y) * smoothstep(-0.012, 0.004, p.z);
+        float kind = vPat.z; // 0 all of it, 1 round the mouth, 2 moustache, 3 along the jaw, 4 a patch on the chin
+        float round_ = smoothstep(0.034, 0.026, ax), chin = smoothstep(1.598, 1.588, p.y);
+        if (kind > 3.5) { line *= smoothstep(0.018, 0.010, ax) * chin; tash = side = 0.0; }
+        else if (kind > 2.5) { line *= 1.0 - smoothstep(0.052, 0.030, ax) * smoothstep(1.572, 1.584, p.y); tash = 0.0; }
+        else if (kind > 1.5) { line = side = 0.0; tash = band(p.y, 1.6170, 0.0066, 0.002) * (1.0 - smoothstep(0.026, 0.034, ax)); }
+        else if (kind > 0.5) { line *= round_; side = 0.0; }
         float m = max(max(line * smoothstep(-0.01, 0.015, p.z), tash * front), side) * (1.0 - lips);
         m *= 0.55 + 0.65 * n3(p * 1500.0) * smoothstep(0.0012, 0.0004, aa) + 0.25 * smoothstep(0.0004, 0.0012, aa);
         albedo = mix(albedo, hair * 0.7, clamp(m * bd, 0.0, 0.95));
@@ -89,6 +111,24 @@ void topPaint(uint top, inout vec3 albedo, inout float h, float aa, float fade) 
     float ax = abs(p.x), front = step(0.0, p.z), body = 1.0 - smoothstep(0.17, 0.19, ax);
     vec3 two = vSecond.rgb;
     bool placket = top == TOP_SHIRT || top == TOP_FLORAL || top == TOP_UNIFORM || top == TOP_TACTICAL;
+    float pat = vPat.x;
+    if (pat > 0.5 && top != TOP_FLORAL && top != TOP_STRIPED && top != TOP_UNIFORM && top != TOP_TACTICAL && top != TOP_SCRUBS) {
+        float sz = vPat.y, soft = 0.04 + aa / sz; vec2 q = vec2(p.x + (p.z > 0.0 ? 0.0 : 0.013), p.y) / sz;
+        vec3 base = albedo;
+        if (pat < 1.5) albedo = mix(base, two, smoothstep(-soft, soft, abs(fract(q.y) - 0.5) - 0.32));                       // thin hoops
+        else if (pat < 2.5) {                                                                                                  // checks
+            vec2 t = smoothstep(-soft, soft, abs(fract(q) - 0.5) - 0.27), u = 1.0 - smoothstep(0.03, 0.03 + soft, abs(fract(q + 0.12) - 0.5));
+            albedo = mix(base, two * 0.8, (t.x + t.y) * 0.42); albedo = mix(albedo, vec3(0.75) * (0.3 + base), max(u.x, u.y) * 0.35);
+        } else if (pat < 3.5) albedo = mix(base, two, (1.0 - smoothstep(0.07, 0.07 + soft, abs(fract(q.x * 1.6) - 0.5))) * 0.8); // pinstripes
+        else if (pat < 4.5) { vec2 c = fract(q + vec2(0.5 * step(0.5, fract(q.y * 0.5)), 0.0)) - 0.5; albedo = mix(base, two, 1.0 - smoothstep(0.17, 0.17 + soft, length(c))); } // dots
+        else if (pat < 5.5) albedo = mix(base, two, smoothstep(-aa, aa, p.y - 1.30 - (sz - 0.05) * 1.2));                       // a yoke in the other colour
+        else if (pat < 6.5) albedo = mix(base, two, smoothstep(-aa, aa, ax - 0.150 - (1.45 - p.y) * 0.25));                     // sleeves in the other colour
+        else if (pat < 7.5) { float m = n3(vec3(p.xy, p.z) * 17.0 + vInst.w), m2 = n3(vec3(p.xy, p.z) * 24.0 + 9.0); albedo = m > 0.56 ? two * 0.7 : m2 > 0.58 ? base * 0.4 : base; } // camouflage
+        else if (pat < 8.5) { float r = length(vec2(p.x, p.y - 1.22)) * 26.0 + 5.0 * n3(p * 14.0) + 2.0 * sin(atan(p.y - 1.22, p.x) * 3.0); albedo = mix(base, two, 0.5 + 0.5 * sin(r)); albedo = mix(albedo, vec3(0.8), 0.25 * smoothstep(0.6, 1.0, sin(r * 0.5))); } // tie-dye
+        else if (pat < 9.5) albedo = mix(base, two, band(p.y, 1.24, 0.035 + sz * 0.3, aa));                                     // one broad stripe
+        else if (pat < 10.5) albedo = mix(base, two, smoothstep(0.90, 1.42, p.y + 0.02 * n3(p * 20.0)));                        // fading from one to the other
+        else albedo = mix(base, two, step(0.0, p.x) * front + step(p.x, 0.0) * (1.0 - front));                                  // halves
+    }
     if (top == TOP_FLORAL) { // big soft leaves and blossoms
         vec3 q = vec3(p.x, p.y, p.z * 0.6) * 11.0;
         vec2 c = q.xy + q.z * vec2(0.7, 0.3), id = floor(c), f = fract(c) - 0.5;
@@ -109,6 +149,13 @@ void topPaint(uint top, inout vec3 albedo, inout float h, float aa, float fade) 
             float d = rr > 0.72 ? length(c) - 0.055 : max(abs(c.x) - 0.085, abs(c.y) - 0.022);
             float pr = 1.0 - smoothstep(-aa, aa, d);
             if (rr > 0.72) pr *= step(0.35, fract((c.y + 0.06) * 34.0 * (c.y < 0.0 ? 1.0 : 0.0) + (c.y < 0.0 ? 0.0 : 0.9)));
+            if (vPat.x < 0.5) {
+                float kind = floor(fract(vInst.w * 9.73) * 6.0), an = atan(c.y, c.x), l = length(c);
+                if (kind < 0.5) pr = 1.0 - smoothstep(-aa, aa, l - 0.042 - 0.022 * cos(an * 5.0));                                        // a star
+                else if (kind < 1.5) pr = (1.0 - smoothstep(-aa, aa, abs(c.y + 0.018 * sin(c.x * 48.0)) - 0.010)) * step(abs(c.x), 0.085); // a wave
+                else if (kind < 2.5) pr = max(1.0 - smoothstep(-aa, aa, max(abs(c.x) * 0.9 + c.y - 0.035, -c.y - 0.05)), 0.0);            // a peak
+                else if (kind < 3.5) { float l_ = c.x / 0.026, q_ = hash12(vec2(floor(l_), floor(vInst.w * 37.0))); pr = step(abs(c.x), 0.078) * step(abs(c.y), 0.019) * step(0.20, fract(l_)) * (1.0 - step(abs(c.y - (q_ - 0.5) * 0.026), 0.0045) * step(0.48, fract(l_))) * (1.0 - step(abs(c.y + 0.010), 0.0035) * step(0.5, q_) * step(fract(l_), 0.8)); } // blocks of lettering
+            }
             albedo = mix(albedo, two, pr * 0.9);
         }
         h -= 0.0012 * band(p.y, 0.922, 0.0012, aa + 0.0005) * fade;
@@ -171,6 +218,11 @@ void shadeCharacter(uint mat, float camDist, inout vec3 albedo, inout vec3 n, in
         if (style > 0u) face(albedo, n, spec, gloss, sss, aa);
         else {
             // knuckles and nails
+            if (vExtra.w > 1.5 && abs(p.x) > 0.20) { // ink on the arms
+                vec3 q = p * 42.0 + floor(vInst.w * 17.0); float t = abs(n3(q) - 0.5), u = n3(q * 0.35);
+                float ink = (1.0 - smoothstep(0.030, 0.055, t)) * smoothstep(0.40, 0.48, u) + smoothstep(0.66, 0.70, n3(q * 0.8 + 5.0)) * 0.7;
+                albedo = mix(albedo, albedo * 0.18 + vec3(0.004, 0.010, 0.014), clamp(ink, 0.0, 1.0) * 0.8 * smoothstep(0.98, 1.06, p.y));
+            }
             float hand = smoothstep(1.02, 0.98, p.y) * step(0.45, abs(p.x));
             albedo = mix(albedo, albedo * vec3(1.05, 0.86, 0.82), hand * 0.5);
         }
@@ -181,7 +233,8 @@ void shadeCharacter(uint mat, float camDist, inout vec3 albedo, inout vec3 n, in
         // strands run down and back from the crown
         vec3 q = p - vec3(0.0, 1.70, -0.01);
         float ang = atan(q.x, -q.z);
-        bool curly = style == 4u || style == 5u;
+        bool curly = style == 4u || style == 5u || style == 11u;
+        albedo = mix(albedo, vExtra.rgb, clamp(smoothstep(0.35, 0.75, n3(vec3(ang * 9.0, p.y * 3.0, 1.0))) * 0.55 + smoothstep(1.60, 1.42, p.y) * 0.6, 0.0, 1.0)); // streaks, and lighter toward the ends
         float st = curly ? n3(p * 260.0) : n3(vec3(ang * 46.0, p.y * 16.0, length(q) * 60.0)) * 0.65 + n3(vec3(ang * 130.0, p.y * 28.0, 3.0)) * 0.35;
         albedo *= 0.35 + 1.15 * st;
         h = st * (curly ? 0.0022 : 0.0016) * mix(0.4, 1.3, fade);
@@ -219,6 +272,12 @@ void shadeCharacter(uint mat, float camDist, inout vec3 albedo, inout vec3 n, in
             } else {
                 h += 0.0030 * band(ax, legC, 0.0012, aa + 0.0012) * smoothstep(0.95, 0.80, p.y); // pressed crease
             }
+            if (vPat.w > 0.5) {
+                if (vPat.w < 1.5) albedo = mix(albedo, vSecond.rgb, band(p.z, 0.0, 0.013, aa) * step(legC, ax));                 // a stripe down the side
+                else if (vPat.w < 2.5) { float r = band(p.y, 0.56, 0.030 * (0.6 + 0.8 * n3(p * 60.0)), 0.004) * step(0.0, p.z) * (1.0 - smoothstep(0.030, 0.045, abs(ax - legC))); albedo = mix(albedo, vec3(0.50, 0.38, 0.30) * (0.6 + 0.5 * step(0.5, fract(p.y * 160.0))), r * step(style == 50u ? 0.5 : 9.0, 1.0)); } // worn through at the knees
+                else if (vPat.w < 3.5) { float k = max(abs(p.z + 0.005) - 0.060, abs(p.y - 0.62) - 0.075) ; h += 0.0040 * (1.0 - smoothstep(-0.002, 0.002, k)) * step(legC, ax); albedo *= 1.0 - 0.30 * band(k, 0.0, 0.0014, aa) * step(legC, ax); } // big pockets
+                else { vec2 q = smoothstep(-0.05, 0.05, abs(fract(vec2(p.x + p.z, p.y) / 0.045) - 0.5) - 0.28); albedo = mix(albedo, albedo * 0.45, (q.x + q.y) * 0.4); } // checks
+            }
             float fly = band(p.x, 0.012, 0.0008, aa) * step(0.0, p.z) * step(0.90, p.y);
             albedo *= 1.0 - 0.3 * fly;
         } else if (style == 80u) {
@@ -242,6 +301,10 @@ void shadeCharacter(uint mat, float camDist, inout vec3 albedo, inout vec3 n, in
             if (p.y < 1.727 && p.z > 0.07) { albedo = vec3(0.010); spec = 0.7; gloss = 90.0; sheen = 0.0; }
             else if (p.y > 1.750 && p.y < 1.786 && p.z > 0.118 && abs(p.x) < 0.016) { albedo = vec3(0.75, 0.52, 0.14); spec = 0.6; gloss = 60.0; }
             else albedo *= 1.0 - 0.55 * step(p.y, 1.757);
+        } else if (style == 116u) { // straw, with a ribbon
+            float a = atan(p.x, p.z); h = 0.0014 * sin(length(p.xz) * 1100.0 + p.y * 900.0) * fade; albedo *= 0.86 + 0.22 * sin(a * 90.0) * sin(length(p.xz) * 500.0 + p.y * 500.0) * fade;
+            if (p.y > 1.728 && p.y < 1.752) { albedo = vSecond.rgb; h = 0.0; }
+        } else if (style == 115u) { h = 0.0010 * band(fract(length(p.xz) * 90.0), 0.5, 0.12, 0.08) * step(p.y, 1.725) * fade;
         } else if (style == 114u) {
             h = 0.0016 * abs(sin(atan(p.x, p.z) * 46.0)) * mix(0.3, 1.0, fade);
         }
@@ -253,7 +316,10 @@ void shadeCharacter(uint mat, float camDist, inout vec3 albedo, inout vec3 n, in
     } else {
         // gear: leather, nylon, plastic
         spec = 0.25; gloss = 30.0;
-        if (style == 120u) { spec = 1.0; gloss = 160.0; if (abs(p.x) > 0.058) { spec = 0.4; gloss = 50.0; } }
+        if (style == 92u) { h = 0.0022 * (band(p.y, 1.33, 0.0016, aa) + band(p.y, 1.20, 0.0016, aa) * step(p.z, -0.2)) + (n3(p * 600.0) - 0.5) * 0.0002 * fade; spec = 0.08; albedo *= 1.0 - 0.45 * band(p.y, 1.33, 0.0014, aa) * step(p.z, -0.12); }
+        else if (style == 122u) { spec = 0.5; gloss = 60.0; }
+        else if (style == 117u) { spec = 0.3; gloss = 40.0; if (abs(p.x) > 0.105) albedo = mix(albedo, vec3(0.5), 0.35); }
+        else if (style == 120u) { spec = 1.0; gloss = 160.0; if (abs(p.x) > 0.058) { spec = 0.4; gloss = 50.0; } }
         else if (style == 121u) { if (abs(p.x) < 0.055 && abs(p.y - 1.670) < 0.018 && p.z > 0.09) { albedo = vec3(0.10, 0.045, 0.010); spec = 1.1; gloss = 140.0; } else { spec = 0.12; } }
         else if (style == 82u) { spec = 0.6; gloss = 70.0; if (p.y < 0.020) { albedo *= 0.4; spec = 0.1; } }
         else if (style == 81u) { if (p.y < 0.026) albedo *= 0.35; h = 0.0012 * band(fract(p.y * 60.0), 0.5, 0.18, 0.08) * step(0.05, p.y) * step(0.0, p.z) * fade; }

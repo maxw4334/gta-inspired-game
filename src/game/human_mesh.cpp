@@ -158,15 +158,26 @@ void hair(vec3 p, int style, Field& f) {
         line(false); break;
     case HAIR_CURLY: f.add(shell(0.019f) - 0.007f * lumps(p, 150.f), 0.01f, H); f.add(ell(p - vec3(0, 1.775f, 0.02f), vec3(0.078f, 0.044f, 0.085f)) - 0.006f * lumps(p, 140.f), 0.02f, H); line(false); break;
     case HAIR_AFRO: f.add(ell(p - vec3(0, 1.742f, -0.020f), vec3(0.128f, 0.122f, 0.125f)) - 0.004f * lumps(p, 170.f), 0.01f, H); f.clip((p.z - hairFront(p.y, false) - 0.02f) * 0.75f, 0.012f); break;
-    case HAIR_LONG: case HAIR_BOB: {
-        bool lng = style == HAIR_LONG;
+    case HAIR_UNDER: // clipped at the sides, long on top
+        f.add(shell(0.0030f), 0.01f, H);
+        f.add(ell(p - vec3(0.003f, 1.779f, 0.012f), vec3(0.053f, 0.043f, 0.086f)) - 0.0050f * locks(p, 5.f), 0.010f, H);
+        line(false); break;
+    case HAIR_RECEDE: f.add(shell(0.0065f) - 0.0015f * locks(p, 7.f), 0.01f, H); line(false); f.clip(p.y - 1.728f + p.z * 0.35f, 0.012f); break;
+    case HAIR_CURLS: // a big loose head of curls to the shoulders
+        f.add(shell(0.020f) - 0.006f * lumps(p, 130.f), 0.01f, H);
+        f.add(ell(p - vec3(0, 1.655f, -0.046f), vec3(0.128f, 0.165f, 0.092f)) - 0.009f * lumps(p, 105.f), 0.03f, H);
+        if (f.collect && p.y < 1.58f) { float w = smoothstepf(1.48f, 1.58f, p.y); f.n = 0; if (w > 0.01f) f.tag[f.n++] = {H, -std::log(w) * 0.02f}; if (w < 0.99f) f.tag[f.n++] = {B_NECK, -std::log(1 - w) * 0.02f}; }
+        f.clip((p.z - (p.y < 1.655f ? 0.020f : hairFront(p.y, false) + 0.004f)) * 0.75f, 0.010f); break;
+    case HAIR_LONG: case HAIR_BOB: case HAIR_LOCS: {
+        bool lng = style != HAIR_BOB, locs = style == HAIR_LOCS;
         f.add(shell(0.013f) - 0.0022f * locks(p, 7.f), 0.01f, H);
-        float bottom = lng ? 1.375f : 1.545f;
+        float bottom = locs ? 1.440f : lng ? 1.375f : 1.545f;
         // curtain round the back and sides
         vec3 q = p - vec3(0, 1.62f, lng ? -0.040f : -0.028f);
         float flare = lng ? 0.012f * smoothstepf(1.55f, 1.40f, p.y) : 0.014f * smoothstepf(1.66f, 1.57f, p.y);
         float rr = glm::length(vec2(q.x / (0.090f + flare - 0.016f * smoothstepf(1.62f, 1.73f, p.y)), (q.z + 0.012f) / (0.088f + flare * 0.4f)));
         float wavy = 0.0035f * std::sin(std::atan2(q.x, -q.z) * 11.f + 1.2f * std::sin(p.y * 26.f));
+        if (locs) wavy = 0.0095f * std::fabs(std::sin(std::atan2(q.x, -q.z) * 9.f + 0.35f * std::sin(p.y * 40.f))) - 0.006f; // ropes, side by side
         float curtain = std::fabs(rr - 0.90f) * 0.080f - 0.013f - wavy - 0.006f * smoothstepf(1.70f, 1.60f, p.y);
         curtain = std::max(curtain, std::max((p.y - 1.715f) * 0.45f, bottom + 0.012f * std::sin(p.x * 70.f + p.z * 40.f) + p.x * p.x * 3.f - p.y));
         curtain = std::max(curtain, (p.z - lerpf(-0.012f, 0.030f, smoothstepf(1.55f, 1.68f, p.y))) * 0.8f);
@@ -225,8 +236,44 @@ void hat(vec3 p, int kind, Field& f) {
         f.clip(1.708f - p.y + p.z * 0.22f, 0.006f);
         f.add(std::max(std::fabs(ell(p - SKULL_C, SKULL_R + 0.016f)) - 0.006f, std::fabs(p.y - 1.720f - p.z * 0.22f) - 0.015f), 0.006f, H);
         break;
+    case HAT_BUCKET: {
+        f.add(ell(p - SKULL_C - vec3(0, 0.006f, 0), SKULL_R + vec3(0.019f, 0.014f, 0.019f)), 0.01f, H);
+        f.clip(1.712f - p.y, 0.004f);
+        float r = glm::length(vec2(p.x / 0.94f, p.z + 0.004f));
+        f.add(std::max(std::max(std::fabs(p.y - 1.722f + (r - 0.095f) * 0.62f) - 0.0045f, r - 0.148f), 0.084f - r), 0.008f, H);
+        break;
+    }
+    case HAT_STRAW: {
+        f.add(ell(p - SKULL_C - vec3(0, 0.012f, 0), SKULL_R + vec3(0.020f, 0.022f, 0.020f)), 0.01f, H);
+        f.clip(1.722f - p.y, 0.004f);
+        f.cut(ell(p - vec3(0, 1.838f, 0.004f), vec3(0.020f, 0.020f, 0.066f)), 0.020f);
+        float r = glm::length(vec2(p.x / 0.92f, p.z + 0.004f));
+        f.add(std::max(std::max(std::fabs(p.y - 1.727f + 0.020f * std::sin(clampf((r - 0.09f) / 0.09f, 0.f, 1.f) * 2.6f) - p.x * p.x * 0.8f) - 0.0040f, r - 0.180f), 0.084f - r), 0.006f, H);
+        break;
+    }
+    case HAT_PHONES:
+        f.add(ell(p - vec3(0.093f, 1.652f, -0.006f), vec3(0.021f, 0.037f, 0.031f)), 0.01f, H);
+        f.add(std::max(std::max(std::fabs(glm::length(vec2(p.x / 0.101f, (p.y - 1.690f) / 0.130f)) - 1.f) * 0.11f - 0.0050f, std::fabs(p.z + 0.006f) - 0.012f), 1.662f - p.y), 0.004f, H);
+        break;
     default: break;
     }
+}
+
+void frames(vec3 p, Field& f) { // clear glasses
+    vec3 q = glm::angleAxis(-0.22f, vec3(0, 1, 0)) * (p - vec3(0.0325f, 1.666f, 0.0985f));
+    f.add(std::max(rbox(q, vec3(0.0265f, 0.0195f, 0.0026f), 0.0024f), -rbox(q, vec3(0.0215f, 0.0145f, 0.02f), 0.009f)), 0.001f, B_HEAD);
+    f.add(cone(p, vec3(0, 1.674f, 0.1055f), vec3(0.010f, 1.674f, 0.103f), 0.0026f, 0.0026f), 0.002f, B_HEAD);
+    f.add(cone(p, vec3(0.057f, 1.676f, 0.090f), vec3(0.083f, 1.670f, -0.010f), 0.0030f, 0.0026f), 0.002f, B_HEAD);
+}
+void chain(vec3 p, bool fem, Field& f) {
+    float d = std::min(torso(p, fem, 0.012f), cone(p, vec3(0, 1.47f, -0.024f), vec3(0, 1.615f, -0.012f), fem ? 0.052f : 0.062f, fem ? 0.048f : 0.057f));
+    f.add(std::max(std::fabs(d - 0.002f) - 0.0042f, std::fabs(p.y + 1.25f * p.z - 1.482f) * 0.62f - 0.0042f), 0.002f, TORSO);
+}
+void backpack(vec3 p, bool fem, Field& f) {
+    f.add(rbox(p - vec3(0, 1.245f, -0.205f), vec3(0.132f, 0.195f, 0.066f), 0.050f), 0.01f, TORSO);
+    f.add(rbox(p - vec3(0, 1.165f, -0.272f), vec3(0.098f, 0.090f, 0.028f), 0.026f), 0.012f, TORSO);
+    float s = std::min(torso(p, fem, 0.030f), cone(p, vec3(0.01f, 1.492f, -0.034f), vec3(fem ? 0.100f : 0.122f, 1.444f, -0.022f), 0.060f, 0.052f));
+    f.add(std::max(std::max(std::fabs(s) - 0.006f, std::fabs(p.x - (fem ? 0.088f : 0.105f)) - 0.019f), std::max(1.13f - p.y, -0.15f - p.z)), 0.004f, TORSO);
 }
 
 void shades(vec3 p, Field& f) {
@@ -574,7 +621,7 @@ void buildMesh(Part& pt, int lod) {
 
 struct Library {
     std::vector<std::unique_ptr<Part>> parts;
-    Part *head[2][3]{}, *hairs[10]{}, *hats[5]{}, *shade = nullptr, *goggle = nullptr;
+    Part *head[2][3]{}, *hairs[14]{}, *hats[8]{}, *shade = nullptr, *frame = nullptr, *chains[2]{}, *packs[2]{}, *goggle = nullptr;
     Part *tops[2][TG_COUNT]{}, *collars[2][2]{}, *arms[2]{}, *armsShort[2]{}, *hands[2]{}, *legs[2]{}, *pants[2]{}, *shorts[2]{}, *skirts = nullptr;
     Part *shoes[2][3]{}, *vests[2]{}, *belts[2]{};
     GpuMesh* weapons[W_COUNT]{};
@@ -667,9 +714,14 @@ void initHumans(Renderer& r, bool lowEnd) {
     }
     L.skirts = part({-0.25f, 0.58f, -0.22f}, {0.25f, 1.06f, 0.22f}, 0.0095f, 0.022f, CM_CLOTH, SL_PANTS, 61, SL_SHIRT2, [](vec3 p, float, Field& f) { skirt(p, f); });
     L.skirts->skirtWeights = true;
-    for (int k = HAIR_BUZZ; k <= HAIR_BUN; k++) L.hairs[k] = part({-0.16f, k == HAIR_LONG ? 1.35f : 1.46f, -0.19f}, {0.16f, 1.88f, 0.14f}, k == HAIR_BUZZ ? 0.0055f : 0.0042f, 0.02f, CM_HAIR, SL_HAIR, (uint8_t)k, SL_HAIR, [k](vec3 p, float, Field& f) { hair(p, k, f); });
-    for (int k = HAT_CAP; k <= HAT_BEANIE; k++) L.hats[k] = part({-0.15f, 1.50f, -0.16f}, {0.15f, 1.85f, 0.21f}, 0.0055f, 0.02f, k == HAT_HELMET ? CM_GEAR : CM_CLOTH, SL_HAT, (uint8_t)(110 + k), SL_SHIRT2, [k](vec3 p, float, Field& f) { hat(p, k, f); });
+    for (int k = HAIR_BUZZ; k <= HAIR_RECEDE; k++) L.hairs[k] = part({-0.16f, k == HAIR_LONG ? 1.35f : k == HAIR_LOCS ? 1.41f : 1.46f, -0.19f}, {0.16f, 1.88f, 0.14f}, k == HAIR_BUZZ ? 0.0055f : 0.0042f, 0.02f, CM_HAIR, SL_HAIR, (uint8_t)k, SL_HAIR, [k](vec3 p, float, Field& f) { hair(p, k, f); });
+    for (int k = HAT_CAP; k <= HAT_PHONES; k++) L.hats[k] = part({k == HAT_STRAW ? -0.19f : -0.16f, 1.50f, k == HAT_STRAW ? -0.20f : -0.17f}, {k == HAT_STRAW ? 0.19f : 0.16f, 1.87f, 0.21f}, 0.0055f, 0.02f, k == HAT_HELMET || k == HAT_PHONES ? CM_GEAR : CM_CLOTH, SL_HAT, (uint8_t)(110 + k), SL_SHIRT2, [k](vec3 p, float, Field& f) { hat(p, k, f); });
     L.shade = part({-0.09f, 1.64f, -0.02f}, {0.09f, 1.70f, 0.115f}, 0.0024f, 0.02f, CM_GEAR, SL_HAT, 120, SL_HAT, [](vec3 p, float, Field& f) { shades(p, f); });
+    L.frame = part({-0.09f, 1.64f, -0.02f}, {0.09f, 1.70f, 0.115f}, 0.0019f, 0.02f, CM_GEAR, SL_HAT, 122, SL_HAT, [](vec3 p, float, Field& f) { frames(p, f); });
+    for (int g = 0; g < 2; g++) {
+        L.chains[g] = part({-0.10f, 1.32f, -0.12f}, {0.10f, 1.58f, 0.17f}, 0.0034f, 0.022f, CM_GEAR, SL_SHIRT2, 122, SL_SHIRT2, [g](vec3 p, float, Field& f) { chain(p, g, f); });
+        L.packs[g] = part({-0.19f, 1.02f, -0.32f}, {0.19f, 1.57f, 0.20f}, 0.0080f, 0.022f, CM_GEAR, SL_SHIRT2, 92, SL_SHIRT2, [g](vec3 p, float, Field& f) { backpack(p, g, f); });
+    }
     L.goggle = part({-0.12f, 1.63f, -0.145f}, {0.12f, 1.71f, 0.125f}, 0.0050f, 0.02f, CM_GEAR, SL_HAT, 121, SL_HAT, [](vec3 p, float, Field& f) { goggles(p, f); });
 
     std::atomic<size_t> next{0};
@@ -742,22 +794,36 @@ void drawHumanPosed(Renderer& r, const mat4& root, const BonePose& bp, const Hum
     float bt = std::fmod(pose.time + pose.seed * 3.7f, 3.1f + std::fmod(pose.seed * 1.3f, 2.f));
     float blink = pose.time < -0.5f ? 1.f : (bt < 0.16f ? std::sin(bt / 0.16f * PI) : 0.f);
     s.params[0] = vec4(blink, o.beard, o.female ? 1.f : 0.f, pose.seed);
-    s.params[1] = vec4((float)o.top, (float)o.bottom, o.hairStyle == HAIR_NONE ? 0.f : 1.f, pose.lookYaw);
+    s.params[1] = vec4((float)o.top, (float)o.bottom, o.hairStyle == HAIR_NONE || o.hairStyle == HAIR_RECEDE ? 0.f : 1.f, pose.lookYaw);
+    const Looks& k = o.looks;
+    s.params[2] = vec4(k.headW, k.jaw, k.chin, k.noseL);
+    s.params[3] = vec4(k.noseW, k.eyeGap, k.brow, k.lips);
+    s.params[4] = vec4(k.hairTop, k.hairSide, k.hairLen, k.loose);
+    s.params[5] = vec4(k.shirtLen, k.legW, k.age, k.freckles);
+    s.params[6] = vec4((float)k.pattern, k.patSize, (float)k.beard, (float)k.trousers);
+    vec2 trail = pose.seat > 0 ? vec2(0) : -pose.move * 0.007f - pose.accel * 0.0012f; // loose things hang back, and swing with the step
+    if (pose.seat <= 0) trail += vec2(std::sin(pose.phase), 0.5f * std::sin(pose.phase * 2.f)) * std::min(glm::length(pose.move), 3.f) * 0.004f;
+    float tl = glm::length(trail); if (tl > 0.045f) trail *= 0.045f / tl;
+    s.params[7] = vec4(trail, 0, 0);
+    s.params[8] = lin(k.streak.x < 0 ? o.hair : k.streak); s.params[8].w = (k.lipstick ? 1.f : 0.f) + (k.ink ? 2.f : 0.f);
     int id = r.addSkin(s, rel, 1.5f);
     if (id < 0) return;
     auto put = [&](Part* p) { if (p) r.drawSkin(p->mesh[lod], p->mesh[sl], id); };
     int g = o.female;
     if (!pose.noHead) {
     put(L.head[g][o.face % 3]);
-    if (o.hat == HAT_NONE || o.hat == HAT_CAP || o.hat == HAT_POLICE || o.hat == HAT_BEANIE) {
+    if (o.hat != HAT_HELMET) {
         int h = o.hairStyle;
-        if (o.hat != HAT_NONE && h != HAIR_NONE && h != HAIR_LONG && h != HAIR_BOB) h = h == HAIR_PONY ? HAIR_PONY : HAIR_BUZZ; // flattened under a hat
+        if (o.hat != HAT_NONE && o.hat != HAT_PHONES && h != HAIR_NONE && h != HAIR_LONG && h != HAIR_BOB && h != HAIR_LOCS && h != HAIR_RECEDE) h = h == HAIR_PONY ? HAIR_PONY : HAIR_BUZZ; // flattened under a hat
         if (h != HAIR_NONE) put(L.hairs[h]);
     }
     if (o.hat != HAT_NONE) put(L.hats[o.hat]);
     if (o.shades && lod < 3) put(L.shade);
+    if (k.glasses && lod < 2) put(L.frame);
     if (o.goggles) put(L.goggle);
     }
+    if (k.chain && lod < 2) put(L.chains[g]);
+    if (k.backpack && pose.seat <= 0) put(L.packs[g]);
     int geo = TG_TEE; bool stiff = false, soft = false;
     switch (o.top) {
     case TOP_SHIRT: case TOP_TACTICAL: geo = TG_LONG; stiff = true; break;

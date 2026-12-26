@@ -128,7 +128,7 @@ void runDriveTest(Physics& phys, const VehicleLibrary& lib, const std::string& w
                 const float t = (i + 1) * DT;
                 if (t60 < 0 && r.v->speed() > 26.8f) t60 = t;
                 if (t100 < 0 && r.v->speed() > 44.7f) t100 = t;
-                if (getenv("BK_DRIVE_TRACE") && std::fmod(t, 0.5f) < DT * 0.99f) LOGI("DRIVE t=%.0f v %.1f gear %d rpm %.0f slide %.2f", t, r.v->speed(), r.v->gear(), r.v->rpm(), r.v->tireSlip());
+                if (getenv("BK_DRIVE_TRACE") && std::fmod(t, 0.5f) < DT * 0.99f) LOGI("DRIVE t=%.0f v %.1f gear %d rpm %.0f slide %.2f%s", t, r.v->speed(), r.v->gear(), r.v->rpm(), r.v->tireSlip(), r.v->debugWheels().c_str());
                 if (t < 3.f) squat = std::max(squat, r.pitchDeg());
             }
             top = r.v->speed();

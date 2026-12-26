@@ -15,7 +15,7 @@ constexpr int MAX_SKIN_BONES = 32;
 struct SkinInstance {
     vec4 bones[MAX_SKIN_BONES * 3];
     vec4 palette[8];
-    vec4 params[2];
+    vec4 params[9]; // blink..., style..., then what makes this body its own (shaders/skin.glsl)
 };
 constexpr uint32_t MAX_SKINS = 192;
 

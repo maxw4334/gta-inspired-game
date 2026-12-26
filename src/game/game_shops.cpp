@@ -23,6 +23,7 @@ const CarPrice CARS[] = {{"sedan", 3500}, {"van", 5000}, {"pickup", 6500}, {"suv
 Outfit clerkOutfit(const Landmark& l) {
     Rng r((uint64_t)((int)l.type * 7919 + (int)(l.pos.x * 3.f) + 5));
     Outfit o = randomPerson(r);
+    wearPlain(o);
     o.hat = HAT_NONE; o.shades = false; o.bottom = BOT_SLACKS; o.shoe = SHOE_DRESS;
     auto wear = [&](uint8_t top, uint32_t shirt, uint32_t shirt2, uint32_t pants, uint32_t shoes) {
         o.top = top; o.shirt = rgb(shirt); o.shirt2 = rgb(shirt2); o.pants = rgb(pants); o.shoes = rgb(shoes);

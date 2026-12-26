@@ -145,8 +145,8 @@ void PedSystem::spawnAround(vec3 pp, vec3 camPos, vec3 camFwd) {
         p.corner = (k + p.dir) & 3;
         p.target = b;
         p.speed = rng.range(1.05f, 1.6f);
-        p.scale = rng.range(0.92f, 1.08f);
-        p.outfit = randomPerson(rng);
+        p.scale = rng.range(0.90f, 1.10f);
+        p.outfit = cast(rng);
         p.pose.phase = rng.range(0, 6.28f);
         p.pose.time = rng.range(0, 10); p.pose.seed = rng.range(0, 10);
         if (rng.chance(0.14f)) p.social.phoneUser = true; else if (rng.chance(0.2f)) p.pose.trait = 2; else if (rng.chance(0.12f)) p.pose.trait = 3; else if (rng.chance(0.22f)) p.pose.trait = 4;
@@ -183,8 +183,8 @@ void PedSystem::spawnAround(vec3 pp, vec3 camPos, vec3 camFwd) {
                 other.id = nextId++;
                 p.companion = other.id;
                 other.companion = p.id;
-                other.outfit = randomPerson(social);
-                other.scale = social.range(0.92f, 1.08f) * (other.outfit.female ? 0.94f : 1.f);
+                other.outfit = cast(social, &p.outfit);
+                other.scale = social.range(0.90f, 1.10f) * (other.outfit.female ? 0.94f : 1.f);
                 other.pose.trait = 0;
                 other.pose.phase = social.range(0.f, 6.28f);
                 other.pose.seed = social.range(0.f, 10.f);
@@ -197,6 +197,19 @@ void PedSystem::spawnAround(vec3 pp, vec3 camPos, vec3 camFwd) {
         }
         peds.push_back(p);
     }
+}
+
+// Someone new: a few are drawn, and the one least like anybody already out there gets the part.
+Outfit PedSystem::cast(Rng& r, const Outfit* also) const {
+    Outfit best; float bs = 1e9f;
+    for (int i = 0; i < 6; i++) {
+        Outfit o = randomPerson(r);
+        float s = also ? alike(o, *also) : 0.f;
+        for (auto& p : peds) if (!p.cop) s = std::max(s, alike(o, p.outfit));
+        if (s < bs) { bs = s; best = o; }
+        if (s < 0.45f) break;
+    }
+    return best;
 }
 
 void PedSystem::dressCop(Ped& p) {
@@ -263,6 +276,7 @@ uint32_t PedSystem::spawnGang(vec3 pos, float yaw, int weapon, uint32_t shirt, f
     p.outfit.shoes = rgb(rng.chance(0.5f) ? 0xf0f0f0 : 0x101010);
     p.outfit.hat = rng.chance(0.5f) ? (rng.chance(0.6f) ? HAT_CAP : HAT_BEANIE) : HAT_NONE; // in the crew colour
     p.outfit.hatColor = p.outfit.hat ? rgb(shirt) * 0.8f : rgb(0x121214);
+    p.outfit.looks.pattern = 0; p.outfit.looks.trousers = 0; p.outfit.looks.backpack = false;
     if (p.outfit.hairStyle == HAIR_AFRO && p.outfit.hat) p.outfit.hairStyle = HAIR_BUZZ;
     p.fireTimer = rng.range(0.6f, 1.4f);
     peds.push_back(p);
@@ -287,7 +301,7 @@ void PedSystem::remove(uint32_t id) {
 void PedSystem::spawnFleeing(vec3 pos, vec3 from, const Outfit* who) {
     Ped p;
     p.pos = pos;
-    p.outfit = randomPerson(rng);
+    p.outfit = cast(rng);
     p.scale = rng.range(0.95f, 1.05f);
     p.loop = loopAt(vec2(pos.x, pos.z), 30.f);
     p.id = nextId++;

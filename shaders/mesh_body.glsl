@@ -10,6 +10,9 @@ layout(location = 6) flat in vec4 vInst;
 layout(location = 7) flat in vec4 vSecond; // second colour of the part (hair for faces, shirt trim for tops), w = beard
 layout(location = 8) flat in vec3 vEyes;
 layout(location = 9) flat in vec4 vLook;   // top style, bottom style, hairline painted, eyes left/right
+layout(location = 10) flat in vec4 vOwn;
+layout(location = 11) flat in vec4 vPat;
+layout(location = 12) flat in vec4 vExtra;
 #endif
 layout(location = 0) out vec4 outColor;
 
@@ -357,6 +360,23 @@ void main() {
     } else if (mat == MAT_PAINT) {
         spec = 0.5; gloss = 64.0;
         // metal flakes in the base coat: a fine sparkle up close, and the colour deepens toward the edges
+        uint own = uint(max(vInst.w, 0.0) + 0.5) >> 11u; // Vehicle::livery
+        if (own != 0u && (uint(vInst.w + 0.5) & 1024u) != 0u) {
+            const vec3 SECOND[8] = vec3[8](vec3(0.85), vec3(0.012), vec3(0.42, 0.43, 0.45), vec3(0.72, 0.62, 0.42), vec3(0.42, 0.02, 0.02), vec3(0.02, 0.05, 0.20), vec3(0.55, 0.22, 0.02), vec3(0.03, 0.03, 0.035));
+            uint scheme = own & 7u; vec3 second = SECOND[(own >> 6u) & 7u];
+            if (length(second - vColor.rgb) < 0.25) second = dot(vColor.rgb, vec3(0.33)) > 0.2 ? vec3(0.012) : vec3(0.8);
+            float px = max(camDist * 0.0008, 0.002), ax = abs(vLocal.x), part = 0.0;
+            if (scheme == 1u || scheme == 5u) part = smoothstep(-px, px, vLocal.y - 0.20);
+            if (scheme == 3u || scheme == 5u) part = max(part, smoothstep(-px, px, -0.17 - vLocal.y));
+            if (scheme == 2u) part = smoothstep(px, -px, abs(ax - 0.20) - 0.105);
+            if (scheme == 4u) part = smoothstep(px, -px, abs(vLocal.y + 0.06 - vLocal.z * 0.012) - 0.045) * step(0.55, ax) + smoothstep(px, -px, abs(vLocal.y + 0.14 - vLocal.z * 0.012) - 0.012) * step(0.55, ax);
+            albedo = mix(albedo, second, clamp(part, 0.0, 1.0));
+            float grime = float((own >> 3u) & 7u) / 7.0;
+            if (grime > 0.0) {
+                float g_ = grime * (0.25 + 0.75 * smoothstep(0.15, -0.55, vLocal.y)) * (0.55 + 0.45 * (camDist < 40.0 ? noise2(vLocal.zy * vec2(3.0, 9.0) + vLocal.x) : 0.5));
+                albedo = mix(albedo, vec3(0.17, 0.14, 0.10), g_ * 0.75); worn = max(worn, g_ * 0.8);
+            }
+        }
         float face = max(dot(n, V), 0.0);
         if (camDist < 9.0) albedo *= 1.0 + (hash12(floor(vLocal.xz * 900.0) + floor(vLocal.y * 900.0)) - 0.5) * 0.10 * (1.0 - camDist / 9.0);
         albedo *= mix(0.72, 1.06, face);

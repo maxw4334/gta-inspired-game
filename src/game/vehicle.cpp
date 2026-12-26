@@ -25,7 +25,9 @@ bool VehicleLibrary::loadDefs() {
     if (j.is_discarded()) { LOGE("vehicles.json parse error"); return false; }
     for (auto& v : j["vehicles"]) {
         VehicleDef d;
-        d.id = v.value("id", "car"); d.name = v.value("name", d.id); d.style = v.value("style", "sedan");
+        d.id = v.value("id", "car"); d.name = v.value("name", d.id); d.style = v.value("style", "sedan"); d.body = v.value("body", "");
+        if (v.contains("gears")) d.gears = v["gears"].get<std::vector<float>>();
+        d.downforce = v.value("downforce", 0.05f);
         d.mass = v.value("mass", 1400.f);
         auto sz = v["size"]; d.size = vec3(sz[0], sz[1], sz[2]);
         d.clearance = v.value("clearance", 0.3f); d.wheelRadius = v.value("wheelRadius", 0.34f); d.wheelWidth = v.value("wheelWidth", 0.24f);
@@ -77,6 +79,25 @@ static void loadParts(Renderer& r, VehicleDef& d) {
     }
 }
 
+// Things people carry on the roof, standing on y = 0.
+static void buildRoofLoads(Renderer& r, GpuMesh** out) {
+    const vec3 bar = rgb(0x24262a); const MatParams P, G(MAT_PAINT);
+    for (int k = 0; k < 3; k++) {
+        MeshBuilder m;
+        for (float z : {-0.42f, 0.42f}) { m.addBox(vec3(0, 0.055f, z), vec3(0.52f, 0.014f, 0.022f), bar, G); for (float x : {-0.50f, 0.50f}) m.addBox(vec3(x, 0.018f, z), vec3(0.022f, 0.045f, 0.035f), bar, P); }
+        if (k == 0) { m.addBox(vec3(0.10f, 0.20f, -0.05f), vec3(0.34f, 0.115f, 0.78f), rgb(0x2c2e33), G); m.addBox(vec3(0.10f, 0.325f, -0.05f), vec3(0.29f, 0.030f, 0.70f), rgb(0x2c2e33), G); m.addBox(vec3(0.10f, 0.205f, -0.05f), vec3(0.345f, 0.008f, 0.785f), rgb(0x9a9ea4), G); }
+        if (k == 1) for (int b = 0; b < 2; b++) { // surfboards
+            const int N = 14; float x = b ? 0.24f : -0.24f, y = 0.10f; vec3 col = b ? rgb(0xf2c040) : rgb(0xf4f2ec);
+            uint32_t v0 = (uint32_t)m.verts.size();
+            for (int i = 0; i <= N; i++) { float t = i / (float)N, z = lerpf(-1.05f, 1.05f, t), w = 0.245f * std::pow(std::sin(clampf(t, 0.004f, 0.996f) * PI), 0.55f), rise = 0.10f * std::pow(t, 5.f);
+                m.vertex(vec3(x - w, y + rise, z), glm::normalize(vec3(-0.5f, 1, 0)), col, {0, 0}, G); m.vertex(vec3(x, y + rise + 0.035f, z), vec3(0, 1, 0), i % 14 == 7 ? col * 0.5f : col, {0, 0}, G); m.vertex(vec3(x + w, y + rise, z), glm::normalize(vec3(0.5f, 1, 0)), col, {0, 0}, G); m.vertex(vec3(x, y + rise - 0.025f, z), vec3(0, -1, 0), col, {0, 0}, G); }
+            for (int i = 0; i < N; i++) for (int j = 0; j < 4; j++) { uint32_t a = v0 + i * 4 + j, c = v0 + i * 4 + (j + 1) % 4; m.quad(a, a + 4, c + 4, c); }
+        }
+        if (k == 2) for (float x : {-0.26f, 0.26f}) { for (float s : {-0.17f, 0.17f}) m.addBox(vec3(x + s, 0.11f, 0.05f), vec3(0.018f, 0.035f, 1.25f), rgb(0xb8bcc0), G); for (int i = 0; i < 8; i++) m.addBox(vec3(x, 0.11f, -1.05f + i * 0.31f), vec3(0.16f, 0.014f, 0.014f), rgb(0xb8bcc0), G); }
+        out[k] = r.createMesh(m);
+    }
+}
+
 bool VehicleLibrary::load(Renderer& r) {
     if (!loadDefs()) return false;
     double t0 = nowMs(); size_t tris = 0, fineTris = 0;
@@ -93,6 +114,7 @@ bool VehicleLibrary::load(Renderer& r) {
         d.wheelStyle = d.id == "swat" || d.style == "suv" || d.style == "pickup" ? (int)WheelStyle::Truck : d.style == "sports" ? (int)WheelStyle::Sport
                      : d.style == "muscle" ? (int)WheelStyle::Muscle : d.style == "sedan" ? (int)WheelStyle::Alloy : (int)WheelStyle::Steel;
     }
+    buildRoofLoads(r, roofLoad);
     for (int i = 0; i < (int)WheelStyle::COUNT; i++)
         for (int l = 0; l < 2; l++) { MeshBuilder w; buildWheel(w, (WheelStyle)i, l == 1); wheelMesh[i][l] = r.createMesh(w); }
     LOGI("Cars built in %.0f ms, %zu triangles each on average, cabins %zu", nowMs() - t0, tris / std::max<size_t>(defs.size(), 1), fineTris / std::max<size_t>(defs.size(), 1));
@@ -103,6 +125,7 @@ void VehicleLibrary::destroy(Renderer& r) {
     for (auto& d : defs) for (GpuMesh* m : {d.paintMesh, d.trimMesh, d.glassMesh, d.farPaint, d.farTrim, d.cabinMesh, d.fineMesh, d.steerMesh, d.needleMesh}) r.destroyMesh(m);
     for (auto& d : defs) for (GpuMesh* m : d.partMesh) r.destroyMesh(m);
     for (auto& w : wheelMesh) for (auto*& m : w) { r.destroyMesh(m); m = nullptr; }
+    for (auto*& m : roofLoad) { r.destroyMesh(m); m = nullptr; }
     defs.clear();
 }
 
@@ -119,14 +142,64 @@ const VehicleDef* VehicleLibrary::randomCivilian(Rng& rng) const {
     return &defs[0];
 }
 
+// Mostly the maker's colours, each a little its own; otherwise what people really drive: whites, greys and blacks, then everything else.
+vec3 VehicleLibrary::randomPaint(const VehicleDef& d, Rng& r) {
+    vec3 c = d.colors[r.next() % d.colors.size()];
+    if (d.colors.size() == 1) return c; // taxis and police
+    if (!r.chance(0.45f)) {
+        float t = r.f(), g = t < 0.24f ? r.range(0.86f, 0.95f) : t < 0.42f ? r.range(0.07f, 0.14f) : r.range(0.25f, 0.72f);
+        c = vec3(g) * vec3(1.f, 1.f, r.range(0.98f, 1.03f));
+        if (t > 0.66f) { float h = r.f() * 6.f, s = r.range(0.35f, 0.85f), v = r.range(0.22f, 0.80f); auto k = [&](float n) { float x = std::fmod(n + h, 6.f); return v - v * s * clampf(std::min(x, 4.f - x), 0.f, 1.f); }; c = vec3(k(5), k(3), k(1)); }
+    }
+    return glm::clamp(c * r.range(0.92f, 1.07f), vec3(0.02f), vec3(0.97f));
+}
+
+void Vehicle::dress(Rng& r) {
+    const std::string &s = def.style, &b = def.body;
+    livery = (uint32_t)(r.f() * r.f() * 7.99f) << 3; // some are washed less often than others
+    if (def.colors.size() == 1) return;
+    bool tall = s == "suv" || s == "van" || s == "pickup";
+    float t = r.f(); int scheme = 0; // 1 roof, 2 twin stripes, 3 lower half, 4 side stripe, 5 roof and lower half
+    if (b == "classic") scheme = t < 0.6f ? 1 : t < 0.75f ? 5 : 0;
+    else if (b == "box") scheme = t < 0.5f ? 4 : 0;
+    else if (b == "hatch" || b == "crossover") scheme = t < 0.28f ? 1 : t < 0.36f ? 2 : 0;
+    else if (s == "sports" || s == "muscle" || b == "coupe") scheme = t < 0.20f ? 2 : t < 0.30f ? 1 : t < 0.36f ? 4 : 0;
+    else if (tall) scheme = t < 0.14f ? 3 : t < 0.24f ? 1 : t < 0.32f ? 4 : 0;
+    livery |= (uint32_t)scheme | (r.next() % 8u) << 6;
+    if (r.chance(0.55f)) {
+        static const int8_t CAR[] = {0, 1, 2, 4}, BIG[] = {3, 3, 0, 4};
+        wheelChoice = tall ? BIG[r.next() % 4] : CAR[r.next() % 4];
+    }
+    if ((s == "suv" || b == "wagon" || b == "hatch") && r.chance(0.20f)) load = r.chance(0.5f) ? 0 : 1;
+    if (s == "van" && r.chance(0.35f)) load = 2;
+}
+
 // ---------------------------------------------------------------- vehicle
+// How the pull rises and falls with the revs, by engine: from standstill to the red line.
+static const float TORQUE[(int)EngineKind::COUNT][6] = { // at 0, 20, 40, 60, 80, 100 % of the revs
+        {.62f, .80f, .93f, 1.f, .97f, .78f},  // four
+        {.65f, .84f, .96f, 1.f, .93f, .72f},  // cab
+        {.70f, .86f, .97f, 1.f, .95f, .78f},  // six
+        {.82f, .95f, 1.f, .98f, .88f, .68f},  // v8: strong from the bottom
+        {.76f, .90f, 1.f, 1.f, .92f, .76f},   // cruiser
+        {.86f, 1.f, 1.f, .92f, .80f, .60f},   // truck
+        {.52f, .70f, .84f, .95f, 1.f, .92f},  // sports: lives at the top
+        {.80f, .96f, 1.f, .93f, .82f, .62f},  // van
+        {.92f, 1.f, .98f, .88f, .74f, .55f}}; // diesel
+static void torqueCurve(int kind, LinearCurve& c) {
+    c.Clear();
+    for (int i = 0; i < 6; i++) c.AddPoint(i * 0.2f, TORQUE[kind][i]);
+}
+// What the engine gives near the top of its revs, in watts: the drag is set against this.
+static float topPower(const VehicleDef& d) { return d.torque * lerpf(TORQUE[d.engine][4], TORQUE[d.engine][5], 0.25f) * d.maxRpm * 0.85f / 9.55f; }
+
 Vehicle::Vehicle(Physics& p, const VehicleDef& d, vec3 pos, float yaw, vec3 col) : def(d), paint(col), phys(p) {
     float Hb = d.size.y - d.clearance;
     bodyHalfH = Hb * 0.5f;
     // Collision hull: full-width lower body, narrower cabin on top. A car can rest on its wheels or its roof but
     // not balanced on its side: the sloped cabin tips it one way or the other.
     float bx = d.size.x * 0.5f, bz = d.size.z * 0.5f;
-    float cx = bx - (d.style == "van" ? 0.1f : 0.26f), cz = d.style == "van" ? bz - 0.15f : bz * 0.62f;
+    float cx = bx - (d.style == "van" || d.body == "box" ? 0.1f : 0.26f), cz = d.style == "van" || d.body == "box" ? bz - 0.15f : bz * 0.62f;
     Array<Vec3> pts;
     for (float sx : {-1.f, 1.f})
         for (float sz : {-1.f, 1.f}) {
@@ -162,6 +235,7 @@ Vehicle::Vehicle(Physics& p, const VehicleDef& d, vec3 pos, float yaw, vec3 col)
         bool front = i < 2;
         w->mPosition = toJ(wp[i]);
         w->mRadius = d.wheelRadius; w->mWidth = d.wheelWidth;
+        w->mInertia = 0.9f * std::max(1.f, std::pow(d.mass / 1400.f, 1.5f) * (d.wheelRadius * d.wheelRadius) / 0.1156f); // the library passes drive through the wheel's own spin: a light wheel on a heavy car only scrabbles
         w->mSuspensionMinLength = std::max(0.05f, restLen - 0.13f);
         w->mSuspensionMaxLength = restLen + sag;
         w->mSuspensionSpring.mFrequency = d.suspFreq;
@@ -192,12 +266,14 @@ Vehicle::Vehicle(Physics& p, const VehicleDef& d, vec3 pos, float yaw, vec3 col)
     c->mEngine.mMaxTorque = d.torque;
     c->mEngine.mMaxRPM = d.maxRpm;
     c->mEngine.mMinRPM = 900.f;
+    torqueCurve(d.engine, c->mEngine.mNormalizedTorque);
     c->mTransmission.mMode = ETransmissionMode::Manual; // shiftGears() decides
     c->mTransmission.mClutchStrength = d.torque * 0.12f; // a firm bite: about 80 rpm of slip at full pull
-    c->mTransmission.mGearRatios = {3.1f, 2.05f, 1.48f, 1.14f, 0.9f};
+    c->mTransmission.mGearRatios.clear();
+    for (float g : d.gears) c->mTransmission.mGearRatios.push_back(g);
     c->mTransmission.mReverseGearRatios = {-3.2f};
     // final drive: top gear reaches the top speed a little before the engine runs out of revs
-    finalDrive = (d.maxRpm * 0.92f * 2.f * PI / 60.f) * d.wheelRadius / (d.topSpeed * 0.9f);
+    finalDrive = (d.maxRpm * 0.92f * 2.f * PI / 60.f) * d.wheelRadius / (d.topSpeed * d.gears.back());
     c->mEngine.mInertia = 0.35f;
     if (d.drive == "awd") {
         c->mDifferentials.resize(2);
@@ -228,12 +304,13 @@ Vehicle::Vehicle(Physics& p, const VehicleDef& d, vec3 pos, float yaw, vec3 col)
     static_cast<WheeledVehicleController*>(constraint->GetController())->SetTireMaxImpulseCallback(
         [this](uint i, float& outLong, float& outLat, float suspImpulse, float longFriction, float latFriction, float longSlip, float, float) {
             if (braking && !(handbrakeOn && i >= 2)) longFriction = def.grip * def.brakes * pedal * consoleBrakeScale; // anti-lock: stopping force follows the pedal, whatever the wheel is doing
-            outLong = longFriction * suspImpulse * (braking ? lerpf(1.f, gripScale, 0.6f) : gripScale); // the pedal still works in the rain
+            float wheelK = gripScale * wheelGrip[i];
+            outLong = longFriction * suspImpulse * (braking ? lerpf(1.f, wheelK, 0.6f) : wheelK); // the pedal still works in the rain
             float used = std::fabs(constraint->GetWheel(i)->GetLongitudinalLambda()) / std::max(outLong, 1e-3f);
             float left = std::sqrt(std::max(0.f, 1.f - used * used));
             float keep = i < 2 ? 0.8f : (handbrakeOn ? 0.30f : braking ? 0.88f : def.tailGrip);
             if (i >= 2 && !handbrakeOn && !braking && longSlip < 0.12f) keep = std::max(keep, 0.85f); // tail only goes once the wheels spin up
-            outLat = latFriction * suspImpulse * gripScale * std::max(left, keep);
+            outLat = latFriction * suspImpulse * wheelK * std::max(left, keep);
         });
 
     curPos = prevPos = start;
@@ -269,7 +346,7 @@ void Vehicle::setInput(const VehicleInput& in, float dt) {
     float target = clampf(in.steer, -1, 1);
     float k = saturate((speed() - 8.f) / 30.f);
     float heavy = std::pow(clampf(1400.f / def.mass, 0.4f, 1.1f), 0.35f); // big ones answer more slowly
-    float rate = heavy * (std::fabs(target) < std::fabs(steerSmoothed) || target * steerSmoothed < 0 ? lerpf(9.f, 7.f, k) : lerpf(6.5f, 3.8f, k));
+    float rate = heavy * (std::fabs(target) < std::fabs(steerSmoothed) || target * steerSmoothed < 0 ? lerpf(9.f, 7.f, k) : lerpf(6.5f, 3.0f, k));
     steerSmoothed += clampf(target - steerSmoothed, -rate * dt, rate * dt);
 }
 
@@ -317,7 +394,7 @@ void Vehicle::shiftGears(float forwardIn, float dt) {
 // The most the front wheels turn at this speed: what the tyres can use and no more. Past that a car just ploughs on.
 float Vehicle::steerLimit() const {
     float v = std::max(std::fabs(forwardSpeed()), 1.f);
-    float useful = std::atan(def.wheelbase * def.grip * gripScale * 9.81f / (v * v)) + 0.105f;
+    float useful = std::atan(def.wheelbase * def.grip * gripScale * 9.81f / (v * v)) + lerpf(0.105f, 0.060f, saturate((v - 14.f) / 24.f)); // a little past the peak in town, hardly at speed
     return std::min(def.maxSteer, useful);
 }
 
@@ -387,7 +464,7 @@ void Vehicle::prePhysics(float dt) {
     // Jolt: positive "right" input steers to the right
     pedal = brakeIn;
     if (eased && grounded >= 2) {
-        float power = def.torque * 0.85f * def.maxRpm * 0.85f / 9.55f;
+        float power = topPower(def);
         float pull = std::min({3.4f, def.grip * gripScale * 3.4f, 0.8f * power / (def.mass * std::max(spd, 3.f))});
         bi.AddForce(body, toJ(curRot * vec3(0, 0, 1) * (def.mass * pull * std::fabs(appliedThrottle) * (shiftTime > 0 ? 0.3f : 1.f))));
         bi.ActivateBody(body);
@@ -444,13 +521,26 @@ void Vehicle::prePhysics(float dt) {
 
     // Air drag (set so the engine runs out of push at the car's top speed), rolling resistance, a little downforce.
     if (spd > 0.5f && bi.IsActive(body)) {
-        float power = def.torque * 0.85f * def.maxRpm * 0.85f / 9.55f;
+        float power = topPower(def);
         float cd = power / (def.topSpeed * def.topSpeed * def.topSpeed) * 0.93f;
-        vec3 drag = -v * (spd * cd);
+        vec3 drag = -v * (spd * cd * (1.f - 0.32f * draft));
+        if (grounded && offRoad && def.style != "suv" && def.style != "pickup") drag -= v / spd * def.mass * 0.7f; // soft ground
         if (grounded) drag -= v / spd * def.mass * (0.13f + (appliedThrottle < 0.05f && spd > 2.f ? 0.55f : 0.f)); // and engine braking off the throttle
-        vec3 down = vec3(0, -1, 0) * spd * spd * (grounded ? 0.8f : 0.f);
-        bi.AddForce(body, toJ(drag + down));
+        bi.AddForce(body, toJ(drag));
+        // pressed onto the road by the air, more at the back: a fast car gets steadier the faster it goes
+        if (grounded) bi.AddForce(body, toJ(vec3(0, -spd * spd * def.downforce * def.mass * 9.81f / 2500.f, 0)), toJR(curPos + curRot * vec3(0, 0, -0.10f * def.wheelbase)));
     }
+    // Leaving the ground at speed: most of the pitching the ramp gave it is taken out, and the nose follows the path through the
+    // air, so a jump comes down on its wheels. Not after a crash.
+    if (!grounded && spd > 8.f && tumble <= 0 && !wrecked && upDir.y > 0.5f && bi.IsActive(body)) {
+        vec3 w = glm::conjugate(curRot) * fromJ(bi.GetAngularVelocity(body));
+        if (!flying) { w.x *= 0.35f; w.z *= 0.7f; }
+        float rise = std::asin(clampf(v.y / spd, -1.f, 1.f)), nose = std::asin(clampf(forward().y, -1.f, 1.f));
+        w.x += clampf((nose - rise * 0.7f) * 2.2f - w.x * 1.5f, -4.f, 4.f) * dt; // + pitches the nose down
+        w.z -= w.z * 1.2f * dt;
+        bi.SetAngularVelocity(body, toJ(curRot * w));
+    }
+    flying = !grounded;
     if (!grounded && spd > 3.f && bi.IsActive(body)) bi.AddForce(body, toJ(vec3(0, -4.5f * def.mass, 0))); // no floating over crests
     // upside-down recovery, for the player's car only (and R / D-pad up any time); others stay on their roof
     if (playerDriving && upDir.y < 0.3f && spd < 2.f) upsideDownTimer += dt; else upsideDownTimer = 0;
@@ -579,7 +669,7 @@ void Vehicle::render(Renderer& r, const VehicleLibrary& lib, dvec3 cam, float al
     bool full = dist < r.quality.carDetail;
     InstanceData paintI = makeInstance(bodyM, cam);
     paintI.color = vec4(glm::pow(paint, vec3(2.2f)), 1);
-    paintI.params.w = (inside ? 8.f : 0.f) + (wrecked ? 16.f : 0.f) + 1024.f;     // 1024: part of a vehicle; seen from the driver's seat: don't fade what is close to the eye
+    paintI.params.w = (inside ? 8.f : 0.f) + (wrecked ? 16.f : 0.f) + 1024.f + (float)(livery * 2048u);     // 1024: part of a vehicle; seen from the driver's seat: don't fade what is close to the eye
     if (dmg && dist < 120.f) dmg->update(r, bendBudget);
     bool own = dmg && dmg->ready();
     GpuMesh *farP = own ? dmg->mesh(3) : def.farPaint, *farT = own ? dmg->mesh(4) : def.farTrim;
@@ -640,14 +730,19 @@ void Vehicle::render(Renderer& r, const VehicleLibrary& lib, dvec3 cam, float al
     }
     if (apart) { if (!wrecked) pieces(3, own ? dmg->mesh(2) : def.glassMesh, -1, makeInstance(bodyM, cam), true); }
     else if (full && !wrecked) r.drawTrans(own ? dmg->mesh(2) : def.glassMesh, makeInstance(bodyM, cam)); // a burnt-out car has lost its windows
+    if (load >= 0 && !wrecked && dist < r.quality.carDetail * 1.6f) {
+        InstanceData li = makeInstance(bodyM * glm::translate(mat4(1.f), vec3(0, (def.size.y - def.clearance) * 0.5f - 0.012f, (def.cabinF + def.cabinR) * 0.5f - 0.1f)), cam);
+        li.params.w = 1024.f; r.draw(lib.roofLoad[load], li, false); r.drawShadow(lib.roofLoad[load], li);
+    }
+    int ws = wheelChoice >= 0 ? wheelChoice : def.wheelStyle;
     for (int i = 0; i < 4; i++) {
         mat4 wm = chassis * wheelLocal[i];
         if (dmg && dmg->bent[i] > 0) wm = wm * glm::mat4_cast(glm::angleAxis(dmg->bent[i] * (i & 1 ? 1.f : -1.f), glm::normalize(vec3(glm::inverse(mat3(wheelLocal[i])) * vec3(0, 0.45f, 0.9f)))));
         wm = wm * glm::scale(mat4(1.f), vec3(def.wheelRadius, def.wheelWidth, def.wheelRadius));
         InstanceData wi = makeInstance(wm, cam);
         if (wrecked) wi.color = vec4(vec3(0.2f), 1);
-        r.draw(lib.wheelMesh[def.wheelStyle][full ? 0 : 1], wi, false);
-        r.drawShadow(lib.wheelMesh[def.wheelStyle][1], wi);
+        r.draw(lib.wheelMesh[ws][full ? 0 : 1], wi, false);
+        r.drawShadow(lib.wheelMesh[ws][1], wi);
     }
 }
 

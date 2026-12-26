@@ -120,6 +120,7 @@ private:
     int loopAt(vec2 p, float pad) const;
     float groundAt(const Ped& p) const;
     void spawnAround(vec3 playerPos, vec3 camPos, vec3 camFwd);
+    Outfit cast(Rng& r, const Outfit* also = nullptr) const;
     void dressCop(Ped& p);
     void startFlee(Ped& p, vec3 from);
     void nextTarget(Ped& p);

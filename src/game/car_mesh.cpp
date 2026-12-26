@@ -59,6 +59,17 @@ public:
         if (is("van")) { s.shelf = .030f; s.edge = .018f; s.upright = 1.f; }
         if (is("suv")) { s.shelf = .050f; s.upright = .85f; }
         if (is("pickup")) s.upright = .7f;
+        // variations: the same way of building, other proportions
+        auto glass = [&](float a, float b, float c, float e) { s.za0 = a; s.za1 = b; s.zc1 = c; s.zc0 = e; };
+        if (form("hatch")) { glass(.50f, .20f, -.76f, -.925f); s.top = {{-1, .93f}, {-.93f, .995f}, {-.6f, .99f}, {-.2f, .955f}, {.1f, .935f}, {.48f, .935f}, {.76f, .86f}, {.93f, .77f}, {1, .67f}}; s.panes = {{1.07f, 1.46f}, {1.50f, 1.88f}}; s.leanR = .035f; s.cornF = .32f; }
+        if (form("wagon")) { glass(.42f, .12f, -.84f, -.945f); s.top[0].y = .92f; s.panes = {{1.06f, 1.35f}, {1.39f, 1.66f}, {1.70f, 1.92f}}; s.leanR = .035f; }
+        if (form("coupe")) { glass(.36f, .02f, -.36f, -.80f); s.top = {{-1, .88f}, {-.92f, .95f}, {-.62f, .965f}, {-.25f, .90f}, {.1f, .875f}, {.36f, .885f}, {.72f, .825f}, {.92f, .745f}, {1, .655f}}; s.panes = {{1.07f, 1.62f}, {1.66f, 1.88f}}; s.flare += .012f; }
+        if (form("classic")) { glass(.26f, .09f, -.28f, -.50f); s.top = {{-1, .88f}, {-.95f, .975f}, {-.6f, .965f}, {-.2f, .945f}, {.1f, .94f}, {.30f, .95f}, {.72f, .945f}, {.93f, .91f}, {1, .82f}}; s.cornF = .14f; s.cornR = .12f; s.leanF = -.02f; s.waist = .04f; }
+        if (form("minivan")) { glass(.66f, .30f, -.86f, -.955f); s.top = {{-1, 1.02f}, {-.9f, 1.07f}, {-.3f, 1.06f}, {.2f, 1.04f}, {.62f, 1.04f}, {.82f, 1.00f}, {.95f, .955f}, {1, .85f}}; s.cornF = .34f; }
+        if (form("crossover")) { glass(.44f, .14f, -.70f, -.93f); s.cornF = .32f; s.cornR = .28f; }
+        if (form("wedge")) { glass(.475f, .06f, -.24f, -.84f); s.top = {{-1, .82f}, {-.90f, .885f}, {-.62f, .90f}, {-.25f, .82f}, {.1f, .80f}, {.46f, .815f}, {.68f, .785f}, {.84f, .69f}, {.93f, .60f}, {1, .50f}}; s.cornF = .52f; s.waist += .02f; }
+        if (form("box")) { glass(.665f, .53f, .14f, .115f); s.top = {{-1, 1.15f}, {0, 1.15f}, {.4f, 1.15f}, {.66f, 1.14f}, {.86f, 1.10f}, {.96f, 1.02f}, {1, .90f}}; s.panes = {{1.06f, 1.88f}}; }
+        if (form("dune")) { for (auto& k : s.top) k.y += .07f; s.sill += .13f; s.archGap += .035f; s.flare += .035f; }
         ringF = s.za0 * L * 0.5f; ringR = s.zc0 * L * 0.5f;
         makeOutline();
         makeGlasshouse();
@@ -191,6 +202,7 @@ private:
 
     float Y(float m) const { return ground + m; }   // metres above the road → body space
     bool is(const char* a) const { return d.style == a; }
+    bool form(const char* a) const { return d.body == a; }
     bool sedanLike() const { return is("sedan") || is("taxi") || is("police"); }
 
     static Shape shapeFor(const VehicleDef& d) {
@@ -774,7 +786,7 @@ private:
             grid(mb, nu, nk, [&](float u, float v) { float a = lerpf(aa, ab, u), k = lerpf(k0, k1, v); vec3 n = deckN(a, k); return Pt{deckP(a, k) + n * lift, n}; }, col, m);
         };
         onDeck(a0, a1, .905f, .915f, .002f, BLACK, MatParams(), out.trim, 18);
-        if (is("muscle")) { // power bulge with twin nostrils, stripes along the car
+        if (is("muscle") && !form("classic")) { // power bulge with twin nostrils, stripes along the car
             grid(out.paint, 14, 6, [&](float u, float v) {
                 auto f = [&](float uu, float vv) { float a = lerpf(atZ(L * .39f), atZ(ringF + .22f), uu); float bump = .055f * std::sin(std::min(1.f, uu * 1.0f) * PI * .5f + .0f) * smoothstepf(1.f, .72f, vv) * smoothstepf(0.f, .12f, uu) * smoothstepf(1.f, .8f, uu); return deckP(a, vv * .40f) + vec3(0, .001f + bump, 0); };
                 vec3 n = glm::cross(f(std::max(0.f, u - .03f), v) - f(std::min(1.f, u + .03f), v), f(u, std::min(1.f, v + .06f)) - f(u, std::max(0.f, v - .06f)));
@@ -839,7 +851,7 @@ private:
     }
     void sides() {
         float zf = lerpf(ringF, d.wheelbase * .5f - d.wheelRadius, .55f), R = d.wheelRadius + s.archGap;
-        bool four = sedanLike() || is("suv") || is("pickup");
+        bool four = (sedanLike() && !form("coupe")) || is("suv") || is("pickup");
         float lo = s.sill + .075f;
         auto hi = [&](float z) { return smoothTable(s.top, z / (L * .5f)) - s.edge; };
         // black sill along the bottom, with a raised step on the tall ones
@@ -853,7 +865,7 @@ private:
         if (lowDetail) return;
         // doors
         float zB = lerpf(ringF, ringR, .5f);
-        if (is("sports")) zB = lerpf(ringF, ringR, .74f); else if (is("muscle")) zB = lerpf(ringF, ringR, .70f); else if (is("van")) zB = lerpf(ringF, ringR, d.id == "swat" ? .22f : .29f); else if (is("pickup")) zB = lerpf(ringF, ringR, .52f);
+        if (is("sports")) zB = lerpf(ringF, ringR, .74f); else if (form("coupe")) zB = lerpf(ringF, ringR, .62f); else if (is("muscle")) zB = lerpf(ringF, ringR, .70f); else if (is("van")) zB = lerpf(ringF, ringR, d.id == "swat" ? .22f : .29f); else if (is("pickup")) zB = lerpf(ringF, ringR, .52f);
         zf = std::min(zf, d.wheelbase * .5f - R - .03f);
         doorF = zf; doorB = zB; doorLo = Y(lo);
         std::vector<float> cuts{zf, zB};
@@ -944,7 +956,7 @@ private:
                 pod(out.trim, vec3(.0f, roofTop + .06f, -1.2f), vec3(.42f, .07f, .42f), rgb(0x24272b), GLOSS, .3f, 1); // roof hatch
             }
         }
-        if (is("suv")) {
+        if (is("suv") && !form("minivan") && !form("crossover")) {
             float x = W * .5f - s.roofIn - .09f, z0 = s.za1 * L * .5f - .15f, z1 = s.zc1 * L * .5f + .2f;
             for (float sx : {1.f, -1.f}) {
                 out.trim.addTube(vec3(sx * x, roofTop + .030f, z1), vec3(sx * x, roofTop + .030f, z0), .017f, .017f, 8, STEEL, CHROMED);
@@ -964,9 +976,26 @@ private:
                 lay(out.trim, {a - .06f, .34f}, {a + .10f, .38f}, {a + .06f, .62f}, {a + .01f, .62f}, .005f, BLACK, MatParams());
             }
         }
-        if (is("muscle") && !lowDetail) { // twin stripes, nose to tail
-            auto stripe = [&](float aa, float ab, int n) { grid(out.trim, n, 1, [&](float u, float v) { float a = lerpf(aa, ab, u); float k = lerpf(.12f, .34f, v); vec3 nn = deckN(a, k); return Pt{deckP(a, k) + nn * (.0035f), nn}; }, rgb(0x141516), GLOSS); };
-            stripe(atZ(ringR - .04f), atZ(-L * .5f + s.bowR + .04f), 10);
+        if (form("classic")) for (float sx : {1.f, -1.f}) // tail fins, and chrome down the side
+            pod(out.paint, vec3(sx * (W * .5f - .085f), topAt(-L * .36f) + .005f, -L * .365f), vec3(.032f, .080f, L * .130f), WHITE, GLOSS, .8f, 3 - (sx > 0 ? 2 : 1), glm::mat3_cast(glm::angleAxis(.035f, vec3(1, 0, 0))));
+        if (form("classic") && !lowDetail) band(out.trim, atZ(L * .40f), atZ(-L * .42f), .70f, .722f, .008f, CHROME, CHROMED);
+        if (form("box")) { // the load space stands on the frame behind the cab
+            float z0 = -L * .5f + .03f, z1 = ringR - .10f, y0 = 1.13f, y1 = 3.02f, zc = (z0 + z1) * .5f, hz = (z1 - z0) * .5f, hx = W * .5f - .005f;
+            box(out.trim, vec3(0, Y((y0 + y1) * .5f), zc), vec3(hx, (y1 - y0) * .5f, hz), rgb(0xe6e6e2), GLOSS, 3);
+            for (float yy : {y0 + .03f, y1 - .03f}) box(out.trim, vec3(0, Y(yy), zc), vec3(hx + .012f, .035f, hz + .012f), STEEL, CHROMED, 3);
+            if (!lowDetail) {
+                for (float sx : {1.f, -1.f}) { box(out.trim, vec3(sx * hx, Y((y0 + y1) * .5f), z0 - .006f), vec3(.03f, (y1 - y0) * .5f, .02f), STEEL, CHROMED, 3); box(out.paint, vec3(sx * (hx + .004f), Y(1.95f), zc), vec3(.004f, .30f, hz - .12f), WHITE, MatParams(MAT_PAINT), 3); }
+                for (int i = 0; i < 7; i++) box(out.trim, vec3(0, Y(y0 + .22f + i * .25f), z0 - .004f), vec3(hx - .05f, .008f, .010f), rgb(0x8a8c8e)); // roller door
+                box(out.trim, vec3(0, Y(y0 + .14f), z0 - .02f), vec3(.12f, .02f, .02f), BLACK);
+            }
+        }
+        if (form("dune")) { // roll bar with lamps
+            float z = ringR - .14f, y0 = Y(1.10f), y1 = roofTop + .07f, x = W * .5f - .24f;
+            for (float sx : {1.f, -1.f}) { out.trim.addTube(vec3(sx * x, y0, z), vec3(sx * (x - .10f), y1, z), .032f, .032f, lowDetail ? 6 : 10, BLACK, GLOSS); out.trim.addTube(vec3(sx * x, y0, z - .75f), vec3(sx * (x - .08f), y1 - .06f, z), .026f, .026f, lowDetail ? 6 : 10, BLACK, GLOSS); }
+            out.trim.addTube(vec3(-(x - .10f), y1, z), vec3(x - .10f, y1, z), .032f, .032f, lowDetail ? 6 : 10, BLACK, GLOSS);
+            if (!lowDetail) for (float px : {-.42f, -.14f, .14f, .42f}) { pod(out.trim, vec3(px, y1 + .085f, z), vec3(.085f, .075f, .05f), BLACK, GLOSS, .7f, px > 0 ? 1 : 2); pod(out.trim, vec3(px, y1 + .085f, z + .035f), vec3(.068f, .060f, .022f), rgb(0xe8ecf0), CHROMED, .8f, px > 0 ? 1 : 2); }
+        }
+        if (is("muscle") && !form("classic") && !lowDetail) {
             pod(out.paint, vec3(0, topAt(-L * .5f + .16f) + .048f, -L * .5f + .17f), vec3(W * .45f, .035f, .075f), WHITE, GLOSS, .4f, 1); // ducktail
         }
         if (is("pickup")) { // the bed

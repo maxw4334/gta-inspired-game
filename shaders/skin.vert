@@ -20,11 +20,15 @@ layout(location = 6) flat out vec4 vInst;
 layout(location = 7) flat out vec4 vSecond;
 layout(location = 8) flat out vec3 vEyes;
 layout(location = 9) flat out vec4 vLook;
+layout(location = 10) flat out vec4 vOwn;   // brow, lips, age, freckles
+layout(location = 11) flat out vec4 vPat;   // pattern, its size, beard, trousers
+layout(location = 12) flat out vec4 vExtra; // second hair colour, w: 1 lipstick, 2 inked arms
 
 void main() {
-    vec4 a, b, c, p = vec4(inPos, 1.0);
-    skinMatrix(inSkin, inJoints, inWeights, a, b, c);
+    vec4 a, b, c, p;
     vec3 n = inNormal.xyz * 2.0 - 1.0;
+    p = vec4(shapeBody(inSkin, inPos, n, inParams.x, inParams.z), 1.0);
+    skinMatrix(inSkin, inJoints, inWeights, a, b, c);
     vRel = vec3(dot(a, p), dot(b, p), dot(c, p));
     vNormal = normalize(vec3(dot(a.xyz, n), dot(b.xyz, n), dot(c.xyz, n)));
     vec4 p0 = skins[inSkin].params[0], p1 = skins[inSkin].params[1];
@@ -36,5 +40,8 @@ void main() {
     vLocal = inPos;                          // where on the body, for painted detail
     vInst = vec4(0.0, p0.x, p0.z, p0.w);     // -, blink, female, seed
     vLook = p1;
+    vOwn = vec4(skins[inSkin].params[3].zw, skins[inSkin].params[5].zw);
+    vPat = skins[inSkin].params[6];
+    vExtra = skins[inSkin].params[8];
     gl_Position = g.viewProj * vec4(vRel, 1.0);
 }

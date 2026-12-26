@@ -17,6 +17,9 @@ struct VehicleDef {
     float tailGrip = 0.75f;   // sideways grip left at the rear when power spins the wheels
     float comHeight = 0.45f, comForward = 0.05f; // centre of mass: above the road, ahead of the middle
     float antiRoll = 6.f, topSpeed = 50.f, stability = 1.6f;
+    std::string body;         // a variation on the style: hatch, wagon, coupe, classic, minivan, crossover, wedge, box, dune
+    std::vector<float> gears{3.1f, 2.05f, 1.48f, 1.14f, 0.9f};
+    float downforce = 0.05f;  // at 50 m/s, as a share of the car's weight
     std::string drive = "fwd";
     int engine = 0;           // which engine it sounds like (EngineKind)
     float brakes = 1.5f;      // stopping grip against cornering grip: well above 1, so the pedal feels strong
@@ -48,6 +51,8 @@ public:
     const VehicleDef* randomCivilian(Rng& rng) const;
     std::vector<VehicleDef> defs;
     GpuMesh* wheelMesh[5][2]{}; // by WheelStyle; full, distant
+    GpuMesh* roofLoad[3]{};     // a box, boards, ladders
+    static vec3 randomPaint(const VehicleDef& d, Rng& r);
 };
 
 // Camera-relative instance from a world matrix.
@@ -103,6 +108,10 @@ public:
     float consoleBrakeScale = 1.f; // per instance, never saved
     const VehicleDef& def;
     vec3 paint;
+    // What sets this one apart from others of its model: two-tone and stripes, dirt, wheels, something on the roof.
+    void dress(Rng& r);
+    uint32_t livery = 0;      // bits for the paint shader: 0-2 scheme, 3-5 dirt, 6-9 second colour
+    int8_t wheelChoice = -1, load = -1;
     bool braking = false;
     bool occupied = false;
     bool gentle = false;      // an ordinary driver: pulls away without spinning the wheels
@@ -114,6 +123,8 @@ public:
     float tumble = 0;           // seconds left in which the anti-tip assist is off (after big hits and blasts)
     float sideTimer = 0;        // resting on its side
     float gripScale = 1.f;    // < 1 on wet roads and loose ground
+    float wheelGrip[4] = {1, 1, 1, 1}; // the same for each wheel, for the player's car: two wheels on the grass pull it round
+    float draft = 0;          // 0..1 tucked in behind another car: less air to push
     bool offRoad = false;     // on sand, grass or dirt
     float scraping = 0;       // 0..1 bodywork dragged along something, fades (for the sound)
     float lastImpact = 0;     // sudden velocity change in the latest physics step, in g
@@ -134,6 +145,7 @@ public:
     static int bendBudget;               // dents that may still be worked into meshes this frame
 
 private:
+    bool flying = false;
     float doorAt[2]{}, doorWant[2]{};
     struct DoorViews { GpuMesh m[4][5]; };
     mutable std::unique_ptr<DoorViews> doors; // stretches of the body meshes, drawn apart while a door is open
