@@ -41,12 +41,12 @@ bool Game::navTarget(vec2& to) const {
 }
 
 void Game::setDestination(vec2 at) {
-    if (nav.picked && glm::length(nav.dest - at) < 45.f) { nav.picked = false; nav.path.clear(); showToast("Destination cleared", 2.f); return; } // the same place again
+    if (nav.picked && glm::length(nav.dest - at) < 45.f) { nav.picked = false; nav.path.clear(); nav.fresh(); showToast("Destination cleared", 2.f); return; } // the same place again
     std::string name = "Destination set";
     float best = 45.f;
     for (auto& l : world.data.landmarks) { float d = glm::length(vec2(l.pos.x, l.pos.z) - at); if (d < best) { best = d; nav.dest = vec2(l.pos.x, l.pos.z); name = "Going to " + l.name; } }
     if (best >= 45.f) nav.dest = at;
-    nav.picked = true; nav.timer = 0;
+    nav.picked = true; nav.timer = 0; nav.fresh();
     showToast(name, 2.5f);
 }
 
@@ -93,10 +93,21 @@ void Game::planRoute(vec2 from, vec2 to) {
     }
 }
 
+// Is the car pointing back along the route?
+bool Game::wrongWay() const {
+    if (!current || nav.at + 1 >= nav.path.size()) return false;
+    vec2 first = nav.path[nav.at + 1] - nav.here; float l = glm::length(first);
+    return l > 12.f && glm::dot(first / l, vec2(current->forward().x, current->forward().z)) < -0.6f;
+}
+
 void Game::updateNav(float dt) {
+    if (static const char* seq = getenv("BK_NAV_SEQ"); seq) { // debug: "t,x,z;t,x,z": pick these places at these times
+        float t, x, z; int used;
+        if (sscanf(seq, "%f,%f,%f%n", &t, &x, &z, &used) == 3 && gameTime > t) { LOGI("NAV pick %.0f,%.0f", x, z); setDestination({x, z}); seq += used; if (*seq == ';') seq++; }
+    }
     vec3 p3 = current ? current->position() : player.position(); vec2 p(p3.x, p3.z), to;
     if (!navTarget(to)) { nav.path.clear(); return; }
-    if (nav.picked && glm::length(to - p) < 22.f) { nav.picked = false; nav.path.clear(); showToast("You have arrived", 2.5f); return; }
+    if (nav.picked && glm::length(to - p) < 22.f) { nav.picked = false; nav.path.clear(); nav.fresh(); showToast("You have arrived", 2.5f); return; }
     nav.timer -= dt;
     // along the route: which leg are we on, and how far off it
     float off = 1e30f; size_t leg = nav.at;
@@ -106,14 +117,14 @@ void Game::updateNav(float dt) {
     }
     nav.at = leg;
     bool moved = glm::length(to - nav.plannedTo) > 15.f, lost = nav.path.size() < 2 || off > 28.f;
-    if (nav.timer <= 0 && (moved || lost)) { nav.plannedTo = to; planRoute(p, to); nav.here = nav.path.empty() ? p : nav.path[0]; nav.timer = 1.f; }
-    if (!current) return;
+    if (nav.timer <= 0 && (moved || lost)) { if (moved) nav.fresh(); nav.plannedTo = to; planRoute(p, to); nav.here = nav.path.empty() ? p : nav.path[0]; nav.timer = 1.f; }
+    if (!current || wrongWay()) return; // the panel says to turn round: the turn ahead is not the next thing to do
     // a chime for each turn, from the side it goes to: once in good time for the speed, once just before it
     float d = 0; vec2 from = nav.here;
     for (size_t i = nav.at + 1; i < nav.path.size(); i++) {
         d += glm::length(nav.path[i] - from); from = nav.path[i];
         int turn = nav.turns[i]; if (!turn) continue;
-        if (glm::length(from - nav.warnedAt) > 1.f) { nav.warnedAt = from; nav.warned = 0; }
+        if (glm::length(from - nav.warnedAt) > 1.f || turn != nav.warnedTurn) { nav.warnedAt = from; nav.warnedTurn = turn; nav.warned = 0; }
         float v = current->speed(); int due = d < 14.f + v * 1.6f ? 2 : d < 40.f + v * 6.f ? 1 : 0;
         if (due > nav.warned) { nav.warned = due; if (audioOk) audio.playUI(Sfx::Chime, due == 2 ? 1.f : 0.7f, due == 2 ? 1.12f : 1.f, turn > 0 ? 0.45f : -0.45f); if (getenv("BK_NAV")) LOGI("NAV chime %d turn %d in %.0f m", due, turn, d); }
         break;
@@ -142,9 +153,7 @@ void Game::drawTurnPanel(float x, float y, float w) const {
     for (size_t i = nav.at + 1; i < nav.path.size(); i++) { d += glm::length(nav.path[i] - from); from = nav.path[i]; if (nav.turns[i]) { turn = nav.turns[i]; break; } }
     const char* say = turn == 0 ? "Arrive" : std::abs(turn) == 1 ? (turn > 0 ? "Keep right" : "Keep left") : std::abs(turn) == 2 ? (turn > 0 ? "Turn right" : "Turn left") : "Turn around";
     if (turn && d > 420.f) { say = "Straight on"; turn = 0; }
-    vec2 first = nav.path[nav.at + 1] - nav.here; float fl = glm::length(first);
-    bool back = fl > 12.f && glm::dot(first / fl, vec2(current->forward().x, current->forward().z)) < -0.6f;
-    if (back) { say = "Turn around"; turn = 3; }
+    if (wrongWay()) { say = "Turn around"; turn = 3; }
     float h = 62 * s, box = h;
     ui::rect(x, y, w - box, h, vec4(0.05f, 0.05f, 0.13f, 0.86f));
     ui::rect(x + w - box, y, box, h, vec4(ROUTE, 0.95f));

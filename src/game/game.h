@@ -342,9 +342,11 @@ private:
         bool picked = false; vec2 dest{0};      // chosen on the map
         std::vector<vec2> path; std::vector<int> turns; // the way by road; at each point -3..3: round, turn, keep left | right, 0 straight on
         size_t at = 0; vec2 here{0}, plannedTo{1e9f}; float timer = 0;
-        vec2 warnedAt{1e9f}; int warned = 0;    // the turn last announced: once well ahead, once at the junction
+        vec2 warnedAt{1e9f}; int warned = 0, warnedTurn = 0;    // the turn last announced: once well ahead, once at the junction
         vec2 pointer{0.5f}; bool pointing = false;
+        void fresh() { warnedAt = vec2(1e9f); warned = warnedTurn = 0; } // a new way: announce its turns from the start
     } nav;
+    bool wrongWay() const;
     bool navTarget(vec2& to) const;
     void setDestination(vec2 at);
     void planRoute(vec2 from, vec2 to);

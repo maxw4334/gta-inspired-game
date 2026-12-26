@@ -238,7 +238,8 @@ void Input::finalize(float dt) {
         n.aim = n.aim || lt > 0.4f;
         n.fire = n.fire || rt > 0.4f;
         n.sprint = n.sprint || padBtn[SDL_GAMEPAD_BUTTON_WEST] || padBtn[SDL_GAMEPAD_BUTTON_LEFT_STICK];
-        n.handbrake = n.handbrake || padBtn[SDL_GAMEPAD_BUTTON_SOUTH] || padBtn[SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER];
+        if (mapOpen) southTaken = true; else if (!padBtn[SDL_GAMEPAD_BUTTON_SOUTH]) southTaken = false; // on the map this button picks a place, and stays off the brake until let go
+        n.handbrake = n.handbrake || (padBtn[SDL_GAMEPAD_BUTTON_SOUTH] && !southTaken) || padBtn[SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER];
         n.horn = n.horn || padBtn[SDL_GAMEPAD_BUTTON_LEFT_STICK];
         n.jumpPressed = n.jumpPressed || pressedPad(SDL_GAMEPAD_BUTTON_SOUTH);
         n.enterExitPressed = n.enterExitPressed || pressedPad(SDL_GAMEPAD_BUTTON_NORTH);

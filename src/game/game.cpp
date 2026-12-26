@@ -461,6 +461,7 @@ void Game::update(float dt) {
         showMap = !showMap;
         vec3 at = current ? current->position() : player.position(); nav.pointer = vec2(at.x + WORLD_HALF, at.z + WORLD_HALF) / (2 * WORLD_HALF); nav.pointing = false;
     } else if (showMap && !paused) updateMapPointer(dt);
+    input->mapOpen = showMap;
     if (!paused) updateNav(dt);
     input->setRelativeMouse(window, !paused && !showMap);
     if (audioOk) audio.pause(paused);

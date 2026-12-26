@@ -76,5 +76,27 @@ int main() {
     assert(in.a.firePressed);
     e = {}; e.type = SDL_EVENT_WINDOW_FOCUS_LOST; send(e); frame();
     assert(!in.a.fire && !in.a.firePressed);
+    { // a simulated pad: A picks a place on the map without braking, even while it is held after the map has closed
+        SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+        SDL_InitSubSystem(SDL_INIT_GAMEPAD);
+        SDL_VirtualJoystickDesc d; SDL_INIT_INTERFACE(&d);
+        d.type = SDL_JOYSTICK_TYPE_GAMEPAD; d.naxes = SDL_GAMEPAD_AXIS_COUNT; d.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+        SDL_JoystickID id = SDL_AttachVirtualJoystick(&d);
+        SDL_Joystick* j = SDL_OpenJoystick(id);
+        assert(j);
+        auto step = [&](SDL_GamepadButton b, bool down) {
+            SDL_SetJoystickVirtualButton(j, b, down); SDL_UpdateJoysticks();
+            in.beginFrame(); SDL_Event ev; while (SDL_PollEvent(&ev)) send(ev); frame();
+        };
+        const auto A = SDL_GAMEPAD_BUTTON_SOUTH, RB = SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER;
+        step(A, false); step(A, true); assert(in.a.handbrake);          // driving: A brakes
+        step(A, false); assert(!in.a.handbrake);
+        in.mapOpen = true; step(A, false);
+        step(A, true); assert(in.a.confirm && !in.a.handbrake);         // on the map: only picks
+        step(RB, true); assert(in.a.handbrake); step(RB, false); assert(!in.a.handbrake); // the shoulder still brakes
+        in.mapOpen = false; step(A, true); assert(!in.a.handbrake);     // map closed with A still down
+        step(A, false); step(A, true); assert(in.a.handbrake);          // pressed afresh: brakes again
+        step(A, false);
+    }
     assert(swipe(720) > 0 && std::abs(swipe(720) - swipe(1440)) < 0.0001f);
 }

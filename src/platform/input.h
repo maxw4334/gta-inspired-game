@@ -46,6 +46,8 @@ public:
     Actions a;
     InputDevice lastDevice = InputDevice::KeyboardMouse;
     bool touchEnabled = false;
+    bool mapOpen = false;    // set by the game: the big map has the pad's A button
+    bool southTaken = false; // ...and keeps it until it is let go, so that picking a place never brakes
     float mouseSensitivity = 0.0025f;
     float stickLookSpeed = 2.8f; // rad/s at full deflection
     bool relativeMouse = false;
