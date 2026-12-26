@@ -493,11 +493,17 @@ void main() {
         float d = length(toP);
         vec3 ld = toP / max(d, 0.001);
         float cone = smoothstep(g.headlightDir.w, g.headlightDir.w + 0.08, dot(ld, g.headlightDir.xyz));
-        head = vec3(1.0, 0.92, 0.8) * g.headlightPos.w * cone * (0.10 * max(n.y, 0.0) + max(dot(n, -ld), 0.0)) * 140.0 / (d * d + 45.0); // the lens throws it down the road, not at the bumper
-        if ((lit_ & 2u) != 0u && cone > 0.0) head *= localShadow(5, vRel + n * (0.03 + 0.004 * d) - ld * 0.05, 1.0);
-        // glare off wet tarmac
-        vec3 hh = normalize(-ld + V);
-        specular += vec3(1.0, 0.92, 0.8) * cone * spec * pow(max(dot(n, hh), 0.0), gloss) * (gloss + 8.0) / 8.0 * 1.5 / (d * d * 0.05 + 1.0) * wet;
+        if (cone > 0.0) {
+            if ((lit_ & 2u) != 0u) cone *= localShadow(5, vRel + n * (0.03 + 0.004 * d) - ld * 0.05, 1.0);
+            head = vec3(1.0, 0.92, 0.8) * g.headlightPos.w * cone * (0.10 * max(n.y, 0.0) + max(dot(n, -ld), 0.0)) * 140.0 / (d * d + 45.0);
+            if (wet > 0.01 && cone > 0.0) {
+                vec3 hh = V - ld;
+                float nh = clamp(dot(n, hh) * inversesqrt(max(dot(hh, hh), 1e-8)), 0.0, 1.0);
+                float glare = cone * spec * pow(nh, gloss) * (gloss + 8.0) / 8.0 * 1.5 / (d * d * 0.05 + 1.0) * wet;
+                if (mat == MAT_ROAD || mat == MAT_SIDEWALK) glare /= 1.0 + 0.85 * glare;
+                specular += vec3(1.0, 0.92, 0.8) * glare;
+            }
+        }
     }
     // Helicopter searchlight: a hard-edged white pool that follows the player
     if (g.spotPos.w > 0.0 && !indoor) {
@@ -513,11 +519,19 @@ void main() {
         vec3 r = vRel - g.carPos[i].xyz; float d2 = dot(r, r);
         if (d2 > 1600.0) continue;
         vec3 f = g.carDir[i].xyz;
-        vec3 a = r - f; float al = length(a); vec3 ad = a / max(al, 0.01); vec3 beam = normalize(f);
-        float cone = smoothstep(0.90, 0.985, dot(ad, beam)) * smoothstep(40.0, 24.0, al);
-        head += vec3(1.0, 0.93, 0.82) * g.carPos[i].w * cone * (0.10 * max(n.y, 0.0) + max(dot(n, -ad), 0.0)) * 120.0 / (al * al + 45.0);
+        vec3 a = r - f;
+        float forwardDot = dot(a, f);
+        // Reject pixels outside the beam before normalizing either vector.
+        float a2 = dot(a, a), f2 = max(dot(f, f), 1e-8);
+        if (forwardDot > 0.0 && forwardDot * forwardDot > 0.81 * a2 * f2) {
+            float al = sqrt(a2);
+            vec3 ad = a / max(al, 0.01);
+            float cone = smoothstep(0.90, 0.985, dot(ad, f) * inversesqrt(f2)) * (1.0 - smoothstep(24.0, 40.0, al));
+            head += vec3(1.0, 0.93, 0.82) * g.carPos[i].w * cone * (0.10 * max(n.y, 0.0) + max(dot(n, -ad), 0.0)) * 120.0 / (a2 + 45.0);
+        }
         vec3 b = r + f; float bl2 = dot(b, b);
-        if (bl2 < 49.0) head += vec3(1.0, 0.07, 0.04) * g.carDir[i].w * smoothstep(-0.2, 1.0, -dot(b, beam)) * (0.35 + 0.65 * max(dot(n, -b) / sqrt(bl2 + 0.01), 0.0)) * smoothstep(49.0, 9.0, bl2) / (bl2 + 1.5);
+        if (bl2 < 49.0 && g.carDir[i].w > 0.0)
+            head += vec3(1.0, 0.07, 0.04) * g.carDir[i].w * smoothstep(-0.2, 1.0, -dot(b, f) * inversesqrt(f2)) * (0.35 + 0.65 * max(dot(n, -b) / sqrt(bl2 + 0.01), 0.0)) * (1.0 - smoothstep(9.0, 49.0, bl2)) / (bl2 + 1.5);
     }
     // City light after dark. Lamps stand every LAMP_EVERY m from LAMP_FIRST m along each road, on alternate sides, reaching ~0.8 m inside the kerb.
     const float LAMP_FIRST = 5.0, LAMP_EVERY = 24.0;
@@ -535,17 +549,20 @@ void main() {
                 vec3 Tu = dpx * inv[0].x + dpy * inv[0].y;
                 vec3 Tv = dpx * inv[1].x + dpy * inv[1].y;
                 for (int j = -1; j <= 1; j++) {
-                    float kk = max(k + float(j), 0.0);
+                    float kk = k + float(j);
+                    if (kk < 0.0) continue; // no duplicate reflection at the first lamp
                     float sgn = mod(kk, 2.0) > 0.5 ? 1.0 : -1.0;
                     vec2 luv = vec2(sgn * (halfW - 0.8), LAMP_FIRST + LAMP_EVERY * kk);
                     vec2 dl = luv - vUV;
-                    vec3 lampRel = vRel + Tu * dl.x + Tv * dl.y + vec3(0.0, 7.2, 0.0);
-                    vec3 toL = lampRel - vRel;
+                    vec3 toL = Tu * dl.x + Tv * dl.y + vec3(0.0, 7.2, 0.0);
                     float dist2 = dot(toL, toL);
                     vec3 Lh = normalize(normalize(toL) + V);
                     float glossW = max(gloss, 250.0);
-                    float hl = pow(max(dot(n, Lh), 0.0), glossW) * (glossW + 8.0) / 8.0;
-                    specular += vec3(1.0, 0.72, 0.42) * night * hl * spec * 9.0 / (dist2 + 20.0) * wet;
+                    float nh = min(dot(n, Lh), 1.0);
+                    if (nh < 0.95) continue; // 0.95^250 is below 0.000003
+                    float hl = pow(nh, glossW) * (glossW + 8.0) / 8.0;
+                    float glare = night * hl * spec * 9.0 / (dist2 + 20.0) * wet;
+                    specular += vec3(1.0, 0.72, 0.42) * glare / (1.0 + 1.35 * glare);
                 }
             }
         }
@@ -556,6 +573,8 @@ void main() {
         vec3 lens = albedo; albedo *= 0.07;
         emissive += lens * (lit ? mix(2.6, 3.4, night) : 0.0);
     } else if (mat == MAT_SIGN) { emissive += albedo * head * 1.6; if (vParams.y == 1u) emissive += albedo * night * 0.34; } // the coating sends headlights back
+    if (!indoor && (mat == MAT_ROAD || mat == MAT_SIDEWALK))
+        amb *= 1.0 - 0.18 * night * (1.0 - smoothstep(0.0, 0.38, street.r));
     vec3 col = albedo * (sunLight + moonLight + amb + head + street + pointLightAt(vRel, n)) + specular + refl + emissive;
     col = applyFog(col, vRel, -V);
     outColor = vec4(col, 1.0);

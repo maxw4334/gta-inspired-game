@@ -164,10 +164,10 @@ float lampShade(vec3 rel, vec3 n, float bright) {
     float left = 1.0;
     for (int i = 0; i < int(g.localInfo.y); i++) {
         vec3 d = rel - g.lampPos[i].xyz; float d2 = dot(d.xz, d.xz);
-        if (d2 > 400.0 || d.y > -0.5) continue;
+        if (d2 >= 400.0 || d.y > -0.5 || g.lampPos[i].w <= 0.0) continue;
         float q = d2 + g.lampInfo[i].y, share = min(g.lampInfo[i].x * 105.0 / ((q * q * 0.02 + q) * raw), 1.0);
         // the root of its share: the sum of the lamps alone would leave shadows too faint for the eye, which looks for them
-        left *= 1.0 - 0.90 * pow(share, 0.33) * g.lampPos[i].w * smoothstep(400.0, 220.0, d2) * (1.0 - localShadow(i, rel + n * 0.04, 1.3));
+        left *= 1.0 - 0.90 * pow(share, 0.33) * g.lampPos[i].w * (1.0 - smoothstep(220.0, 400.0, d2)) * (1.0 - localShadow(i, rel + n * 0.04, 1.3));
     }
     return left;
 }
@@ -185,7 +185,9 @@ vec3 nightLight(vec3 world, vec3 n, bool shaded) {
     float h = world.y - (t.a * 127.5 - 12.0); // above the ground or deck it lies on
     float k = smoothstep(-2.5, -0.8, h) / (1.0 + max(h - 1.0, 0.0) * max(h - 1.0, 0.0) * 0.035);
     vec3 c = t.rgb * t.rgb * 3.0;
-    if (shaded && k > 0.01 && g.localInfo.y > 0.0) k *= lampShade(world - g.camPos.xyz, n, max(c.r, max(c.g, c.b)));
+    float bright = max(c.r, max(c.g, c.b));
+    if (shaded && k * bright > 0.001 && k > 0.01 && g.localInfo.y > 0.0)
+        k *= lampShade(world - g.camPos.xyz, n, bright);
     return c * k * (0.62 + 0.38 * n.y);
 }
 

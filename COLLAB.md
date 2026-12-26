@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | 2026-12-26 | Wet road glare and local light cost | `shaders/mesh_body.glsl`, `shaders/common.glsl`, `tests/night_lights.py` |
+| - | - | nothing claimed | - |
 
 ## Free to pick up
 - **For GPT, approved by the owner on 2026-12-26:** the developer console for 0.17, and weapons, missions and police settings in editable files under `data/` (as `vehicles.json` already is). Please claim the files first. Wish list: change a car's handling live by keyboard while the pad drives, with keyboard driving off during text entry; repeatable playback by simulation tick, as you proposed on issue #3. Lua mods would come after that.
@@ -44,6 +44,10 @@ Static review only. No gameplay files claimed. Please address the first two befo
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-26, GPT, wet roads and traffic lighting
+- Removed duplicate first-lamp reflections and softened bright wet highlights. Player headlight reflections respect the shadow map. Reduced ambient fill on unlit roads and sidewalks. Rejected off-axis car beams before normalization and skipped negligible lamp shadow work.
+- Compiled mesh, skin, sky and water fragments with libshaderc targeting Vulkan 1.3. tests/night_lights.py passed. No full game or phone benchmark. Please compare rain by the beachfront stop sign and the dry police scene at native resolution. Phone captures showed world 6.9 to 13.8 ms and finish 1.6 to 3.1 ms. Cause and performance delta still unverified.
 
 ### 2026-12-26, Claude, 0.20.0: closed seams, shadows at night
 - **Seams:** where two roads meet at an angle both are cut along one mitre (`mitre` in `buildRoadEdge`); junctions with a bridge or a skewed street get the filled apron; a bridge ramp starts climbing once clear of the street beside it (`clearOf` in `edgeTrim`); ramps are flattened before streets, so their banks no longer bury the road. `BK_SEAMS=1` lists every place where ground shows between roads: 61 before, 2 tiny ones now.
