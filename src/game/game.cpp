@@ -370,8 +370,13 @@ void Game::fixedStep(float dt) {
         float sx = std::sin(camYaw), cz = std::cos(camYaw);
         mv = vec2(sx * a.move.y - cz * a.move.x, cz * a.move.y + sx * a.move.x);
         if (opts.autoRun && bustedTimer < 0) mv = vec2(std::sin((float)gameTime * 0.25f), std::cos((float)gameTime * 0.25f)); // debug: jog in a wide circle
+        bool sprint = a.sprint;
+        if (static const bool about = getenv("BK_UTURN") != nullptr; about) { // debug: sprint one way for two seconds, then back
+            static float t = 0; t += dt; mv = vec2(0, t < 2.f ? 1 : -1); sprint = true;
+            if (t > 1.9f && t < 3.2f && (int)(t * 60) % 4 == 0) LOGI("uturn t=%.2f yaw=%.0f speed=%.1f x=%.2f z=%.2f", t - 2.f, player.yaw * 57.3f, glm::length(vec2(player.velocity.x, player.velocity.z)), player.position().x, player.position().z);
+        }
         if (wastedTimer >= 0) mv = vec2(0);
-        player.fixedUpdate(dt, mv, a.sprint, jumpQueued && wastedTimer < 0, aimingNow(), camYaw);
+        player.fixedUpdate(dt, mv, sprint, jumpQueued && wastedTimer < 0, aimingNow(), camYaw);
         jumpQueued = false;
     }
     if (wastedTimer >= 0 && !current && !playerRag) { // the player drops where they stood

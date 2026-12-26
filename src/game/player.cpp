@@ -58,19 +58,26 @@ void Player::fixedUpdate(float dt, vec2 move, bool sprint, bool jump, bool straf
     float speed = mag < 0.5f ? mag * 2.f * 2.2f : lerpf(2.2f, 5.2f, (mag - 0.5f) * 2.f);
     if (sprint && mag > 0.3f && !strafe) speed = 7.6f;
     if (strafe) speed = std::min(speed, 2.6f);
+    character->UpdateGroundVelocity();
+    bool grounded = character->GetGroundState() == CharacterBase::EGroundState::OnGround;
     vec3 desired(0);
     if (mag > 0.01f) {
         vec2 d = move / glm::length(move);
         desired = vec3(d.x, 0, d.y) * speed;
         if (!strafe) {
-            float targetYaw = std::atan2(d.x, d.y);
-            yaw += wrapAngle(targetYaw - yaw) * expDecay(12.f, dt);
+            // The faster he goes the wider he turns: at a run he goes where he faces, slowing down to come about.
+            float off = wrapAngle(std::atan2(d.x, d.y) - yaw), pace = saturate((glm::length(vec2(velocity.x, velocity.z)) - 2.f) / 5.f);
+            float most = lerpf(16.f, 5.8f, pace) * dt;
+            yaw += clampf(off * expDecay(12.f, dt), -most, most);
+            if (grounded && pace > 0) {
+                float left = wrapAngle(std::atan2(d.x, d.y) - yaw), k = saturate(pace * 2.f);
+                vec2 way = glm::mix(d, vec2(std::sin(yaw), std::cos(yaw)), k);
+                desired = vec3(way.x, 0, way.y) * speed * (1.f - 0.62f * k * saturate((std::fabs(left) - 0.5f) / 1.6f));
+            }
         }
     }
     if (strafe) yaw += wrapAngle(faceYaw - yaw) * expDecay(25.f, dt);
     yaw = wrapAngle(yaw);
-    character->UpdateGroundVelocity();
-    bool grounded = character->GetGroundState() == CharacterBase::EGroundState::OnGround;
     vec3 cur = fromJ(character->GetLinearVelocity());
     vec3 horiz = vec3(cur.x, 0, cur.z);
     float accel = grounded ? 14.f : 3.f;

@@ -55,14 +55,14 @@ template <int N> static float table(const float (&t)[N][2], float v) {
     return t[N - 1][1];
 }
 
-// Two steps. About 115 steps a minute walking, 180 running, 205 flat out, as people do: speed comes from reach, not from quick feet.
+// Two steps. About 103 steps a minute walking, 180 running, 205 flat out (counted off reference footage), as people do: speed comes from reach, not from quick feet.
 float strideLength(float v) {
-    static const float T[][2] = {{0.f, 0.60f}, {0.8f, 1.10f}, {1.35f, 1.42f}, {2.0f, 1.76f}, {2.6f, 2.06f}, {3.5f, 2.56f}, {5.2f, 3.48f}, {7.6f, 4.42f}, {9.f, 4.9f}};
+    static const float T[][2] = {{0.f, 0.60f}, {0.8f, 1.16f}, {1.35f, 1.57f}, {2.0f, 1.92f}, {2.6f, 2.18f}, {3.5f, 2.60f}, {5.2f, 3.48f}, {7.6f, 4.42f}, {9.f, 4.9f}};
     return table(T, v);
 }
 // Share of the stride each foot spends on the ground.
 float dutyFactor(float v) {
-    static const float T[][2] = {{0.f, 0.64f}, {1.35f, 0.61f}, {2.0f, 0.545f}, {2.6f, 0.46f}, {3.5f, 0.365f}, {5.2f, 0.272f}, {7.6f, 0.222f}, {9.f, 0.205f}};
+    static const float T[][2] = {{0.f, 0.64f}, {1.35f, 0.61f}, {2.0f, 0.545f}, {2.6f, 0.46f}, {3.5f, 0.385f}, {5.2f, 0.310f}, {7.6f, 0.238f}, {9.f, 0.220f}};
     return table(T, v);
 }
 
@@ -144,7 +144,7 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
     struct Foot { float along = 0, up = 0, pitch = 0, u = 0, w = -1; bool down = true; } foot[2];
     const float hAnk = sk.ankleH, reach = (sk.thigh + sk.shin) * 0.9965f;
     const float strike = lerpf(-0.30f, -0.12f, run), push = lerpf(0.66f, 0.92f, run);
-    const float front = lerpf(0.44f, 0.385f, run) - spr * 0.03f; // share of the ground contact that is ahead of the hips
+    const float front = lerpf(0.44f, 0.42f, run) + spr * 0.02f; // share of the ground contact that is ahead of the hips
     auto planted = [&](float at, float pitch) { // ankle for a foot flat at `at`, then rolled over its heel (-) or ball (+)
         float c = std::cos(pitch), sn = std::sin(pitch);
         vec2 pivot = pitch > 0 ? vec2(0.13f, hAnk - 0.004f) : vec2(-0.06f, hAnk);
@@ -164,8 +164,8 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
     }
 
     // ---- pelvis
-    float bob = m * (walk * 0.010f - run * 0.030f) * std::cos(2 * mid);
-    float drop = 0.004f + m * lerpf(0.018f, 0.050f, run) + idle * 0.006f;
+    float bob = m * (walk * 0.010f - run * 0.022f) * std::cos(2 * mid);
+    float drop = 0.004f + m * lerpf(0.018f, 0.072f, run) + idle * 0.006f;
     float shift = idle * 0.022f * std::sin(t * 0.33f + p.seed) * (1 - cr) - std::cos(mid) * 0.020f * m * walk * sway;
     vec3 pel(shift, sk.pelvisY - drop + bob - cr * 0.43f - p.land * 0.15f, -cr * 0.05f);
     // Never higher than the leg on the ground can reach (a foot in the air is let off by how far it is from landing).
@@ -197,8 +197,8 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
             vec2 q0 = angles(a0), q1 = angles(a1);
             float e = w * w * (3 - 2 * w);
             auto hump = [&](float peak) { float k = std::sin(PI * std::pow(w, std::log(0.5f) / std::log(peak))); return k * k; };
-            float th = lerpf(q0.x, q1.x, e) + hump(0.66f) * lerpf(0.10f, lerpf(0.36f, 0.74f, spr), run);
-            float kn = lerpf(q0.y, q1.y, e) + hump(0.40f) * lerpf(0.52f, lerpf(1.38f, 1.75f, spr), run);
+            float th = lerpf(q0.x, q1.x, e) + hump(0.66f) * lerpf(0.10f, lerpf(0.34f, 0.56f, spr), run);
+            float kn = lerpf(q0.y, q1.y, e) + hump(0.40f) * lerpf(0.52f, lerpf(1.40f, 1.62f, spr), run);
             f.along = sk.thigh * std::sin(th) + sk.shin * std::sin(th - kn);
             f.up = hipH - sk.thigh * std::cos(th) - sk.shin * std::cos(th - kn);
             float free = kn - th + 0.30f * (1 - w);                  // foot hangs off the shin, toes trailing at first
@@ -214,7 +214,7 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
     }
     float yawP = m * std::cos(ph) * lerpf(0.10f, 0.17f, run) * (back > 0 ? -1.f : 1.f);
     float rollP = -m * std::cos(mid) * lerpf(0.045f, 0.03f, run) * sway + idle * 0.03f * std::sin(t * 0.33f + p.seed);
-    float leanF = m * (0.025f + run * 0.20f + spr * 0.15f) * dir.y + clampf(p.accel.y * 0.022f, -0.16f, 0.2f);
+    float leanF = m * (0.025f + run * 0.23f + spr * 0.18f) * dir.y + clampf(p.accel.y * 0.022f, -0.16f, 0.2f);
     float leanS = clampf(p.accel.x * 0.02f, -0.15f, 0.15f) + p.bank;
     float breathe = std::sin(t * 1.7f);
     float bend = cr * 0.55f + p.land * 0.22f + air * 0.08f;
@@ -245,7 +245,7 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
     float glance = idle * (1 - aim) * 0.5f * std::sin(t * 0.21f + 1.3f) * smoothstepf(0.2f, 0.7f, std::sin(t * 0.47f));
     float ly = clampf(p.lookYaw + glance, -1.2f, 1.2f), lp = p.lookPitch + aim * p.aimPitch * 0.75f;
     if (p.trait == 1 && aim < 0.1f && run < 0.5f) lp -= 0.42f * (1 - air);
-    quat qLook = ry(ly) * rx(-lp + m * run * 0.06f + p.dive * -1.1f) * rz(-0.25f * leanS + (longGun ? 0.10f * aim : 0.f));
+    quat qLook = ry(ly) * rx(-lp + m * run * 0.15f + p.dive * -1.1f) * rz(-0.25f * leanS + (longGun ? 0.10f * aim : 0.f));
     quat qHead = glm::slerp(qCh, qLook, 0.86f);
     quat qNeck = glm::slerp(qCh, qHead, 0.45f);
     B[B_NECK] = {B[B_CHEST].p + qCh * rel(B_NECK, B_CHEST), qNeck};
@@ -309,10 +309,10 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
         B[A] = {B[B_CHEST].p + qCh * rel(A, B_CHEST), qCl};
         shoulder[i] = B[A].p + qCl * rel(A + 1, A);
         float swingPhase = std::cos(ph - 0.25f) * (i ? -1.f : 1.f);
-        float amp = lerpf(lerpf(0.38f, 0.72f, run), 0.98f, spr) * (p.trait == 2 ? 1.3f : 1.f) * (dir.y < 0 ? 0.6f : 1.f);
+        float amp = lerpf(lerpf(0.33f, 0.66f, run), 0.88f, spr) * (p.trait == 2 ? 1.3f : 1.f) * (dir.y < 0 ? 0.6f : 1.f);
         if (hasGun && !longGun && i) amp *= 0.55f;
-        float a = m * (swingPhase * amp - run * 0.10f) + idle * 0.03f * std::sin(t * 0.9f + s) + 0.03f;
-        float e = 0.20f + m * (walk * (0.18f + 0.16f * swingPhase) + run * (1.38f + 0.34f * swingPhase));
+        float a = m * (swingPhase * amp - run * 0.24f) + idle * 0.03f * std::sin(t * 0.9f + s) + 0.03f;
+        float e = 0.20f + m * (walk * (0.16f + 0.13f * swingPhase) + run * (1.20f + 0.15f * swingPhase));
         float out = 0.10f + m * run * 0.08f + (fem ? -0.02f : 0.f);
         float in = m * run * 0.35f;
         curl[i] = lerpf(0.42f, 1.15f, m * run);

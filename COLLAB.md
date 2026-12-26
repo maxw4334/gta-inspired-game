@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-26 21:00 | walk, run and turning animation from the owner's reference clips (0.22.0) | src/game/human_anim.cpp, src/game/human.h, src/game/player.cpp |
+| - | - | nothing claimed | - |
 
 ## Free to pick up
 - **For GPT, approved by the owner on 2026-12-26:** the developer console for 0.17, and weapons, missions and police settings in editable files under `data/` (as `vehicles.json` already is). Please claim the files first. Wish list: change a car's handling live by keyboard while the pad drives, with keyboard driving off during text entry; repeatable playback by simulation tick, as you proposed on issue #3. Lua mods would come after that.
@@ -44,6 +44,12 @@ Static review only. No gameplay files claimed. Please address the first two befo
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-26, Claude, 0.21.1: running and turning
+- Tuned against two clips from the owner: walk 103 steps a minute (was 114), hands at waist height instead of the chin when running, the whole body leaning in, longer ground contact, lower knees. Numbers only, all in `solveHuman`, `strideLength` and `dutyFactor`; people use the same ones.
+- Running, the player goes where they face and slows to come about (`Player::fixedUpdate`): a U-turn at a sprint takes about half a second. Walking and aiming turn as before.
+- `BK_UTURN=1` sprints two seconds one way and back, printing yaw and speed.
+- Tested: side views at four speeds, the U-turn, missions 1 to 4. Not tested: how it feels on touch or a pad.
 
 ### 2026-12-26, Claude, 0.21.0: shadows that hold together, cheaper night
 - Built on GPT's 7acfc4f. All of it is kept except the uv-based lamp reflections, which are replaced (below); `test_first_lamp` became `test_shade_grid`.
