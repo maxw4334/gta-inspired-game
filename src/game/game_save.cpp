@@ -27,6 +27,7 @@ void Game::saveProgress() {
     json w = json::array();
     for (int i = 1; i < W_COUNT; i++) w.push_back({{"owned", arsenal.owned[i]}, {"clip", arsenal.clip[i]}, {"reserve", arsenal.reserve[i]}});
     j["weapons"] = w;
+    j["held"] = arsenal.current;
     j["outfit"] = {{"shirt", col(player.outfit.shirt)}, {"pants", col(player.outfit.pants)}, {"shoes", col(player.outfit.shoes)}, {"shirt2", col(player.outfit.shirt2)},
                    {"top", player.outfit.top}, {"bottom", player.outfit.bottom}, {"shoe", player.outfit.shoe}};
     json cs = json::object();
@@ -71,6 +72,8 @@ void Game::loadProgress() {
                 arsenal.clip[i] = std::clamp(w.value("clip", 0), 0, WEAPONS[i].mag);
                 arsenal.reserve[i] = std::clamp(w.value("reserve", 0), 0, 9999);
             }
+        arsenal.sidearm(); // an old save may have none, or not a bullet left
+        { int h = std::clamp(j.value("held", (int)W_PISTOL), 0, W_COUNT - 1); arsenal.select(h == W_FIST || arsenal.total(h) > 0 ? h : W_PISTOL); }
         if (j.contains("outfit")) {
             const json& o = j["outfit"];
             player.outfit.shirt = readCol(o.value("shirt", json()), player.outfit.shirt);

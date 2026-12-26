@@ -669,7 +669,7 @@ void Game::finishBust() {
     player.teleport(at, 0);
     int fine = std::min(money, 100 + 150 * wantedStars);
     money -= fine;
-    playerArmor = 0;
+    playerArmor = 0; arsenal.sidearm();
     grenades.clear();
     bustedTimer = -1; bustTackled = false;
     spikes.clear();

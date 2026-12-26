@@ -27,11 +27,17 @@ void Arsenal::select(int w) {
     cooldown = std::max(cooldown, 0.25f); // draw time
 }
 
-void Arsenal::cycle(int dir) {
+void Arsenal::sidearm() {
+    const int least = WEAPONS[W_PISTOL].mag * 3;
+    if (!owned[W_PISTOL] || total(W_PISTOL) < least) give(W_PISTOL, least - total(W_PISTOL));
+}
+
+bool Arsenal::cycle(int dir) {
     for (int i = 1; i < W_COUNT; i++) {
         int w = ((current + dir * i) % W_COUNT + W_COUNT) % W_COUNT;
-        if (owned[w] && (w == W_FIST || total(w) > 0)) { select(w); return; }
+        if (owned[w] && (w == W_FIST || total(w) > 0)) { if (w == current) return false; select(w); return true; }
     }
+    return false;
 }
 
 void Arsenal::startReload() {

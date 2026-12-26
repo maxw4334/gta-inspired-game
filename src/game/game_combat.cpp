@@ -47,7 +47,7 @@ void Game::respawnAtHospital() {
     if (playerRag > 0) ragdolls.release(playerRag);
     playerRag = 0;
     player.teleport(at, 0);
-    playerHealth = 100; playerArmor = 0;
+    playerHealth = 100; playerArmor = 0; arsenal.sidearm();
     int bill = std::min(money, 250);
     money -= bill;
     grenades.clear();
@@ -300,8 +300,8 @@ void Game::updateCombat(float dt) {
 
     arsenal.update(dt);
     if (!current && wastedTimer < 0) {
-        if (a.weaponNext) arsenal.cycle(1);
-        if (a.weaponPrev) arsenal.cycle(-1);
+        if (a.weaponNext || a.weaponPrev)
+            if (!arsenal.cycle(a.weaponNext ? 1 : -1)) showToast("No ammo for your guns: the gun shop sells it", 3.f);
         if (a.weaponSlot >= 0) arsenal.select(a.weaponSlot);
         if (a.reloadPressed) arsenal.startReload();
         const WeaponDef& d = arsenal.def();

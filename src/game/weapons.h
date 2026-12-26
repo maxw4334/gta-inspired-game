@@ -36,7 +36,8 @@ struct Arsenal {
     int total(int w) const { return clip[w] + reserve[w]; }
     void give(int w, int rounds);
     void select(int w);
-    void cycle(int dir);
+    bool cycle(int dir);    // false: nothing else to switch to
+    void sidearm();         // never without a pistol and a few magazines for it
     void startReload();
     void update(float dt);  // finishes reloads
 };

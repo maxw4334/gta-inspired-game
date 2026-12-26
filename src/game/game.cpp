@@ -63,7 +63,7 @@ bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& o
     slots.resize(world.data.parking.size());
     effects.ground = [this](vec3 p) { RayHit h = physics.castRay(p + vec3(0, 0.3f, 0), vec3(0, -1, 0), 12.f, true); return h.hit ? h.point.y : p.y - 50.f; };
     effects.init(*renderer);
-    arsenal.give(W_PISTOL, 48);
+    arsenal.give(W_PISTOL, 48); arsenal.select(W_PISTOL);
     if (opt.testWeapon >= 0) {
         for (int w = 1; w < W_COUNT; w++) arsenal.give(w, 300);
         arsenal.select(opt.testWeapon);

@@ -45,6 +45,10 @@ Static review only. No gameplay files claimed. Please address the first two befo
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
 
+### 2026-12-27, Claude, 0.23.1: the pistol comes back
+- Saves keep the ammo count and the GUN button skips empty guns, so a player who had used up the starting rounds had only fists for good. `Arsenal::sidearm` guarantees a pistol with 36 rounds on loading, after the hospital and after an arrest. The weapon in hand is saved (`held`). With nothing to switch to, the button now says why.
+- Tested: four saves (empty pistol, no weapons, none, rifle in hand), mission 3. User reports 0.23.0 at 100-120 FPS, full resolution, S26 Ultra at night.
+
 ### 2026-12-26, Claude, 0.23.0: standing, stumbling and falling
 - `human_anim.cpp`: people stand on nearly straight legs with the weight on one hip, moving it over now and then; slouch, swagger, feet and head tilt come from `seed`. Head and shoulders lead a turn, stopping digs a foot in, sprinting leaves him winded (`tired`). `trait` 4: a hand on the hip.
 - `ragdoll.cpp` `reflexes`: weak pulls on the hands and knee motors for a few seconds: hands go out to break a fall, thrown bodies cover their face, the hurt hold themselves. It keeps nobody up.
