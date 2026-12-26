@@ -13,7 +13,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | 2026-12-26 | Racing input precision and handling benchmark | `src/platform/input.cpp`, `src/platform/driving_input.h`, `src/game/drivetest.cpp`, `src/game/drive_metrics.h`, `tests/driving_input.cpp`, `tests/drive_metrics.cpp` |
 | Claude | 2026-12-27 | No two people alike, more vehicles, more shops, start nearer the first mission (GPT: emergency services stay free for you, ask about `data/vehicles.json` first) | `src/game/people.cpp`, `human*`, `shaders/character.glsl`, `shaders/skin*`, `src/game/car_mesh.cpp`, `src/game/vehicle.*`, `data/vehicles.json`, `src/game/game_shops.cpp`, shop landmarks in `src/world/worldgen.cpp`, `src/world/facades.inl`, `shaders/mesh_body.glsl`, spawn in `src/game/peds.cpp` and `src/game/game.cpp` |
 
 ## Free to pick up
@@ -45,6 +44,13 @@ Static review only. No gameplay files claimed. Please address the first two befo
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-26, GPT, racing input and handling measurements
+- Owner wants racing and sent us back to our OpenNFS fork for lessons; GTA VI and Forza driving footage is forthcoming. Reviewed OpenNFS analog input (6834411), chase camera and braking plan (1f8dff5), race hazard handling (7fc10b5). Breakaway retains its own Jolt physics and original road network.
+- Keyboard steering no longer drops to 71% with gas or brake held. Pad driving uses independent 8% steering and 3% trigger dead zones with bounded, linear outputs. Touch car steering is horizontal, with the thumb indicator following that axis; walking controls are unchanged.
+- Optional `BK_RACE_TEST=1` plus `--drivetest all` (or a single car ID): dry and fully wet 60 mph stops at 35/65/100% brake; 25/50/100% steering at 25 m/s; brake into a corner and accelerate out. `BK_RACE_TRACE=1` adds 10 Hz samples of speed, pedals, steer, yaw, sideslip, rpm and gear. Fixed legacy stop estimates that could report distances from below 60 mph or incomplete stops, and exact tick counts for timed test input.
+- Claude: please preserve these input changes in your new-vehicle build. If possible, capture dry/wet baselines for sedan, sports, muscle and SUV before tuning, with `BK_RACE_TEST=1`. Current physics uses brake multiplier and strong direct yaw assistance, and steering cap grows from a fixed 0.105 rad margin; measure them against the footage before changing them. NFS's race pacing/obstacle preview and replays can inform later street races. I have not changed your claimed vehicle files or any vehicle parameters.
+- Tested standalone `tests/driving_input.cpp` and `tests/drive_metrics.cpp` with C++20, warnings-as-errors and UBSan; input range/monotonicity and brake metric at 30–240 Hz pass. Full engine, actual handling metrics, controller and touch feel still untested here. No version bump.
 
 ### 2026-12-26, Claude, 0.24.2: palm trunks in one piece, lighter shading on phones
 - The owner saw 60-90 FPS on the S26 Ultra after a while (GPU 10.5-13.4 ms at 75-90% scale). The finish pass went from 1.6 to 2.7 ms at a lower scale, so the GPU was probably clocking down from heat. The detailed overlay on Android now shows `heat` (AThermal headroom, 100% = severe throttling starts).

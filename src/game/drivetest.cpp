@@ -1,6 +1,7 @@
 // Debug (--drivetest): a flat test pad high above the map. Every car runs the same manoeuvres and the numbers are
 // logged, so handling changes can be compared instead of guessed at.
 #include "game/drivetest.h"
+#include "game/drive_metrics.h"
 #include "game/vehicle.h"
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
@@ -16,7 +17,7 @@ struct Rig {
         run(1.0f, {0, 0, 0, true});
     }
     void step(const VehicleInput& in) { v->setInput(in, DT); v->prePhysics(DT); phys.step(DT); v->postPhysics(); }
-    void run(float t, const VehicleInput& in) { for (float s = 0; s < t; s += DT) step(in); }
+    void run(float t, const VehicleInput& in) { for (int i = 0; i < drive_metrics::steps(t, DT); ++i) step(in); }
     float rollDeg() const { return glm::degrees(std::asin(clampf((v->rotation() * vec3(1, 0, 0)).y, -1.f, 1.f))); }
     float pitchDeg() const { return glm::degrees(std::asin(clampf(v->forward().y, -1.f, 1.f))); }
     float slipDeg() const { // angle between where it points and where it goes
@@ -25,13 +26,90 @@ struct Rig {
         return glm::degrees(std::atan2(glm::dot(vel, v->rotation() * vec3(1, 0, 0)), glm::dot(vel, v->forward())));
     }
     bool reach(float spd, float limit) { // full throttle up to a speed
-        float t = 0;
-        while (v->speed() < spd && t < limit) { step({1, 0, 0, false}); t += DT; }
-        return v->speed() >= spd * 0.98f;
+        for (int i = 0; i < drive_metrics::steps(limit, DT) && v->speed() < spd; ++i)
+            step({1, 0, 0, false});
+        return v->speed() >= spd;
     }
     // Throttle that holds a speed.
     float hold(float spd) const { return clampf((spd - v->speed()) * 0.6f + 0.15f, 0.f, 1.f); }
 };
+
+// Racing-mode diagnostics: same physical car, fixed tick and measured entry
+// speeds. Optional because the regular suite is also used for city builds.
+void raceTrace(const char* id, const char* name, bool wet, int tick, Rig& r, const VehicleInput& input) {
+    if (!getenv("BK_RACE_TRACE") || tick % 6) return;
+    LOGI("RACE_TRACE %s %s %s %.2f speed=%.3f steer=%.3f throttle=%.3f brake=%.3f yaw=%.3f slip=%.3f rpm=%.0f gear=%d",
+         id, name, wet ? "wet" : "dry", (tick + 1) * DT, r.v->speed(), input.steer,
+         input.throttle, input.brake, r.v->yawRate(), r.slipDeg(), r.v->rpm(), r.v->gear());
+}
+void raceTests(Physics& phys, const VehicleDef& d) {
+    for (bool wet : {false, true}) {
+        // Same factor as a fully wet road in Game::update.
+        const float grip = wet ? 0.83f : 1.f;
+        for (float pedal : {0.35f, 0.65f, 1.f}) {
+            Rig r(phys, d); r.v->gripScale = grip;
+            if (!r.reach(26.8f, 40.f)) {
+                LOGI("RACE %s %s brake %.2f SKIP: could not reach 60 mph", d.id.c_str(), wet ? "wet" : "dry", pedal);
+                continue;
+            }
+            const float entry = r.v->speed();
+            drive_metrics::Stop result(entry);
+            vec3 prev = r.v->position();
+            for (int i = 0; i < drive_metrics::steps(15.f, DT) && !result.done; ++i) {
+                VehicleInput in{0, pedal, 0, false};
+                r.step(in);
+                vec3 pos = r.v->position(), vel = r.v->velocity();
+                result.sample(DT, glm::length(vec2(vel.x, vel.z)), glm::length(vec2(pos.x-prev.x, pos.z-prev.z)));
+                prev = pos;
+                raceTrace(d.id.c_str(), pedal < 0.5f ? "brake35" : pedal < 0.9f ? "brake65" : "brake100", wet, i, r, in);
+            }
+            LOGI("RACE %s %s brake %.2f entry %.1f mph: %s %.2fs %.1fm",
+                 d.id.c_str(), wet ? "wet" : "dry", pedal, entry * 2.237f,
+                 result.done ? "STOP" : "TIMEOUT after", result.seconds, result.metres);
+        }
+        for (float steer : {0.25f, 0.5f, 1.f}) {
+            Rig r(phys, d); r.v->gripScale = grip;
+            if (!r.reach(25.f, 40.f)) {
+                LOGI("RACE %s %s steer %.2f SKIP: could not reach 25 m/s", d.id.c_str(), wet ? "wet" : "dry", steer);
+                continue;
+            }
+            float yaw = 0, slip = 0, speed = 0; int n = 0;
+            const int ticks = drive_metrics::steps(3.f, DT);
+            for (int i = 0; i < ticks; ++i) {
+                VehicleInput in{r.hold(25.f), 0, steer, false};
+                r.step(in);
+                raceTrace(d.id.c_str(), steer < 0.4f ? "steer25" : steer < 0.9f ? "steer50" : "steer100", wet, i, r, in);
+                slip = std::max(slip, std::fabs(r.slipDeg()));
+                if (i >= ticks - drive_metrics::steps(1.f, DT)) {
+                    yaw += std::fabs(r.v->yawRate()); speed += r.v->speed(); ++n;
+                }
+            }
+            LOGI("RACE %s %s steer %.2f: mean yaw %.3f rad/s speed %.1f mph, peak slip %.1f deg",
+                 d.id.c_str(), wet ? "wet" : "dry", steer, yaw / n, speed / n * 2.237f, slip);
+        }
+        { // Brake while turning, then release and straighten. Any instability
+          // during the transition matters as much as straight-line braking.
+            Rig r(phys, d); r.v->gripScale = grip;
+            if (!r.reach(25.f, 40.f)) continue;
+            float slip = 0, yaw = 0, exit = 0, minUp = 1;
+            for (int i = 0; i < drive_metrics::steps(4.f, DT); ++i) {
+                VehicleInput in = i < 30 ? VehicleInput{0, 0.65f, 0, false}
+                                : i < 72 ? VehicleInput{0, 0.35f, 0.65f, false}
+                                : i < 120 ? VehicleInput{0.55f, 0, 0.65f, false}
+                                          : VehicleInput{0.55f, 0, 0, false};
+                r.step(in);
+                raceTrace(d.id.c_str(), "trail", wet, i, r, in);
+                if (i == 119) exit = r.v->speed();
+                slip = std::max(slip, std::fabs(r.slipDeg()));
+                yaw = std::max(yaw, std::fabs(r.v->yawRate()));
+                minUp = std::min(minUp, (r.v->rotation() * vec3(0, 1, 0)).y);
+            }
+            LOGI("RACE %s %s trail: exit %.1f mph peak yaw %.2f slip %.1f deg remaining yaw %.2f%s",
+                 d.id.c_str(), wet ? "wet" : "dry", exit * 2.237f, yaw, slip, std::fabs(r.v->yawRate()),
+                 minUp < 0.5f ? " ROLLED" : "");
+        }
+    }
+}
 }
 
 void runDriveTest(Physics& phys, const VehicleLibrary& lib, const std::string& which) {
@@ -45,9 +123,9 @@ void runDriveTest(Physics& phys, const VehicleLibrary& lib, const std::string& w
         float top;
         {
             Rig r(phys, d);
-            float t = 0;
-            for (; t < 45.f; t += DT) {
+            for (int i = 0; i < drive_metrics::steps(45.f, DT); ++i) {
                 r.step({1, 0, 0, false});
+                const float t = (i + 1) * DT;
                 if (t60 < 0 && r.v->speed() > 26.8f) t60 = t;
                 if (t100 < 0 && r.v->speed() > 44.7f) t100 = t;
                 if (getenv("BK_DRIVE_TRACE") && std::fmod(t, 0.5f) < DT * 0.99f) LOGI("DRIVE t=%.0f v %.1f gear %d rpm %.0f slide %.2f", t, r.v->speed(), r.v->gear(), r.v->rpm(), r.v->tireSlip());
@@ -55,10 +133,25 @@ void runDriveTest(Physics& phys, const VehicleLibrary& lib, const std::string& w
             }
             top = r.v->speed();
         }
-        float stop = 0, dive = 0;
-        { Rig r(phys, d); r.reach(26.8f, 30); vec3 a = r.v->position(); float t = 0;
-          while (r.v->speed() > 0.5f && t < 12.f) { r.step({0, 1, 0, false}); t += DT; if (getenv("BK_BRAKE_TRACE") && std::fmod(t, 0.2f) < DT * 0.99f) LOGI("DRIVE brake t=%.2f v %.1f gear %d rpm %.0f %s", t, r.v->speed(), r.v->gear(), r.v->rpm(), r.v->debugWheels().c_str()); dive = std::min(dive, r.pitchDeg()); }
-          stop = glm::length(r.v->position() - a); }
+        float stop = -1, dive = 0;
+        {
+            Rig r(phys, d);
+            if (r.reach(26.8f, 30)) {
+                drive_metrics::Stop result(r.v->speed());
+                vec3 prev = r.v->position();
+                for (int i = 0; i < drive_metrics::steps(12.f, DT) && !result.done; ++i) {
+                    r.step({0, 1, 0, false});
+                    vec3 pos = r.v->position(), vel = r.v->velocity();
+                    result.sample(DT, glm::length(vec2(vel.x, vel.z)), glm::length(vec2(pos.x-prev.x, pos.z-prev.z)));
+                    prev = pos;
+                    if (getenv("BK_BRAKE_TRACE") && i % 12 == 0)
+                        LOGI("DRIVE brake t=%.2f v %.1f gear %d rpm %.0f %s", (i + 1) * DT,
+                             r.v->speed(), r.v->gear(), r.v->rpm(), r.v->debugWheels().c_str());
+                    dive = std::min(dive, r.pitchDeg());
+                }
+                if (result.done) stop = result.metres;
+            }
+        } // -1 denotes unavailable/unfinished; never report a slower stop as 60-0.
         LOGI("DRIVE %-7s 0-60 %.1fs 0-100 %.1fs top %.0f mph | 60-0 %.0f m | squat %.1f dive %.1f deg", d.id.c_str(), t60, t100, top * 2.237f, stop, squat, dive);
         // full lock at several speeds: how hard it turns, how quickly it answers, how much it leans and slides
         for (float spd : {8.f, 15.f, 25.f, 38.f}) {
@@ -109,6 +202,7 @@ void runDriveTest(Physics& phys, const VehicleLibrary& lib, const std::string& w
             for (; t < 3.f; t += DT) { r.step({0.3f, 0, 0, false}); lo = std::max(lo, std::fabs(r.pitchDeg())); if (std::fabs(r.v->velocity().y) > 0.15f) calm = t; }
             LOGI("DRIVE    2 m drop: pitch %.1f deg, calm after %.1fs", lo, calm);
         }
+        if (getenv("BK_RACE_TEST")) raceTests(phys, d);
     }
     phys.bodies().RemoveBody(padId); phys.bodies().DestroyBody(padId);
 }

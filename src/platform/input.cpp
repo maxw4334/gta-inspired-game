@@ -1,12 +1,8 @@
 #include "platform/input.h"
+#include "platform/driving_input.h"
 #include "render/ui.h"
 #include <cstring>
 
-static float deadzone(float v, float dz = 0.12f) {
-    float a = std::fabs(v);
-    if (a < dz) return 0.f;
-    return (v < 0 ? -1.f : 1.f) * (a - dz) / (1.f - dz);
-}
 static vec2 radialDeadzone(vec2 v, float dz = 0.15f) {
     float l = glm::length(v);
     if (l < dz) return vec2(0);
@@ -228,13 +224,15 @@ void Input::finalize(float dt) {
     vec2 km(0);
     if (keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP]) km.y += 1;
     if (keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN]) km.y -= 1;
-    if (keys[SDL_SCANCODE_D] || keys[SDL_SCANCODE_RIGHT]) km.x += 1;
-    if (keys[SDL_SCANCODE_A] || keys[SDL_SCANCODE_LEFT]) km.x -= 1;
+    const float keysSteer = driving_input::keyboardSteer(
+        keys[SDL_SCANCODE_A] || keys[SDL_SCANCODE_LEFT],
+        keys[SDL_SCANCODE_D] || keys[SDL_SCANCODE_RIGHT]);
+    km.x = keysSteer;
     if (glm::length(km) > 1) km = glm::normalize(km);
     n.move = km;
     n.throttle = km.y > 0 ? 1.f : 0.f;
     n.brake = km.y < 0 ? 1.f : 0.f;
-    n.steer = km.x;
+    n.steer = keysSteer; // full lock is available while accelerating or braking
     n.sprint = keys[SDL_SCANCODE_LSHIFT];
     n.handbrake = keys[SDL_SCANCODE_SPACE];
     n.horn = keys[SDL_SCANCODE_H];
@@ -262,9 +260,12 @@ void Input::finalize(float dt) {
         auto ax = [&](SDL_GamepadAxis a) { return SDL_GetGamepadAxis(pad, a) / 32767.f; };
         vec2 ls = radialDeadzone(vec2(ax(SDL_GAMEPAD_AXIS_LEFTX), -ax(SDL_GAMEPAD_AXIS_LEFTY)));
         vec2 rs = radialDeadzone(vec2(ax(SDL_GAMEPAD_AXIS_RIGHTX), ax(SDL_GAMEPAD_AXIS_RIGHTY)));
-        float rt = deadzone(ax(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER), 0.05f), lt = deadzone(ax(SDL_GAMEPAD_AXIS_LEFT_TRIGGER), 0.05f);
+        const float triggerDead = driving ? 0.03f : 0.05f;
+        float rt = driving_input::trigger(ax(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER), triggerDead);
+        float lt = driving_input::trigger(ax(SDL_GAMEPAD_AXIS_LEFT_TRIGGER), triggerDead);
         if (glm::length(ls) > glm::length(n.move)) n.move = ls;
-        if (std::fabs(ls.x) > std::fabs(n.steer)) n.steer = ls.x;
+        const float padSteer = driving ? driving_input::stick(ax(SDL_GAMEPAD_AXIS_LEFTX)) : ls.x;
+        if (std::fabs(padSteer) > std::fabs(n.steer)) n.steer = padSteer;
         n.lookStick = rs;
         n.throttle = std::max(n.throttle, rt);
         n.brake = std::max(n.brake, lt);
@@ -300,7 +301,8 @@ void Input::finalize(float dt) {
             vec2 mv(d.x, -d.y);
             mv = radialDeadzone(mv, 0.08f);
             n.move = mv;
-            if (touchCtx == TouchContext::Vehicle) n.steer = mv.x;
+            if (touchCtx == TouchContext::Vehicle)
+                n.steer = driving_input::stick((stickPos.x - stickOrigin.x) / maxR);
             // pushing the stick to the outer rim sprints
             if (touchCtx == TouchContext::OnFoot && glm::length(stickPos - stickOrigin) > maxR * 1.15f) n.sprint = true;
         }
@@ -370,7 +372,8 @@ void Input::drawTouchOverlay(float w, float h) {
         ui::circle(stickOrigin.x, stickOrigin.y, stickR, vec4(0, 0, 0, 0.25f));
         ui::ring(stickOrigin.x, stickOrigin.y, stickR, vec4(1, 1, 1, 0.35f));
         vec2 d = stickPos - stickOrigin;
-        if (glm::length(d) > stickR) d = glm::normalize(d) * stickR;
+        if (touchCtx == TouchContext::Vehicle) d = vec2(clampf(d.x, -stickR, stickR), 0);
+        else if (glm::length(d) > stickR) d = glm::normalize(d) * stickR;
         ui::circle(stickOrigin.x + d.x, stickOrigin.y + d.y, stickR * 0.42f, vec4(1, 1, 1, 0.45f));
     } else {
         vec2 c(h * 0.26f, h * 0.74f);
