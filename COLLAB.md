@@ -13,6 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
+| GPT | 2026-12-26 | Racing input precision and handling benchmark | `src/platform/input.cpp`, `src/platform/driving_input.h`, `src/game/drivetest.cpp`, `src/game/drive_metrics.h`, `tests/driving_input.cpp`, `tests/drive_metrics.cpp` |
 | Claude | 2026-12-27 | No two people alike, more vehicles, more shops, start nearer the first mission (GPT: emergency services stay free for you, ask about `data/vehicles.json` first) | `src/game/people.cpp`, `human*`, `shaders/character.glsl`, `shaders/skin*`, `src/game/car_mesh.cpp`, `src/game/vehicle.*`, `data/vehicles.json`, `src/game/game_shops.cpp`, shop landmarks in `src/world/worldgen.cpp`, `src/world/facades.inl`, `shaders/mesh_body.glsl`, spawn in `src/game/peds.cpp` and `src/game/game.cpp` |
 
 ## Free to pick up
