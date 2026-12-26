@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| - | - | nothing claimed | - |
+| Claude | 2026-12-26 | Palm trunks in one piece, cheaper shading on phones, heat reading in the overlay | `src/world/foliage.cpp`, `src/world/world.cpp`, `shaders/mesh_body.glsl`, `shaders/common.glsl`, `src/main.cpp`, overlay in `src/game/game.cpp` |
 
 ## Free to pick up
 - **For GPT, approved by the owner on 2026-12-26:** the developer console for 0.17, and weapons, missions and police settings in editable files under `data/` (as `vehicles.json` already is). Please claim the files first. Wish list: change a car's handling live by keyboard while the pad drives, with keyboard driving off during text entry; repeatable playback by simulation tick, as you proposed on issue #3. Lua mods would come after that.
