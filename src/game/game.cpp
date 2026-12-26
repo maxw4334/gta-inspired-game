@@ -1000,7 +1000,7 @@ void Game::render() {
         head.dir = q * glm::normalize(vec3(0, -0.12f, 1));
     }
     if (L.cityLights > 0.02f) {
-        world.nightLamps(vec3(cam.pos) + vec3(cam.forward.x, 0, cam.forward.z) * 9.f, L.lamps);
+        world.nightLamps(vec3(cam.pos), L.lamps);
         nightCars(L, lights);
     }
     ui::begin(&renderer->ui(), W, H, H / 1080.f);
@@ -1322,10 +1322,11 @@ QualitySettings qualityFromSettings(bool mobile) {
     q.msaa = aa >= 2 ? (1u << (aa - 1)) : 1u;
     q.autoScale = autoScales(mobile) && g_settings.renderScale < 0;
     q.renderScale = q.autoScale ? 1.f : RENDER_SCALES[resolvedScale(mobile)];
+    q.holdMs = autoScales(mobile) && !q.autoScale && (g_settings.fpsLimit == 0 || g_settings.fpsLimit >= 60) ? 1000.f / 60.f : 0.f;
     q.farShadowEvery = mobile ? 2 : 1;
     q.grass = mobile ? 0.f : g_settings.builtInGpu ? 15.f : 28.f;
     q.fineSky = !mobile;
-    if (const char* e = getenv("BK_SCALE")) { q.autoScale = false; q.renderScale = (float)atof(e); } // debug: fixed render scale
+    if (const char* e = getenv("BK_SCALE")) { q.autoScale = false; q.holdMs = 0; q.renderScale = (float)atof(e); } // debug: fixed render scale
     static const uint32_t shSize[] = {1024, 1024, 2048, 2048, 4096};
     static const float shDist[] = {0.f, 150.f, 200.f, 260.f, 380.f}, shC0[] = {30.f, 30.f, 40.f, 45.f, 55.f};
     int sh = resolvedShadows(mobile);
@@ -1354,7 +1355,7 @@ std::string Game::pauseItemText(int i) const {
         }
         case 1:
             if (renderer->quality.autoScale) { snprintf(buf, sizeof(buf), "Render scale: Auto (%d%% now)", (int)std::lround(renderer->currentScale() * 100)); return buf; }
-            snprintf(buf, sizeof(buf), "Render scale: %d%%", (int)std::lround(RENDER_SCALES[resolvedScale(mobileDevice)] * 100)); return buf;
+            snprintf(buf, sizeof(buf), renderer->currentScale() < renderer->quality.renderScale - 0.01f ? "Render scale: %d%% (%d%% now, to hold 60)" : "Render scale: %d%%", (int)std::lround(RENDER_SCALES[resolvedScale(mobileDevice)] * 100), (int)std::lround(renderer->currentScale() * 100)); return buf;
         case 2: return std::string("Shadows: ") + SHADOW_NAMES[resolvedShadows(mobileDevice)];
         case 3: return std::string("View distance: ") + VIEW_NAMES[resolvedView(mobileDevice)];
         case 4: snprintf(buf, sizeof(buf), "Field of view: %+d", g_settings.fovOffset); return g_settings.fovOffset ? buf : "Field of view: Default";

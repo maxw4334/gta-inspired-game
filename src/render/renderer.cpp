@@ -44,6 +44,8 @@ struct GlobalsUBO {
     mat4 localMat[TILE_COUNT];
     vec4 lampPos[MAX_LAMP_SHADOWS], lampInfo[MAX_LAMP_SHADOWS];
     vec4 carPos[MAX_CAR_LIGHTS], carDir[MAX_CAR_LIGHTS];
+    vec4 glintPos[MAX_GLINTS], glintCol[MAX_GLINTS], shadeInfo;
+    uint32_t shade[SHADE_CELLS * SHADE_CELLS];
 };
 
 static uint16_t floatToHalf(float f) {
@@ -408,7 +410,7 @@ void Renderer::applyQuality(const QualitySettings& nq) {
 
 void Renderer::createLocalMap() {
     uint32_t s = std::max(quality.localShadow, 16u);
-    localMap = ctx->createImage(s * 4, s * 2, ctx->depthFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
+    localMap = ctx->createImage(s * 4, s * 3, ctx->depthFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
     localInitialized = false;
 }
 
@@ -573,17 +575,22 @@ void Renderer::readTimers() {
 
 // Automatic render scale: about twice a second, move toward the scale whose GPU time meets the target.
 void Renderer::updateScale() {
-    if (!quality.autoScale) { liveScale = quality.renderScale; return; }
+    const bool hold = !quality.autoScale && quality.holdMs > 0;
+    if (!quality.autoScale && !hold) { liveScale = quality.renderScale; return; }
     float ms = g_prof.gpu > 0 ? g_prof.gpu : g_prof.frame;
     if (ms <= 0) return;
-    scaleGpu += ms; scaleFrames++; scaleTimer += g_prof.frame;
+    scaleGpu += ms; scaleFrame += g_prof.frame; scaleFrames++; scaleTimer += g_prof.frame;
     if (scaleTimer < 450.f || scaleFrames < 8) return;
-    float avg = (float)(scaleGpu / scaleFrames);
-    scaleGpu = 0; scaleFrames = 0; scaleTimer = 0;
-    if (avg > quality.autoTargetMs || avg < quality.autoTargetMs * 0.80f) { // about 3/4 of the time goes with the pixel count
-        float want = liveScale * std::sqrt(clampf(1.f + (quality.autoTargetMs * 0.92f / avg - 1.f) * 1.25f, 0.3f, 1.6f));
+    const float avg = (float)(scaleGpu / scaleFrames), shown = (float)(scaleFrame / scaleFrames);
+    const float target = hold ? quality.holdMs * 0.94f : quality.autoTargetMs, least = hold ? quality.renderScale * 0.75f : 0.5f;
+    scaleGpu = scaleFrame = 0; scaleFrames = 0; scaleTimer = 0;
+    if (hold && avg > target && shown < quality.holdMs * 1.03f) return; // a GPU that slows its clock and still keeps up is fine
+    if (avg > target || avg < target * 0.80f) { // about 3/4 of the time goes with the pixel count
+        float want = liveScale * std::sqrt(clampf(1.f + (target * 0.92f / avg - 1.f) * 1.25f, 0.3f, 1.6f));
         want = clampf(want, liveScale - 0.12f, liveScale + 0.05f);
-        liveScale = clampf(std::round(want * 40.f) / 40.f, 0.5f, quality.renderScale);
+        const float was = liveScale;
+        liveScale = clampf(std::round(want * 40.f) / 40.f, least, quality.renderScale);
+        if (hold && liveScale != was) LOGI("Render scale %.0f%% to hold 60 (GPU %.1f ms, frame %.1f ms)", liveScale * 100, avg, shown);
     }
 }
 
@@ -625,7 +632,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
 
     int fi = ctx->frameIndex;
     VkExtent2D ext{hdr.w, hdr.h};
-    if (quality.autoScale) ext = {std::clamp((uint32_t)(ctx->swapExtent.width * liveScale), 1u, hdr.w), std::clamp((uint32_t)(ctx->swapExtent.height * liveScale), 1u, hdr.h)};
+    if (quality.autoScale || quality.holdMs > 0) ext = {std::clamp((uint32_t)(ctx->swapExtent.width * liveScale), 1u, hdr.w), std::clamp((uint32_t)(ctx->swapExtent.height * liveScale), 1u, hdr.h)};
     vec4 hdrArea((float)ext.width / hdr.w, (float)ext.height / hdr.h, (ext.width - 0.5f) / hdr.w, (ext.height - 0.5f) / hdr.h);
     float aspect = (float)ext.width / ext.height;
     mat4 view = glm::lookAt(vec3(0), cam.forward, cam.up);
@@ -695,7 +702,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
     u.ambientGround = vec4(L.ambientGround, L.fogDensity);
     u.fogColor = vec4(L.horizon, L.fogFalloff);
     u.skyZenith = vec4(L.zenith, L.clouds);
-    u.moonDir = vec4(L.moonDir, L.moonIntensity);
+    u.moonDir = vec4(L.moonDir, L.moonIntensity * (1.f - 0.85f * saturate(L.clouds))); // no crisp shadows out of an overcast sky
     u.headlightPos = vec4(head.relPos, head.on ? head.power : 0.f);
     u.headlightDir = vec4(glm::normalize(head.dir), std::cos(0.42f));
     u.params = vec4(1.f / (quality.shadowSize * 2.f), quality.cascade0 * 0.9f, quality.shadowDistance * 0.95f, L.wetness);
@@ -711,7 +718,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
     u.interiorMax = vec4(vec3(dvec3(L.interiorMax) - cam.pos), 0);
     u.spotPos = vec4(vec3(dvec3(L.spotPos) - cam.pos), L.spotIntensity);
     u.spotDir = vec4(glm::normalize(L.spotDir), L.spotCos);
-    u.weatherInfo2 = vec4(mapRain, quality.fineSky ? 1.f : 0.f, 0, 0);
+    u.weatherInfo2 = vec4(mapRain, quality.fineSky ? 1.f : 0.f, getenv("BK_SHADE") ? 1.f : 0.f, 0);
     u.tunnel = vec4(tunnelA - vec2(cam.pos.x, cam.pos.z), tunnelB - vec2(cam.pos.x, cam.pos.z));
     bool nearTunnel = false;
     if (tunnelHalf > 0) {
@@ -721,16 +728,69 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
     u.tunnelInfo = vec4(nearTunnel ? tunnelHalf : 0.f, tunnelCut, glm::length(tunnelB - tunnelA), 0);
     // ---- Shadows of single lights: people and vehicles only, from the nearest lamps, the headlights and the searchlight,
     // and once from straight below, which tells how close the ground is to what stands on it ----
-    struct Local { bool on = false; mat4 vp{1.f}; vec3 at{0}, dir{0, -1, 0}; float reach = 0; } local[TILE_COUNT];
+    struct Local { bool on = false; mat4 vp{1.f}; vec3 at{0}, dir{0, -1, 0}; float reach = 0, own = 0; } local[TILE_COUNT];
     if (quality.localShadow > 0) {
         auto look = [](vec3 at, vec3 dir) { return glm::lookAt(at, at + dir, std::fabs(dir.y) > 0.9f ? vec3(0, 0, 1) : vec3(0, 1, 0)); };
-        if (L.cityLights > 0.02f && !L.hasInterior)
-            for (int i = 0; i < std::min<int>((int)L.lamps.size(), MAX_LAMP_SHADOWS); i++) {
-                const auto& l = L.lamps[i]; Local& t = local[i];
-                t.at = vec3(dvec3(l.pos) - cam.pos); t.reach = 23.f; t.on = true;
-                t.vp = glm::perspective(2.46f, 1.f, 0.4f, 32.f) * look(t.at, t.dir);
-                u.lampPos[i] = vec4(t.at, l.strength); u.lampInfo[i] = vec4(l.amp, l.h2, 0, 0);
+        // What stands on the ground near the camera, and where in the grid it puts its shadows.
+        struct Caster { vec2 at; float foot, tall, r; bool post; }; std::vector<Caster> casters;
+        for (auto& b : skinBounds) if (glm::length(vec3(b)) < 52.f) casters.push_back({vec2(b.x, b.z), b.y - 1.f, 1.9f, 0.7f, false});
+        for (auto& it : items) if (!it.seen || it.post) {
+            const vec3& mc = it.mesh->center; vec3 o(it.inst.row0.w, it.inst.row1.w, it.inst.row2.w);
+            if (it.post) { if (glm::dot(o, o) < 60.f * 60.f) casters.push_back({vec2(o.x, o.z), o.y, 6.5f, 0.6f, true}); continue; }
+            vec3 p = o + vec3(glm::dot(vec3(it.inst.row0), mc), glm::dot(vec3(it.inst.row1), mc), glm::dot(vec3(it.inst.row2), mc));
+            if (glm::dot(p, p) < 56.f * 56.f) casters.push_back({vec2(p.x, p.z), p.y - 0.8f, 1.6f, it.mesh->radius, false});
+        }
+        const vec2 ahead = glm::normalize(vec2(cam.forward.x, cam.forward.z) + vec2(1e-4f, 0)); const float span = SHADE_CELLS * SHADE_CELL;
+        glm::dvec2 corner = glm::floor((glm::dvec2(cam.pos.x, cam.pos.z) + glm::dvec2(ahead * 28.f) - (double)span * 0.5) / (double)SHADE_CELL) * (double)SHADE_CELL;
+        const vec2 org = vec2(corner - glm::dvec2(cam.pos.x, cam.pos.z));
+        u.shadeInfo = vec4(org, 1.f / SHADE_CELL, 0);
+        auto mark = [&](vec2 at, float r, int lamp) { // lamp -1: something stands here
+            vec2 a = (at - r - org) / SHADE_CELL, b = (at + r - org) / SHADE_CELL;
+            for (int z = std::max(0, (int)std::floor(a.y)); z <= std::min(SHADE_CELLS - 1, (int)std::floor(b.y)); z++)
+                for (int x = std::max(0, (int)std::floor(a.x)); x <= std::min(SHADE_CELLS - 1, (int)std::floor(b.x)); x++) {
+                    uint32_t& c = u.shade[z * SHADE_CELLS + x];
+                    if (lamp < 0) { c |= 0x80000000u; continue; }
+                    for (int k = 0; k < 6; k++) { uint32_t v = c >> (k * 4) & 15u; if (v == (uint32_t)lamp + 1) break; if (!v) { c |= (uint32_t)(lamp + 1) << (k * 4); break; } }
+                }
+        };
+        for (auto& c : casters) if (!c.post) mark(c.at, c.r + 0.5f, -1);
+        if (L.cityLights > 0.02f && !L.hasInterior) {
+            // each shadow as a strip on the ground, from the foot to where the top of it falls
+            auto strip = [&](const Lighting::Lamp& l, vec3 at, const Caster& c, vec2& end) {
+                const float h = std::sqrt(l.h2); vec2 d = c.at - vec2(at.x, at.z); float D = glm::length(d);
+                if (D > 19.f || std::fabs(c.foot - (at.y - h)) > 3.5f || (c.post && D < (l.h2 > 55.f ? 4.8f : 2.4f))) return false; // a lamp isn't in its own light
+                const float len = D * h / std::max(h - c.tall, 0.5f);
+                end = vec2(at.x, at.z) + d / std::max(D, 0.05f) * std::min(len + 0.3f, 20.f);
+                return true;
+            };
+            auto shown = [&](vec2 a, vec2 b) { for (vec2 p : {a, (a + b) * 0.5f, b}) { float f = glm::dot(p, ahead), l2 = glm::dot(p, p); if (l2 < 100.f || (f > 0 && f * f > 0.18f * l2 && l2 < 48.f * 48.f)) return true; } return false; };
+            struct Pick { float d; int i; }; std::vector<Pick> picks;
+            for (int i = 0; i < (int)L.lamps.size(); i++) {
+                vec3 at = vec3(dvec3(L.lamps[i].pos) - cam.pos); vec2 end; bool use = false, alive = false;
+                for (auto& c : casters) if (strip(L.lamps[i], at, c, end) && shown(c.at, end)) { use = true; if (!c.post) { alive = true; break; } }
+                if (use) picks.push_back({glm::length(vec2(at.x, at.z) - ahead * 7.f) + (alive ? 0.f : 14.f), i});
             }
+            std::sort(picks.begin(), picks.end(), [](const Pick& a, const Pick& b) { return a.d < b.d; });
+            const float edge = picks.size() > MAX_LAMP_SHADOWS ? picks[MAX_LAMP_SHADOWS].d : 1e6f; // by the time a lamp loses its place its shadows have gone
+            for (int i = 0; i < std::min((int)picks.size(), MAX_LAMP_SHADOWS); i++) {
+                const auto& l = L.lamps[picks[i].i]; Local& t = local[i];
+                t.at = vec3(dvec3(l.pos) - cam.pos); t.reach = 23.f; t.on = true; t.own = l.h2 > 55.f ? 4.8f : 2.4f;
+                u.lampPos[i] = vec4(t.at, saturate((edge - picks[i].d) / 5.f)); // the picture is fitted round the shadows that can be seen: sharper than the whole pool of light
+                vec2 end, lo(9.f), hi(-9.f); const float h = std::sqrt(l.h2), step = 0.35f;
+                for (auto& c : casters) if (strip(l, t.at, c, end)) {
+                    if (shown(c.at, end)) for (int k = 0; k < 2; k++) {
+                        vec2 q = ((k ? end : c.at) - vec2(t.at.x, t.at.z)) / h; q.x = -q.x; const float w = (c.r + 0.35f) / h * (k ? 1.8f : 1.f);
+                        lo = glm::min(lo, q - w); hi = glm::max(hi, q + w);
+                    }
+                    const int n = 1 + (int)(glm::length(end - c.at) / 1.2f);
+                    for (int k = 0; k <= n; k++) mark(glm::mix(c.at, end, (float)k / n), c.r * (1.f + 0.8f * k / n) + 0.3f, i);
+                }
+                lo = glm::max(glm::floor(lo / step) * step, vec2(-2.8f)); hi = glm::min(glm::ceil(hi / step) * step, vec2(2.8f)); // in steps, so it doesn't swim
+                const float wide = std::max({hi.x - lo.x, hi.y - lo.y, 0.7f}), n0 = 0.4f; hi = lo + wide;
+                t.vp = glm::frustum(lo.x * n0, hi.x * n0, lo.y * n0, hi.y * n0, n0, 32.f) * look(t.at, t.dir);
+                u.lampInfo[i] = vec4(l.amp, l.h2, clampf(0.012f / wide * quality.localShadow, 1.1f, 2.4f), 0);
+            }
+        }
         if (head.on && head.power > 0.1f) {
             Local& t = local[TILE_HEAD]; t.on = true; t.at = head.relPos; t.dir = glm::normalize(head.dir); t.reach = 60.f;
             t.vp = glm::perspective(0.9f, 1.f, 0.15f, 70.f) * look(t.at, t.dir);
@@ -746,6 +806,18 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         t.vp = glm::ortho(-r, r, -r, r, 0.f, 80.f) * look(t.at, t.dir);
         for (int i = 0; i < TILE_COUNT; i++) { mat4 b(1.f); b[0][0] = b[1][1] = b[3][0] = b[3][1] = 0.5f; u.localMat[i] = b * local[i].vp; }
     }
+    int nGlints = 0; // lamps mirrored in a wet street
+    if (L.cityLights > 0.02f && L.wetness > 0.04f) {
+        std::vector<std::pair<float, int>> near_;
+        for (int i = 0; i < (int)L.lamps.size(); i++) { vec3 at = vec3(dvec3(L.lamps[i].pos) - cam.pos); float f = glm::dot(at, cam.forward), d = glm::length(at); if (d < 70.f && f > d * 0.35f) near_.push_back({d, i}); }
+        std::sort(near_.begin(), near_.end());
+        const float edge = near_.size() > MAX_GLINTS ? near_[MAX_GLINTS].first : 70.f;
+        for (nGlints = 0; nGlints < std::min((int)near_.size(), MAX_GLINTS); nGlints++) {
+            const auto& l = L.lamps[near_[nGlints].second]; float s = saturate((edge - near_[nGlints].first) / 8.f);
+            u.glintPos[nGlints] = vec4(vec3(dvec3(l.pos) - cam.pos), 0); u.glintCol[nGlints] = vec4(l.colour / std::max(l.colour.x, 0.1f) * s, 0);
+        }
+    }
+    u.shadeInfo.w = (float)nGlints;
     const int nCars = std::min({(int)L.cars.size(), quality.carLights, MAX_CAR_LIGHTS});
     for (int i = 0; i < nCars; i++) { const auto& c = L.cars[i]; u.carPos[i] = vec4(vec3(dvec3(c.pos) - cam.pos), c.head); u.carDir[i] = vec4(c.dir * c.half, c.brake); }
     int nLamps = 0; while (nLamps < MAX_LAMP_SHADOWS && local[nLamps].on) nLamps++;
@@ -764,7 +836,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         if (it.key < 0) it.key = std::max(d, 0.f);
     }
     std::sort(items.begin(), items.end(), [](const DrawItem& a, const DrawItem& b) { return a.mesh != b.mesh ? a.mesh < b.mesh : a.fade != b.fade ? a.fade < b.fade : a.key < b.key; });
-    size_t casters = 0; for (auto& it : items) casters += !it.seen; // stand-ins for vehicles
+    size_t casters = 0; for (auto& it : items) casters += !it.seen || it.post; // stand-ins for vehicles, and posts
     size_t need = items.size() * 3 + casters * TILE_COUNT + transItems.size() + 16;
     if (need > instanceCapacity || !instanceBuf[fi].buf) {
         size_t cap = std::max<size_t>(need * 2, 8192);
@@ -822,13 +894,15 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
     };
     for (int k = 0; k < TILE_COUNT; k++) if (local[k].on)
         for (auto& it : items) {
-            if (it.seen) continue;
+            if (it.seen && !(it.post && k < MAX_LAMP_SHADOWS)) continue;
             const vec3& mc = it.mesh->center;
             vec3 p(it.inst.row0.w + glm::dot(vec3(it.inst.row0), mc), it.inst.row1.w + glm::dot(vec3(it.inst.row1), mc), it.inst.row2.w + glm::dot(vec3(it.inst.row2), mc));
-            if (!lit(local[k], k == TILE_CONTACT, p, it.mesh->radius)) continue;
+            if (it.post) { vec3 o(it.inst.row0.w, it.inst.row1.w, it.inst.row2.w); if (glm::length(vec2(o.x - local[k].at.x, o.z - local[k].at.z)) < local[k].own) continue; }
+            GpuMesh* m = it.post ? it.post : it.mesh;
+            if (!lit(local[k], k == TILE_CONTACT, p, it.mesh->radius * (it.post ? glm::length(vec3(it.inst.row1)) : 1.f))) continue;
             inst[n] = it.inst;
             auto& list = localBatches[k];
-            if (!list.empty() && list.back().mesh == it.mesh) list.back().count++; else list.push_back({it.mesh, n, 1});
+            if (!list.empty() && list.back().mesh == m) list.back().count++; else list.push_back({m, n, 1});
             n++;
         }
     if (!transItems.empty()) { // far to near, so nearer glass and smoke cover what is behind them

@@ -1,4 +1,4 @@
-"""Numerical checks for the light cutoffs in mesh_body.glsl."""
+"""Numerical checks for the light cutoffs in mesh_body.glsl and the shade grid in common.glsl."""
 import math
 from pathlib import Path
 import random
@@ -19,12 +19,19 @@ class NightLights(unittest.TestCase):
             passes = dot > 0 and dot*dot > 0.81 * size*size
             self.assertEqual(passes, dot / size > 0.9)
 
-    def test_first_lamp(self):
-        self.assertIn("if (kk < 0.0) continue;", source)
-        for center in range(12):
-            lamps = [center+j for j in (-1, 0, 1) if center+j >= 0]
-            self.assertEqual(len(lamps), len(set(lamps)))
-            self.assertEqual(lamps.count(0), int(center < 2))
+    def test_shade_grid(self):
+        """Lamp numbers go into four bits each, six to a square, and the top bit is something else's."""
+        common = (Path(__file__).resolve().parents[1] / "shaders/common.glsl").read_text()
+        self.assertIn("shadeAt(rel) & 0xffffffu; at != 0u; at >>= 4", common)
+        for lamps in ([], [0], [8, 3], [0, 1, 2, 3, 4, 5]):
+            cell = 0x80000000
+            for k, lamp in enumerate(lamps):
+                cell |= (lamp + 1) << (k * 4)
+            at, out = cell & 0xffffff, []
+            while at:
+                out.append((at & 15) - 1)
+                at >>= 4
+            self.assertEqual(out, lamps)
 
     def test_highlights(self):
         self.assertIn("if (nh < 0.95) continue;", source)

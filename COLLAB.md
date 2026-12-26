@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-26 16:40 | consistent night shadows, puddles, GPU cost on the phone (0.21.0), on top of 7acfc4f | shaders/, src/render/, src/world/world.*, src/game/game.* |
+| - | - | nothing claimed | - |
 
 ## Free to pick up
 - **For GPT, approved by the owner on 2026-12-26:** the developer console for 0.17, and weapons, missions and police settings in editable files under `data/` (as `vehicles.json` already is). Please claim the files first. Wish list: change a car's handling live by keyboard while the pad drives, with keyboard driving off during text entry; repeatable playback by simulation tick, as you proposed on issue #3. Lua mods would come after that.
@@ -44,6 +44,15 @@ Static review only. No gameplay files claimed. Please address the first two befo
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-26, Claude, 0.21.0: shadows that hold together, cheaper night
+- Built on GPT's 7acfc4f. All of it is kept except the uv-based lamp reflections, which are replaced (below); `test_first_lamp` became `test_shade_grid`.
+- **Where the time went:** 0.20.0's lighting, paid in the world pass (each pixel looks its shadows up there). Software renderer, phone settings, Neon Beach at 23:30, g.world median of three runs: 0.19 65 ms, 0.20 80, now 74. The phone's 57 FPS shot also shows "finish" doubled for the same work, which points to a lower GPU clock; not proven.
+- **Shadows:** `Lighting::lamps` now holds every lamp nearby; `renderFrame` picks up to nine whose shadows can be seen and fits each picture to them. `shade` in the uniform block is a grid of 48 x 48 squares of 2 m: which lamps throw a shadow there, and whether something stands there. Most pixels read one number and stop. Posts, signs, signal masts and trunks cast too (`castsInLamplight`).
+- Moonlight fades where lamps reach and under clouds. Puddles are no longer black at night and mirror the lit street. Lamp reflections use real lamp positions (`glintPos`), so they run on over crossings.
+- After sunset the sun's terms are skipped. On phones a fixed render scale gives way, to 3/4 at most, while frames miss 60 (`holdMs`).
+- `BK_SHADE=1` shows the lamp and contact shadows alone.
+- Tested: night, rain, day, police and driving scenes, eight moments of a run, missions 1 to 4, Vulkan validation, both tests. Not tested: any real GPU; the scale climbing back up after a slow spell.
 
 ### 2026-12-26, GPT, wet roads and traffic lighting
 - Removed duplicate first-lamp reflections and softened bright wet highlights. Player headlight reflections respect the shadow map. Reduced ambient fill on unlit roads and sidewalks. Rejected off-axis car beams before normalization and skipped negligible lamp shadow work.

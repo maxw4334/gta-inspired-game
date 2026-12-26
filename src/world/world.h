@@ -21,7 +21,7 @@ public:
     std::vector<Lamp> lamps;
     std::vector<FallenLamp> fallen;
     int lampHit(vec3 at, quat rot, vec3 half, vec3 step) const; // a standing lamp that a box moving by step would run into, or -1
-    void nightLamps(vec3 focus, std::vector<Lighting::Lamp>& out) const; // the lamps whose shadows are worth drawing round here
+    void nightLamps(vec3 focus, std::vector<Lighting::Lamp>& out) const; // the street lamps round here
     void knockLamp(Physics& p, int i, vec3 vel);
     void updateLamps(Physics& p, vec3 player);   // once per physics step
 

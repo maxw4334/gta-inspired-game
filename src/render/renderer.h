@@ -19,8 +19,9 @@ struct SkinInstance {
 };
 constexpr uint32_t MAX_SKINS = 192;
 
-constexpr int MAX_LAMP_SHADOWS = 5, MAX_CAR_LIGHTS = 8;
-enum LocalTile { TILE_HEAD = MAX_LAMP_SHADOWS, TILE_SPOT, TILE_CONTACT, TILE_COUNT }; // the lamps come first; 4 x 2 in one picture
+constexpr int MAX_LAMP_SHADOWS = 9, MAX_CAR_LIGHTS = 8, MAX_GLINTS = 8;
+constexpr int SHADE_CELLS = 48; constexpr float SHADE_CELL = 2.f; // the ground round the camera in squares: which lamps throw a shadow there
+enum LocalTile { TILE_HEAD = MAX_LAMP_SHADOWS, TILE_SPOT, TILE_CONTACT, TILE_COUNT }; // the lamps come first; 4 x 3 in one picture
 
 struct Lighting {
     vec3 sunDir{0, 1, 0};
@@ -54,8 +55,8 @@ struct Lighting {
     float spotCos = 0.97f, spotIntensity = 0;
     // Street lamps near the player, which cast shadows of whoever stands or drives under them. The light itself is in the
     // night map (world/nightlight.cpp), so these repeat its figures: amp / h2 as in Canvas::splat, strength fades one in or out.
-    struct Lamp { vec3 pos{0}; float amp = 1, h2 = 52, strength = 1; };
-    std::vector<Lamp> lamps;                  // nearest first, up to MAX_LAMP_SHADOWS
+    struct Lamp { vec3 pos{0}; float amp = 1, h2 = 52; vec3 colour{1}; };
+    std::vector<Lamp> lamps;                  // every one near the camera; the renderer picks those whose shadows and reflections can be seen
     // Other people's cars: headlights, and the red of the brake lamps on the road behind.
     struct Car { vec3 pos{0}, dir{0, 0, 1}; float half = 2.2f, head = 0, brake = 0; };
     std::vector<Car> cars;                    // up to MAX_CAR_LIGHTS
@@ -90,6 +91,7 @@ struct QualitySettings {
     bool bloom = true, vignette = true;
     bool autoScale = false;    // lower the render scale (from renderScale down to half) to hold autoTargetMs on the GPU
     float autoTargetMs = 13.5f;
+    float holdMs = 0;          // a fixed scale gives way a little (to 3/4) while frames take longer than this (0: never)
     float grass = 0;          // blades of grass out to this many metres (0: none)
     bool fineSky = true;      // clouds with depth
     int farShadowEvery = 1;    // redraw the far shadow cascade every n-th frame
@@ -116,6 +118,7 @@ public:
     // fade: may it come within a metre of the camera (0 no, 1 yes, -1 decide from its size)? Those are drawn with a version of
     // the shader that dissolves what blocks the view, which costs more. key: distance used to draw near things first (-1: work it out).
     void draw(GpuMesh* mesh, const InstanceData& inst, bool castShadow = true, int fade = -1, float key = -1.f);
+    void castsInLamplight(GpuMesh* mesh = nullptr) { if (!items.empty()) items.back().post = mesh ? mesh : items.back().mesh; } // the thing just drawn is a post, a sign or a tree (mesh: a simpler stand-in)
     void drawShadow(GpuMesh* mesh, const InstanceData& inst); // casts a shadow without being seen itself (simpler stand-ins)
     // See-through surfaces (materials 20 window, 21 tyre mark, 22 puff): blended after everything solid, far to near.
     void drawTrans(GpuMesh* mesh, const InstanceData& inst);
@@ -172,7 +175,7 @@ private:
     size_t instanceCapacity = 0, uiCapacity = 0;
 
     Image hdr, hdrMsaa, depth, shadowMap, localMap, heightTex, nightTex, mapTex, weatherTex, noiseTex, cloudTex, bloomTex[2];
-    float liveScale = 1.f, scaleTimer = 0; double scaleGpu = 0; int scaleFrames = 0;
+    float liveScale = 1.f, scaleTimer = 0; double scaleGpu = 0, scaleFrame = 0; int scaleFrames = 0;
     VkQueryPool queries = VK_NULL_HANDLE; bool queryUsed[FRAMES_IN_FLIGHT]{};
     struct Cascade { mat4 vp{1.f}; dvec3 cam{0}; bool valid = false; } cascades[2]; // as last drawn
     uint64_t frameNo = 0;
@@ -188,7 +191,7 @@ private:
     GpuMesh* waterGrid = nullptr;
     float waterLevel = 0, heightOrigin = -2048.f, heightSize = 4096.f;
 
-    struct DrawItem { GpuMesh* mesh; InstanceData inst; bool shadow; int8_t fade = -1; bool seen = true; float key = -1.f; };
+    struct DrawItem { GpuMesh* mesh; InstanceData inst; bool shadow; int8_t fade = -1; bool seen = true; float key = -1.f; GpuMesh* post = nullptr; };
     std::vector<DrawItem> items, transItems;
     std::vector<UIVertex> uiVerts;
     std::string screenshotPath;

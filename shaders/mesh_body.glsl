@@ -384,6 +384,7 @@ void main() {
 #endif
     emissive += albedo * vInst.x * (mat == MAT_EMISSIVE ? 0.0 : 1.0);
 
+    float pud = 0.0;
     // Wet surfaces: darker, glossier; puddles on roads and pavements reflect the sky and the lights.
     if (wet > 0.01 && mat != MAT_GLASS && mat != MAT_EMISSIVE && mat != MAT_NEON) {
         albedo *= mix(1.0, mat == MAT_PAINT || mat == 11u ? 0.85 : 0.6, wet);
@@ -391,8 +392,8 @@ void main() {
         gloss = mix(gloss, 110.0, wet * up);
         if (mat == MAT_ROAD || mat == MAT_SIDEWALK || mat == MAT_ROOF) {
             float pn = noise2(world.xz * 0.21) * 0.65 + noise2(world.xz * 0.93 + 7.0) * 0.35;
-            float pud = smoothstep(0.6, 0.68, pn + (wet - 1.0) * 0.35) * up * smoothstep(0.3, 0.8, wet);
-            albedo *= 1.0 - pud * 0.6;
+            pud = smoothstep(0.58, 0.72, pn + (wet - 1.0) * 0.35) * up * smoothstep(0.3, 0.8, wet);
+            albedo *= 1.0 - pud * mix(0.6, 0.25, night); // after dark a black pool reads as a shadow of nothing
             spec = mix(spec, 0.9, pud);
             gloss = mix(gloss, 600.0, pud);
             // rain ripples
@@ -413,12 +414,13 @@ void main() {
 
     // Lighting
     vec3 L = g.sunDir.xyz;
-    float ndl = max(dot(n, L), 0.0);
+    bool sunUp = g.sunDir.w > 0.0; // after dark none of this is worked out
+    float ndl = sunUp ? max(dot(n, L), 0.0) : 0.0;
     float sh = ndl > 0.0 ? sampleShadow(vRel, n) : 0.0;
     if (ndl > 0.0) sh *= cloudShade(world);
     vec3 sunLight = g.sunColor.rgb * ndl * sh * g.sunDir.w;
 #ifdef CHARACTER
-    {
+    if (sunUp) {
         float raw = dot(n, L);
         vec3 wrap = clamp((vec3(raw) + sss) / (1.0 + sss), 0.0, 1.0);
         sunLight = g.sunColor.rgb * mix(vec3(ndl), wrap * wrap, step(0.001, sss.r)) * (raw > 0.0 ? sh : mix(1.0, sh, 0.5) * sampleShadow(vRel, vec3(0.0))) * g.sunDir.w;
@@ -427,19 +429,19 @@ void main() {
     }
 #endif
 #ifndef CHARACTER
-    if (leaf) {
+    if (leaf && sunUp) {
         float raw = dot(n, L), s2 = raw > 0.0 ? sh : sampleShadow(vRel, vec3(0.0)) * cloudShade(world);
         float glowing = pow(max(dot(-V, L), 0.0), 3.0); // against the sun
         sunLight = g.sunColor.rgb * g.sunDir.w * s2 * (max(raw * 0.75 + 0.25, 0.0) * 0.85 + vec3(0.55, 0.75, 0.15) * glowing);
     }
 #endif
     vec3 H = normalize(L + V);
-    vec3 specular = g.sunColor.rgb * spec * pow(max(dot(n, H), 0.0), gloss) * sh * g.sunDir.w * ndl * (gloss + 8.0) / 8.0 * 0.15;
+    vec3 specular = vec3(0.0);
+    if (ndl > 0.0 && spec > 0.0) specular = g.sunColor.rgb * spec * pow(max(dot(n, H), 0.0), gloss) * sh * g.sunDir.w * ndl * (gloss + 8.0) / 8.0 * 0.15;
     // Moon light
     vec3 moonL = g.moonDir.xyz;
     vec3 moonLight = vec3(0.22, 0.3, 0.5) * g.moonDir.w * max(dot(n, moonL), 0.0);
     uint lit_ = uint(g.localInfo.w + 0.5);
-    if ((lit_ & 1u) != 0u && !indoor && dot(n, moonL) > 0.0) moonLight *= sampleShadow(vRel, n);
     // Hemisphere ambient
     vec3 amb = mix(g.ambientGround.rgb, g.ambientSky.rgb, n.y * 0.5 + 0.5) * ao;
     // walls in a shaded street still get the light thrown back by the sunny side and the pavement
@@ -456,7 +458,7 @@ void main() {
 #ifdef CHARACTER
     vec3 refl = skyColor(R, false) * spec * (fres * 0.35 + 0.02) * ao; // skin and cloth aren't mirrors
 #else
-    vec3 refl = skyColor(R, false) * (spec * 0.6 + fres * spec) ;
+    vec3 refl = spec > 0.0 && (mat != MAT_PAINT || cabin) ? skyColor(R, false) * (spec * 0.6 + fres * spec) : vec3(0.0);
     bool burnt = (uint(max(vInst.w, 0.0) + 0.5) & 16u) != 0u;
     if (mat == MAT_PAINT && burnt) { refl *= 0.15; specular *= 0.1; }
     else if (mat == MAT_PAINT) {
@@ -467,7 +469,7 @@ void main() {
         // a darker band where buildings and trees stand against the sky
         vec3 env = mix(ground, skyColor(vec3(R.x, max(R.y, 0.03), R.z), false) * mix(0.55, 1.0, smoothstep(0.05, 0.45, R.y)), line);
         refl = env * coat * mix(0.4, 1.0, ao) * (1.0 - worn);
-        specular += (1.0 - worn) * g.sunColor.rgb * pow(max(dot(n, H), 0.0), 900.0) * 18.0 * sh * g.sunDir.w * ndl;
+        if (ndl > 0.0) specular += (1.0 - worn) * g.sunColor.rgb * pow(max(dot(n, H), 0.0), 900.0) * 18.0 * sh * g.sunDir.w * ndl;
     }
     if (cabin && vParams.w == 8u) { // a mirror: sky, a skyline fixed to the compass, and the ground sliding past
         R = n; // the mesh says where it looks
@@ -494,7 +496,7 @@ void main() {
         vec3 ld = toP / max(d, 0.001);
         float cone = smoothstep(g.headlightDir.w, g.headlightDir.w + 0.08, dot(ld, g.headlightDir.xyz));
         if (cone > 0.0) {
-            if ((lit_ & 2u) != 0u) cone *= localShadow(5, vRel + n * (0.03 + 0.004 * d) - ld * 0.05, 1.0);
+            if ((lit_ & 2u) != 0u) cone *= localShadow(9, vRel + n * (0.03 + 0.004 * d) - ld * 0.05, 1.0);
             head = vec3(1.0, 0.92, 0.8) * g.headlightPos.w * cone * (0.10 * max(n.y, 0.0) + max(dot(n, -ld), 0.0)) * 140.0 / (d * d + 45.0);
             if (wet > 0.01 && cone > 0.0) {
                 vec3 hh = V - ld;
@@ -511,7 +513,7 @@ void main() {
         float d = length(toP);
         vec3 ld = toP / max(d, 0.001);
         float cone = smoothstep(g.spotDir.w, g.spotDir.w + 0.006, dot(ld, g.spotDir.xyz));
-        if ((lit_ & 4u) != 0u && cone > 0.0) cone *= localShadow(6, vRel + n * 0.08 - ld * 0.05, 1.0);
+        if ((lit_ & 4u) != 0u && cone > 0.0) cone *= localShadow(10, vRel + n * 0.08 - ld * 0.05, 1.0);
         head += vec3(0.92, 0.96, 1.0) * cone * max(dot(n, -ld), 0.0) * g.spotPos.w / (d * d * 0.02 + 1.0);
     }
     // Everyone else's headlights, and the red of their brake lamps on the road
@@ -533,40 +535,32 @@ void main() {
         if (bl2 < 49.0 && g.carDir[i].w > 0.0)
             head += vec3(1.0, 0.07, 0.04) * g.carDir[i].w * smoothstep(-0.2, 1.0, -dot(b, f) * inversesqrt(f2)) * (0.35 + 0.65 * max(dot(n, -b) / sqrt(bl2 + 0.01), 0.0)) * (1.0 - smoothstep(9.0, 49.0, bl2)) / (bl2 + 1.5);
     }
-    // City light after dark. Lamps stand every LAMP_EVERY m from LAMP_FIRST m along each road, on alternate sides, reaching ~0.8 m inside the kerb.
-    const float LAMP_FIRST = 5.0, LAMP_EVERY = 24.0;
-    vec3 street = vec3(0.0);
-    if (night > 0.0 && !indoor) street = nightLight(world, n, still) * contact * night * (mat == MAT_ROAD ? 1.0 - 0.35 * wet : cabin ? 0.22 : 1.0); // a wet road turns it into reflections
-    if (mat == MAT_ROAD && vParams.z != 3u && vParams.y == 0u && night > 0.0) {
-        float halfW = float(vParams.w) * 0.5;
-        float k = max(floor((vUV.y - LAMP_FIRST) / LAMP_EVERY + 0.5), 0.0);
-        // Wet tarmac: mirror-like highlights of the nearest lamps, stretched toward the viewer.
-        // Road uv is in metres, so screen-space derivatives give the uv → world frame.
-        if (wet > 0.05) {
-            float det = determinant(duv);
-            if (abs(det) > 1e-8) {
-                mat2 inv = inverse(duv);
-                vec3 Tu = dpx * inv[0].x + dpy * inv[0].y;
-                vec3 Tv = dpx * inv[1].x + dpy * inv[1].y;
-                for (int j = -1; j <= 1; j++) {
-                    float kk = k + float(j);
-                    if (kk < 0.0) continue; // no duplicate reflection at the first lamp
-                    float sgn = mod(kk, 2.0) > 0.5 ? 1.0 : -1.0;
-                    vec2 luv = vec2(sgn * (halfW - 0.8), LAMP_FIRST + LAMP_EVERY * kk);
-                    vec2 dl = luv - vUV;
-                    vec3 toL = Tu * dl.x + Tv * dl.y + vec3(0.0, 7.2, 0.0);
-                    float dist2 = dot(toL, toL);
-                    vec3 Lh = normalize(normalize(toL) + V);
-                    float glossW = max(gloss, 250.0);
-                    float nh = min(dot(n, Lh), 1.0);
-                    if (nh < 0.95) continue; // 0.95^250 is below 0.000003
-                    float hl = pow(nh, glossW) * (glossW + 8.0) / 8.0;
-                    float glare = night * hl * spec * 9.0 / (dist2 + 20.0) * wet;
-                    specular += vec3(1.0, 0.72, 0.42) * glare / (1.0 + 1.35 * glare);
-                }
-            }
+    // City light after dark.
+    vec3 street = vec3(0.0); float kept = 1.0;
+    if (night > 0.0 && !indoor) street = nightLight(world, n, still, kept) * contact * night * (mat == MAT_ROAD ? 1.0 - 0.35 * wet : cabin ? 0.22 : 1.0); // a wet road turns it into reflections
+    if (wet > 0.05 && night > 0.0 && (mat == MAT_ROAD || mat == MAT_SIDEWALK)) {
+        // the lamps mirrored in it, stretched toward the viewer
+        float glossW = max(gloss, 250.0);
+        for (int i = 0; i < int(g.shadeInfo.w); i++) {
+            vec3 toL = g.glintPos[i].xyz - vRel;
+            float dist2 = dot(toL, toL);
+            vec3 h = toL * inversesqrt(dist2) + V;
+            float nh = min(dot(n, h) * inversesqrt(dot(h, h)), 1.0);
+            if (nh < 0.95) continue; // 0.95^250 is below 0.000003
+            float hl = pow(nh, glossW) * (glossW + 8.0) / 8.0;
+            float glare = night * hl * spec * 9.0 / (dist2 + 20.0) * wet;
+            specular += g.glintCol[i].rgb * glare / (1.0 + 1.35 * glare);
         }
     }
+    if (pud > 0.0 && night > 0.0 && !indoor) { // a puddle shows the lit street beyond it
+        vec4 t = textureLod(nightMap, (world.xz + R.xz / max(R.y, 0.12) * 1.6 - g.worldInfo.x) / g.worldInfo.y, 0.0);
+        refl += t.rgb * t.rgb * 3.0 * night * pud * (0.05 + 0.40 * fres);
+    }
+    amb *= mix(1.0, kept, 0.6 * night); // the glow of the sky comes partly from the same lamps; without this a shadow's depth depends on what else is lit
+    // Moonlight is for where the lamps don't reach: under them its shadows would only confuse.
+    float moonK = 1.0 - smoothstep(0.01, 0.09, max(street.r, street.b) / max(kept, 0.2));
+    moonLight *= moonK;
+    if ((lit_ & 1u) != 0u && !indoor && moonK > 0.0 && dot(n, moonL) > 0.0) moonLight *= sampleShadow(vRel, n);
 
     if (mat == MAT_SIGN && vParams.y >= 8u) { // a lens: lit or not (vInst.w: 32 red, 64 amber, 128 green, 256 walk, 512 hand)
         bool lit = (uint(vInst.w + 0.5) & (32u << (vParams.y - 8u))) != 0u;
@@ -576,6 +570,7 @@ void main() {
     if (!indoor && (mat == MAT_ROAD || mat == MAT_SIDEWALK))
         amb *= 1.0 - 0.18 * night * (1.0 - smoothstep(0.0, 0.38, street.r));
     vec3 col = albedo * (sunLight + moonLight + amb + head + street + pointLightAt(vRel, n)) + specular + refl + emissive;
+    if (g.weatherInfo2.z > 0.5) { outColor = vec4(vec3(kept * contact) * 0.12, 1.0); return; }
     col = applyFog(col, vRel, -V);
     outColor = vec4(col, 1.0);
 }
