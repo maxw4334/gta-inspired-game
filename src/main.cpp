@@ -12,6 +12,9 @@
 #include <map>
 #include "core/settings.h"
 #include <cstring>
+#if defined(SDL_PLATFORM_ANDROID)
+#include <dlfcn.h>
+#endif
 #include <algorithm>
 
 struct Options {
@@ -105,6 +108,22 @@ static void applyHdrSettings(VkContext& vk, SDL_Window* window, bool mobile) {
     vk.hdrPeak = g_settings.hdrPeak > 0 ? (float)g_settings.hdrPeak : room > 1.2f ? std::clamp(white * room, 400.f, 4000.f) : 1000.f;
     vk.setHdr(g_settings.hdr < 0 ? !mobile : g_settings.hdr > 0); // only ever takes effect on a screen that offers it
 }
+
+#if defined(SDL_PLATFORM_ANDROID)
+// Android 12 and later say how near the device is to throttling. Looked up by name, as the game also runs on older ones.
+static void readHeat() {
+    using Acquire = void* (*)(); using Headroom = float (*)(void*, int);
+    static void* lib = dlopen("libandroid.so", RTLD_NOW);
+    static Acquire acquire = lib ? (Acquire)dlsym(lib, "AThermal_acquireManager") : nullptr;
+    static Headroom headroom = lib ? (Headroom)dlsym(lib, "AThermal_getThermalHeadroom") : nullptr;
+    static void* manager = acquire && headroom ? acquire() : nullptr;
+    static double next = 0;
+    if (!manager || nowMs() < next) return;
+    next = nowMs() + 5000; // asked too often it answers nothing
+    float h = headroom(manager, 0);
+    if (h == h && h > 0) g_heat = h;
+}
+#endif
 
 int main(int argc, char** argv) {
     Options opt = parseArgs(argc, argv);
@@ -224,6 +243,9 @@ int main(int argc, char** argv) {
         vk.pacing = g_settings.pacing && !mobile;
         if (const SDL_DisplayMode* dm = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window)); dm && dm->refresh_rate > 1)
             vk.paceBehind = g_prof.gpu * dm->refresh_rate > 750.f ? 1 : 0;
+#if defined(SDL_PLATFORM_ANDROID)
+        if (g_settings.perfOverlay > 0) readHeat();
+#endif
         // FPS limiter: sleep until this frame's slot (SDL_DelayPrecise spins for the last bit).
         if (g_settings.fpsLimit > 0 && opt.shotPath.empty() && !opt.fast) {
             Uint64 freq = SDL_GetPerformanceFrequency();

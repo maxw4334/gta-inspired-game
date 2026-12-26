@@ -305,16 +305,27 @@ void main() {
             albedo *= 1.0 - 0.22 * smoothstep(0.9, 0.0, halfW - ax); // grime in the gutter
         }
         if (line > 0.0) {
-            float wear = mix(0.62, smoothstep(0.24, 0.62, noise2(world.xz * 5.1) * 0.6 + stone * 0.4), nearK * 0.75);
+            float wear = nearK > 0.0 ? mix(0.62, smoothstep(0.24, 0.62, noise2(world.xz * 5.1) * 0.6 + stone * 0.4), nearK * 0.75) : 0.62;
             wear *= 1.0 - 0.60 * smoothstep(0.50, 0.72, noise2(world.xz * 0.23 + 60.0)) - 0.35 * tar; // whole stretches have all but gone
             albedo = mix(albedo, lineCol * 0.72, line * mix(0.8, wear, 0.9));
         }
         spec = 0.05 + tar * 0.10 + wet * 0.5; gloss = 24.0 + wet * 100.0;
     } else if (mat == MAT_TERRAIN) {
-        float nn = noise2(world.xz * 0.35) * 0.5 + noise2(world.xz * 2.1) * 0.25 + noise2(world.xz * 0.04) * 0.5;
         float nearK = 1.0 - smoothstep(8.0, 45.0, camDist);
         float veg = smoothstep(-0.02, 0.03, albedo.g - albedo.r); // grass, against sand and rock
-        if (veg > 0.0) {
+        if (veg > 0.0 && !fine) { // phones: the same lawn from four or five looks instead of ten
+            float broad = noise2(world.xz * 0.075 + 20.0), clump = noise2(world.xz * 0.31) * 0.35 + noise2(world.xz * 1.9) * 0.65;
+            float dry = smoothstep(0.36, 0.70, broad * 0.6 + clump * 0.4);
+            vec3 grass = mix(albedo, vec3(0.255, 0.200, 0.085), dry * 0.72) * (0.62 + 0.62 * clump);
+            if (nearK > 0.0) {
+                float blades = noise2(world.xz * vec2(38.0, 17.0));
+                if (nearK > 0.5) blades = mix(blades, noise2(world.xz * vec2(23.0, 61.0)), 0.5 * smoothstep(0.5, 0.7, nearK));
+                grass *= 1.0 + (blades - 0.5) * 1.25 * nearK;
+            }
+            grass = mix(grass, vec3(0.110, 0.077, 0.048), smoothstep(0.70, 0.90, (1.0 - broad) * 0.8 + clump * 0.2) * 0.55);
+            albedo = mix(albedo * 0.97, grass, veg);
+        } else if (veg > 0.0) {
+            float nn = noise2(world.xz * 0.35) * 0.5 + noise2(world.xz * 2.1) * 0.25 + noise2(world.xz * 0.04) * 0.5;
             // clumps, dry patches and bare soil, and up close the dark between the blades
             float clump = noise2(world.xz * 0.9) * 0.55 + noise2(world.xz * 4.3) * 0.45;
             float dry = smoothstep(0.36, 0.70, noise2(world.xz * 0.075 + 20.0) * 0.6 + noise2(world.xz * 0.31) * 0.4);
@@ -325,8 +336,9 @@ void main() {
             grass = mix(grass, vec3(0.115, 0.080, 0.050) * (0.7 + 0.6 * blades), soil * 0.65);
             albedo = mix(albedo * (0.8 + 0.35 * nn), grass, veg);
         } else {
+            float nn = noise2(world.xz * 0.35) * 0.5 + (fine ? noise2(world.xz * 2.1) : 0.5) * 0.25 + noise2(world.xz * 0.04) * 0.5;
             float ripple = sin(world.x * 5.0 + world.z * 2.2 + noise2(world.xz * 0.6) * 9.0) * 0.5 + 0.5;
-            albedo *= 0.74 + 0.24 * nn + (ripple * 0.10 + (noise2(world.xz * 31.0) - 0.5) * 0.24) * nearK;
+            albedo *= 0.74 + 0.24 * nn + (nearK > 0.0 ? (ripple * 0.10 + (noise2(world.xz * 31.0) - 0.5) * 0.24) * nearK : 0.0);
         }
     } else if (mat == MAT_SIDEWALK) {
         // poured slabs: each a little different, dark joints, a brushed grain, chewing gum and leaks
@@ -372,6 +384,19 @@ void main() {
         else if (kind == 6u) { spec = 0.55; gloss = 160.0; }
         else if (kind == 8u) { albedo = vec3(0.0); }
         else { vec2 w = floor(q * 210.0); float tw = mod(w.x + w.y, 2.0); albedo *= mix(1.0, 0.55 + 0.9 * tw, near); spec = 0.5; gloss = 120.0; }
+    } else if (mat == MAT_DEFAULT && vParams.z == 7u) { // bark
+        float k = 1.0 - smoothstep(14.0, 40.0, camDist);
+        if (k > 0.0) {
+            float turn = vLocal.x + vLocal.z * 0.8;
+            if (vParams.w == 1u && albedo.g < albedo.r) { // a palm: thin scars where leaves have dropped off, unevenly spaced and never quite level
+                float at = vUV.y / 0.135 + 0.45 * noise2(vec2(vUV.y * 1.7, 3.0)) + 0.22 * noise2(vec2(turn * 6.0, vUV.y * 2.0));
+                float f = fract(at), w = clamp(camDist * 0.012, 0.06, 0.45);
+                float scar = (1.0 - smoothstep(0.10, 0.10 + w, f)) + smoothstep(1.0 - w, 1.0, f);
+                albedo *= 1.0 + k * (0.16 * (hash12(vec2(floor(at), 5.0)) - 0.5) - 0.34 * min(scar, 1.0) * (0.10 / max(w, 0.10) * 0.6 + 0.4));
+            }
+            albedo *= 1.0 + k * 0.42 * (noise2(vec2(turn * 34.0, vUV.y * 3.1)) - 0.5); // fibres
+        }
+        albedo *= 0.86 + 0.28 * noise2(vec2(vLocal.x + world.x * 0.13, world.y * 0.9)); // weather and lichen
     } else if (mat == MAT_EMISSIVE) {
         // vParams.y: 1 = always on, 2 = only at night, 3 = brake/tail (instance driven)
         float on = vParams.y == 2u ? night : 1.0;
@@ -485,7 +510,7 @@ void main() {
 #ifdef CHARACTER
     vec3 refl = skyColor(R, false) * spec * (fres * 0.35 + 0.02) * ao; // skin and cloth aren't mirrors
 #else
-    vec3 refl = spec > 0.0 && (mat != MAT_PAINT || cabin) ? skyColor(R, false) * (spec * 0.6 + fres * spec) : vec3(0.0);
+    vec3 refl = spec > 0.0 && (mat != MAT_PAINT || cabin) ? (fine || spec > 0.15 ? skyColor(R, false) : mix(g.fogColor.rgb, g.skyZenith.rgb, clamp(R.y * 1.6, 0.0, 1.0))) * (spec * 0.6 + fres * spec) : vec3(0.0); // tar and plaster on a phone: two colours of sky are plenty
     bool burnt = (uint(max(vInst.w, 0.0) + 0.5) & 16u) != 0u;
     if (mat == MAT_PAINT && burnt) { refl *= 0.15; specular *= 0.1; }
     else if (mat == MAT_PAINT) {
@@ -587,7 +612,7 @@ void main() {
     // Moonlight is for where the lamps don't reach: under them its shadows would only confuse.
     float moonK = 1.0 - smoothstep(0.01, 0.09, max(street.r, street.b) / max(kept, 0.2));
     moonLight *= moonK;
-    if ((lit_ & 1u) != 0u && !indoor && moonK > 0.0 && dot(n, moonL) > 0.0) moonLight *= sampleShadow(vRel, n);
+    if ((lit_ & 1u) != 0u && !indoor && moonK > 0.0 && dot(n, moonL) > 0.0) moonLight *= sampleShadow(vRel, n, !fine);
 
     if (mat == MAT_SIGN && vParams.y >= 8u) { // a lens: lit or not (vInst.w: 32 red, 64 amber, 128 green, 256 walk, 512 hand)
         bool lit = (uint(vInst.w + 0.5) & (32u << (vParams.y - 8u))) != 0u;

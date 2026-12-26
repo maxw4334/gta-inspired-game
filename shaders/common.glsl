@@ -178,7 +178,8 @@ float lampShade(vec3 rel, vec3 n, float bright) {
         if (d2 >= 400.0 || d.y > -0.5 || g.lampPos[i].w <= 0.0) continue;
         float q = d2 + g.lampInfo[i].y, share = min(g.lampInfo[i].x * 105.0 / ((q * q * 0.02 + q) * raw), 1.0);
         // plain to see or not there at all: a true share of the light would leave a smudge for every lamp in the street
-        left *= 1.0 - 0.80 * smoothstep(0.03, 0.24, share) * g.lampPos[i].w * (1.0 - smoothstep(220.0, 400.0, d2)) * (1.0 - localShadow(i, rel + n * 0.04, g.lampInfo[i].z));
+        float weight = 0.80 * smoothstep(0.03, 0.24, share) * g.lampPos[i].w * (1.0 - smoothstep(220.0, 400.0, d2));
+        if (weight > 0.012) left *= 1.0 - weight * (1.0 - localShadow(i, rel + n * 0.04, g.lampInfo[i].z)); // the look into the shadow map is the dear part
     }
     return left;
 }
@@ -231,7 +232,7 @@ vec3 applyFog(vec3 col, vec3 rel, vec3 viewDir) {
     float density = g.ambientGround.w;
     float heightFactor = exp(-max(worldY, 0.0) * g.fogColor.w);
     float fogAmt = 1.0 - exp(-dist * density * heightFactor);
-    fogAmt = min(fogAmt - 0.004, 1.0); // none to be seen close by
+    fogAmt = min(fogAmt - (g.weatherInfo2.y > 0.5 ? 0.004 : 0.010), 1.0); // none to be seen close by
     if (fogAmt > 0.0) col = mix(col, skyColor(normalize(vec3(viewDir.x, max(viewDir.y, 0.02), viewDir.z)), false), fogAmt);
     // Rain curtains: grey out distance through wherever it is raining along the view (sampled at two points),
     // so a downpour over the keys reads as a grey wall from a dry city.
@@ -244,7 +245,7 @@ vec3 applyFog(vec3 col, vec3 rel, vec3 viewDir) {
     return mix(col, rainCol, clamp(veil, 0.0, 0.92));
 }
 
-float sampleShadow(vec3 rel, vec3 n) {
+float sampleShadow(vec3 rel, vec3 n, bool plain) { // plain: two looks in place of four
     float dist = length(rel);
     if (dist > g.params.z) return 1.0;
     int c = dist < g.params.y ? 0 : 1;
@@ -256,14 +257,19 @@ float sampleShadow(vec3 rel, vec3 n) {
     vec2 uv = vec2((uvz.x + float(c)) * 0.5, uvz.y);
     float t = g.params.x;
     float s = 0.0;
-    s += texture(shadowMap, vec3(uv + vec2(-t, -t) * 0.75, uvz.z));
-    s += texture(shadowMap, vec3(uv + vec2( t, -t) * 0.75, uvz.z));
-    s += texture(shadowMap, vec3(uv + vec2(-t,  t) * 0.75, uvz.z));
-    s += texture(shadowMap, vec3(uv + vec2( t,  t) * 0.75, uvz.z));
-    s *= 0.25;
+    if (plain) s = 0.5 * (texture(shadowMap, vec3(uv + vec2(-t, -0.4 * t) * 0.75, uvz.z)) + texture(shadowMap, vec3(uv + vec2(t, 0.4 * t) * 0.75, uvz.z)));
+    else {
+        s += texture(shadowMap, vec3(uv + vec2(-t, -t) * 0.75, uvz.z));
+        s += texture(shadowMap, vec3(uv + vec2( t, -t) * 0.75, uvz.z));
+        s += texture(shadowMap, vec3(uv + vec2(-t,  t) * 0.75, uvz.z));
+        s += texture(shadowMap, vec3(uv + vec2( t,  t) * 0.75, uvz.z));
+        s *= 0.25;
+    }
     float fade = smoothstep(g.params.z * 0.8, g.params.z, dist);
     return mix(s, 1.0, fade);
 }
+
+float sampleShadow(vec3 rel, vec3 n) { return sampleShadow(rel, n, g.weatherInfo2.y < 0.5 && dot(rel, rel) > g.params.y * g.params.y); } // phones: far off, two will do
 
 float terrainHeightAt(vec2 worldXZ) {
     vec2 uv = (worldXZ - g.worldInfo.xx) / g.worldInfo.y;

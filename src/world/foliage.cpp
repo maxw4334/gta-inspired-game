@@ -8,6 +8,28 @@ void tri2(MeshBuilder& mb, uint32_t a, uint32_t b, uint32_t c) { mb.tri(a, b, c)
 
 void bark(MeshBuilder& mb, vec3 a, vec3 b, float ra, float rb, int segs, vec3 col) { mb.addTube(a, b, ra, rb, segs, col, MatParams(MAT_DEFAULT, 0, 7)); }
 
+// A trunk in one piece: rings of points that share their corners, so there is no edge or gap between one length and the next.
+// kind 1: a palm, whose leaf scars are drawn by the shader (uv.y = metres along).
+struct Ring { vec3 at; float r; vec3 col; float ao; };
+void stem(MeshBuilder& mb, const std::vector<Ring>& rings, int sides, uint8_t kind = 0) {
+    const uint32_t first = (uint32_t)mb.verts.size(); const int n = (int)rings.size(); float along = 0;
+    for (int i = 0; i < n; i++) {
+        const Ring &lo = rings[std::max(i - 1, 0)], &hi = rings[std::min(i + 1, n - 1)], &g = rings[i];
+        const vec3 axis = glm::normalize(hi.at - lo.at), u = glm::normalize(glm::cross(vec3(0, 0, 1), axis)), v = glm::cross(u, axis);
+        const float slope = (lo.r - hi.r) / std::max(glm::length(hi.at - lo.at), 0.01f);
+        if (i) along += glm::length(g.at - rings[i - 1].at);
+        for (int k = 0; k <= sides; k++) {
+            const float a = 2 * PI * (k % sides) / sides; const vec3 d = u * std::cos(a) + v * std::sin(a);
+            mb.vertex(g.at + d * g.r, d + axis * slope, g.col, {(float)k / sides, along}, MatParams(MAT_DEFAULT, 0, 7, kind), g.ao);
+        }
+    }
+    for (int i = 0; i + 1 < n; i++)
+        for (int k = 0; k < sides; k++) {
+            uint32_t a = first + i * (sides + 1) + k, b = a + 1, c = a + sides + 1, d = c + 1;
+            mb.tri(a, c, b); mb.tri(b, c, d);
+        }
+}
+
 // A lumpy ball: the dark inside of a crown, and all there is of it far away.
 void lump(MeshBuilder& mb, vec3 c, vec3 r, int rings, vec3 col, Rng& rng, float rough, vec3 crown) {
     int seg = rings * 2;
@@ -52,14 +74,21 @@ MeshBuilder palm(int shape, int lod) {
     vec3 ld(std::cos(la) * lean, 0, std::sin(la) * lean);
     auto spine = [&](float t) { return ld * (t * t * 1.3f - t * 0.3f) + vec3(0, PLANT_H * 0.86f * t, 0); };
     vec3 trunk = rgb(0x8a7a66);
-    int segs = lod == 0 ? 16 : lod == 1 ? 6 : 2, sides = lod == 0 ? 8 : lod == 1 ? 5 : 3;
+    int segs = lod == 0 ? 11 : lod == 1 ? 6 : 3, sides = lod == 0 ? 10 : lod == 1 ? 6 : 4;
     auto rad = [](float t) { return 0.15f + 0.05f * (1 - t) + 0.13f * std::exp(-t * 14.f); };
-    for (int i = 0; i < segs; i++) { // rings left by old fronds
-        float a = i / (float)segs, b = (i + 1) / (float)segs;
-        bark(mb, spine(a), spine(b), rad(a) * (lod == 0 ? 1.10f : 1.f), rad(b) * (lod == 0 ? 0.92f : 1.f), sides, trunk * (0.82f + 0.22f * (i & 1)) * (0.8f + 0.2f * a));
+    std::vector<Ring> rings;
+    for (int i = 0; i <= segs; i++) {
+        float t = std::pow(i / (float)segs, 1.35f); // closer together at the foot, where it flares
+        rings.push_back({spine(t), rad(t), trunk * (0.76f + 0.19f * t), 0.72f + 0.28f * saturate(t * 8.f)});
     }
+    if (lod < 2) { // the green crownshaft grows out of it
+        const vec3 green = rgb(0x6f8a4a), end = spine(1); rings.back().at = end - vec3(0, 0.30f, 0);
+        rings.push_back({end - vec3(0, 0.22f, 0), 0.172f, green * 0.85f, 1.f});
+        rings.push_back({end + vec3(0, 0.15f, 0), 0.150f, green, 1.f});
+        rings.push_back({end + vec3(0, 0.55f, 0), 0.085f, green, 0.8f});
+    }
+    stem(mb, rings, sides, 1);
     vec3 top = spine(1);
-    if (lod < 2) bark(mb, top - vec3(0, 0.25f, 0), top + vec3(0, 0.55f, 0), 0.17f, 0.09f, sides, rgb(0x6f8a4a)); // green crownshaft
     if (lod == 0) for (int i = 0; i < 5; i++) { float a = i * 1.26f; mb.addSphere(top + vec3(std::cos(a) * 0.24f, -0.22f, std::sin(a) * 0.24f), 0.11f, 4, rgb(0x7a6a34), MatParams()); }
     int fronds = lod == 0 ? 19 : lod == 1 ? 15 : 9;
     for (int i = 0; i < fronds; i++) {
@@ -120,8 +149,11 @@ MeshBuilder tree(bool cypress, int shape, int lod, bool street = false) { // str
     float fork = H * (cypress ? 0.45f : street ? 0.40f : 0.30f);
     vec3 bend(r.range(-0.3f, 0.3f), fork, r.range(-0.3f, 0.3f));
     int sides = lod == 0 ? 8 : lod == 1 ? 5 : 3;
-    bark(mb, vec3(0), bend * vec3(0.3f, 0.18f, 0.3f), cypress ? 0.55f : street ? 0.22f : 0.34f, street ? 0.17f : 0.24f, sides, trunk * 0.85f);
-    bark(mb, bend * vec3(0.3f, 0.18f, 0.3f), bend, street ? 0.17f : 0.24f, street ? 0.13f : 0.17f, sides, trunk);
+    const float foot = cypress ? 0.55f : street ? 0.22f : 0.34f, mid = street ? 0.17f : 0.24f;
+    const vec3 knee = bend * vec3(0.3f, 0.18f, 0.3f);
+    if (lod == 2) stem(mb, {{vec3(0), foot, trunk * 0.85f, 0.85f}, {knee, mid, trunk * 0.93f, 1.f}, {bend, street ? 0.13f : 0.17f, trunk, 1.f}}, 4);
+    else stem(mb, {{vec3(0), foot, trunk * 0.80f, 0.75f}, {knee * vec3(0.4f, 0.45f, 0.4f), lerpf(foot, mid, 0.68f), trunk * 0.87f, 0.9f}, {knee, mid, trunk * 0.92f, 1.f},
+                   {glm::mix(knee, bend, 0.55f), lerpf(mid, street ? 0.13f : 0.17f, 0.6f), trunk, 1.f}, {bend + vec3(0, 0.05f, 0), street ? 0.13f : 0.17f, trunk, 1.f}}, lod == 0 ? 9 : 6);
     vec3 crown(bend.x, H * (cypress ? 0.70f : street ? 0.71f : 0.64f), bend.z);
     int n = cypress ? 5 : street ? 7 : 6;
     std::vector<std::pair<vec3, vec3>> lumps;

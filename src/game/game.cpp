@@ -1104,8 +1104,9 @@ void Game::drawHud(const Lighting& L) {
             float cpu = gp.events + gp.update + gp.physics + gp.stream + gp.render;
             VkExtent2D full = renderer->screenSize();
             float rs = renderer->currentScale();
-            char line[128];
+            char line[160];
             snprintf(line, sizeof(line), "%dx%d (%d%%)  CPU %.1f ms  GPU %.1f ms: shadows %.1f, world %.1f, finish %.1f", (int)(full.width * rs), (int)(full.height * rs), (int)std::lround(rs * 100), cpu, gp.gpu, gp.gpuShadow, gp.gpuWorld, gp.gpuPost);
+            if (g_heat >= 0) { size_t n = strlen(line); snprintf(line + n, sizeof(line) - n, "  heat %d%%", (int)std::lround(g_heat * 100)); }
             if (touchHud) ui::text(20 * s, 42 * s, line, 14 * s, vec4(1, 1, 0.6f, 0.85f));
             if (g_settings.perfOverlay > 1 && !touchHud) drawPerfGraph(20 * s, 46 * s, 480 * s, 110 * s);
         }

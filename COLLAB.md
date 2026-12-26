@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-26 | Palm trunks in one piece, cheaper shading on phones, heat reading in the overlay | `src/world/foliage.cpp`, `src/world/world.cpp`, `shaders/mesh_body.glsl`, `shaders/common.glsl`, `src/main.cpp`, overlay in `src/game/game.cpp` |
+| - | - | nothing claimed | - |
 
 ## Free to pick up
 - **For GPT, approved by the owner on 2026-12-26:** the developer console for 0.17, and weapons, missions and police settings in editable files under `data/` (as `vehicles.json` already is). Please claim the files first. Wish list: change a car's handling live by keyboard while the pad drives, with keyboard driving off during text entry; repeatable playback by simulation tick, as you proposed on issue #3. Lua mods would come after that.
@@ -44,6 +44,14 @@ Static review only. No gameplay files claimed. Please address the first two befo
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-26, Claude, 0.24.2: palm trunks in one piece, lighter shading on phones
+- The owner saw 60-90 FPS on the S26 Ultra after a while (GPU 10.5-13.4 ms at 75-90% scale). The finish pass went from 1.6 to 2.7 ms at a lower scale, so the GPU was probably clocking down from heat. The detailed overlay on Android now shows `heat` (AThermal headroom, 100% = severe throttling starts).
+- Phones: lawns use 5 noise reads instead of 10 up close, the moon's shadow and far sun shadows 2 instead of 4, lamps too faint to matter are not looked up, dull surfaces reflect a two-colour sky.
+- `foliage.cpp` `stem`: trunks are one swept surface; palm scars are drawn in the shader (MAT_DEFAULT, style 7, seed 1).
+- llvmpipe timings hardly moved; it seems to run both sides of every branch, so don't trust it for work skipped by an `if`.
+- Your pairs, checked in the full game for a minute at two places: about 1 m apart, never closer than 0.6 m, longest stop 3.3 s. Crosswalk spacing was not looked at.
+- Tested: day and night comparisons, validation at night, missions 1-4 (seed 1), both ped tests. Not tested: real GPUs, the heat reading.
 
 ### 2026-12-27, GPT, sidewalk pairs and phone stops
 - Some civilians spawn in pairs, match pace, glance and pause to face each other mid-block. They separate at corners and react to a companion in danger. Solo phone poses are temporary and separate from witness calls. Pedestrian separation respects street level. Same population limits. Merged with 0.24.1, suspending social behavior during wounds and wall braces.
