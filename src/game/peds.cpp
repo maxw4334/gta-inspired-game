@@ -69,7 +69,13 @@ void PedSystem::nextTarget(Ped& p) {
                 int nd = glm::dot(cornerPos(L, best + 1) - cornerPos(L, best), v) > 0 ? 1 : -1;
                 p.loop = nl; p.corner = best; p.dir = nd;
                 p.target = cornerPos(L, best, p.laneOff);
-                p.state = Ped::Cross;
+                p.state = Ped::Cross; p.waitNode = -1;
+                float near = 1e9f;
+                for (size_t n = 0; n < world->nodes.size(); n++) {
+                    const RoadNode& N = world->nodes[n];
+                    float nd = glm::length(N.pos - (here + v * (t * 0.5f)));
+                    if (N.control == RoadNode::Lights && nd < N.size + 6.f && nd < near) { near = nd; p.waitNode = (int)n; p.waitDir = v; }
+                }
                 return;
             }
         }
@@ -574,7 +580,15 @@ void PedSystem::update(float dt, vec3 pp, vec3 camPos, vec3 camFwd, bool onFoot,
             if (d < 0.35f) nextTarget(p);
             else {
                 float pace = p.speed;
-                if (p.state == Ped::Cross)
+                bool held = false;
+                if (p.state == Ped::Cross && p.waitNode >= 0) {
+                    Signal s = world->signalAt(p.waitNode, p.waitDir, clock);
+                    if (s.walk) { p.waitNode = -1; p.crossing = true; }
+                    else { held = true; pace = 0; p.yaw += wrapAngle(std::atan2(p.waitDir.x, p.waitDir.y) - p.yaw) * expDecay(5.f, dt); }
+                }
+                if (p.state != Ped::Cross) p.crossing = false;
+                if (p.crossing) pace = std::max(pace * 1.2f, 1.75f); // the lights won't wait
+                if (p.state == Ped::Cross && !held)
                     for (auto& o : obs) { // look before stepping out in front of a car; already in its way: run
                         vec2 ov(o.vel.x, o.vel.z), rel(p.pos.x - o.pos.x, p.pos.z - o.pos.z);
                         float os = glm::length(ov);
@@ -647,6 +661,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 camPos, vec3 camFwd, bool onFoot,
     // despawn far / old bodies
     peds.erase(std::remove_if(peds.begin(), peds.end(), [&](Ped& p) {
         float d = glm::length(p.pos - pp);
+        if (p.state != Ped::Cross) p.waitNode = -1;
         bool gone = d > (p.cop || p.gang ? 260.f : 145.f) || (p.state == Ped::Dead && p.timer > 90.f) || p.pos.y < -5.f;
         if (gone) dropRag(p);
         return gone;

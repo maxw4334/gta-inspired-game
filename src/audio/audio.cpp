@@ -53,6 +53,8 @@ const SfxDef DEFS[(int)Sfx::COUNT] = {
     {"step_soft", 4, 0.16f, 2.f, 20.f, 0.02f, 0.08f, 0},
     {"cash", 0, 0.35f, 2.f, 20.f, 0.f, 0.02f, 0},
     {"chime", 0, 0.30f, 2.f, 20.f, 0.f, 0.f, 0},
+    {"honk", 0, 0.42f, 7.f, 260.f, 0.25f, 0.02f, 0},
+    {"honk_long", 0, 0.42f, 7.f, 260.f, 0.25f, 0.02f, 0},
 };
 enum LoopId { LOOP_RAIN, LOOP_CITY, LOOP_SWAMP, LOOP_HELI, LOOP_HORN, LOOPS };
 const char* const LOOP_FILES[LOOPS] = {"rain", "city", "swamp", "heli", "horn"};

@@ -22,6 +22,7 @@ struct Ped {
     int loop = -1, corner = 0, dir = 1;
     vec2 target{0};
     float laneOff = 0; // lateral offset from the loop line, so walkers spread across the sidewalk
+    int waitNode = -1; vec2 waitDir{0}; bool crossing = false;          // at the kerb until the lights there let them cross
     float health = 100, timer = 0, fall = 0, fallYaw = 0, panic = 0, probe = 0;
     vec3 threat{0};
     bool hasCash = true;
@@ -63,6 +64,7 @@ struct Ped {
 
 class PedSystem {
 public:
+    float clock = 0;                             // as World::clock
     void seed(uint64_t s) { rng = Rng(s); }
     void init(const WorldData* w, Physics* p, Ragdolls* r, bool lowEnd);
     void update(float dt, vec3 playerPos, vec3 camPos, vec3 camFwd, bool playerOnFoot, const std::vector<PedObstacle>& obstacles);

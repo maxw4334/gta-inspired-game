@@ -38,6 +38,10 @@ std::vector<uint32_t> bakeNightLight(const WorldData& w) {
         for (int cx = 0; cx < CHUNKS; cx++) {
             const ChunkData& ch = w.chunks[cz][cx];
             for (auto& l : ch.lamps) {
+                if (l.node >= 0) { // the lamp on a set of traffic lights, reaching out over the junction
+                    vec2 at = vec2(l.pos.x, l.pos.z) + glm::normalize(l.arm + vec2(-l.arm.y, l.arm.x)) * 4.f;
+                    c.splat(at, 26.f, lampColour(l.pos) * 0.8f, [](float d, vec2) { float q = d * d + 60.f; return 105.f / (q * q * 0.02f + q); });
+                }
                 if (l.sign >= 0) continue;
                 vec2 at = vec2(l.pos.x, l.pos.z) + l.arm * 1.8f;
                 c.splat(at, 26.f, lampColour(l.pos) * 1.0f, [](float d, vec2) { float q = d * d + 52.f; return 105.f / (q * q * 0.02f + q); });
@@ -69,7 +73,7 @@ std::vector<uint32_t> bakeNightLight(const WorldData& w) {
                 for (int bay = 0; bay * 6.f + 3.f < len; bay++) {
                     if (hash12({(float)bay, (float)v[0]->params[3]}) < 0.3f) continue;
                     vec3 at = glm::mix(p0, p1, (bay * 6.f + 3.f) / len);
-                    c.splat(vec2(at.x, at.z), 13.f, vec3(1.f, 0.88f, 0.70f) * 0.75f, [n](float d, vec2 dir) { return (0.15f + 0.85f * std::max(0.f, glm::dot(dir, n))) * 9.f / (d * d + 9.f + d * 1.5f) * (d < 1.f ? 1.f : saturate(glm::dot(dir, n) * 4.f + 0.3f)); });
+                    c.splat(vec2(at.x, at.z), 13.f, vec3(1.f, 0.88f, 0.70f) * 0.48f, [n](float d, vec2 dir) { return (0.15f + 0.85f * std::max(0.f, glm::dot(dir, n))) * 9.f / (d * d + 9.f + d * 1.5f) * (d < 1.f ? 1.f : saturate(glm::dot(dir, n) * 4.f + 0.3f)); });
                 }
             }
         }
@@ -98,6 +102,7 @@ std::vector<uint32_t> bakeNightLight(const WorldData& w) {
     }
     std::vector<uint32_t> out((size_t)N * N);
     for (size_t i = 0; i < out.size(); i++) {
+        c.light[i] /= 1.f + 0.75f * std::max(c.light[i].x, std::max(c.light[i].y, c.light[i].z)); // where several pools meet it stays night
         vec3 v = glm::sqrt(glm::min(c.light[i] / NIGHT_MAX, vec3(1.f))) * 255.f + 0.5f;
         uint32_t h = (uint32_t)clampf((base[i] + 12.f) * 2.f + 0.5f, 0.f, 255.f);
         out[i] = (uint32_t)v.x | ((uint32_t)v.y << 8) | ((uint32_t)v.z << 16) | (h << 24);

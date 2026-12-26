@@ -147,6 +147,7 @@ private:
         int weapon = 1;
         DriverAI lane;                       // ordinary driving while on patrol
         float cruise = 17.f;                 // speed when not chasing
+        bool pulling = false;                // following the player for a traffic stop
         // roadblock: parked across the road ahead of the player, officers out behind it, until the player is past
         bool block = false; vec3 blockPos{0}; vec2 blockDir{0}; float blockTimer = 0;
     };
@@ -202,6 +203,24 @@ private:
     float streetTimer = 0, aimCrime = 0, callCooldown = 0, fightLos = 0, violence = 0; // violence: seconds since-ish the player last let rip
     struct VehicleEntry;
     void updateStreet(float dt);
+    // driving and what others make of it (game_road.cpp)
+    struct RoadManners {
+        DriverAI lane; float timer = 0;                         // the lane the player is in, looked up now and then
+        int node = -1; vec2 dir{0}; float stopAt = 0;           // the lights ahead
+        bool redAhead = false; float still = 0, fast = 0;       // seconds stood still away from a light; seconds far too fast
+        float heat = 0;                                         // 0..1: how badly it has been going lately
+        int signal = 0; bool byHand = false; float turned = 0, linger = 0; // indicators
+    } road;
+    float footStill = 0;
+    struct TrafficStop { Vehicle* car = nullptr; int phase = 0; /* 1 told to pull over, 2 the officer walks up */ float timer = 0, still = 0, running = 0, rest = 0; int fine = 0; const char* why = ""; } stop;
+    void updateRoad(float dt);
+    void roadStats(float dt);
+    void updateStop(float dt);
+    void endStop(bool fled);
+    void ranLight(int node, float speed);
+    void trafficOffence(const char* why, int fine);
+    void unsettle(VehicleEntry& e, float how);
+    void honk(VehicleEntry& e, bool lean);
     void provoke(Ped& p, bool draw);
     void facedWithGun(Ped& p, float d);
     void driverOut(VehicleEntry& e, bool angry);
@@ -277,7 +296,7 @@ private:
 
     struct ParkedSlot { bool spawned = false; };
     std::vector<ParkedSlot> slots;
-    struct VehicleEntry { std::unique_ptr<Vehicle> v; int slot = -1; std::unique_ptr<DriverAI> ai; bool police = false; bool mission = false; float crashQuiet = 0; float ramQuiet = 0, confront = 0; vec3 was{0}; /* velocity a step ago */ bool gunpoint = false; bool stolen = false; Outfit crew[2]; int seats = -1; /* people aboard, decided when first seen */ };
+    struct VehicleEntry { std::unique_ptr<Vehicle> v; int slot = -1; std::unique_ptr<DriverAI> ai; bool police = false; bool mission = false; float crashQuiet = 0; float ramQuiet = 0, confront = 0; vec3 was{0}; /* velocity a step ago */ bool gunpoint = false; bool stolen = false; bool shaken = false; Outfit crew[2]; int seats = -1; /* people aboard, decided when first seen */ };
     std::vector<VehicleEntry> vehicles;
     SeatTransfer transfer;
     uint32_t oustedId = 0;      // the driver being pulled out of the car the player is taking

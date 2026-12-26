@@ -241,6 +241,7 @@ void Input::finalize(float dt) {
     bool driving = touchCtx == TouchContext::Vehicle;
     n.radioPressed = driving && pressedKey(SDL_SCANCODE_J);
     n.lookBehind = driving && keys[SDL_SCANCODE_C];
+    n.signalLeft = driving && pressedKey(SDL_SCANCODE_Z); n.signalRight = driving && pressedKey(SDL_SCANCODE_X);
     n.fire = mouseL || mouseClicked; n.aim = mouseR;
     n.jumpPressed = pressedKey(SDL_SCANCODE_SPACE);
     n.enterExitPressed = pressedKey(SDL_SCANCODE_F) || pressedKey(SDL_SCANCODE_E) || pressedKey(SDL_SCANCODE_RETURN);
@@ -278,13 +279,14 @@ void Input::finalize(float dt) {
         n.cameraPressed = n.cameraPressed || pressedPad(SDL_GAMEPAD_BUTTON_BACK) || pressedPad(SDL_GAMEPAD_BUTTON_RIGHT_STICK);
         n.pausePressed = n.pausePressed || pressedPad(SDL_GAMEPAD_BUTTON_START);
         n.mapPressed = n.mapPressed || pressedPad(SDL_GAMEPAD_BUTTON_DPAD_DOWN) || pressedPad(SDL_GAMEPAD_BUTTON_TOUCHPAD);
-        n.timeSkip = n.timeSkip || padBtn[SDL_GAMEPAD_BUTTON_DPAD_RIGHT];
+        if (driving) { n.signalLeft |= pressedPad(SDL_GAMEPAD_BUTTON_DPAD_LEFT); n.signalRight |= pressedPad(SDL_GAMEPAD_BUTTON_DPAD_RIGHT); }
+        else n.timeSkip = n.timeSkip || padBtn[SDL_GAMEPAD_BUTTON_DPAD_RIGHT];
         n.resetVehiclePressed = n.resetVehiclePressed || pressedPad(SDL_GAMEPAD_BUTTON_DPAD_UP);
-        n.fpsTogglePressed = n.fpsTogglePressed || pressedPad(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+        n.fpsTogglePressed = n.fpsTogglePressed || (!driving && pressedPad(SDL_GAMEPAD_BUTTON_DPAD_LEFT));
         n.weaponNext = n.weaponNext || pressedPad(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
         if (driving) n.lookBehind |= padBtn[SDL_GAMEPAD_BUTTON_LEFT_SHOULDER];
         else n.weaponPrev |= pressedPad(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
-        if (driving) n.radioPressed |= pressedPad(SDL_GAMEPAD_BUTTON_EAST);
+        if (driving) n.radioPressed |= !mapOpen && pressedPad(SDL_GAMEPAD_BUTTON_EAST); // on the map this button goes back
         else n.reloadPressed |= pressedPad(SDL_GAMEPAD_BUTTON_EAST);
     }
 

@@ -144,6 +144,8 @@ void Game::updateAudio(float dt) {
         std::sort(cops.begin(), cops.end(), [](auto& x, auto& y) { return x.first < y.first; });
         for (size_t i = 0; i < cops.size() && i < AUDIO_SIRENS; i++) s.sirens[i] = {(uint64_t)(uintptr_t)cops[i].second, cops[i].second->position(), cops[i].second->velocity(), cops[i].first < 45.f};
     }
+    else if (stop.phase == 1 && stop.car && std::fmod(stop.timer, 7.f) < 2.2f) // a burst now and then: pull over
+        s.sirens[0] = {(uint64_t)(uintptr_t)stop.car, stop.car->position(), stop.car->velocity(), true};
     s.heli = heli.active; s.heliPos = heli.pos;
     audio.setScene(s);
 

@@ -17,11 +17,17 @@ const char* districtName(District d);
 
 enum class RoadType : uint8_t { Street, Avenue, Highway, Dirt };
 
-struct RoadNode { vec2 pos; float y; float size = 0; int degree = 0; bool bridge = false; bool through = false; }; // through: a boulevard runs straight across (no square)
-struct RoadEdge { int a, b; float width; RoadType type; bool bridge; bool boulevard = false; bool tunnel = false; bool rural = false; bool hung = false; }; // rural: no pavement beside it; hung: carried by cables, no piers
+struct RoadNode { vec2 pos; float y; float size = 0; int degree = 0; bool bridge = false; bool through = false;
+    enum Control : uint8_t { None, Lights, Yield, AllWay }; // who goes first (junctions.inl); Yield: the smaller road stops
+    uint8_t control = None; vec2 main{1, 0}; }; // through: a boulevard runs straight across (no square)
+struct RoadEdge { int a, b; float width; RoadType type; bool bridge; bool boulevard = false; bool tunnel = false; bool rural = false; bool hung = false;
+    // each end: how far from the node the roads across begin, where to stop, whether to, and whether people cross there
+    struct End { float back = 0, stop = 0; bool halt = false, crossing = false; } endA, endB;
+    const End& end(int node) const { return node == a ? endA : endB; } };
+struct Signal { enum Light : uint8_t { Red, Amber, Green } light = Red; bool walk = false, hurry = false; float left = 0, since = 0; }; // hurry: finish crossing, do not start // rural: no pavement beside it; hung: carried by cables, no piers
 
 struct CollisionBox { vec3 center; vec3 half; quat rot{1, 0, 0, 0}; bool post = false; }; // post: a street lamp, which has a body of its own
-struct StreetLamp { vec3 pos; vec2 arm; int sign = -1; }; // foot of the pole; which way the lamp hangs, or the sign looks (sign: index into WorldData::signs)
+struct StreetLamp { vec3 pos; vec2 arm; int sign = -1; int node = -1; }; // foot of the pole; which way the lamp hangs, or the sign looks (sign: index into WorldData::signs; node: the junction whose traffic lights it carries)
 vec3 lampColour(vec3 pos); // white downtown and on the bridges, amber elsewhere
 
 enum class LandmarkType : uint8_t { Safehouse, Police, Fire, Hospital, GunShop, Clothes, CarDealer, Garage, Bar,
@@ -87,6 +93,7 @@ struct WorldData {
     float spawnYaw = 0;
 
     float heightAt(float x, float z) const;  // bilinear
+    Signal signalAt(int node, vec2 dir, float t) const; // for whoever travels along dir, at t seconds
     District districtAt(float x, float z) const;
     ChunkData& chunkAt(float x, float z);
 };

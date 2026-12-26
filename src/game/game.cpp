@@ -172,7 +172,7 @@ void Game::streamVehicles() {
         float cd = glm::length(rel);
         bool unseen = cd > 45.f && glm::dot(rel / std::max(cd, 0.1f), cam.forward) < 0.35f;
         // hopelessly stuck or abandoned traffic is quietly tidied away once nobody is looking
-        bool stale = vehicles[i].ai && unseen && (!vehicles[i].ai->enabled || vehicles[i].ai->blocked > 25.f);
+        bool stale = vehicles[i].ai && unseen && (!vehicles[i].ai->enabled || vehicles[i].ai->blocked > 40.f);
         if (v != current && !vehicles[i].police && !vehicles[i].mission && (stale || glm::length(v->position() - pp) > despawnR)) {
             if (vehicles[i].slot >= 0) slots[vehicles[i].slot].spawned = false;
             vehicles.erase(vehicles.begin() + i);
@@ -184,7 +184,7 @@ void Game::streamVehicles() {
         if (slots[s].spawned) continue;
         auto& ps = world.data.parking[s];
         if (glm::length(ps.pos - pp) > spawnR) continue;
-        if (vehicles.size() >= 70) break;
+        if (vehicles.size() >= 84) break;
         Rng rr(s * 7919 + 13);
         if (!rr.chance(0.75f)) { slots[s].spawned = true; continue; } // leave some spots empty (stay empty until streamed out)
         const VehicleDef* d = vehicleLib.randomCivilian(rr);
@@ -200,7 +200,7 @@ void Game::spawnTraffic(vec3 pp) {
     for (auto& e : vehicles) if (e.ai && e.ai->enabled) n++;
     if (n >= traffic.maxCars) return;
     vec3 pos; float yaw; DriverAI ai;
-    if (!traffic.pickSpawn(pp, vec3(cam.pos), cam.forward, 80.f, 230.f, aiRng, pos, yaw, ai)) return;
+    if (!traffic.pickSpawn(pp, vec3(cam.pos), cam.forward, 80.f, 200.f, aiRng, pos, yaw, ai)) return;
     for (auto& e : vehicles) if (glm::length(e.v->position() - pos) < 14.f) return;
     RayHit g = physics.castRay(pos + vec3(0, 3.5f, 0), vec3(0, -1, 0), 10, true); // low enough to start under a tunnel roof
     if (g.hit) pos.y = g.point.y;
@@ -303,16 +303,22 @@ void Game::fixedStep(float dt) {
     for (auto& e : vehicles) {
         vec3 f = e.v->forward();
         vec2 f2(f.x, f.z);
-        bool driven = (e.ai && e.ai->enabled) || (e.police && e.v->occupied);
+        bool driven = (e.ai && e.ai->enabled) || (e.police && e.v->occupied) || (e.v.get() == current && road.still < 7.f);
         trafficBodies.push_back({e.v->position(), e.v->velocity(), e.v->def.size.z * 0.5f, e.v.get(), glm::length(f2) > 0.1f ? glm::normalize(f2) : vec2(0), e.v->def.size.x * 0.5f,
-                                 !driven && e.v->speed() < 0.4f});
+                                 !driven && e.v->speed() < 0.4f, e.v->signal, e.v.get() == current});
     }
-    if (!current) trafficBodies.push_back({player.position(), player.velocity, 0.5f, &player});
+    if (!current) {
+        footStill = glm::length(player.velocity) < 0.3f ? footStill + dt : 0.f;
+        trafficBodies.push_back({player.position(), player.velocity, 0.5f, &player});
+        trafficBodies.back().player = true; trafficBodies.back().parked = footStill > 6.f; // someone standing in the road: they go round in the end
+    }
+    traffic.newStep(dt); traffic.clock = world.clock;
     for (auto& p : peds.peds) if (p.state != Ped::Dead) trafficBodies.push_back({p.pos, p.vel, 0.45f, &p});
     traffic.sirens.clear();
     if (wantedStars > 0)
         for (auto& u : units)
             if (u.car && u.inCar == u.seats && u.mode == PoliceUnit::Chase) traffic.sirens.push_back({u.car->position(), u.car->velocity(), 1.f, u.car});
+    if (stop.phase == 1 && stop.car) traffic.sirens.push_back({stop.car->position(), stop.car->velocity(), 1.f, stop.car});
     for (auto& e : vehicles) {
         Vehicle* v = e.v.get();
         if (v != current) {
@@ -321,11 +327,13 @@ void Game::fixedStep(float dt) {
                 for (auto& pu : units) if (pu.car == v) u = &pu;
                 VehicleInput vi{0, 0, 0, true};
                 if (u && u->inCar == u->seats && u->mode != PoliceUnit::OnFoot && (v->rotation() * vec3(0, 1, 0)).y > 0.5f) {
-                    if (u->patrol && u->mode == PoliceUnit::Leave) { // on patrol: drives like everyone else
+                    if (u->patrol && u->mode == PoliceUnit::Leave && !u->pulling) { // on patrol: drives like everyone else
                         if (u->lane.edge < 0) traffic.join(*v, u->lane);
                         traffic.drive(u->lane, *v, trafficBodies, dt, aiRng, vi.throttle, vi.brake, vi.steer);
                         vi.handbrake = false;
+                        if (vi.brake >= 1.f && v->speed() < 1.2f) { vi.brake = 0; vi.handbrake = true; } // the pedal would start to reverse
                         u->lane.enabled = true; u->lane.stuck = 0;
+                        v->signal = traffic.turnSignal(u->lane, vec2(v->position().x, v->position().z));
                     } else { u->lane = DriverAI{}; policeDrive(*u, dt, vi); }
                 }
                 v->setInput(vi, dt);
@@ -342,6 +350,7 @@ void Game::fixedStep(float dt) {
                 if (v->lastImpact > 9.f && !e.ai->panic) { e.ai->panic = true; e.ai->panicTimer = 5.f; }
                 VehicleInput vi;
                 traffic.drive(*e.ai, *v, trafficBodies, dt, aiRng, vi.throttle, vi.brake, vi.steer);
+                if (vi.brake >= 1.f && v->speed() < 1.2f) { vi.brake = 0; vi.handbrake = true; } // the pedal would start to reverse
                 v->signal = traffic.turnSignal(*e.ai, vec2(v->position().x, v->position().z));
                 v->setInput(vi, dt);
             } else {
@@ -383,14 +392,16 @@ void Game::fixedStep(float dt) {
     hitLamps(dt);
     physics.step(dt);
     world.updateLamps(physics, playerTargetPos());
+    world.clock += dt;
     ragdolls.postStep(dt);
     g_prof.physics += (float)(nowMs() - tp); g_prof.physSteps++;
     updateCrashes(dt);
     if (static bool dented = false; !dented && current && gameTime > 0.3) { // debug: BK_CRASH="x,z,dirx,dirz,speed,halfwidth;..." dents the player's car
         dented = true;
         if (const char* c = getenv("BK_AHEAD")) { // debug: "police" or a car id, stood 16 m in front with someone in it
-            vec3 at = current->position() + current->forward() * 16.f;
-            float yw = std::atan2(current->forward().x, current->forward().z) + PI * 0.5f;
+            const bool behind = *c == '-'; if (behind) c++; // "-police": behind instead
+            vec3 at = current->position() + current->forward() * (behind ? -16.f : 16.f);
+            float yw = std::atan2(current->forward().x, current->forward().z) + (behind ? 0.f : PI * 0.5f);
             const VehicleDef* d = vehicleLib.get(c);
             Vehicle* v = spawnVehicle(*d, at, yw, d->colors[0], -1);
             v->occupied = true;
@@ -584,6 +595,7 @@ void Game::update(float dt) {
             vec3 f = v->forward();
             peds.cars.push_back({v->position(), v->def.size * 0.5f, glm::angleAxis(std::atan2(f.x, f.z), vec3(0, 1, 0))});
         }
+        peds.clock = world.clock;
         peds.update(dt, current ? current->position() : player.position(), vec3(cam.pos), cam.forward, !current, pedObstacles);
         // a car tearing along the sidewalk scatters people
         if (current && current->speed() > 12.f) {
@@ -597,6 +609,7 @@ void Game::update(float dt) {
             if (cash > 0) { money += cash; showToast("+$" + std::to_string(cash), 1.5f); }
         }
     }
+    updateRoad(dt);
     updateStreet(dt);
     updatePolice(dt);
     updateMissions(dt);

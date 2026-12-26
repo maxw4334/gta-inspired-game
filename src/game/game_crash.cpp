@@ -126,7 +126,7 @@ void Game::hitLamps(float dt) {
         if (i < 0) continue;
         vec3 foot = world.lamps[i].pos, d(vel.x / s, 0, vel.z / s);
         world.knockLamp(physics, i, vel);
-        const bool sign = world.lamps[i].sign >= 0; // a thin post: more noise than harm
+        const bool sign = world.lamps[i].thin(); // a thin post: more noise than harm
         float lost = std::min((sign ? 300.f : 2200.f) / v.def.mass, s * 0.25f);
         v.applyImpulse(-d * lost * v.def.mass, vec3(foot.x, v.position().y, foot.z) * 0.35f + v.position() * 0.65f);
         quat inv = glm::conjugate(v.rotation());

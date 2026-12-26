@@ -260,16 +260,19 @@ void main() {
         float ax = abs(vUV.x);
         float line = 0.0; vec3 lineCol = vec3(0.9);
         if (style != 3u) {
-            if (style == 0u) { line = step(ax, 0.1) * step(fract(vUV.y / 6.0), 0.5); lineCol = vec3(0.95, 0.95, 0.9); }
+            if (style == 4u) { line = 1.0; lineCol = vec3(0.92); } // stop lines and crossings
+            else if (style == 0u) { line = step(ax, 0.1) * step(fract(vUV.y / 6.0), 0.5); lineCol = vec3(0.95, 0.95, 0.9); }
             else { line = step(abs(ax - 0.2), 0.08); lineCol = vec3(0.95, 0.75, 0.15); }
             float edge = step(abs(ax - (halfW - 0.6)), 0.08);
-            line = max(line, edge);
-            if (style >= 1u) {
-                float lane = step(abs(ax - halfW * 0.5), 0.07) * step(fract(vUV.y / 9.0), 0.4);
+            if (style != 4u) line = max(line, edge);
+            if (style >= 1u && style != 4u) {
+                bool parking = halfW == 9.0; // avenues: two lanes and a strip along the kerb
+                if (parking) line = max(line, step(abs(ax - 6.5), 0.06));
+                float lane = step(abs(ax - (parking ? 3.55 : halfW * 0.5)), 0.07) * step(fract(vUV.y / 9.0), 0.4);
                 line = max(line, lane);
             }
         }
-        if (style != 3u && midK > 0.0) { // where the wheels run is polished and paler, the middle of each lane carries drips of oil
+        if (style < 3u && midK > 0.0) { // where the wheels run is polished and paler, the middle of each lane carries drips of oil
             float laneW = style == 0u ? halfW : halfW * 0.5, lx = fract(ax / laneW) * laneW - laneW * 0.5;
             float track = exp(-pow((abs(lx) - 0.78) * 2.4, 2.0)), oil = exp(-lx * lx * 5.0);
             albedo *= 1.0 + (0.16 * track - 0.20 * oil * (0.5 + 0.5 * noise2(vec2(ax * 2.0, vUV.y * 0.23)))) * midK;
@@ -524,7 +527,11 @@ void main() {
         }
     }
 
-    if (mat == MAT_SIGN) { emissive += albedo * head * 1.6; if (vParams.y == 1u) emissive += albedo * night * 0.34; } // the coating sends headlights back
+    if (mat == MAT_SIGN && vParams.y >= 8u) { // a lens: lit or not (vInst.w: 32 red, 64 amber, 128 green, 256 walk, 512 hand)
+        bool lit = (uint(vInst.w + 0.5) & (32u << (vParams.y - 8u))) != 0u;
+        vec3 lens = albedo; albedo *= 0.07;
+        emissive += lens * (lit ? mix(2.6, 3.4, night) : 0.0);
+    } else if (mat == MAT_SIGN) { emissive += albedo * head * 1.6; if (vParams.y == 1u) emissive += albedo * night * 0.34; } // the coating sends headlights back
     vec3 col = albedo * (sunLight + moonLight + amb + head + street + pointLightAt(vRel, n)) + specular + refl + emissive;
     col = applyFog(col, vRel, -V);
     outColor = vec4(col, 1.0);

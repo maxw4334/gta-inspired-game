@@ -97,6 +97,11 @@ int main() {
         in.mapOpen = false; step(A, true); assert(!in.a.handbrake);     // map closed with A still down
         step(A, false); step(A, true); assert(in.a.handbrake);          // pressed afresh: brakes again
         step(A, false);
+        // left on the d-pad: indicators at the wheel, the frame counter on foot
+        const auto L = SDL_GAMEPAD_BUTTON_DPAD_LEFT;
+        step(L, true); assert(in.a.signalLeft && !in.a.signalRight && !in.a.fpsTogglePressed); step(L, false);
+        in.setTouchContext(TouchContext::OnFoot); step(L, true); assert(!in.a.signalLeft && in.a.fpsTogglePressed); step(L, false);
+        in.setTouchContext(TouchContext::Vehicle);
         // the F4 console takes the keyboard and leaves the pad to the car
         auto key = [&](SDL_Scancode k, SDL_Keycode c) { SDL_Event k1{}; k1.type = SDL_EVENT_KEY_DOWN; k1.key.scancode = k; k1.key.key = c; send(k1); k1.type = SDL_EVENT_KEY_UP; send(k1); };
         in.beginFrame(); key(SDL_SCANCODE_F4, SDLK_F4); assert(in.consoleOpen);

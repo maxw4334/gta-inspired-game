@@ -496,6 +496,10 @@ void Game::policeDrive(PoliceUnit& u, float dt, VehicleInput& vi) {
     vec2 tgt(tgt3.x, tgt3.z);
     float dist = glm::length(tgt - p2);
     bool direct = chasing && dist < 55.f && copsSeePlayer;
+    if (u.pulling) { // close up behind the player, over to the kerb side
+        tgt3 = playerTargetPos(); tgt = vec2(tgt3.x, tgt3.z); dist = glm::length(tgt - p2); direct = dist < 60.f;
+        if (current && direct) { vec3 b = current->position() - current->forward() * std::min(9.5f, dist); tgt = vec2(b.x, b.z); }
+    }
 
     // lost them: once at the last-seen spot (or as close as the roads go), sweep nearby streets
     if (chasing && !copsSeePlayer) {
@@ -554,7 +558,8 @@ void Game::policeDrive(PoliceUnit& u, float dt, VehicleInput& vi) {
 
     // speed
     float want;
-    if (!chasing) want = u.cruise;
+    if (u.pulling) want = direct ? clampf((current ? current->speed() : 0.f) + (dist - 11.f) * 0.7f, 0.f, 30.f) : 24.f;
+    else if (!chasing) want = u.cruise;
     else if (direct) {
         if (current && current->speed() >= 4.f) want = current->speed() + 8.f + (dist > 20.f ? 10.f : 0.f); // run them down
         else want = clampf((dist - 14.f) * 0.75f, 0.f, 21.f);   // pull up near a stopped car / someone on foot
@@ -842,6 +847,7 @@ void Game::updatePolice(float dt) {
                 }
                 continue;
             }
+            if (u.pulling) continue; // at a traffic stop: game_road.cpp has them
             if (u.block && u.car) {
                 // hold the line behind the car; fire at the player's car as it comes in
                 vec3 fwd(u.blockDir.x, 0, u.blockDir.y), rt(-fwd.z, 0, fwd.x);
@@ -901,7 +907,7 @@ void Game::updatePolice(float dt) {
                 }
             }
         }
-        if (u.mode == PoliceUnit::OnFoot && u.car && alive == 0 && u.inCar > 0) u.seats = u.inCar, u.mode = wantedStars > 0 ? PoliceUnit::Chase : PoliceUnit::Leave;
+        if (u.mode == PoliceUnit::OnFoot && u.car && alive == 0 && u.inCar > 0 && !u.pulling) u.seats = u.inCar, u.mode = wantedStars > 0 ? PoliceUnit::Chase : PoliceUnit::Leave;
         if (u.mode == PoliceUnit::OnFoot && u.car && u.inCar == u.seats) u.mode = wantedStars > 0 ? PoliceUnit::Chase : PoliceUnit::Leave;
         if (u.mode == PoliceUnit::Leave && u.car && u.inCar > 0) {
             u.wanderTimer -= dt;
@@ -975,6 +981,7 @@ void Game::renderSirens(Lighting& L) {
         Vehicle* v = e.v.get();
         bool on = false;
         for (auto& u : units) if (u.car == v && wantedStars > 0 && u.mode != PoliceUnit::Leave) on = true;
+        on |= stop.phase > 0 && stop.car == v;
         if (!on || v->wrecked) continue;
         vec3 bar = v->def.lightBar;
         int phase = (int)(t * 6.f) % 4; // R R B B pattern with a gap

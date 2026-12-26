@@ -44,7 +44,7 @@ bool World::init(Renderer& r, Physics& p, uint32_t seed) {
             p.addStaticBoxes(c.boxes);
             // free CPU copies
             c.terrain[0] = {}; c.terrain[1] = {}; c.main = {}; c.farMesh = {}; c.detail = {}; c.front = {}; c.trim = {};
-            for (auto& l : c.lamps) { lampCells[z * CHUNKS + x].push_back((int)lamps.size()); lamps.push_back({l.pos, l.arm, {}, -1, l.sign}); lamps.back().body = standPost(p, lamps.back()); }
+            for (auto& l : c.lamps) { lampCells[z * CHUNKS + x].push_back((int)lamps.size()); lamps.push_back({l.pos, l.arm, {}, -1, l.sign, l.node}); lamps.back().body = standPost(p, lamps.back()); }
             c.boxes.shrink_to_fit(); // kept: cover and foot pathfinding use them
         }
     p.addHeightfield(data.height, HM_N, HM_ORIGIN, HM_STEP);
@@ -107,9 +107,15 @@ void World::submit(Renderer& r, dvec3 cam, const QualitySettings& q, bool tight,
             for (int i : lampCells[(&row - gpu) * CHUNKS + (&g - row)]) {
                 const Lamp& l = lamps[i];
                 float ld = glm::length(vec2(l.pos.x, l.pos.z) - c2);
-                if (l.fallen >= 0 || ld > (l.sign < 0 ? reach : std::min(reach, phone ? 90.f : 170.f))) continue;
+                if (l.fallen >= 0 || ld > (!l.thin() ? reach * (l.node >= 0 && phone ? 0.75f : 1.f) : std::min(reach, phone ? 90.f : 170.f))) continue;
                 InstanceData li; vec3 o = l.pos + t;
                 li.row0 = vec4(l.arm.x, 0, -l.arm.y, o.x); li.row1 = vec4(0, 1, 0, o.y); li.row2 = vec4(l.arm.y, 0, l.arm.x, o.z);
+                if (l.node >= 0) { // which lenses are lit: red, amber, green, walk, hand
+                    Signal s = data.signalAt(l.node, -l.arm, clock);
+                    int bits = s.light == Signal::Red ? 32 : s.light == Signal::Amber ? 64 : 128;
+                    bits |= s.walk ? 256 : !s.hurry || std::fmod(clock, 1.f) < 0.55f ? 512 : 0;
+                    li.params.w = (float)bits;
+                }
                 r.draw(l.sign < 0 ? lampMesh : signMesh[l.sign], li, ld < q.shadowDistance * 0.7f, ld < 9.f, ld);
             }
         }
@@ -230,7 +236,7 @@ int World::lampHit(vec3 at, quat rot, vec3 half, vec3 step) const {
 }
 
 JPH::BodyID World::standPost(Physics& p, const Lamp& l) const {
-    float h = l.sign < 0 ? 2.f : SIGN_H * 0.5f, r = l.sign < 0 ? 0.13f : 0.05f;
+    float h = l.thin() ? SIGN_H * 0.5f : 2.f, r = l.thin() ? 0.05f : 0.13f;
     return p.addPost(l.pos + vec3(0, h, 0), vec3(r, h, r));
 }
 

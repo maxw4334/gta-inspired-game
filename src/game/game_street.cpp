@@ -112,8 +112,10 @@ void Game::rammed(VehicleEntry& e, float speed, bool atFault) {
     e.ramQuiet = 6.f;
     if (speed > 5.f) reportCrime(10.f, 1, playerTargetPos(), true); // an officer watching
     float r = aiRng.f();
-    if (r < 0.28f) e.confront = 1.2f;       // pulls up and gets out
-    else if (r < 0.62f) { e.ai->panic = true; e.ai->panicTimer = 8.f; }
+    static const float OUT[4] = {0.18f, 0.06f, 0.62f, 0.34f}, OFF[4] = {0.40f, 0.80f, 0.70f, 0.62f}; // by temper
+    unsettle(e, std::min(0.4f + speed * 0.05f, 1.2f));
+    if (r < OUT[e.ai->temper]) e.confront = 1.2f; // pulls up and gets out
+    else if (r < OFF[e.ai->temper]) { e.ai->panic = true; e.ai->panicTimer = 8.f; }
     if (traceStreet()) LOGI("street %.1f: hit a driver at %.1f m/s -> %s", gameTime, speed, e.confront > 0 ? "gets out" : e.ai->panic ? "drives off" : "carries on");
 }
 

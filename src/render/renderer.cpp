@@ -993,8 +993,9 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
     if (quality.bloom) {
         uint32_t bw = std::min((ext.width + 3) / 4, bloomTex[0].w), bh = std::min((ext.height + 3) / 4, bloomTex[0].h);
         vec4 small(hdrArea.x, hdrArea.y, (bw - 0.5f) / bloomTex[0].w, (bh - 0.5f) / bloomTex[0].h);
-        float spread = std::max(1.f, bh / 200.f); // the glow covers the same share of the screen at any resolution
-        vec4 pre[2] = {vec4(0), hdrArea}, blur[2] = {vec4(0, spread, 0, 0), small};
+        const float over = std::max(1.f, bh / 200.f); // the glow covers the same share of the screen at any resolution
+        const float taps = std::min(std::ceil(3.f * over), 12.f); // more of them rather than further apart, or lamps come out in stripes
+        vec4 pre[2] = {vec4(0), hdrArea}, blur[2] = {vec4(taps, 2.0f * over, 0, 0), small};
         imagePass(bloomTex[0], bw, bh, bloomPrePipe, pre);
         imagePass(bloomTex[1], bw, bh, bloomXPipe, blur);
         imagePass(bloomTex[0], bw, bh, bloomYPipe, blur);

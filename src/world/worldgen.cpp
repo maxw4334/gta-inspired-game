@@ -1381,6 +1381,7 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
 }
 
 #include "world/roadsigns.inl"
+#include "world/junctions.inl"
 
 void buildIntersection(Gen& g, const RoadNode& n) {
     if (n.bridge || n.through || n.degree < 3) return;
@@ -1969,8 +1970,10 @@ void generateWorld(WorldData& w, uint32_t seed) {
     }
     for (size_t i = 0; i < g.blocks.size(); i++) buildBlock(g, g.blocks[i], landmarkFor[i]);
 
+    planJunctions(g);
     for (auto& e : w.edges) buildRoadEdge(g, e);
     for (auto& n : w.nodes) buildIntersection(g, n);
+    buildJunctions(g);
     buildSigns(g);
     {
         std::vector<std::vector<int>> inc(w.nodes.size());
@@ -2207,6 +2210,25 @@ void generateWorld(WorldData& w, uint32_t seed) {
             }
     for (auto& l : w.landmarks)
         LOGI("  %-26s door %.0f,%.0f%s counter %.1f,%.1f", l.name.c_str(), l.pos.x, l.pos.z, l.enterable ? " (walk-in)" : "", l.counter.x, l.counter.z);
+}
+
+// What the lights at a junction show; they are put up in junctions.inl.
+Signal WorldData::signalAt(int node, vec2 dir, float t) const {
+    // seconds: main road green, amber, everyone red, then the same for the road across
+    constexpr float G0 = 15.f, G1 = 14.f, Y = 3.2f, R = 1.4f, CYCLE = G0 + G1 + 2 * (Y + R);
+    const RoadNode& n = nodes[node];
+    float c = t - (std::fabs(n.main.x) * n.pos.x + std::fabs(n.main.y) * n.pos.y) / 14.f; // a green wave along the main road
+    c -= std::floor(c / CYCLE) * CYCLE;
+    bool main = std::fabs(glm::dot(dir, n.main)) > 0.7f;
+    float G = main ? G0 : G1, into = main ? c : c - (G0 + Y + R);
+    if (into < 0) into += CYCLE;
+    Signal s;
+    s.light = into < G ? Signal::Green : into < G + Y ? Signal::Amber : Signal::Red;
+    s.left = into < G ? G - into : into < G + Y ? G + Y - into : CYCLE - into;
+    s.since = into < G ? into : into < G + Y ? into - G : into - G - Y;
+    s.walk = into > 0.4f && into < 4.5f;
+    s.hurry = !s.walk && into < G - 1.f;
+    return s;
 }
 
 vec3 lampColour(vec3 p) {
