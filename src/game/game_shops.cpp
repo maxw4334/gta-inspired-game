@@ -317,7 +317,9 @@ void Game::drawShop(float W, float H, float s) {
     float x0 = 60 * s, w = 620 * s, top = H * 0.22f;
     ui::rect(x0 - 20 * s, top - 20 * s, w + 40 * s, 130 * s + N * 64 * s + 70 * s, vec4(0.02f, 0.02f, 0.05f, 0.78f));
     ui::rect(x0 - 20 * s, top - 20 * s, w + 40 * s, 6 * s, vec4(l.color, 1));
-    ui::text(x0, top, l.name.c_str(), 36 * s, vec4(1, 1, 1, 1));
+    std::string title = l.name.substr(0, l.name.find(',')); // without the district
+    float ts = 36 * s; ts *= std::min(1.f, (w - 170 * s) / ui::textWidth(title.c_str(), ts));
+    ui::text(x0, top, title.c_str(), ts, vec4(1, 1, 1, 1));
     char buf[64];
     snprintf(buf, sizeof(buf), "$%d", money);
     ui::text(x0 + w, top + 4 * s, buf, 30 * s, vec4(0.45f, 1, 0.5f, 1), 2);

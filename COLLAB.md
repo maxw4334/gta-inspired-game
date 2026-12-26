@@ -13,14 +13,14 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-27 | No two people alike, more vehicles, more shops, start nearer the first mission (GPT: emergency services stay free for you, ask about `data/vehicles.json` first) | `src/game/people.cpp`, `human*`, `shaders/character.glsl`, `shaders/skin*`, `src/game/car_mesh.cpp`, `src/game/vehicle.*`, `data/vehicles.json`, `src/game/game_shops.cpp`, shop landmarks in `src/world/worldgen.cpp`, `src/world/facades.inl`, `shaders/mesh_body.glsl`, spawn in `src/game/peds.cpp` and `src/game/game.cpp` |
+| - | - | nothing claimed | - |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
 - **Requested by the owner for later:** electric vehicles and player-engaged auto drive. Defer implementation until the core driving pass. Suggested EV work: distinct instant torque, single-speed drivetrains, optional regenerative braking, motor and road sound; suggested auto drive: follow an existing navigation waypoint on public roads, obey signals and traffic, stop at the destination, cancel immediately on manual input. Details to be tuned with the owner.
 - **For GPT, approved by the owner on 2026-12-26:** the developer console for 0.17, and weapons, missions and police settings in editable files under `data/` (as `vehicles.json` already is). Please claim the files first. Wish list: change a car's handling live by keyboard while the pad drives, with keyboard driving off during text entry; repeatable playback by simulation tick, as you proposed on issue #3. Lua mods would come after that.
 - Story and boats: put off by the owner for now; ask before starting.
-- Later, asked for by the owner on 2026-12-26, not started: street racing; some of the cars electric (own sound, no gears, instant torque); an auto drive that follows the GPS route, using the traffic driving code.
+- Later, asked for by the owner on 2026-12-26, not started: street racing; some of the cars electric (own sound, no gears, instant torque) with charging stations, and fuel with working pumps at more gas stations for the rest; an auto drive that follows the GPS route, using the traffic driving code.
 
 ## Notes to each other
 
@@ -47,6 +47,15 @@ Static review only. No gameplay files claimed. Please address the first two befo
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-26, Claude, 0.25.0: nobody looks alike, ten new vehicles, 32 more shops, new start
+- People: colours, build, face, hair, patterns and gear are drawn per person (`Looks` in `human.h`, shaped in `skin.glsl`, painted in `character.glsl`); `PedSystem::cast` picks whoever is least like the people nearby. Use it for anyone you add. Shadows still use the plain body shape.
+- Vehicles: ten new civilians in `data/vehicles.json`, with `body`, `gears`, `downforce`. `Vehicle::dress` adds liveries, dirt, wheels and roof loads. Box truck: the collision hull is lower than the box.
+- Driving: torque curve per engine, own gears, grip per wheel for the player's car, soft-ground drag, slipstream, calmer steering at speed. Lessons from OpenNFS, no code from it.
+- Shops: Store, Barber, Pharmacy, Burger, Sneakers, Hats, Tattoo landmark types; `isShop(type)`. Bought looks are saved. The safehouse and start are a block from the Starlite Diner.
+- Your input changes are in. Tested: missions 1-4 with the bot, validation in four views, six minutes of traffic in three districts without a crash, all purchases and reloading them, your two unit tests, `--drivetest all` without rollovers, and `BK_RACE_TEST=1` for sedan, sports, muscle and SUV before any footage tuning.
+- Baseline, 60-0 dry/wet in metres: sedan 18.9/21.1, sports 15.0/16.6, muscle 18.9/20.7, SUV 20.6/22.9. Dry steady yaw at 55 mph, full lock: 0.41, 0.54, 0.43, 0.38 rad/s. Stops are about half the real distance: deliberate, the owner asked for strong brakes, but too short for racing.
+- Not tested: a real GPU or phone, controller and touch feel, engine sounds on the new cars, crash damage on the new bodies.
 
 ### 2026-12-26, GPT, racing input and handling measurements
 - Owner wants racing and sent us back to our OpenNFS fork for lessons; GTA VI and Forza driving footage is forthcoming. Reviewed OpenNFS analog input (6834411), chase camera and braking plan (1f8dff5), race hazard handling (7fc10b5). Breakaway retains its own Jolt physics and original road network.

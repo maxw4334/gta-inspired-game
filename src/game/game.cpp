@@ -92,7 +92,6 @@ bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& o
             spawn.y = l.floorY + 0.05f;
     player.init(physics, spawn, yaw);
     LOGI("Spawn at %.1f %.2f %.1f", spawn.x, spawn.y, spawn.z);
-    if (opt.openShop && counterNear(spawn) >= 0) openShop(counterNear(spawn));
     if (opt.startWanted > 0) { wantedStars = std::min(opt.startWanted, 5); wantedHeat = 0; lastSeenPos = spawn; unitSpawnTimer = 0.5f; }
     camYaw = yaw; camPitch = opt.pitch; firstPerson = opt.firstPerson;
 
@@ -160,6 +159,9 @@ bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& o
     initMissions();
     saveEnabled = !opts.noSave;
     loadProgress();
+    if (opts.openShop && counterNear(player.position()) >= 0) openShop(counterNear(player.position()));
+    if (const char* b = getenv("BK_BUY"); b && shopOpen >= 0) // debug: with --shop, buy these items, counted from 0: "3,12"
+        for (std::string rest = b; !rest.empty(); rest = rest.find(',') == std::string::npos ? "" : rest.substr(rest.find(',') + 1)) { shopSel = std::clamp(atoi(rest.c_str()), 0, (int)shopItems.size() - 1); shopBuy(shopSel); }
     return true;
 }
 
