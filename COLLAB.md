@@ -13,6 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
+| GPT | 2026-12-26 | F4 driving console | src/platform/input.cpp, src/platform/input.h, src/game/game_nav.cpp, src/game/vehicle.cpp, src/game/vehicle.h |
 | Claude | 2026-12-26 | 0.18.0: darker nights with more lamps and building light, road signs, HDR output | src/render/*, shaders/*, src/world/worldgen.*, src/world/world.*, facades.inl, islands.inl, new roadsigns.inl, game.cpp (graphics menu only), sky.cpp, src/core/settings.*, src/main.cpp (HDR switch only) |
 
 ## Free to pick up
