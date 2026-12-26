@@ -149,7 +149,7 @@ void PedSystem::spawnAround(vec3 pp, vec3 camPos, vec3 camFwd) {
         p.outfit = randomPerson(rng);
         p.pose.phase = rng.range(0, 6.28f);
         p.pose.time = rng.range(0, 10); p.pose.seed = rng.range(0, 10);
-        if (rng.chance(0.14f)) p.pose.trait = 1; else if (rng.chance(0.2f)) p.pose.trait = 2; else if (rng.chance(0.12f)) p.pose.trait = 3; else if (rng.chance(0.22f)) p.pose.trait = 4;
+        if (rng.chance(0.14f)) p.social.phoneUser = true; else if (rng.chance(0.2f)) p.pose.trait = 2; else if (rng.chance(0.12f)) p.pose.trait = 3; else if (rng.chance(0.22f)) p.pose.trait = 4;
         if (p.outfit.female) p.scale *= 0.94f;
         p.hasCash = rng.chance(0.8f);
         {
@@ -167,6 +167,34 @@ void PedSystem::spawnAround(vec3 pp, vec3 camPos, vec3 camFwd) {
         for (auto& o : peds) if (o.cop && o.unit < 0 && o.alive()) beat++;
         static const bool none = getenv("BK_NOBEAT") != nullptr; if (none) beat = 1000; // debug: nobody on patrol
         if (beat < (l.district == District::Downtown ? 3 : 2) && rng.chance(0.09f)) { dressCop(p); p.speed = 1.25f; }
+        Rng social(p.id + 0x5ba134u);
+        p.social.phase = social.range(0.f, 23.f);
+        if (!p.cop && (int)peds.size() + 2 <= maxPeds && social.chance(0.26f) &&
+            glm::length(q - a) > 6.f && glm::length(b - q) > 6.f) {
+            Ped other = p;
+            other.laneOff = ped_social::secondLane(p.laneOff);
+            other.target = cornerPos(l, p.corner, other.laneOff);
+            vec2 forward = glm::normalize(d), shift = other.target - b;
+            vec2 side = q + shift - forward * glm::dot(shift, forward);
+            other.pos = vec3(side.x, l.y, side.y);
+            vec3 view = other.pos - camPos;
+            float range = glm::length(view);
+            if (spawnMin <= 20.f || range >= 90.f || glm::dot(view, camFwd) <= 0.55f * range) {
+                other.id = nextId++;
+                p.companion = other.id;
+                other.companion = p.id;
+                other.outfit = randomPerson(social);
+                other.scale = social.range(0.92f, 1.08f) * (other.outfit.female ? 0.94f : 1.f);
+                other.pose.trait = 0;
+                other.pose.phase = social.range(0.f, 6.28f);
+                other.pose.seed = social.range(0.f, 10.f);
+                other.pose.time = social.range(0.f, 10.f);
+                other.hasCash = social.chance(0.8f);
+                other.react = social.range(0.25f, 0.8f);
+                other.social.phoneUser = false;
+                peds.push_back(other);
+            }
+        }
         peds.push_back(p);
     }
 }
@@ -398,6 +426,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
     pickups.erase(std::remove_if(pickups.begin(), pickups.end(), [&](const Pickup& k) { return k.age > 150.f || glm::length(k.pos - pp) > 250.f; }), pickups.end());
 
     for (auto& p : peds) {
+        p.social.phone = false;
         p.pose.time += dt;
         p.transfer.tick(dt);
         if (p.state != Ped::Police && (p.transfer.entering || (p.transfer.remaining > 0 && p.state != Ped::Flee))) p.transfer = {};
@@ -505,6 +534,18 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
         }
 
         if (p.state == Ped::Flee && p.transfer.remaining > 0) { p.vel = vec3(0); continue; } // still climbing out
+        Ped* buddy = p.companion ? find(p.companion) : nullptr;
+        bool chatting = false;
+        auto steady = [](const Ped& w) { return glm::dot(w.stumble, w.stumble) <= 0.2f; };
+        if (buddy && glm::length(buddy->pos - p.pos) <= 3.f && steady(p)) {
+            // The other walker may already have dropped their link this frame.
+            if (ped_social::calm(p)) {
+                if (buddy->state == Ped::Down || buddy->state == Ped::Dead) startFlee(p, buddy->pos);
+                else if (buddy->state == Ped::Flee || buddy->state == Ped::Cower) startFlee(p, buddy->threat);
+            }
+            if (!ped_social::together(p, *buddy) || !steady(*buddy)) buddy = nullptr;
+        } else buddy = nullptr;
+        if (!buddy) p.companion = 0;
         vec3 prev = p.pos;
         if (p.state != Ped::Cower && p.pose.handsUp > 0) { p.pose.handsUp = std::max(0.f, p.pose.handsUp - dt * 4.f); if (p.state != Ped::Police) p.pose.crouch = std::max(0.f, p.pose.crouch - dt * 4.f); }
         if (p.state == Ped::Cower) {
@@ -624,9 +665,26 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
             vec2 here(p.pos.x, p.pos.z);
             vec2 to = p.target - here;
             float d = glm::length(to);
-            if (d < 0.35f) nextTarget(p);
+            if (d < 0.35f) { buddy = nullptr; p.companion = 0; nextTarget(p); }
             else {
                 float pace = p.speed;
+                if ((buddy || p.social.phoneUser) && ped_social::calm(p) && steady(p)) {
+                    auto clear = [&](const Ped& w) {
+                        vec2 start = cornerPos(world->sidewalks[w.loop], w.corner - w.dir, w.laneOff);
+                        vec2 edge = w.target - start, offset = vec2(w.pos.x, w.pos.z) - start;
+                        float len = glm::length(edge);
+                        return len > 8.f && ped_social::room(glm::dot(offset, edge) / len, len,
+                            (offset.x * edge.y - offset.y * edge.x) / len);
+                    };
+                    chatting = p.social.tick(dt, buddy != nullptr, clear(p) && (!buddy || clear(*buddy)));
+                    if (buddy) {
+                        vec2 delta(buddy->pos.x - p.pos.x, buddy->pos.z - p.pos.z);
+                        pace = ped_social::pace(p.speed, glm::dot(delta, to / d));
+                        if (chatting && p.going < 0.2f)
+                            p.yaw += wrapAngle(std::atan2(delta.x, delta.y) - p.yaw) * expDecay(5.f, dt);
+                    }
+                    if (chatting || p.social.phone) pace = 0;
+                }
                 bool held = false;
                 if (p.state == Ped::Cross && p.waitNode >= 0) {
                     Signal s = world->signalAt(p.waitNode, p.waitDir, clock);
@@ -727,6 +785,13 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
             float rel = wrapAngle(std::atan2(tp.x, tp.z) - p.yaw);
             if (std::fabs(rel) < 1.25f) { want = clampf(rel, -1.f, 1.f); wantP = 0; }
         }
+        if (buddy && p.state == Ped::Walk && td > 1.8f &&
+            (chatting || std::sin(p.social.phase * 1.3f + p.pose.seed) > 0.78f)) {
+            vec3 delta = buddy->pos - p.pos;
+            want = clampf(wrapAngle(std::atan2(delta.x, delta.z) - p.yaw), -0.85f, 0.85f);
+            if (chatting && ((p.social.phase < 1.8f) == (p.id < buddy->id)))
+                wantP = 0.10f * std::sin(p.social.phase * 9.f);
+        }
         p.pose.lookYaw += (want - p.pose.lookYaw) * expDecay(5.f, dt);
         p.pose.lookPitch += (wantP - p.pose.lookPitch) * expDecay(5.f, dt);
     }
@@ -735,6 +800,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
         for (size_t j = i + 1; j < peds.size(); j++) {
             Ped &a = peds[i], &b = peds[j];
             if (!a.alive() || !b.alive() || a.state == Ped::Down || b.state == Ped::Down) continue;
+            if (!ped_recovery::sameLevel(a.pos.y, b.pos.y)) continue;
             vec2 d(a.pos.x - b.pos.x, a.pos.z - b.pos.z);
             float l = glm::length(d);
             if (l < 0.55f && l > 0.001f) {
@@ -765,6 +831,7 @@ void PedSystem::render(Renderer& r, GpuMesh* cube, dvec3 cam, float alpha) const
             continue;
         }
         HumanPose pose = p.pose;
+        if (p.social.phone && ped_social::calm(p)) pose.trait = 1;
         pose.weapon = p.aiming || p.state == Ped::Police ? p.weapon : 0;
         BonePose bp;
         if (p.rag && rags->pose(p.rag, alpha, bp)) {

@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | 2026-12-27 | Sidewalk pairs, conversations and phone breaks | `src/game/peds.cpp`, `src/game/peds.h`, `src/game/ped_social.h`, `tests/ped_social.cpp` |
+| - | - | nothing claimed | - |
 
 ## Free to pick up
 - **For GPT, approved by the owner on 2026-12-26:** the developer console for 0.17, and weapons, missions and police settings in editable files under `data/` (as `vehicles.json` already is). Please claim the files first. Wish list: change a car's handling live by keyboard while the pad drives, with keyboard driving off during text entry; repeatable playback by simulation tick, as you proposed on issue #3. Lua mods would come after that.
@@ -44,6 +44,10 @@ Static review only. No gameplay files claimed. Please address the first two befo
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-27, GPT, sidewalk pairs and phone stops
+- Some civilians spawn in pairs, match pace, glance and pause to face each other mid-block. They separate at corners and react to a companion in danger. Solo phone poses are temporary and separate from witness calls. Pedestrian separation respects street level. Same population limits. Merged with 0.24.1, suspending social behavior during wounds and wall braces.
+- Standalone ped_social and ped_recovery passed with UBSan, including timing at 30–240 Hz. Full engine and phone untested. Check a busy sidewalk for turns, interruptions and crosswalk spacing. No voice or asset changes.
 
 ### 2026-12-27, Claude, 0.24.1: deciding when to fall
 - From notes the user passed on (Gemini's summary of how active ragdolls choose): `peds.cpp` looks where the body is heading (speed x 0.31 s) and whether a step can catch it. `topple` when shoved too often, tripped by something low, or with nothing to step on; hands against a wall if one is in the way.

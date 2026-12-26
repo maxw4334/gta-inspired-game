@@ -2,6 +2,7 @@
 // Pedestrians: walk the sidewalk loops around blocks, cross at corners, flee from danger,
 // get knocked down by cars and can be killed (dropping cash). Kinematic (no physics bodies).
 #include "game/player.h"
+#include "game/ped_social.h"
 #include "game/ragdoll.h"
 #include <memory>
 #include "world/worldgen.h"
@@ -30,6 +31,9 @@ struct Ped {
     int rag = 0;                  // ragdoll handle while down
     vec3 kick{0};                 // shove waiting to be passed to the ragdoll
     vec3 stumble{0};              // knocked along at this speed, feet keeping up if they can
+    uint32_t companion = 0;       // stable across vector growth and despawns
+    ped_social::Routine social;
+
     float unsteady = 0;           // how much balance has been spent lately; past a point no step will save them
     vec3 wall{0}; float wallK = 0; // hands out against what they are thrown at
     float going = 0;              // walking pace right now: people take a step or two to get up to speed or stop
