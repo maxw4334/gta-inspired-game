@@ -70,11 +70,11 @@ void PedSystem::nextTarget(Ped& p) {
                 p.loop = nl; p.corner = best; p.dir = nd;
                 p.target = cornerPos(L, best, p.laneOff);
                 p.state = Ped::Cross; p.waitNode = -1;
-                float near = 1e9f;
+                float closest = 1e9f;
                 for (size_t n = 0; n < world->nodes.size(); n++) {
                     const RoadNode& N = world->nodes[n];
                     float nd = glm::length(N.pos - (here + v * (t * 0.5f)));
-                    if (N.control == RoadNode::Lights && nd < N.size + 6.f && nd < near) { near = nd; p.waitNode = (int)n; p.waitDir = v; }
+                    if (N.control == RoadNode::Lights && nd < N.size + 6.f && nd < closest) { closest = nd; p.waitNode = (int)n; p.waitDir = v; }
                 }
                 return;
             }

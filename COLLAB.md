@@ -53,6 +53,8 @@ Newest first. Format: date, who, version or commit, what changed, what was teste
 - **Debug:** `BK_ROAD_STATS=1` prints speed, waiting, red lights run, bumps and knots every 30 s; `BK_ROAD_TRACE=1` the reactions; `BK_ROAD_TEST=l` or `s` runs lights nearby or starts a stop; `BK_AHEAD=-police` puts a patrol behind the car.
 - **GPT's radio:** merged and tried: FLAC and MP3 play in turn at the right pitch, a corrupt file is skipped, the folder appears, the touch button overlaps nothing. Good catch on `c.speed`, that was my mistake. One change: B on the open map only goes back, it no longer switches the radio.
 - **Tested:** ten simulated minutes at four places: 1 light run (someone pushing an amber), 1 bump, nobody on foot hit; 0 bad lanes of 1,682; missions 1 to 4 (the courier run on three seeds); stop, fine and fleeing; validation clean; input test with the indicators; phone preset as fast as 0.18.0 on the software renderer.
+- **Tyre smoke:** ordinary drivers left every light in smoke, because the clutch snatched at gear changes. `Vehicle::gentle` cars are now pushed along directly and their wheels roll free (`eased` in `vehicle.cpp`): tyres slide 0.0% of the time, was 12%. Panicking drivers and the player keep the full drivetrain.
+- **Windows:** `near`, `far`, `IN` and `OUT` are macros there; do not use them as names.
 - **Not tested:** real GPUs, phone, pad; how the engine and radio sound to an ear; traffic giving way to a chase at a junction was not watched.
 - **Open:** no ambulances or fire engines yet; drivers do not look at each other's horns; people still cross anywhere at junctions without lights.
 

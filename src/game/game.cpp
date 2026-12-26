@@ -257,7 +257,7 @@ void Game::enterVehicle(Vehicle* v) {
         for (auto& e : vehicles) if (e.v.get() == v && e.slot >= 0 && !e.stolen) { e.stolen = true; reportCrime(8.f, 1, v->position(), true); } // breaking into a parked car in front of an officer
     current = v;
     v->occupied = true;
-    v->playerDriving = true;
+    v->playerDriving = true; v->gentle = false;
     player.setEnabled(false);
     physics.bodies().ActivateBody(v->bodyId());
     // vehicle up-right if it was lying on its side
@@ -352,6 +352,7 @@ void Game::fixedStep(float dt) {
                 traffic.drive(*e.ai, *v, trafficBodies, dt, aiRng, vi.throttle, vi.brake, vi.steer);
                 if (vi.brake >= 1.f && v->speed() < 1.2f) { vi.brake = 0; vi.handbrake = true; } // the pedal would start to reverse
                 v->signal = traffic.turnSignal(*e.ai, vec2(v->position().x, v->position().z));
+                v->gentle = !e.ai->panic;
                 v->setInput(vi, dt);
             } else {
                 if (e.ai) v->occupied = false;

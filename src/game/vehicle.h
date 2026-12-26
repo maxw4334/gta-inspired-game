@@ -104,6 +104,7 @@ public:
     vec3 paint;
     bool braking = false;
     bool occupied = false;
+    bool gentle = false;      // an ordinary driver: pulls away without spinning the wheels
     int signal = 0;           // indicators: 1 left, -1 right
     bool hazard = false;
     float steerAmount() const { return steerSmoothed; }
@@ -147,6 +148,7 @@ private:
     bool handbrakeOn = false;
     void shiftGears(float forwardIn, float dt);
     float revsShown = 900;
+    bool eased = false;       // pushed along directly this step (gentle)
     int gearNow = 1; float shiftWait = 0, shiftTime = 0, thrSmooth = 0, finalDrive = 3.4f;
     WheelState wheels[4];
     vec3 prevPos{0}, curPos{0};

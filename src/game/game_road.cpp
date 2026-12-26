@@ -120,12 +120,13 @@ void Game::updateStop(float dt) {
 
 // debug, BK_ROAD_STATS=1: is traffic getting anywhere, and does it behave?
 void Game::roadStats(float dt) {
-    static float t = 0, stood = 0, waited = 0, driven = 0, secs = 0; static int red = 0, bumps = 0, crossed = 0, lost = 0; static std::unordered_map<const Vehicle*, std::pair<int, float>> last;
+    static float t = 0, stood = 0, waited = 0, driven = 0, secs = 0, smoky = 0; static int red = 0, bumps = 0, crossed = 0, lost = 0; static std::unordered_map<const Vehicle*, std::pair<int, float>> last;
     t += dt;
     for (auto& e : vehicles) {
         if (!e.ai || e.v.get() == current) continue;
         DriverAI& ai = *e.ai; Vehicle& v = *e.v; auto& l = last[&v];
         if (!ai.enabled) { if (l.first != -9) { l.first = -9; LOGI("stats: gave up at %.1f,%.1f t %.0f edge %d-%d temper %d blocked %.1f tries %d wrecked %d up %.2f impact %.1f", v.position().x, v.position().z, t, ai.from, ai.to, ai.temper, ai.blocked, ai.tries, v.wrecked, (v.rotation() * vec3(0, 1, 0)).y, v.lastImpact); } continue; }
+        if (v.speed() > 1.f && v.tireSlip() > 0.5f && !ai.panic) smoky += dt;
         secs += dt; driven += v.speed() * dt; if (v.speed() < 0.5f) (ai.waiting ? waited : stood) += dt;
         if (v.lastImpact > 3.5f && l.second <= 0) { bumps++; l.second = 3.f; 
             const TrafficBody* o = nullptr; float bd = 1e9f; for (auto& b : trafficBodies) if (float d = glm::length(b.pos - v.position()); b.id != &v && d < bd) { bd = d; o = &b; }
@@ -139,7 +140,7 @@ void Game::roadStats(float dt) {
         }
         if (ai.blocked > 20.f && l.first != -7) { lost++; l.first = -7; LOGI("stats: stuck at %.1f,%.1f node %d temper %d lineTime %.1f waiting %d pass %.1f yaw %.0f limit %.1f held by %.1f,%.1f stuck %.1f", v.position().x, v.position().z, ai.to, ai.temper, ai.lineTime, ai.waiting, ai.pass, std::atan2(v.forward().x, v.forward().z) * 57.3f, ai.limit, ai.heldAt.x, ai.heldAt.y, ai.stuck); }
     }
-    if (std::fmod(t, 30.f) < dt && secs > 0) LOGI("stats %.0f s: %.1f m/s on average, %.0f%% waiting their turn, %.0f%% held up, %d junctions, %d ran red, %d bumps, %d stuck", t, driven / secs, 100 * waited / secs, 100 * stood / secs, crossed, red, bumps, lost);
+    if (std::fmod(t, 30.f) < dt && secs > 0) LOGI("stats %.0f s: %.1f m/s on average, %.0f%% waiting their turn, %.0f%% held up, %.1f%% tyres sliding, %d junctions, %d ran red, %d bumps, %d stuck", t, driven / secs, 100 * waited / secs, 100 * stood / secs, 100 * smoky / secs, crossed, red, bumps, lost);
 }
 
 void Game::updateRoad(float dt) {

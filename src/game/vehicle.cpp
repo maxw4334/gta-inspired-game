@@ -287,8 +287,8 @@ void Vehicle::shiftGears(float forwardIn, float dt) {
         thrSmooth += (thr - thrSmooth) * expDecay(thr > thrSmooth ? 10.f : 2.5f, dt);
         shiftWait = std::max(0.f, shiftWait - dt);
         if (shiftWait <= 0) {
-            if (g < top && (revs(g) > def.maxRpm * lerpf(0.50f, 0.90f, thrSmooth) || (rpm() > def.maxRpm * 0.97f && revs(g) > def.maxRpm * 0.62f))) { g++; shiftWait = 0.45f; }
-            else if (g > 1 && revs(g - 1) < def.maxRpm * lerpf(0.36f, 0.56f, thrSmooth)) { g--; shiftWait = 0.25f; }
+            if (g < top && (revs(g) > def.maxRpm * lerpf(0.50f, gentle ? 0.58f : 0.90f, thrSmooth) || (rpm() > def.maxRpm * 0.97f && revs(g) > def.maxRpm * 0.62f))) { g++; shiftWait = 0.45f; }
+            else if (g > 1 && revs(g - 1) < def.maxRpm * lerpf(0.36f, gentle ? 0.40f : 0.56f, thrSmooth)) { g--; shiftWait = 0.25f; }
         }
         if (thr < 0.01f && road < 1.5f) g = 1;
     }
@@ -298,6 +298,13 @@ void Vehicle::shiftGears(float forwardIn, float dt) {
     clutch *= saturate(0.3f + road / 5.f);
     if (thr < 0.01f && road < 2.5f) clutch = 0; // standing still: no creep
     t.Set(gearNow, clutch);
+    // Ordinary traffic is pushed along directly and its wheels roll free: the library's clutch snatches at every change
+    // and leaves the lights in a cloud of smoke. The engine turns at the road's pace, for its sound.
+    eased = gentle && gearNow > 0 && forwardIn >= 0;
+    if (eased) {
+        t.Set(gearNow, 0.f);
+        c->GetEngine().SetCurrentRPM(clampf(std::max(revs(gearNow), def.maxRpm * (0.18f + 0.2f * thr)), 900.f, def.maxRpm));
+    }
 
     // for the ears and the dial: a flare pulling away, then up with the road, and beyond it only while the tyres spin
     float r = rpm(), wheel = gearNow == 0 ? 0.f : road / def.wheelRadius * 9.55f * finalDrive * (gearNow > 0 ? t.mGearRatios[gearNow - 1] : 3.2f);
@@ -379,6 +386,12 @@ void Vehicle::prePhysics(float dt) {
     }
     // Jolt: positive "right" input steers to the right
     pedal = brakeIn;
+    if (eased && grounded >= 2) {
+        float power = def.torque * 0.85f * def.maxRpm * 0.85f / 9.55f;
+        float pull = std::min({3.4f, def.grip * gripScale * 3.4f, 0.8f * power / (def.mass * std::max(spd, 3.f))});
+        bi.AddForce(body, toJ(curRot * vec3(0, 0, 1) * (def.mass * pull * std::fabs(appliedThrottle) * (shiftTime > 0 ? 0.3f : 1.f))));
+        bi.ActivateBody(body);
+    }
     c->SetDriverInput(forwardIn, angle / def.maxSteer, brakeIn, input.handbrake ? 1.f : 0.f);
     if (occupied && (forwardIn != 0 || std::fabs(steerSmoothed) > 0.01f || brakeIn > 0 || input.handbrake)) bi.ActivateBody(body);
 
