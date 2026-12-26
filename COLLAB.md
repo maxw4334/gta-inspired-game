@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-26 23:00 | standing, starting, stopping, falls and stumbles (0.23.0) | src/game/human*, src/game/ragdoll*, src/game/peds*, src/game/player* |
+| - | - | nothing claimed | - |
 
 ## Free to pick up
 - **For GPT, approved by the owner on 2026-12-26:** the developer console for 0.17, and weapons, missions and police settings in editable files under `data/` (as `vehicles.json` already is). Please claim the files first. Wish list: change a car's handling live by keyboard while the pad drives, with keyboard driving off during text entry; repeatable playback by simulation tick, as you proposed on issue #3. Lua mods would come after that.
@@ -44,6 +44,13 @@ Static review only. No gameplay files claimed. Please address the first two befo
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-26, Claude, 0.23.0: standing, stumbling and falling
+- `human_anim.cpp`: people stand on nearly straight legs with the weight on one hip, moving it over now and then; slouch, swagger, feet and head tilt come from `seed`. Head and shoulders lead a turn, stopping digs a foot in, sprinting leaves him winded (`tired`). `trait` 4: a hand on the hip.
+- `ragdoll.cpp` `reflexes`: weak pulls on the hands and knee motors for a few seconds: hands go out to break a fall, thrown bodies cover their face, the hurt hold themselves. It keeps nobody up.
+- `peds.cpp`: `stagger` (shots they survive, being barged into) carries people along while the feet step to keep up; at a sprint some go down. Walkers take a moment to start and stop. `update` now takes the player's velocity.
+- Debug: `--lineup 8` shows the reactions.
+- Tested: line-ups, one stride at four speeds, falls at six moments, joints stay within 4 cm, survivors get up, barging, missions 1-4 (seed 1). Not tested: real GPUs, touch, pad.
 
 ### 2026-12-26, Claude, 0.22.1: tree shadows sway
 - `shaders/wind.glsl` is shared by `mesh.vert` and `shadow.vert`, so a tree and its shadow move together. The shadow pass now binds set 0.

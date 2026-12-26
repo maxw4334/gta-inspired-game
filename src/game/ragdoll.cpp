@@ -40,7 +40,7 @@ Ragdolls::Doll* Ragdolls::find(int h) const {
 
 int Ragdolls::active() const { int n = 0; for (auto& d : dolls) n += !d->frozen; return n; }
 
-int Ragdolls::spawn(const BonePose& bp, vec3 pos, quat rq, float s, bool female, vec3 vel, vec3 kick) {
+int Ragdolls::spawn(const BonePose& bp, vec3 pos, quat rq, float s, bool female, vec3 vel, vec3 kick, bool alive) {
     if (active() >= MAX_ACTIVE) { // settle the longest-lying one for good
         Doll* oldest = nullptr;
         for (auto& d : dolls) if (!d->frozen && (!oldest || d->age > oldest->age)) oldest = d.get();
@@ -54,6 +54,7 @@ int Ragdolls::spawn(const BonePose& bp, vec3 pos, quat rq, float s, bool female,
     auto d = std::make_unique<Doll>();
     d->id = nextId++; d->scale = s;
     // Someone hit by a car is thrown. Anyone else loses their legs first: the knees go, the hips drop, the arms fall.
+    d->alive = alive; d->life = alive ? 3.2f : d->id % 3 == 0 ? 2.6f : 0.45f; // some of the dying take a moment over it
     d->manner = d->id % 4; // 0 on the spot, 1 back onto the seat, 2 forward onto the knees, 3 twisting to one side
     d->slump = glm::length(vel) < 7.f && glm::length(kick) < 6.f ? 0.55f : 0.f;
     Xf w[BONE_COUNT];
@@ -182,6 +183,42 @@ void Ragdolls::push(int h, vec3 dv) {
     d->quiet = 0;
 }
 
+// What a body does by itself on the way down, with a few weak pulls on the hands and the motors in the knees. Nothing here
+// keeps anyone up; it only makes the fall theirs.
+void Ragdolls::reflexes(Doll& d, float dt) {
+    BodyInterface& bi = phys->bodies();
+    d.life -= dt;
+    const float k = saturate(d.life / 0.6f) * (d.alive ? 1.f : 0.65f), s = d.scale;
+    const Xf& ch = d.cur[P_CHEST];
+    vec3 v = fromJ(bi.GetLinearVelocity(d.body[P_CHEST])); float sp = glm::length(v);
+    if (sp < 1.1f) d.landed += dt; else if (sp > 2.5f) d.landed = 0;
+    vec3 front = ch.q * vec3(0, 0, 1), right = ch.q * vec3(-1, 0, 0), topw = ch.q * vec3(0, 1, 0);
+    const bool thrown = sp > 6.5f, down = d.landed > 0.15f;
+    for (int i = 0; i < 2; i++) {
+        const int F = i ? P_FARM_R : P_FARM_L; const float side = i ? 1.f : -1.f;
+        const Xf& fa = d.cur[F];
+        vec3 hand = fa.p + fa.q * vec3(0, -0.30f * s, 0), want; float pull = 75.f;
+        if (thrown) want = d.cur[P_HEAD].p + front * (0.16f * s) + right * (side * 0.10f * s);            // arms over the face
+        else if (!down) {                                                                                  // reaching for the ground they are about to meet
+            vec3 to = glm::normalize(vec3(v.x, 0, v.z) + vec3(0, -0.8f - 0.5f * sp, 0));
+            want = ch.p + topw * (0.14f * s) + to * (0.46f * s) + right * (side * 0.22f * s);
+        } else if (i == (d.id & 1)) { want = ch.p - topw * (0.12f * s) + front * (0.15f * s); pull = 32.f; } // holding where it hurts
+        else continue;
+        vec3 f = (want - hand) * 320.f - (fromJ(bi.GetLinearVelocity(d.body[F])) - v) * 11.f;
+        if (d.cur[P_PELVIS].p.y > ch.p.y + 0.12f * s) pull *= 0.3f; // upside down: no handstands
+        float l = glm::length(f); if (l > pull) f *= pull / l;
+        bi.AddForce(d.body[F], toJ(f * k), toJR(hand)); bi.AddForce(d.body[P_CHEST], toJ(-f * k));
+    }
+    if (d.slump <= 0 && d.settle <= 0) { // knees: drawn up while flying, then moving slowly with the pain
+        for (size_t j = 2; j < d.bends.size(); j++) {
+            auto* h = static_cast<HingeConstraint*>(d.bends[j]);
+            h->SetMotorState(d.life > 0 ? EMotorState::Position : EMotorState::Off);
+            h->GetMotorSettings().SetTorqueLimit((thrown ? 60.f : 24.f) * k);
+            h->SetTargetAngle(thrown ? 1.5f : down ? 0.75f + 0.55f * std::sin(d.age * 2.4f + j * 2.f + d.id) : 0.5f);
+        }
+    }
+}
+
 void Ragdolls::postStep(float dt) {
     BodyInterface& bi = phys->bodies();
     for (auto& up : dolls) {
@@ -218,6 +255,7 @@ void Ragdolls::postStep(float dt) {
             }
             if (d.settle <= 0) for (auto* c : d.bends) static_cast<HingeConstraint*>(c)->SetMotorState(EMotorState::Off);
         }
+        if (d.life > 0) reflexes(d, dt);
         float fastest = 0;
         for (int i = 0; i < N; i++) {
             RVec3 p; Quat q;

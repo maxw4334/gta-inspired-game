@@ -10,7 +10,7 @@ class Ragdolls {
 public:
     void init(Physics* p) { phys = p; }
     // pose: bones in the space of (pos, yaw rotation q, scale). Returns a handle (> 0).
-    int spawn(const BonePose& pose, vec3 pos, quat q, float scale, bool female, vec3 vel, vec3 kick);
+    int spawn(const BonePose& pose, vec3 pos, quat q, float scale, bool female, vec3 vel, vec3 kick, bool alive = false);
     void push(int h, vec3 deltaV);               // shove the whole body (shots, blasts)
     // Bones in world units divided by the scale: draw with root = scale(getScale).
     bool pose(int h, float alpha, BonePose& out) const;
@@ -35,6 +35,8 @@ private:
         std::vector<JPH::Constraint*> bends;     // knees and elbows, driven while the body gives way
         float slump = 0;                         // seconds left of giving way; after that it is only weight
         float settle = 0;                        // then the legs slide out
+        float life = 0; bool alive = false;      // muscle left: hands go out to break the fall, thrown bodies curl up, the hurt hold themselves
+        float landed = 0;                        // seconds since they came down
         int manner = 0; bool female = false;
         std::array<Xf, N> prev, cur;             // body transforms, world
         Xf rel[BONE_COUNT];                      // each bone relative to the body that carries it
@@ -44,4 +46,5 @@ private:
     int nextId = 1;
     Doll* find(int h) const;
     void freeze(Doll& d);
+    void reflexes(Doll& d, float dt);
 };

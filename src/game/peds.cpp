@@ -137,7 +137,7 @@ void PedSystem::spawnAround(vec3 pp, vec3 camPos, vec3 camFwd) {
         p.outfit = randomPerson(rng);
         p.pose.phase = rng.range(0, 6.28f);
         p.pose.time = rng.range(0, 10); p.pose.seed = rng.range(0, 10);
-        if (rng.chance(0.14f)) p.pose.trait = 1; else if (rng.chance(0.2f)) p.pose.trait = 2; else if (rng.chance(0.12f)) p.pose.trait = 3;
+        if (rng.chance(0.14f)) p.pose.trait = 1; else if (rng.chance(0.2f)) p.pose.trait = 2; else if (rng.chance(0.12f)) p.pose.trait = 3; else if (rng.chance(0.22f)) p.pose.trait = 4;
         if (p.outfit.female) p.scale *= 0.94f;
         p.hasCash = rng.chance(0.8f);
         {
@@ -272,6 +272,7 @@ void PedSystem::damage(int idx, float amount, vec3 impulse) {
     if (p.state == Ped::Dead) { p.kick += impulse * (glm::length(impulse) < 2.f ? 0.08f : 0.35f); return; }
     p.health -= amount;
     p.pose.hit = 1.f;
+    if (p.state != Ped::Down) stagger(p, vec3(impulse.x, 0, impulse.z) * 0.55f);
     p.fireTimer = std::max(p.fireTimer, p.swat ? 0.08f : 0.15f); // staggered: the next shot has to wait
     if (p.state == Ped::Down && p.health > 0) { p.kick += impulse * 0.35f; return; }
     if (p.health <= 0 || amount > 75.f || glm::length(impulse) > 6.5f || (amount > 20.f && !p.swat && rng.chance(0.3f))) {
@@ -293,6 +294,15 @@ void PedSystem::damage(int idx, float amount, vec3 impulse) {
         hurtNow.push_back(p.id);
     }
     alarm(p.pos, 30.f);
+}
+
+// Knocked off balance: they are carried along and have to step to stay up.
+void PedSystem::stagger(Ped& p, vec3 v) {
+    float l = glm::length(v); if (l < 0.05f) return;
+    if (l > 2.6f) v *= 2.6f / l;
+    p.stumble = v;
+    vec3 b = glm::angleAxis(-p.yaw, vec3(0, 1, 0)) * v;
+    p.pose.shove = vec2(b.x, b.z) * 0.5f;
 }
 
 void PedSystem::explosion(vec3 at, float radius, float dmg) {
@@ -349,7 +359,7 @@ int PedSystem::collectPickups(vec3 pp) {
     return got;
 }
 
-void PedSystem::update(float dt, vec3 pp, vec3 camPos, vec3 camFwd, bool onFoot, const std::vector<PedObstacle>& obs) {
+void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, bool onFoot, const std::vector<PedObstacle>& obs) {
     killedThisFrame = 0;
     runOverByPlayer = runOverKilled = copsRunOver = 0;
     spawnTimer -= dt;
@@ -416,7 +426,8 @@ void PedSystem::update(float dt, vec3 pp, vec3 camPos, vec3 camFwd, bool onFoot,
                 solveHuman(skeleton(p.outfit.female), p.pose, bp);
                 quat q = glm::angleAxis(p.yaw, vec3(0, 1, 0));
                 if (p.dive > 0) q = q * glm::angleAxis(p.dive * PI * 0.46f, vec3(1, 0, 0));
-                p.rag = rags->spawn(bp, p.pos + vec3(0, 0.03f + 0.16f * p.dive, 0), q, p.scale, p.outfit.female, p.vel, p.kick);
+                p.rag = rags->spawn(bp, p.pos + vec3(0, 0.03f + 0.16f * p.dive, 0), q, p.scale, p.outfit.female, p.vel + p.stumble, p.kick, p.state == Ped::Down);
+                p.stumble = vec3(0);
                 p.kick = vec3(0); p.fall = 1;
             }
             if (p.rag) {
@@ -602,7 +613,9 @@ void PedSystem::update(float dt, vec3 pp, vec3 camPos, vec3 camFwd, bool onFoot,
                         if (std::fabs(lat) < edge) { pace = 4.6f; break; }
                         if (closing > 0.2f && std::fabs(lat) < edge + 3.f) { pace = 0; break; }
                     }
-                vec2 step = to / d * std::min(d, pace * dt);
+                p.going += clampf(pace - p.going, -6.f * dt, 3.4f * dt);
+                if (glm::dot(p.stumble, p.stumble) > 0.2f) p.going = 0;
+                vec2 step = to / d * std::min(d, p.going * dt);
                 p.pos.x += step.x; p.pos.z += step.y;
             }
             float g = p.state == Ped::Cross ? world->heightAt(p.pos.x, p.pos.z) + 0.04f : world->sidewalks[p.loop].y;
@@ -623,11 +636,25 @@ void PedSystem::update(float dt, vec3 pp, vec3 camPos, vec3 camFwd, bool onFoot,
         if (onFoot) {
             vec2 d(p.pos.x - pp.x, p.pos.z - pp.z);
             float l = glm::length(d);
+            if (l < 0.72f && l > 0.01f && glm::dot(p.stumble, p.stumble) < 0.3f) { // barged into: a stumble, or flat on their back if he was sprinting
+                float in = (d.x * ppVel.x + d.y * ppVel.z) / l;
+                if (in > 3.f) {
+                    vec3 away = vec3(d.x / l, 0, d.y / l) * (in * 0.42f);
+                    if (in > 6.f && !p.swat && rng.chance(0.4f)) { p.state = Ped::Down; p.timer = 0; p.vel = away; p.kick = away * 0.9f; p.pose.crouch = p.crouch = 0; p.threat = pp; falls.push_back(p.pos); continue; }
+                    stagger(p, away);
+                }
+            }
             if (l < 0.6f && l > 0.01f) { p.pos.x += d.x / l * (0.6f - l); p.pos.z += d.y / l * (0.6f - l); }
         }
+        if (glm::dot(p.stumble, p.stumble) > 0.01f) {
+            float l = glm::length(p.stumble); vec3 way = p.stumble / l;
+            if (phys->castRay(p.pos + vec3(0, 0.8f, 0), way, 0.4f, true).hit) p.stumble = vec3(0); else p.pos += p.stumble * dt;
+            p.stumble *= std::exp(-3.0f * dt);
+        }
+        const bool offBalance = glm::dot(p.stumble, p.stumble) > 0.2f;
         vec3 mv = p.pos - prev; mv.y = 0;
         float hs = glm::length(mv) / std::max(dt, 1e-4f);
-        if (hs > 0.2f && !(p.state == Ped::Police && (p.aiming || p.diveT >= 0))) {
+        if (hs > 0.2f && !offBalance && !(p.state == Ped::Police && (p.aiming || p.diveT >= 0))) {
             float ty = std::atan2(mv.x, mv.z);
             p.yaw += wrapAngle(ty - p.yaw) * expDecay(10.f, dt);
         }

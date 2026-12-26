@@ -616,7 +616,7 @@ void Game::update(float dt) {
             peds.cars.push_back({v->position(), v->def.size * 0.5f, glm::angleAxis(std::atan2(f.x, f.z), vec3(0, 1, 0))});
         }
         peds.clock = world.clock;
-        peds.update(dt, current ? current->position() : player.position(), vec3(cam.pos), cam.forward, !current, pedObstacles);
+        peds.update(dt, current ? current->position() : player.position(), player.velocity, vec3(cam.pos), cam.forward, !current, pedObstacles);
         // a car tearing along the sidewalk scatters people
         if (current && current->speed() > 12.f) {
             vec3 ahead = current->position() + current->velocity() * 0.6f;
@@ -842,7 +842,7 @@ void Game::updateCamera(float dt) {
     cam.nearZ = 0.15f;
 }
 
-// Debug (--lineup N): people side by side. 1 outfits, 2 walk to sprint, 3 weapons and actions, 4 the outfits again walking,
+// Debug (--lineup N): people side by side. 8 reactions, 1 outfits, 2 walk to sprint, 3 weapons and actions, 4 the outfits again walking,
 // 5 knocked down (ragdolls), 6 police, SWAT and gangs.
 void Game::renderLineup(bool spawnOnly) {
     vec3 base = player.position(), f(std::sin(player.yaw), 0, std::cos(player.yaw)), rt(-f.z, 0, f.x);
@@ -856,6 +856,12 @@ void Game::renderLineup(bool spawnOnly) {
         if (opts.lineup == 2) { static const float V[] = {0, 1.3f, 1.3f, 1.3f, 3.f, 5.2f, 5.2f, 7.6f, 7.6f}; p.move = vec2(0, V[i]); p.phase = i * 1.1f; }
         if (opts.lineup >= 13) { p.move = vec2(0, opts.lineup * 0.1f); p.phase = i * 2 * PI / 8.f; } // N/10 m/s, one whole stride
         if (opts.lineup == 4) { p.move = vec2(0, 1.35f); p.phase = (float)gameTime * 2 * PI * 1.35f / strideLength(1.35f) + i; }
+        if (opts.lineup == 8) { // hand on the hip, pockets, knocked four ways, stopping, winded
+            if (i < 3) p.trait = i < 2 ? 4 : 3;
+            if (i >= 3 && i < 7) { static const vec2 W[] = {{0, 1}, {0, -1}, {1, 0}, {-1, 0}}; p.shove = W[i - 3] * 0.8f; p.move = W[i - 3] * 1.3f; p.phase = i * 0.9f; }
+            if (i == 7) { p.move = vec2(0, 2.f); p.accel = vec2(0, -8.f); }
+            if (i == 8) p.tired = 1;
+        }
         if (opts.lineup == 3) {
             if (i < 4) { p.weapon = i + 1; p.aim = 1; }
             if (i == 4) p.weapon = 4;
@@ -894,7 +900,7 @@ void Game::renderLineup(bool spawnOnly) {
             if (i > 3) p.move = vec2(0, 1.35f), p.phase = (float)i;
             quat q = glm::angleAxis(player.yaw + opts.lineupTurn, vec3(0, 1, 0));
             BonePose bp;
-            if (!dolls[i]) { solveHuman(skeleton(o.female), p, bp); dolls[i] = ragdolls.spawn(bp, at + vec3(0, 0.02f, 0), q, 1.f, o.female, q * vec3(0, 0, p.move.y), q * K[i]); }
+            if (!dolls[i]) { solveHuman(skeleton(o.female), p, bp); dolls[i] = ragdolls.spawn(bp, at + vec3(0, 0.02f, 0), q, 1.f, o.female, q * vec3(0, 0, p.move.y), q * K[i], i % 3 != 2); }
             if (draw && ragdolls.pose(dolls[i], 1.f, bp)) { drawHumanPosed(*renderer, mat4(1.f), bp, p, o, cam.pos); continue; }
         }
         if (draw) drawHuman(*renderer, root, p, o, cam.pos);

@@ -28,6 +28,7 @@ void Game::hurtPlayer(float dmg, vec3 kick) {
     playerHealth -= dmg - absorbed;
     hurtFlash = std::min(1.f, hurtFlash + dmg / 40.f);
     player.pose.hit = 1.f;
+    if (vec3 b = glm::angleAxis(-player.yaw, vec3(0, 1, 0)) * vec3(kick.x, 0, kick.z); glm::length(b) > 0.1f) player.pose.shove = vec2(b.x, b.z) / glm::length(b) * std::min(0.8f, dmg * 0.03f + 0.15f);
     input->rumble(0.5f, 0.6f, 180);
     if (playerHealth <= 0) {
         playerHealth = 0;

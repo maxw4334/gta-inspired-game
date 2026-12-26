@@ -29,6 +29,8 @@ struct Ped {
     int lastStep = 0; // for footstep sounds
     int rag = 0;                  // ragdoll handle while down
     vec3 kick{0};                 // shove waiting to be passed to the ragdoll
+    vec3 stumble{0};              // knocked along at this speed, feet keeping up if they can
+    float going = 0;              // walking pace right now: people take a step or two to get up to speed or stop
     float runOver = 0;            // cooldown between being driven over
     vec3 body[3] = {};            // pelvis, chest, head while down (for hits and the blood)
     std::shared_ptr<BonePose> rise; // the pose on the ground, while getting up
@@ -67,7 +69,7 @@ public:
     float clock = 0;                             // as World::clock
     void seed(uint64_t s) { rng = Rng(s); }
     void init(const WorldData* w, Physics* p, Ragdolls* r, bool lowEnd);
-    void update(float dt, vec3 playerPos, vec3 camPos, vec3 camFwd, bool playerOnFoot, const std::vector<PedObstacle>& obstacles);
+    void update(float dt, vec3 playerPos, vec3 playerVel, vec3 camPos, vec3 camFwd, bool playerOnFoot, const std::vector<PedObstacle>& obstacles);
     void render(Renderer& r, GpuMesh* cube, dvec3 cam, float alpha) const;
     // Something scary happened (gunshot, explosion, crash): nearby peds flee.
     void alarm(vec3 at, float radius);
@@ -76,6 +78,7 @@ public:
     std::vector<uint32_t> hurtNow;               // people hurt since the last look who are still on their feet
     // Hitscan: nearest ped hit by the ray within maxDist; returns index or -1 and the distance.
     int raycast(vec3 from, vec3 dir, float maxDist, float& dist) const;
+    void stagger(Ped& p, vec3 v);
     void damage(int idx, float amount, vec3 impulse);
     // Blast damage falling off with distance.
     void explosion(vec3 at, float radius, float dmg);

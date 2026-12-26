@@ -70,12 +70,15 @@ struct HumanPose {
     float land = 0, wasAir = 0; // knees absorb a landing
     float recoil = 0;     // 1 at the shot, decays
     float hit = 0;        // flinch, decays
+    vec2 shove{0};        // knocked off balance that way (body frame, like move), about 0..1, decays
+    float lead = 0;       // the head and shoulders turn before the hips do
+    float tired = 0;      // 0..1 out of breath
     float reload = -1;    // 0..1 while reloading
     float lookYaw = 0, lookPitch = 0; // head, relative to the body
     float handsUp = 0;    // 0..1 surrender
     float dive = 0;       // 0..1 flat tackle
     float seed = 0;       // makes people differ
-    uint8_t trait = 0;    // 0 nothing, 1 on the phone, 2 brisk arms, 3 hands in pockets
+    uint8_t trait = 0;    // 0 nothing, 1 on the phone, 2 brisk arms, 3 hands in pockets, 4 a hand on the hip when standing
     int punchArm = 0;
     float seat = 0;       // 1 = sat in a car: the root is at the hips, not the feet
     float seatDrop = 0.3f; // height of the hips above the floor
