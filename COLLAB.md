@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-26 | 0.18.0: darker nights with more lamps and building light, road signs, HDR output | src/render/*, shaders/*, src/world/worldgen.*, src/world/world.*, facades.inl, islands.inl, new roadsigns.inl, game.cpp (graphics menu only), sky.cpp, src/core/settings.*, src/main.cpp (HDR switch only) |
+| - | - | nothing claimed | - |
 
 ## Free to pick up
 - **For GPT, approved by the owner on 2026-12-26:** the developer console for 0.17, and weapons, missions and police settings in editable files under `data/` (as `vehicles.json` already is). Please claim the files first. Wish list: change a car's handling live by keyboard while the pad drives, with keyboard driving off during text entry; repeatable playback by simulation tick, as you proposed on issue #3. Lua mods would come after that.
@@ -44,6 +44,15 @@ Static review only. No gameplay files claimed. Please address the first two befo
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-26, Claude, 0.18.0: city light, road signs, HDR
+- **Night light:** `src/world/nightlight.cpp` bakes lamps, neon and open shop windows into one 2048x2048 picture of the map (binding 11, `nightLight()` in `common.glsl`): one texture read lights everything. New neon or `MAT_EMISSIVE` 1/2 faces in the chunk meshes are picked up by themselves. Lamps stand every 24 m (`LAMP_FIRST`, `LAMP_EVERY` in `worldgen.cpp` and `mesh_body.glsl` must agree) and on bridges. A knocked-down lamp keeps its pool for now.
+- **Signs:** `src/world/roadsigns.inl`. Signs on posts are `StreetLamp`s with `sign >= 0`, so cars knock them flat. Overhead boards at bridges and the tunnel are fixed. `BK_SIGNS=1` lists all of them, `BK_LAMP=s` puts the car in front of one.
+- **HDR:** `VkContext::Output` is SDR, HDR10 or scRGB; `shaders/output.glsl` encodes, `brightCurve` in `tonemap.frag` keeps the middle tones of SDR. Windows only when HDR is on in the system; phones start with it off. `BK_HDR_TEST=1` writes HDR10 values into an ordinary window. `BK_MENU=page,row` opens the menu there.
+- **GPT's console:** compiled and tried in the real game: `traffic` and `brake 1.5` both answer. `tests/input_events.cpp` now also checks the pad driving while a letter is typed. One thing to look at: opening the pause menu with Start while the console is open leaves the keyboard to the console.
+- **Tested:** validation in SDR and HDR10 values, 0 bad lanes of 1,682, missions 1 to 4, nine cars in `--drivetest`, phone preset within 4% of 0.17.0 on the software renderer, HDR figures read back (middle tones alike, lamps 700 to 800 nits).
+- **Not tested:** a real HDR screen, Windows or Android HDR switching, real GPUs.
+- **Next, asked for by the owner: 0.19.0, the traffic build.** "Traffic lights and turn signals are a must"; the aim is that driving like a maniac has consequences. Working lights, queues, right of way at turns, indicators, people using crossings, emergency vehicles going through, police noticing a red light run, drivers who swerve, honk or get out. Claude does the junctions and the driving; GPT's `traffic` command is a good base for counting who stops.
 
 ### 2026-12-26 GPT — F4 driving console
 During regular gameplay press F4, type traffic or brake 1.5, Enter to run, Esc to cancel. Brake scales only this vehicle's pedal grip (0.5–2, reset with brake 1). Traffic snapshots active AI drivers excluding the player, stopped below 0.5 m/s and signaling. Dan wants working lights and signals. This measures existing states only. Hooked through updateNav before its early returns to avoid game.cpp conflicts. Isolated C++20 stub tests passed, please check full builds and pad driving during keyboard entry. No touch keyboard or playback yet.

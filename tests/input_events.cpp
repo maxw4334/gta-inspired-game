@@ -97,6 +97,16 @@ int main() {
         in.mapOpen = false; step(A, true); assert(!in.a.handbrake);     // map closed with A still down
         step(A, false); step(A, true); assert(in.a.handbrake);          // pressed afresh: brakes again
         step(A, false);
+        // the F4 console takes the keyboard and leaves the pad to the car
+        auto key = [&](SDL_Scancode k, SDL_Keycode c) { SDL_Event k1{}; k1.type = SDL_EVENT_KEY_DOWN; k1.key.scancode = k; k1.key.key = c; send(k1); k1.type = SDL_EVENT_KEY_UP; send(k1); };
+        in.beginFrame(); key(SDL_SCANCODE_F4, SDLK_F4); assert(in.consoleOpen);
+        SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 32767); SDL_SetJoystickVirtualButton(j, RB, true); SDL_UpdateJoysticks();
+        in.beginFrame(); { SDL_Event ev; while (SDL_PollEvent(&ev)) send(ev); }
+        SDL_Event w{}; w.type = SDL_EVENT_KEY_DOWN; w.key.scancode = SDL_SCANCODE_S; w.key.key = SDLK_S; send(w); frame();
+        assert(in.a.throttle > 0.9f && in.a.handbrake && in.a.brake == 0 && in.consoleLine == "s"); // S is a letter here, not the brake
+        key(SDL_SCANCODE_RETURN, SDLK_RETURN); assert(!in.consoleOpen && in.consoleCommand == "s");
+        in.consoleCommand.clear();
+        SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, -32768); step(RB, false);
     }
     assert(swipe(720) > 0 && std::abs(swipe(720) - swipe(1440)) < 0.0001f);
 }
