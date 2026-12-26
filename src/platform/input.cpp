@@ -79,6 +79,7 @@ void Input::handleEvent(const SDL_Event& e, int sw, int sh) {
     switch (e.type) {
     case SDL_EVENT_WINDOW_FOCUS_LOST:
     case SDL_EVENT_WILL_ENTER_BACKGROUND:
+        consoleOpen = false; consoleLine.clear(); consoleCommand.clear();
         memset(keys, 0, sizeof(keys));
         memset(padBtn, 0, sizeof(padBtn));
         mouseL = mouseR = prevFire = false;
@@ -92,6 +93,35 @@ void Input::handleEvent(const SDL_Event& e, int sw, int sh) {
         if (e.key.scancode < SDL_SCANCODE_COUNT) {
             auto k = e.key.scancode;
             bool down = e.type == SDL_EVENT_KEY_DOWN;
+            if (down && !e.key.repeat && k == SDL_SCANCODE_F4) {
+                consoleOpen = !consoleOpen;
+                consoleLine.clear();
+                memset(keys, 0, sizeof(keys));
+                memset(keyEdges, 0, sizeof(keyEdges));
+                break;
+            }
+            // Small ASCII command set. Keep pad events flowing and ignore repeats after closing.
+            if (consoleOpen && down) {
+                if (k == SDL_SCANCODE_BACKSPACE) {
+                    if (!consoleLine.empty()) consoleLine.pop_back();
+                } else if (!e.key.repeat) {
+                    if (k == SDL_SCANCODE_RETURN || k == SDL_SCANCODE_KP_ENTER) {
+                        consoleCommand = consoleLine;
+                        consoleLine.clear();
+                        consoleOpen = false;
+                    } else if (k == SDL_SCANCODE_ESCAPE) {
+                        consoleOpen = false;
+                        consoleLine.clear();
+                    } else if (consoleLine.size() < 32) {
+                        auto ch = e.key.key;
+                        if (ch >= 'A' && ch <= 'Z') ch += 'a' - 'A';
+                        if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '.' || ch == ' ')
+                            consoleLine += static_cast<char>(ch);
+                    }
+                }
+                break;
+            }
+            if (down && e.key.repeat && !keys[k]) break;
             if (down && !e.key.repeat && !keys[k]) keyEdges[k] = true;
             keys[k] = down;
         }

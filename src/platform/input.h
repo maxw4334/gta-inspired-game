@@ -43,6 +43,8 @@ public:
     void drawTouchOverlay(float screenW, float screenH);
     void setRelativeMouse(SDL_Window* w, bool on);
 
+    bool consoleOpen = false;
+    std::string consoleLine, consoleCommand;
     Actions a;
     InputDevice lastDevice = InputDevice::KeyboardMouse;
     bool touchEnabled = false;

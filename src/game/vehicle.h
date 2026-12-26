@@ -99,6 +99,7 @@ public:
     std::string debugWheels() const; // per-wheel contact / suspension info for diagnostics
     float bodyBottomOffset() const { return bodyHalfH; }
     JPH::BodyID bodyId() const { return body; }
+    float consoleBrakeScale = 1.f; // per instance, never saved
     const VehicleDef& def;
     vec3 paint;
     bool braking = false;

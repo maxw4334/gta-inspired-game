@@ -2,6 +2,7 @@
 // a panel with the next turn while driving.
 #include "game/game.h"
 #include "render/ui.h"
+#include <sstream>
 
 namespace {
 const vec3 ROUTE(1.f, 0.42f, 0.78f);
@@ -101,6 +102,36 @@ bool Game::wrongWay() const {
 }
 
 void Game::updateNav(float dt) {
+    if (input->consoleOpen) {
+        showToast("> " + input->consoleLine + "_", 1.f);
+    } else if (!input->consoleCommand.empty()) {
+        std::istringstream line(input->consoleCommand);
+        input->consoleCommand.clear();
+        std::string cmd, extra;
+        line >> cmd;
+        if (cmd == "traffic" && !(line >> extra)) {
+            int drivers = 0, stopped = 0, indicating = 0;
+            for (const auto& e : vehicles) {
+                if (!e.ai || !e.ai->enabled || !e.v || e.v.get() == current) continue;
+                ++drivers;
+                if (e.v->speed() < 0.5f) ++stopped;
+                if (e.v->signal != 0) ++indicating;
+            }
+            showToast("AI " + std::to_string(drivers) + "  stopped " + std::to_string(stopped) +
+                      "  signaling " + std::to_string(indicating), 4.f);
+        } else if (cmd == "brake") {
+            float factor = 1.f;
+            if (!current) showToast("Get in a vehicle first");
+            else if (!(line >> factor) || !(factor >= 0.5f && factor <= 2.f) || (line >> extra))
+                showToast("Use brake 0.5 to 2.0 (1 resets)");
+            else {
+                current->consoleBrakeScale = factor;
+                char msg[64];
+                snprintf(msg, sizeof msg, "Brake grip x%.4g", factor);
+                showToast(msg);
+            }
+        } else showToast("traffic | brake 0.5 to 2 (1 resets)", 4.f);
+    }
     if (static const char* seq = getenv("BK_NAV_SEQ"); seq) { // debug: "t,x,z;t,x,z": pick these places at these times
         float t, x, z; int used;
         if (sscanf(seq, "%f,%f,%f%n", &t, &x, &z, &used) == 3 && gameTime > t) { LOGI("NAV pick %.0f,%.0f", x, z); setDestination({x, z}); seq += used; if (*seq == ';') seq++; }

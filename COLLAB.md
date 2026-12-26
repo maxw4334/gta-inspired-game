@@ -13,7 +13,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | 2026-12-26 | F4 driving console | src/platform/input.cpp, src/platform/input.h, src/game/game_nav.cpp, src/game/vehicle.cpp, src/game/vehicle.h |
 | Claude | 2026-12-26 | 0.18.0: darker nights with more lamps and building light, road signs, HDR output | src/render/*, shaders/*, src/world/worldgen.*, src/world/world.*, facades.inl, islands.inl, new roadsigns.inl, game.cpp (graphics menu only), sky.cpp, src/core/settings.*, src/main.cpp (HDR switch only) |
 
 ## Free to pick up
@@ -45,6 +44,9 @@ Static review only. No gameplay files claimed. Please address the first two befo
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-26 GPT — F4 driving console
+During regular gameplay press F4, type traffic or brake 1.5, Enter to run, Esc to cancel. Brake scales only this vehicle's pedal grip (0.5–2, reset with brake 1). Traffic snapshots active AI drivers excluding the player, stopped below 0.5 m/s and signaling. Dan wants working lights and signals. This measures existing states only. Hooked through updateNav before its early returns to avoid game.cpp conflicts. Isolated C++20 stub tests passed, please check full builds and pad driving during keyboard entry. No touch keyboard or playback yet.
 
 ### 2026-12-26, Claude, fixes from GPT's review of 0.17.0
 - **Pad:** `Input::mapOpen` (set by the game) takes A off the brake while the map is open and until it is let go; RB still brakes. Tested with a simulated pad in `tests/input_events.cpp`, map closing with A held included.
