@@ -194,6 +194,11 @@ void Ragdolls::reflexes(Doll& d, float dt) {
     if (sp < 1.1f) d.landed += dt; else if (sp > 2.5f) d.landed = 0;
     vec3 front = ch.q * vec3(0, 0, 1), right = ch.q * vec3(-1, 0, 0), topw = ch.q * vec3(0, 1, 0);
     const bool thrown = sp > 6.5f, down = d.landed > 0.15f;
+    if (!down && (int)(d.age * 20.f) != (int)((d.age - dt) * 20.f)) {
+        vec3 to = glm::normalize(v + vec3(0, -1.2f, 0));
+        RayHit h = phys->castRay(ch.p, to, (0.75f + sp * 0.12f) * s, true);
+        d.near_ = h.hit; if (h.hit) d.surface = h.point;
+    }
     for (int i = 0; i < 2; i++) {
         const int F = i ? P_FARM_R : P_FARM_L; const float side = i ? 1.f : -1.f;
         const Xf& fa = d.cur[F];
@@ -202,6 +207,10 @@ void Ragdolls::reflexes(Doll& d, float dt) {
         else if (!down) {                                                                                  // reaching for the ground they are about to meet
             vec3 to = glm::normalize(vec3(v.x, 0, v.z) + vec3(0, -0.8f - 0.5f * sp, 0));
             want = ch.p + topw * (0.14f * s) + to * (0.46f * s) + right * (side * 0.22f * s);
+            if (d.near_) { // straight at it, as far as an arm goes
+                vec3 r = d.surface + right * (side * 0.20f * s) - ch.p; float l = glm::length(r), most = 0.60f * s;
+                want = ch.p + (l > most ? r * (most / l) : r); pull = 95.f;
+            }
         } else if (i == (d.id & 1)) { want = ch.p - topw * (0.12f * s) + front * (0.15f * s); pull = 32.f; } // holding where it hurts
         else continue;
         vec3 f = (want - hand) * 320.f - (fromJ(bi.GetLinearVelocity(d.body[F])) - v) * 11.f;

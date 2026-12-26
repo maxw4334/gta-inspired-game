@@ -860,6 +860,7 @@ void Game::renderLineup(bool spawnOnly) {
             if (i < 3) p.trait = i < 2 ? 4 : 3;
             if (i >= 3 && i < 7) { static const vec2 W[] = {{0, 1}, {0, -1}, {1, 0}, {-1, 0}}; p.shove = W[i - 3] * 0.8f; p.move = W[i - 3] * 1.3f; p.phase = i * 0.9f; }
             if (i == 7) { p.move = vec2(0, 2.f); p.accel = vec2(0, -8.f); }
+            if (opts.lineupGap < 1.f && getenv("BK_WOUND")) { p = HumanPose{}; p.seed = i * 0.77f; p.time = (float)gameTime; p.wound = 1; p.woundAt = i % 4; if (i > 5) { p.weapon = W_PISTOL; p.aim = i == 8; } }
             if (i == 8) p.tired = 1;
         }
         if (opts.lineup == 3) {

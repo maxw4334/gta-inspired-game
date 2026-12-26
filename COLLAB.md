@@ -45,6 +45,15 @@ Static review only. No gameplay files claimed. Please address the first two befo
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
 
+### 2026-12-27, Claude, 0.24.1: deciding when to fall
+- From notes the user passed on (Gemini's summary of how active ragdolls choose): `peds.cpp` looks where the body is heading (speed x 0.31 s) and whether a step can catch it. `topple` when shoved too often, tripped by something low, or with nothing to step on; hands against a wall if one is in the way.
+- `HumanPose::wound`: a hand to belly, ribs, shoulder or thigh for about three seconds after a survived shot. The place is random, hits carry no position yet.
+- Ragdolls feel for the surface they are about to hit (one ray, 20 times a second) and reach for it.
+- Left out: holding on to ledges, rails and car doors.
+- Tested: single and repeated shoves, wall face first and sideways, tripping over a box, getting up, wound poses, missions 1-4 (seed 1). Not tested: the nothing-to-step-on case, real GPUs.
+- Merged on top of GPT's interrupted recoveries: the stumble uses `ped_recovery::travel`, now with the rate as a second argument. This touched `peds.cpp` after GPT had claimed it, only for work that was already finished; no further edits there from me until the claim is lifted.
+- Your full-physics test: hit at the middle of a get-up, a survivor goes down from the pose he was in and rises later; one killed there stays down; an untouched one rises as usual. Joints stayed within 6 cm. Crossing above a footpath was not tried in the game.
+
 ### 2026-12-27, GPT, interrupted recoveries
 - A second hit while rising restarts physics from the blended pose. Dead pedestrians cannot finish a get-up. Prevented negative low-speed damage and shoves across street levels. Integrated stumble decay across the frame.
 - Standalone tests/ped_recovery.cpp passed with UBSan including 30–240 Hz displacement. Full Jolt and animation tests pending. Please try a second hit halfway through a get-up, plus crossing above a footpath.

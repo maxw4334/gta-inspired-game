@@ -30,6 +30,8 @@ struct Ped {
     int rag = 0;                  // ragdoll handle while down
     vec3 kick{0};                 // shove waiting to be passed to the ragdoll
     vec3 stumble{0};              // knocked along at this speed, feet keeping up if they can
+    float unsteady = 0;           // how much balance has been spent lately; past a point no step will save them
+    vec3 wall{0}; float wallK = 0; // hands out against what they are thrown at
     float going = 0;              // walking pace right now: people take a step or two to get up to speed or stop
     float runOver = 0;            // cooldown between being driven over
     vec3 body[3] = {};            // pelvis, chest, head while down (for hits and the blood)
@@ -79,6 +81,7 @@ public:
     // Hitscan: nearest ped hit by the ray within maxDist; returns index or -1 and the distance.
     int raycast(vec3 from, vec3 dir, float maxDist, float& dist) const;
     void stagger(Ped& p, vec3 v);
+    void topple(Ped& p, vec3 v);
     void damage(int idx, float amount, vec3 impulse);
     // Blast damage falling off with distance.
     void explosion(vec3 at, float radius, float dmg);

@@ -250,7 +250,7 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
     bool throwing = p.weapon == W_GRENADE;
     float ps = throwing || p.punchArm == 0 ? -1.f : 1.f; // which side punches
     float yawC = -yawP * lerpf(1.5f, 2.0f, run) + (longGun ? -0.42f * aim : 0.f) - ps * punchK * 0.55f + p.hit * 0.25f * std::sin(p.seed * 9.f) + p.lead * 0.45f * (1 - aim) + weight * 0.05f;
-    float pitchC = leanF * 0.25f + bend * 0.35f + breathe * 0.008f - aim * p.aimPitch * 0.22f - p.hit * 0.22f + punchK * 0.10f - p.recoil * 0.05f * aim + slouch * (1 - aim) * (1 - run) + p.tired * 0.16f * loose;
+    float pitchC = leanF * 0.25f + bend * 0.35f + breathe * 0.008f - aim * p.aimPitch * 0.22f - p.hit * 0.22f + punchK * 0.10f - p.recoil * 0.05f * aim + slouch * (1 - aim) * (1 - run) + p.tired * 0.16f * loose + p.wound * 0.20f * (1 - aim);
     quat qSp = qPel * ry(yawC * 0.45f) * rx(leanF * 0.25f + bend * 0.35f) * rz((-rollP * 0.8f - leanS * 0.25f));
     quat qCh = qSp * ry(yawC * 0.55f) * rx(pitchC) * rz(-rollP * 0.6f);
     if (p.seat > 0) { // leaning back in the seat, swaying with the car
@@ -361,6 +361,15 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
         int i = own(12) > 0.5f ? 1 : 0; float s = i ? -1.f : 1.f;
         blend(i, pel + qPel * vec3(s * 0.205f, 0.075f, -0.015f), handRot(s, vec3(-s * 0.35f, -0.35f, 0.85f), vec3(-s, -0.1f, -0.2f)), vec3(s, -0.1f, -0.75f), loose * (1 - saturate(off * 3.f)));
         curl[i] = lerpf(curl[i], 0.55f, loose);
+    }
+
+    if (p.wound > 0.01f && p.reachK[0] <= 0 && p.reachK[1] <= 0) { // one hand to the wound, the other is left for balance (or the gun)
+        const int i = hasGun > 0 ? 0 : p.woundAt == 2 ? 1 : (int)(own(13) * 2.f); const float s = i ? -1.f : 1.f, k = smoothstepf(0.f, 0.5f, p.wound) * (longGun ? 0.f : 1.f);
+        const Xf &pe = B[B_PELVIS], &ch = B[B_CHEST];
+        vec3 at = p.woundAt == 0 ? pe.p + pe.q * vec3(s * 0.03f, 0.17f, 0.155f) : p.woundAt == 1 ? ch.p + ch.q * vec3(-s * 0.09f, 0.02f, 0.15f)
+                : p.woundAt == 2 ? ch.p + ch.q * vec3(-s * 0.15f, 0.17f, 0.10f) : pe.p + pe.q * vec3(s * 0.13f, -0.14f, 0.13f);
+        blend(i, at + vec3(s * 0.07f, 0, 0.01f), handRot(s, vec3(-s, 0.12f, 0.05f), vec3(0, 0, -1)), vec3(s * 0.8f, -0.7f, -0.2f), k);
+        curl[i] = lerpf(curl[i], 0.5f, k);
     }
 
     // ---- weapon

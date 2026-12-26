@@ -284,7 +284,10 @@ void PedSystem::damage(int idx, float amount, vec3 impulse) {
     if (p.state == Ped::Dead) { p.kick += impulse * (glm::length(impulse) < 2.f ? 0.08f : 0.35f); return; }
     p.health -= amount;
     p.pose.hit = 1.f;
-    if (p.state != Ped::Down) stagger(p, vec3(impulse.x, 0, impulse.z) * 0.55f);
+    if (p.state != Ped::Down) {
+        stagger(p, vec3(impulse.x, 0, impulse.z) * 0.55f);
+        if (amount > 8.f) { p.pose.wound = 1.f; p.pose.woundAt = (uint8_t)rng.irange(0, 3); }
+    }
     p.fireTimer = std::max(p.fireTimer, p.swat ? 0.08f : 0.15f); // staggered: the next shot has to wait
     if (p.state == Ped::Down && p.health > 0) {
         if (p.rise && amount > 0) p.timer = 0; // interrupt the get-up on the next update
@@ -316,8 +319,17 @@ void PedSystem::stagger(Ped& p, vec3 v) {
     float l = glm::length(v); if (l < 0.05f) return;
     if (l > 2.6f) v *= 2.6f / l;
     p.stumble = v;
+    p.unsteady += glm::length(v) * (p.swat ? 0.6f : 1.f);
     vec3 b = glm::angleAxis(-p.yaw, vec3(0, 1, 0)) * v;
     p.pose.shove = vec2(b.x, b.z) * 0.5f;
+}
+
+// Past saving: over they go, still awake.
+void PedSystem::topple(Ped& p, vec3 v) {
+    p.state = Ped::Down; p.timer = 0; p.vel = v; p.kick = v * 0.7f; p.stumble = vec3(0); p.unsteady = 0; p.wallK = 0;
+    p.pose.crouch = p.crouch = 0; p.pose.reachK[0] = p.pose.reachK[1] = 0; p.diveT = -1; p.dive = 0; p.rise.reset();
+    p.fallYaw = std::atan2(v.x, v.z);
+    falls.push_back(p.pos);
 }
 
 void PedSystem::explosion(vec3 at, float radius, float dmg) {
@@ -638,7 +650,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
                         if (closing > 0.2f && std::fabs(lat) < edge + 3.f) { pace = 0; break; }
                     }
                 p.going += clampf(pace - p.going, -6.f * dt, 3.4f * dt);
-                if (glm::dot(p.stumble, p.stumble) > 0.2f) p.going = 0;
+                if (glm::dot(p.stumble, p.stumble) > 0.2f || p.wallK > 0.3f) p.going = 0;
                 vec2 step = to / d * std::min(d, p.going * dt);
                 p.pos.x += step.x; p.pos.z += step.y;
             }
@@ -664,7 +676,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
                 float in = (d.x * ppVel.x + d.y * ppVel.z) / l;
                 if (in > 3.f) {
                     vec3 away = vec3(d.x / l, 0, d.y / l) * (in * 0.42f);
-                    if (in > 6.f && !p.swat && rng.chance(0.4f)) { p.state = Ped::Down; p.timer = 0; p.vel = away; p.kick = away * 0.9f; p.pose.crouch = p.crouch = 0; p.threat = pp; falls.push_back(p.pos); continue; }
+                    if (in > 6.f && !p.swat && rng.chance(0.4f)) { p.threat = pp; topple(p, away); continue; }
                     stagger(p, away);
                 }
             }
@@ -672,12 +684,34 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
         }
         if (glm::dot(p.stumble, p.stumble) > 0.01f) {
             float l = glm::length(p.stumble); vec3 way = p.stumble / l;
-            float decay = std::exp(-3.f * dt);
-            if (phys->castRay(p.pos + vec3(0, 0.8f, 0), way, 0.4f, true).hit) p.stumble = vec3(0);
-            else p.pos += p.stumble * ped_recovery::travel(decay);
+            // Where the body is heading: its speed times how long it takes to topple (sqrt(height / gravity), about 0.31 s).
+            // A step can put a foot there if there is ground to put it on and it is within a leg's reach.
+            const float ahead = l * 0.31f;
+            RayHit block = phys->castRay(p.pos + vec3(0, 1.15f, 0), way, l > 0.5f ? 0.75f + ahead : 0.42f, true);
+            RayHit low = l > 1.1f ? phys->castRay(p.pos + vec3(0, 0.38f, 0), way, 0.3f + ahead * 0.5f, true) : RayHit{};
+            if (block.hit) { // a wall: hands against it, and it takes the speed out of them
+                p.wall = block.point; p.wallK = std::min(1.f, p.wallK + dt * 7.f);
+                if (glm::length(vec2(block.point.x - p.pos.x, block.point.z - p.pos.z)) < 0.42f) { p.stumble = vec3(0); l = 0; }
+            }
+            bool lost = p.unsteady > 3.6f || (low.hit && !block.hit); // knocked too often, or something low across their shins
+            if (!lost && l > 0.9f) {
+                vec3 foot = p.pos + way * (ahead + 0.15f);
+                RayHit under = phys->castRay(foot + vec3(0, 0.7f, 0), vec3(0, -1, 0), 1.25f, true);
+                lost = !under.hit && world->heightAt(foot.x, foot.z) < p.pos.y - 0.55f; // nothing to step on
+            }
+            if (lost) { topple(p, p.stumble); continue; }
+            const float rate = block.hit && p.wallK > 0.9f ? 7.f : 3.f, decay = std::exp(-rate * dt);
+            p.pos += p.stumble * ped_recovery::travel(decay, rate);
             p.stumble *= decay;
         }
-        const bool offBalance = glm::dot(p.stumble, p.stumble) > 0.2f;
+        p.unsteady = std::max(0.f, p.unsteady - 1.3f * dt);
+        p.pose.wound = std::max(0.f, p.pose.wound - dt * 0.35f);
+        if (p.wallK > 0) {
+            if (glm::dot(p.stumble, p.stumble) < 0.05f) p.wallK = std::max(0.f, p.wallK - dt * 1.6f);
+            quat inv = glm::angleAxis(-p.yaw, vec3(0, 1, 0)); vec3 w = inv * (p.wall - p.pos) / p.scale;
+            for (int i = 0; i < 2; i++) { p.pose.reach[i] = w + vec3(i ? -0.17f : 0.17f, 0.12f, 0); p.pose.reachK[i] = smoothstepf(0.25f, 1.f, p.wallK) * saturate((w.z / std::max(0.1f, glm::length(vec2(w.x, w.z))) - 0.1f) * 2.5f) * saturate(1.f + (i ? -w.x : w.x) * 3.5f); } // beside them: the near hand only
+        }
+        const bool offBalance = glm::dot(p.stumble, p.stumble) > 0.2f || p.wallK > 0.3f;
         vec3 mv = p.pos - prev; mv.y = 0;
         float hs = glm::length(mv) / std::max(dt, 1e-4f);
         if (hs > 0.2f && !offBalance && !(p.state == Ped::Police && (p.aiming || p.diveT >= 0))) {

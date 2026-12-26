@@ -71,6 +71,7 @@ struct HumanPose {
     float recoil = 0;     // 1 at the shot, decays
     float hit = 0;        // flinch, decays
     vec2 shove{0};        // knocked off balance that way (body frame, like move), about 0..1, decays
+    float wound = 0; uint8_t woundAt = 0; // 0..1 a hand pressed to where it hurts: 0 belly, 1 ribs, 2 shoulder, 3 thigh
     float lead = 0;       // the head and shoulders turn before the hips do
     float tired = 0;      // 0..1 out of breath
     float reload = -1;    // 0..1 while reloading
