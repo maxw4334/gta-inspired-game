@@ -91,6 +91,7 @@ Working now:
 | Brake / reverse | S | LT | L2 | BRAKE |
 | Handbrake | Space | A or RB | Cross or R1 | HBRAKE |
 | Horn | H | L3 | L3 | HORN |
+| Look behind while driving (hold) | C | LB | L1 | REAR |
 | Camera (1st/3rd person) | V | View / R3 | Create / R3 | CAM |
 | Map | M or Tab | D-pad down | D-pad down | MAP |
 | Pause | Esc or P | Start | Options | PAUSE |

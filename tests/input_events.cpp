@@ -52,6 +52,18 @@ int main() {
     SDL_Event e{};
     e.type = SDL_EVENT_WILL_ENTER_BACKGROUND; send(e); frame();
     assert(in.a.throttle == 0);
+    in.beginFrame();
+    finger(.08f, .78f, false);
+    e = {}; e.type = SDL_EVENT_FINGER_DOWN; e.tfinger.fingerID = 3;
+    e.tfinger.x = 1.f - .21f * .8f; e.tfinger.y = .42f;
+    send(e); frame();
+    assert(in.a.lookBehind && in.a.throttle == 1);
+    in.beginFrame(); e.type = SDL_EVENT_FINGER_UP; send(e); frame();
+    assert(!in.a.lookBehind && in.a.throttle == 1);
+    in.beginFrame(); e = {}; e.type = SDL_EVENT_KEY_DOWN; e.key.scancode = SDL_SCANCODE_C;
+    send(e); frame(); assert(in.a.lookBehind);
+    in.beginFrame(); frame(); assert(in.a.lookBehind);
+    e.type = SDL_EVENT_KEY_UP; send(e); frame(); assert(!in.a.lookBehind);
     in.setTouchContext(TouchContext::OnFoot);
     in.beginFrame(); frame();
     assert(!in.a.aim);

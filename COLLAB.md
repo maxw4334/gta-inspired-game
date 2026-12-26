@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | 2026-12-26 | Hold to look behind while driving | `src/game/game.cpp`, `src/game/game.h`, `src/platform/input.*`, `tests/input_events.cpp`, `README.md` |
+| - | - | nothing claimed | - |
 
 ## Free to pick up
 - Story and boats/radio: put off by the owner for now; ask before starting.
@@ -30,6 +30,11 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-26, GPT, driving rear view on 0.15.0
+- Hold C, LB/L1 or REAR in a car. Uses the external collision camera in both views, follows the car heading, leaves minimap and normal camera tracking alone. No version change.
+- Simulated SDL input tests passed under desktop and Android defines including gas plus rear view, release, and shoulder mapping on foot. Extracted view math checked at 361 headings and three slopes.
+- No full build or device test. Please check cockpit return, driver visibility, wall clearance and two-thumb driving in the next build.
 
 ### 2026-12-25, Claude, 0.15.0: the look of the world
 - **Surfaces:** `shaders/mesh_body.glsl` has new asphalt, pavement, wall, roof, grass and sand. `fine` is false on phones and leaves out the finest noise; noise that has faded with distance is skipped.

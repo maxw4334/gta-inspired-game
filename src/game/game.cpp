@@ -675,9 +675,13 @@ void Game::update(float dt) {
 
 void Game::updateCamera(float dt) {
     const Actions& a = input->a;
+    rearView = current && a.lookBehind && transfer.remaining <= 0 && wastedTimer < 0 && bustedTimer < 0;
+    float rearYaw = 0, rearPitch = 0;
     bool lookInput = glm::length(a.lookDelta) > 0.0001f || glm::length(a.lookStick) > 0.05f;
-    camYaw -= a.lookDelta.x + a.lookStick.x * input->stickLookSpeed * dt;
-    camPitch -= a.lookDelta.y + a.lookStick.y * input->stickLookSpeed * 0.7f * dt;
+    if (!rearView) {
+        camYaw -= a.lookDelta.x + a.lookStick.x * input->stickLookSpeed * dt;
+        camPitch -= a.lookDelta.y + a.lookStick.y * input->stickLookSpeed * 0.7f * dt;
+    } else lookInput = false;
     camPitch = clampf(camPitch, -1.3f, 0.9f);
     lookIdle = lookInput ? 0.f : lookIdle + dt;
 
@@ -711,7 +715,13 @@ void Game::updateCamera(float dt) {
         // a little shudder from rough ground and from real speed
         float buzz = (current->offRoad ? saturate(spd / 18.f) * 0.022f : 0.f) + saturate((spd - 38.f) / 25.f) * 0.008f;
         if (buzz > 0 && !paused) pivot += vec3(std::sin((float)gameTime * 41.f), std::sin((float)gameTime * 53.f + 1.f), std::sin((float)gameTime * 47.f + 2.f)) * buzz;
-        if (firstPerson) {
+        // Keep the forward camera and minimap tracking the drive. Use the
+        // external collision-tested boom even when looking back from the cabin.
+        if (rearView) {
+            rearYaw = carYaw + PI;
+            rearPitch = -0.17f - 0.6f * std::asin(clampf(f.y, -0.5f, 0.5f));
+        }
+        if (firstPerson && !rearView) {
             vec3 seat = vec3(current->bodyMatrix(alpha) * vec4(current->def.seat + vec3(0, 0.66f, 0.05f), 1)); // the driver's eyes
             if (static const bool hold = getenv("BK_HOLD") != nullptr; hold) camYaw = carYaw + opts.yaw, camPitch = opts.pitch; // debug: keep looking where --yaw and --pitch say
             else if (lookIdle > 0.4f) { camYaw += wrapAngle(carYaw - camYaw) * expDecay(6.f, dt); camPitch += (-0.05f - camPitch) * expDecay(4.f, dt); }
@@ -738,7 +748,9 @@ void Game::updateCamera(float dt) {
         }
     }
     if (opts.camDist > 0) dist = opts.camDist;
-    vec3 f(std::sin(camYaw) * std::cos(camPitch), std::sin(camPitch), std::cos(camYaw) * std::cos(camPitch));
+    float viewYaw = rearView ? rearYaw : camYaw;
+    float viewPitch = rearView ? rearPitch : camPitch;
+    vec3 f(std::sin(viewYaw) * std::cos(viewPitch), std::sin(viewPitch), std::cos(viewYaw) * std::cos(viewPitch));
     vec3 right = glm::normalize(glm::cross(f, vec3(0, 1, 0)));
     if (!current) pivot += right * lerpf(0.35f, 0.62f, aimBlend); // over-the-shoulder
     vec3 want = pivot - f * dist;
@@ -858,7 +870,7 @@ void Game::renderCrews() {
         if (v.wrecked) continue;
         bool mine = &v == current;
         if (mine && transfer.remaining > 0) continue;
-        bool eyes = mine && firstPerson; // seen from the seat: arms, legs and chest, no head
+        bool eyes = mine && firstPerson && !rearView; // seen from the seat: arms, legs and chest, no head
         vec3 p = v.interpPosition(alpha);
         if (glm::length(p - vec3(cam.pos)) > reach || (!mine && !v.occupied && !(e.ai && e.ai->enabled))) continue;
         int n = 1;
@@ -921,7 +933,7 @@ void Game::render() {
     world.submit(*renderer, cam.pos, renderer->quality, tight || indoors, alpha);
     bool lights = L.cityLights > 0.3f;
     Vehicle::bendBudget = 1; // spread over frames: a pile-up must not cause a hitch
-    for (auto& v : vehicles) v.v->render(*renderer, vehicleLib, cam.pos, alpha, v.v.get() == current ? lights : (lights && v.v->occupied), (float)gameTime, firstPerson && (v.v.get() == current || (transfer.remaining > 0 && v.v.get() == exitCar)));
+    for (auto& v : vehicles) v.v->render(*renderer, vehicleLib, cam.pos, alpha, v.v.get() == current ? lights : (lights && v.v->occupied), (float)gameTime, firstPerson && !rearView && (v.v.get() == current || (transfer.remaining > 0 && v.v.get() == exitCar)));
     renderDebris();
     renderCrews();
     peds.render(*renderer, cube, cam.pos, alpha);

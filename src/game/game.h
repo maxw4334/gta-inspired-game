@@ -286,6 +286,7 @@ private:
     // camera
     float camYaw = 0, camPitch = -0.15f, camDist = 4.2f, lookIdle = 0;
     bool firstPerson = false;
+    bool rearView = false; // rendered view can differ from the selected camera
     CameraView cam;
     float fovBoost = 0;
     const Vehicle* camCar = nullptr; float camFwd = 0, camSurge = 0; // driving camera: last car, speed and smoothed acceleration
