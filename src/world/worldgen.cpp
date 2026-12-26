@@ -1399,10 +1399,35 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
             CollisionBox post{vec3(lp.x, y + 2.f, lp.y), vec3(0.15f, 2.f, 0.15f)}; post.post = true;
             ch.boxes.push_back(post);
         }
+        // Trees along the pavement, half way between the lamps, in the parts of town with houses and offices
+        bool shady = dd == District::Residential || dd == District::Midtown || dd == District::Downtown || dd == District::Brava || dd == District::Meridian;
+        if (shady && hasSidewalk && !e.boulevard && e.type != RoadType::Highway) {
+            Rng r(hash2i((int)pa.x * 5, (int)pb.y * 11, 77));
+            const float fill = dd == District::Residential ? 0.85f : dd == District::Downtown ? 0.5f : 0.7f; // of the places, how many have one
+            const float step = LAMP_EVERY * 0.5f;
+            for (float s = LAMP_FIRST + step * 1.5f; s < segLen - 18.f; s += step)
+                for (float sg : {-1.f, 1.f}) {
+                    float at = s + r.range(-1.5f, 1.5f), h = r.range(7.2f, 9.6f); bool here = r.chance(fill);
+                    vec2 q = pa + dir * at + side * (sg * (hw + 1.05f));
+                    if (!here || onRoad(g, q, 1.f, &e)) continue;
+                    ChunkData& ch = g.chunk(q);
+                    bool clear = true;
+                    for (auto& p : ch.plants) clear &= glm::length(vec2(p.pos.x, p.pos.z) - q) > 5.f;
+                    for (auto& b : ch.boxes) clear &= b.half.y < 0.3f || std::fabs(b.center.x - q.x) > b.half.x + 1.2f || std::fabs(b.center.z - q.y) > b.half.z + 1.2f;
+                    if (!clear) continue;
+                    float y = lerpf(ya, yb, at / segLen) + 0.15f;
+                    addPlant(ch, PlantKind::Street, vec3(q.x, y, q.y), h, r, 0);
+                    // the pit it grows in: a square of earth with an edging of stone, set with the street
+                    mat3 R(vec3(side.x, 0, side.y), vec3(0, 1, 0), vec3(dir.x, 0, dir.y));
+                    ch.detail.addOrientedBox(vec3(q.x, y, q.y), vec3(0.72f, 0.018f, 0.72f), R, rgb(0x8f8a80), MatParams());
+                    ch.detail.addOrientedBox(vec3(q.x, y, q.y), vec3(0.60f, 0.030f, 0.60f), R, rgb(0x4a3c2e), MatParams());
+                    ch.boxes.push_back({vec3(q.x, y + 2.f, q.y), vec3(0.2f, 2.f, 0.2f)});
+                }
+        }
         if (e.type != RoadType::Highway && hasSidewalk) {
             Rng r(hash2i((int)pa.x * 7, (int)pb.y * 3, 55));
             for (float s = 18.f; s < segLen - 16.f; s += 7.f) {
-                if (!r.chance(0.18f)) continue;
+                if (!r.chance(e.width >= 17.f ? 0.55f : 0.40f)) continue; // avenues have a strip for it
                 float sideSign = r.chance(0.5f) ? 1.f : -1.f;
                 vec2 p = pa + dir * s + side * (sideSign * (hw - 1.4f));
                 float yaw = std::atan2(dir.x, dir.y) + (sideSign > 0 ? 0.f : PI);

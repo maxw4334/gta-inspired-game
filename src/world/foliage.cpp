@@ -112,28 +112,32 @@ MeshBuilder palm(int shape, int lod) {
     return mb;
 }
 
-MeshBuilder tree(bool cypress, int shape, int lod) {
-    MeshBuilder mb; Rng r(900 + shape + (cypress ? 50 : 0));
+MeshBuilder tree(bool cypress, int shape, int lod, bool street = false) { // street: a clean trunk with a wide, open crown above head height
+    MeshBuilder mb; Rng r(900 + shape + (cypress ? 50 : street ? 80 : 0));
     vec3 trunk = cypress ? rgb(0x83796c) : rgb(0x6b5a48), green = cypress ? rgb(0x5a6e3c) : shape == 1 ? rgb(0x55702f) : rgb(0x4a6630);
+    if (street) green = shape == 0 ? rgb(0x47632f) : shape == 1 ? rgb(0x546b33) : rgb(0x3f5c36);
     const float H = PLANT_H;
-    float fork = H * (cypress ? 0.45f : 0.30f);
+    float fork = H * (cypress ? 0.45f : street ? 0.40f : 0.30f);
     vec3 bend(r.range(-0.3f, 0.3f), fork, r.range(-0.3f, 0.3f));
     int sides = lod == 0 ? 8 : lod == 1 ? 5 : 3;
-    bark(mb, vec3(0), bend * vec3(0.3f, 0.18f, 0.3f), cypress ? 0.55f : 0.34f, 0.24f, sides, trunk * 0.85f);
-    bark(mb, bend * vec3(0.3f, 0.18f, 0.3f), bend, 0.24f, 0.17f, sides, trunk);
-    vec3 crown(bend.x, H * (cypress ? 0.70f : 0.64f), bend.z);
-    int n = cypress ? 5 : 6;
+    bark(mb, vec3(0), bend * vec3(0.3f, 0.18f, 0.3f), cypress ? 0.55f : street ? 0.22f : 0.34f, street ? 0.17f : 0.24f, sides, trunk * 0.85f);
+    bark(mb, bend * vec3(0.3f, 0.18f, 0.3f), bend, street ? 0.17f : 0.24f, street ? 0.13f : 0.17f, sides, trunk);
+    vec3 crown(bend.x, H * (cypress ? 0.70f : street ? 0.71f : 0.64f), bend.z);
+    int n = cypress ? 5 : street ? 7 : 6;
     std::vector<std::pair<vec3, vec3>> lumps;
     for (int i = 0; i < n; i++) {
         float a = i * 2.39996f + shape, k = i / (float)(n - 1);
         vec3 c = cypress ? vec3(std::cos(a) * 0.75f, lerpf(-1.6f, 1.75f, k), std::sin(a) * 0.75f) : vec3(std::cos(a) * 1.55f, lerpf(-0.75f, 1.45f, k * k), std::sin(a) * 1.55f);
+        if (street) { float out = i % 2 ? 1.15f : 1.75f; c = vec3(std::cos(a) * out, i % 2 ? 0.75f : -0.35f + 0.5f * r.f(), std::sin(a) * out); }
         if (i == n - 1) { c.x *= 0.2f; c.z *= 0.2f; }
         vec3 rr = cypress ? vec3(1.25f - 0.45f * k, 0.95f, 1.25f - 0.45f * k) : vec3(1.55f, 1.12f, 1.55f) * r.range(0.86f, 1.12f);
+        if (street) rr = vec3(1.35f, 0.85f, 1.35f) * r.range(0.85f, 1.15f);
         lumps.push_back({crown + c, rr});
         if (lod < 2) bark(mb, bend, crown + c * 0.8f, 0.12f, 0.04f, std::max(4, sides - 3), trunk * 0.9f);
     }
     for (auto& [c, rr] : lumps) {
-        lump(mb, c, rr * (lod == 0 ? 0.80f : lod == 1 ? 0.90f : 1.02f), lod == 0 ? 6 : lod == 1 ? 5 : 4, green * (lod == 0 ? 0.42f : lod == 1 ? 0.62f : 0.80f), r, lod == 2 ? 0.16f : 0.11f, crown);
+        if (street && lod == 2) rr.y *= 1.35f;
+        lump(mb, c, rr * (lod == 0 ? (street ? 0.44f : 0.80f) : lod == 1 ? (street ? 0.60f : 0.90f) : 1.02f), lod == 0 ? 6 : lod == 1 ? 5 : 4, green * (lod == 0 ? 0.42f : lod == 1 ? 0.62f : street ? 1.15f : 0.80f), r, lod == 2 ? 0.16f : 0.11f, crown);
         int s = lod == 0 ? 52 : lod == 1 ? 26 : 0;
         for (int i = 0; i < s; i++) { // twigs even over the outside
             float y = 1.f - 2.f * (i + 0.5f) / s, a = i * 2.39996f + r.range(-0.3f, 0.3f), q = std::sqrt(std::max(0.f, 1.f - y * y));
@@ -149,7 +153,7 @@ MeshBuilder tree(bool cypress, int shape, int lod) {
 }
 } // namespace
 
-MeshBuilder buildPlant(PlantKind k, int shape, int lod) { return k == PlantKind::Palm ? palm(shape, lod) : tree(k == PlantKind::Cypress, shape, lod); }
+MeshBuilder buildPlant(PlantKind k, int shape, int lod) { return k == PlantKind::Palm ? palm(shape, lod) : tree(k == PlantKind::Cypress, shape, lod, k == PlantKind::Street); }
 
 MeshBuilder buildGrassPatch(int shape) {
     MeshBuilder mb; Rng r(1500 + shape);

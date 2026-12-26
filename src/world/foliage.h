@@ -2,7 +2,7 @@
 // Trees, palms and grass. A few shapes of each, built once at three levels of detail and drawn as instances.
 #include "render/mesh.h"
 
-enum class PlantKind : uint8_t { Palm, Tree, Cypress, COUNT };
+enum class PlantKind : uint8_t { Palm, Tree, Cypress, Street, COUNT };
 struct Plant { vec3 pos; float height, yaw; PlantKind kind; uint8_t shape; vec3 tint; };
 
 constexpr int PLANT_SHAPES = 3, PLANT_LODS = 3;

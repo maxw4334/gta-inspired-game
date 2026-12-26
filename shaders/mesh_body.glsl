@@ -247,12 +247,38 @@ void main() {
         float tone = 0.112 + 0.040 * broad;
         float stone = nearK > 0.0 ? (fine ? noise2(world.xz * 41.0) * 0.6 + noise2(world.xz * 97.0) * 0.4 : noise2(world.xz * 53.0)) : 0.5;
         tone *= 1.0 + (stone - 0.5) * 1.1 * nearK;
-        vec2 rp0 = world.xz * 0.045; vec2 rid = floor(rp0); vec2 rf = fract(rp0); // repairs: squares of newer, darker tarmac
-        float repair = step(0.86, hash12(rid)) * step(0.12, rf.x) * step(rf.x, 0.30 + 0.5 * hash12(rid + 3.0)) * step(0.2, rf.y) * step(rf.y, 0.45 + 0.4 * hash12(rid + 8.0));
-        tone *= 1.0 - 0.28 * repair * midK;
-        if (fine && midK > 0.0) {
-            float cr = abs(noise2(world.xz * 0.55 + noise2(world.xz * 2.7) * 0.7) - 0.5);
-            tone *= 1.0 - 0.45 * (1.0 - smoothstep(0.004, 0.016, cr)) * smoothstep(0.52, 0.66, noise2(world.xz * 0.09 + 40.0)) * midK;
+        float tar = 0.0; // black and a little shiny: seams, patches and rubber
+        float wornK = fine ? midK : 1.0 - smoothstep(30.0, 60.0, camDist);
+        if (vParams.z < 3u && wornK > 0.0) {
+            float hw = float(vParams.w) * 0.5, x = vUV.x, y = vUV.y, aa = 0.015 + camDist * 0.0013;
+            // Trenches dug and filled across a lane, and squares cut out round a pipe: newer tarmac inside a line of tar
+            float cell = floor(y / 17.0), h1 = hash12(vec2(cell, hw + floor(world.x / 400.0) * 7.0 + 1.0)), h2 = fract(h1 * 37.7), h3 = fract(h1 * 91.3);
+            float dy = abs(y - (cell + 0.3 + 0.4 * h3) * 17.0);
+            if (h1 < 0.52 && dy < 3.6) {
+                vec2 ph = h1 < 0.22 ? vec2(1.5 + 2.0 * h3, 0.45) : vec2(0.7 + 0.6 * h2, 0.9 + 2.4 * h3);
+                float pd = max(abs(x - (h2 - 0.5) * (hw * 2.0 - 3.0)) - ph.x, dy - ph.y) + 0.025 * sin(x * 5.3 + y * 3.7);
+                tone *= 1.0 - wornK * 0.34 * (1.0 - smoothstep(-aa, aa, pd));
+                tar = (1.0 - smoothstep(0.03, 0.03 + aa, abs(pd))) * 0.55;
+            }
+            // Cracks run along the joint between lanes and straight across every so often; most have been sealed with a wavering line of tar
+            float off = abs(x) - hw * 0.52;
+            if (abs(off) < 0.5 && sin(y * 0.071 + 2.0 * sin(y * 0.029 + sign(x) * 2.0)) > 0.15) {
+                float wob = 0.26 * sin(y * 0.37 + 2.1 * sin(y * 0.13)) + 0.10 * sin(y * 1.31 + 3.0) + 0.035 * sin(y * 6.1 + 2.0 * sin(y * 2.3));
+                tar = max(tar, (1.0 - smoothstep(0.018, 0.018 + aa, abs(off - wob))) * 0.5);
+            }
+            float cy = floor(y / 9.0), h4 = hash12(vec2(cy, 2.0 + hw)), ya = y - (cy + 0.2 + 0.6 * h4) * 9.0;
+            if (abs(ya) < 0.7 && fract(h4 * 53.1) > 0.45 && x * (fract(h4 * 17.9) - 0.5) < fract(h4 * 71.7) * hw * 0.4) {
+                float wob = 0.45 * sin(x * 0.6 + cy * 1.7) + 0.10 * sin(x * 2.9 + cy * 3.1) + 0.03 * sin(x * 8.7);
+                tar = max(tar, (1.0 - smoothstep(0.018, 0.018 + aa, abs(ya - wob))) * 0.5);
+            }
+            // Rubber: pairs of streaks where someone braked hard or left in a hurry
+            float sc = floor(y / 31.0), s1 = hash12(vec2(sc, 21.0 + hw)), sl = y / 31.0 - sc;
+            if (fract(s1 * 17.3) > 0.62 && sl > 0.12 && sl < 0.62) {
+                float lane = (s1 > 0.5 ? 1.0 : -1.0) * (hw > 8.0 ? 1.9 : hw * 0.4) + sl * sl * (fract(s1 * 43.1) - 0.5) * 2.2;
+                float skid = (1.0 - smoothstep(0.07, 0.13 + aa, abs(abs(x - lane) - 0.76))) * smoothstep(0.12, 0.3, sl) * (1.0 - smoothstep(0.45, 0.62, sl));
+                if (skid > 0.0) tone *= 1.0 - 0.42 * skid * (0.55 + 0.45 * noise2(vec2(x * 24.0, y * 0.6))) * wornK;
+            }
+            tar *= wornK; tone *= 1.0 - tar;
         }
         albedo = tone * vec3(1.0, 0.955, 0.905); // bleached by the sun
         uint style = vParams.z;
@@ -280,9 +306,10 @@ void main() {
         }
         if (line > 0.0) {
             float wear = mix(0.62, smoothstep(0.24, 0.62, noise2(world.xz * 5.1) * 0.6 + stone * 0.4), nearK * 0.75);
-            albedo = mix(albedo, lineCol * 0.72, line * mix(0.8, wear, 0.8));
+            wear *= 1.0 - 0.60 * smoothstep(0.50, 0.72, noise2(world.xz * 0.23 + 60.0)) - 0.35 * tar; // whole stretches have all but gone
+            albedo = mix(albedo, lineCol * 0.72, line * mix(0.8, wear, 0.9));
         }
-        spec = 0.05 + wet * 0.5; gloss = 24.0 + wet * 100.0;
+        spec = 0.05 + tar * 0.10 + wet * 0.5; gloss = 24.0 + wet * 100.0;
     } else if (mat == MAT_TERRAIN) {
         float nn = noise2(world.xz * 0.35) * 0.5 + noise2(world.xz * 2.1) * 0.25 + noise2(world.xz * 0.04) * 0.5;
         float nearK = 1.0 - smoothstep(8.0, 45.0, camDist);
@@ -432,7 +459,7 @@ void main() {
     if (leaf && sunUp) {
         float raw = dot(n, L), s2 = raw > 0.0 ? sh : sampleShadow(vRel, vec3(0.0)) * cloudShade(world);
         float glowing = pow(max(dot(-V, L), 0.0), 3.0); // against the sun
-        sunLight = g.sunColor.rgb * g.sunDir.w * s2 * (max(raw * 0.75 + 0.25, 0.0) * 0.85 + vec3(0.55, 0.75, 0.15) * glowing);
+        sunLight = g.sunColor.rgb * g.sunDir.w * s2 * (max(raw * 0.75 + 0.25, 0.0) * 0.80 + vec3(0.50, 0.62, 0.18) * glowing);
     }
 #endif
     vec3 H = normalize(L + V);
@@ -445,7 +472,7 @@ void main() {
     // Hemisphere ambient
     vec3 amb = mix(g.ambientGround.rgb, g.ambientSky.rgb, n.y * 0.5 + 0.5) * ao;
     // walls in a shaded street still get the light thrown back by the sunny side and the pavement
-    amb += g.sunColor.rgb * g.sunDir.w * max(g.sunDir.y, 0.0) * 0.055 * (1.0 - abs(n.y)) * ao;
+    amb += g.sunColor.rgb * g.sunDir.w * max(g.sunDir.y, 0.0) * vec3(0.074, 0.066, 0.055) * (1.0 - abs(n.y)) * ao;
     amb += lightningLight(vRel) * (n.y * 0.4 + 0.6) * ao;
     // ceiling lamps: constant after tone mapping (divide out the sky-driven auto exposure) so a shop looks the same day or night
     if (indoor) amb = amb * 0.15 + vec3(1.0, 0.94, 0.84) * (0.78 + 0.18 * max(-n.y, 0.0) + 0.12 * n.y) * ao * 0.4 / max(g.ambientSky.w, 0.2);

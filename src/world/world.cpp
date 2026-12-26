@@ -113,8 +113,14 @@ void World::submit(Renderer& r, dvec3 cam, const QualitySettings& q, bool tight,
                 float s = p.height / PLANT_H, cs = std::cos(p.yaw) * s, sn = std::sin(p.yaw) * s; vec3 o = p.pos + t;
                 InstanceData pi;
                 pi.row0 = vec4(cs, 0, sn, o.x); pi.row1 = vec4(0, s, 0, o.y); pi.row2 = vec4(-sn, 0, cs, o.z); pi.color = vec4(p.tint, 1);
-                r.draw(plantMesh[(int)p.kind][p.shape][pd < 44.f * ts ? 0 : pd < 150.f * ts ? 1 : 2], pi, pd < q.shadowDistance * 0.8f, pd < 7.f, pd);
-                if (pd < 62.f) r.castsInLamplight(plantMesh[(int)p.kind][p.shape][1]);
+                // broad-leaved trees are the heavy ones, and streets are full of them: phones keep every leaf only right beside the
+                // camera, and from a few steps away the shadow is cast by the plainest shape
+                const bool light = q.streets < 2 && p.kind == PlantKind::Street;
+                const int lod = light ? (q.streets == 0 ? (pd < 22.f ? 1 : 2) : pd < 11.f ? 0 : pd < 48.f ? 1 : 2) : pd < 44.f * ts ? 0 : pd < 150.f * ts ? 1 : 2;
+                const bool casts = pd < q.shadowDistance * 0.8f && (q.streets > 0 || !light || pd < 45.f), plain = light && pd > (q.streets ? 22.f : 8.f);
+                r.draw(plantMesh[(int)p.kind][p.shape][lod], pi, casts && !plain, pd < 7.f, pd);
+                if (pd < 62.f) r.castsInLamplight(plantMesh[(int)p.kind][p.shape][light ? 2 : 1]);
+                if (casts && plain) r.drawShadow(plantMesh[(int)p.kind][p.shape][2], pi);
             }
             float reach = 380.f * std::max(scale, 0.6f);
             if (d >= reach) continue;

@@ -108,15 +108,16 @@ Lighting computeLighting(float hours, float clouds, float rain, float storm) {
             {-0.14f, {0.026f, 0.040f, 0.125f}, {0.120f, 0.100f, 0.200f}, {0.070f, 0.074f, 0.135f}, {0.036f, 0.034f, 0.050f}},
             {-0.01f, {0.100f, 0.130f, 0.340f}, {0.420f, 0.300f, 0.360f}, {0.230f, 0.205f, 0.280f}, {0.140f, 0.110f, 0.105f}},
             { 0.10f, {0.105f, 0.200f, 0.480f}, {0.520f, 0.480f, 0.520f}, {0.280f, 0.310f, 0.400f}, {0.185f, 0.160f, 0.135f}},
-            { 0.27f, {0.055f, 0.170f, 0.530f}, {0.400f, 0.560f, 0.790f}, {0.235f, 0.300f, 0.465f}, {0.160f, 0.148f, 0.138f}}};
+            { 0.27f, {0.055f, 0.170f, 0.530f}, {0.400f, 0.560f, 0.790f}, {0.288f, 0.305f, 0.360f}, {0.198f, 0.172f, 0.142f}}};
         int i = 0; while (i < 2 && elev > K[i + 1].elev) i++;
         float t = smoothstepf(K[i].elev, K[i + 1].elev, elev), w = 0.92f * smoothstepf(-0.28f, -0.14f, elev);
         auto to = [&](vec3& v, const vec3& a, const vec3& b, float k) { v = glm::mix(v, glm::mix(a, b, t) / L.exposure, w * k); };
         to(L.zenith, K[i].zenith, K[i + 1].zenith, 1.f); to(L.horizon, K[i].horizon, K[i + 1].horizon, 1.f);
-        float soft = lerpf(1.f, 0.82f, smoothstepf(0.f, 0.27f, elev));
+        float soft = lerpf(1.f, 0.93f, smoothstepf(0.f, 0.27f, elev));
         to(L.ambientSky, K[i].sky, K[i + 1].sky, soft); to(L.ambientGround, K[i].ground, K[i + 1].ground, soft);
         // by day a strong, slightly golden sun against cool shade
-        L.sunColor *= glm::mix(vec3(1.f), vec3(1.34f, 1.22f, 1.04f), smoothstepf(0.02f, 0.25f, elev));
+        L.sunColor *= glm::mix(vec3(1.f), vec3(1.46f, 1.27f, 1.00f), smoothstepf(0.02f, 0.25f, elev));
+        L.sunColor *= glm::mix(vec3(1.06f, 0.98f, 0.80f), vec3(1.f), smoothstepf(0.35f, 0.85f, elev)); // mornings and afternoons are golden, noon is white
         // the last light is gold and peach, never pure red
         L.sunColor.y = std::max(L.sunColor.y, L.sunColor.x * 0.52f); L.sunColor.z = std::max(L.sunColor.z, L.sunColor.x * 0.24f);
     }

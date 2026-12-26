@@ -179,12 +179,26 @@ void Game::streamVehicles() {
         } else i++;
     }
     spawnTraffic(pp);
-    int budget = 6; // spread spawning over frames
-    for (size_t s = 0; s < world.data.parking.size() && budget > 0; s++) {
-        if (slots[s].spawned) continue;
+    // parked cars, the nearest first; the first time all at once, then a few at a time
+    const size_t most = renderer->quality.streets == 0 ? 26 : traffic.maxCars < 20 ? 46 : 84;
+    int budget = vehicles.size() < 3 ? 60 : 6;
+    std::vector<std::pair<float, size_t>> open;
+    for (size_t s = 0; s < world.data.parking.size(); s++)
+        if (!slots[s].spawned) { float d = glm::length(world.data.parking[s].pos - pp); if (d < spawnR) open.push_back({d, s}); }
+    std::sort(open.begin(), open.end());
+    for (auto [dist, s] : open) {
+        if (budget <= 0) break;
         auto& ps = world.data.parking[s];
-        if (glm::length(ps.pos - pp) > spawnR) continue;
-        if (vehicles.size() >= 84) break;
+        if (vehicles.size() + (size_t)std::max(0, traffic.maxCars - 14) >= most) { // full: the farthest parked car makes room, if it is a good way farther off
+            size_t far_ = vehicles.size(); float fd = std::max(dist + 35.f, 120.f);
+            for (size_t i = 0; i < vehicles.size(); i++) {
+                auto& e = vehicles[i];
+                if (e.slot < 0 || e.stolen || e.police || e.mission || e.ai || e.v.get() == current) continue;
+                float d = glm::length(e.v->position() - pp); if (d > fd) { fd = d; far_ = i; }
+            }
+            if (far_ == vehicles.size()) break;
+            eraseVehicle(vehicles[far_].v.get());
+        }
         Rng rr(s * 7919 + 13);
         if (!rr.chance(0.75f)) { slots[s].spawned = true; continue; } // leave some spots empty (stay empty until streamed out)
         const VehicleDef* d = vehicleLib.randomCivilian(rr);
@@ -1331,6 +1345,7 @@ QualitySettings qualityFromSettings(bool mobile) {
     q.farShadowEvery = mobile ? 2 : 1;
     q.grass = mobile ? 0.f : g_settings.builtInGpu ? 15.f : 28.f;
     q.fineSky = !mobile;
+    q.streets = g_settings.streets == 0 ? 0 : mobile ? 1 : 2;
     if (const char* e = getenv("BK_SCALE")) { q.autoScale = false; q.holdMs = 0; q.renderScale = (float)atof(e); } // debug: fixed render scale
     static const uint32_t shSize[] = {1024, 1024, 2048, 2048, 4096};
     static const float shDist[] = {0.f, 150.f, 200.f, 260.f, 380.f}, shC0[] = {30.f, 30.f, 40.f, 45.f, 55.f};
@@ -1374,7 +1389,8 @@ std::string Game::pauseItemText(int i) const {
         case 8: if (!g_settings.hdrPeak) { snprintf(buf, sizeof(buf), "HDR peak brightness: Auto (%.0f nits)", renderer->context()->hdrPeak); return buf; }
             snprintf(buf, sizeof(buf), "HDR peak brightness: %d nits", g_settings.hdrPeak); return buf;
         case 9: snprintf(buf, sizeof(buf), "HDR white level: %d nits", g_settings.hdrPaper); return buf;
-        case 10: return "Reset to defaults";
+        case 10: return std::string("Trees and parked cars: ") + (g_settings.streets == 0 ? "Light" : "Full");
+        case 11: return "Reset to defaults";
         default: return "Back";
         }
     }
@@ -1413,12 +1429,13 @@ void Game::pauseActivate(int i, int dir) {
             g_settings.hdrPeak = P[std::clamp(k + dir, 0, 9)]; break;
         }
         case 9: g_settings.hdrPaper = std::clamp(g_settings.hdrPaper + dir * 20, 100, 400); break;
-        case 10: { // back to this device's defaults
+        case 10: g_settings.streets = g_settings.streets == 0 ? -1 : 0; break;
+        case 11: { // back to this device's defaults
             if (dir <= 0) return;
             Settings d;
             g_settings.antiAliasing = d.antiAliasing; g_settings.renderScale = d.renderScale; g_settings.shadows = d.shadows;
             g_settings.viewDistance = d.viewDistance; g_settings.fovOffset = d.fovOffset; g_settings.bloom = d.bloom; g_settings.vignette = d.vignette;
-            g_settings.hdr = d.hdr; g_settings.hdrPeak = d.hdrPeak; g_settings.hdrPaper = d.hdrPaper;
+            g_settings.streets = d.streets; g_settings.hdr = d.hdr; g_settings.hdrPeak = d.hdrPeak; g_settings.hdrPaper = d.hdrPaper;
             break;
         }
         default: if (dir > 0) { menuPage = 0; menuIndex = 1; } return;

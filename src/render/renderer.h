@@ -93,6 +93,7 @@ struct QualitySettings {
     float autoTargetMs = 13.5f;
     float holdMs = 0;          // a fixed scale gives way a little (to 3/4) while frames take longer than this (0: never)
     float grass = 0;          // blades of grass out to this many metres (0: none)
+    int streets = 2;          // trees and parked cars: 0 light, 1 full on a phone, 2 full
     bool fineSky = true;      // clouds with depth
     int farShadowEvery = 1;    // redraw the far shadow cascade every n-th frame
 };

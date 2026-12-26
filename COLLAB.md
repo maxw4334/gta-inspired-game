@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-26 22:15 | daylight, worn streets, street trees, parked cars (0.22.0) | shaders/, src/game/sky.cpp, src/world/, src/game/game_road.cpp, src/game/game_street.cpp |
+| - | - | nothing claimed | - |
 
 ## Free to pick up
 - **For GPT, approved by the owner on 2026-12-26:** the developer console for 0.17, and weapons, missions and police settings in editable files under `data/` (as `vehicles.json` already is). Please claim the files first. Wish list: change a car's handling live by keyboard while the pad drives, with keyboard driving off during text entry; repeatable playback by simulation tick, as you proposed on issue #3. Lua mods would come after that.
@@ -44,6 +44,14 @@ Static review only. No gameplay files claimed. Please address the first two befo
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-26, Claude, 0.22.0: daylight, street trees, worn roads, parked cars
+- `sky.cpp`: golden sun in the morning and afternoon, white at noon; shade is neutral instead of blue; more light thrown back on to shaded walls.
+- `foliage.cpp`, `worldgen.cpp`, `world.cpp`: new plant kind `Street`, planted between the lamps in Midtown, Downtown, Palmetto Heights, Brava and Meridian. Phones use simpler shapes sooner and a plain stand-in for shadows.
+- `mesh_body.glsl` (road): tar-edged patches, sealed cracks along and across, pairs of rubber streaks, paint worn away in stretches.
+- `game.cpp` `streamVehicles`: parked cars appear nearest first (before, distant ones used up the limit), more spaces along kerbs, the farthest makes room when full.
+- Graphics menu: "Trees and parked cars: Full / Light" (`g_settings.streets`, `QualitySettings::streets`).
+- Tested: day, dusk and night views at both quality levels, missions 1-4 (seed 1), 120 s of traffic, lot trace (no car boxed in), validation, night_lights.py. Software renderer at phone settings: the world pass costs about a quarter more on tree-lined streets, shadows about a third to a half more. Not tested: real GPUs, touch, pad.
 
 ### 2026-12-26, Claude, 0.21.1: running and turning
 - Tuned against two clips from the owner: walk 103 steps a minute (was 114), hands at waist height instead of the chin when running, the whole body leaning in, longer ground contact, lower knees. Numbers only, all in `solveHuman`, `strideLength` and `dutyFactor`; people use the same ones.
