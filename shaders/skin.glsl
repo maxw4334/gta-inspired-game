@@ -52,7 +52,7 @@ vec3 shapeBody(uint id, vec3 p, vec3 n, uint mat, uint style) {
         if (style == 60u) { float hem = smoothstep(0.78, 0.50, p.y); p.y -= 0.09 * d.x * hem; p.xz += trail * hem * 0.6; }
     } else if (mat == 12u && style == 61u) {
         float hem = smoothstep(0.98, 0.62, p.y);
-        p.y -= 0.13 * d.x * hem; p.xz *= 1.0 + 0.16 * d.y * hem; p.xz += trail * hem * 1.7;
+        p.y -= 0.13 * d.x * hem; p.xz *= 1.05 + 0.16 * max(d.y, 0.0) * hem; p.xz += trail * hem;
     }
     return p;
 }

@@ -29,7 +29,9 @@ void Game::saveProgress() {
     j["weapons"] = w;
     j["held"] = arsenal.current;
     j["outfit"] = {{"shirt", col(player.outfit.shirt)}, {"pants", col(player.outfit.pants)}, {"shoes", col(player.outfit.shoes)}, {"shirt2", col(player.outfit.shirt2)},
-                   {"top", player.outfit.top}, {"bottom", player.outfit.bottom}, {"shoe", player.outfit.shoe}};
+                   {"top", player.outfit.top}, {"bottom", player.outfit.bottom}, {"shoe", player.outfit.shoe},
+                   {"pattern", player.outfit.looks.pattern}, {"loose", player.outfit.looks.loose}, {"hairStyle", player.outfit.hairStyle}, {"hair", col(player.outfit.hair)}, {"beard", player.outfit.beard}, {"beardKind", player.outfit.looks.beard},
+                   {"hat", player.outfit.hat}, {"hatColor", col(player.outfit.hatColor)}, {"shades", player.outfit.shades}, {"glasses", player.outfit.looks.glasses}, {"ink", player.outfit.looks.ink}};
     json cs = json::object();
     for (auto& c : contacts) cs[c.name] = {{"done", c.done}, {"bigDone", c.bigDone}};
     j["contacts"] = cs;
@@ -83,6 +85,12 @@ void Game::loadProgress() {
             player.outfit.top = (uint8_t)std::clamp(o.value("top", (int)player.outfit.top), 0, (int)TOP_SCRUBS);
             player.outfit.bottom = (uint8_t)std::clamp(o.value("bottom", (int)player.outfit.bottom), 0, (int)BOT_SHORTS);
             player.outfit.shoe = (uint8_t)std::clamp(o.value("shoe", (int)player.outfit.shoe), 0, (int)SHOE_DRESS);
+            Outfit& p = player.outfit; Looks& k = p.looks;
+            k.pattern = (uint8_t)std::clamp(o.value("pattern", 0), 0, (int)PAT_HALVES); k.patSize = 0.045f; k.loose = clampf(o.value("loose", 0.f), 0.f, 1.f);
+            p.hairStyle = (uint8_t)std::clamp(o.value("hairStyle", (int)p.hairStyle), 0, (int)HAIR_RECEDE); p.hair = readCol(o.value("hair", json()), p.hair);
+            p.beard = clampf(o.value("beard", p.beard), 0.f, 1.f); k.beard = (uint8_t)std::clamp(o.value("beardKind", 0), 0, 4);
+            p.hat = (uint8_t)std::clamp(o.value("hat", 0), 0, (int)HAT_PHONES); p.hatColor = readCol(o.value("hatColor", json()), p.hatColor);
+            p.shades = o.value("shades", false); k.glasses = o.value("glasses", false); k.ink = o.value("ink", false);
         }
         if (j.contains("contacts"))
             for (auto& c : contacts)

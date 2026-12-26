@@ -85,6 +85,7 @@ Outfit randomPerson(Rng& r) {
     default: break;
     }
     k.loose = o.top == TOP_SUIT ? 0.f : r.f() * r.f() * (o.top == TOP_JACKET ? 0.6f : o.top == TOP_TANK ? 0.35f : 1.f);
+    if (o.female) k.loose *= 0.4f;
     k.shirtLen = o.top == TOP_SUIT ? 0.f : bell(r);
     k.legW = bell(r);
     float b = r.f();

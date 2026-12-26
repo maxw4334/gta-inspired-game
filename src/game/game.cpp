@@ -20,6 +20,13 @@ static const char* landmarkIcon(LandmarkType t) {
     case LandmarkType::CarDealer: return "$";
     case LandmarkType::Garage: return "S";
     case LandmarkType::Bar: return "B";
+    case LandmarkType::Store: return "N";
+    case LandmarkType::Barber: return "%";
+    case LandmarkType::Pharmacy: return "+";
+    case LandmarkType::Burger: return "E";
+    case LandmarkType::Sneakers: return "K";
+    case LandmarkType::Hats: return "O";
+    case LandmarkType::Tattoo: return "I";
     case LandmarkType::GasStation: return "U";
     case LandmarkType::Diner: return "D";
     case LandmarkType::Nightclub: return "*";
@@ -1186,6 +1193,8 @@ void Game::drawMinimap(float cx, float cy, float r, float alphaV) {
         vec2 d(l.pos.x - pp.x, l.pos.z - pp.z);
         vec2 sp(glm::dot(d, camR) * k, -glm::dot(d, camF) * k);
         float len = glm::length(sp);
+        bool plenty = isShop(l.type) || l.type == LandmarkType::Clothes || l.type == LandmarkType::GunShop;
+        if (len > r * 0.9f && plenty) continue; // the everyday ones only while they are on the map
         if (len > r * 0.9f) sp *= r * 0.9f / len;
         float ir = 11 * ui::scale();
         ui::circle(cx + sp.x, cy + sp.y, ir, vec4(0.05f, 0.05f, 0.08f, 0.9f));
@@ -1337,15 +1346,22 @@ void Game::drawFullMap() {
     const char* how = input->lastDevice == InputDevice::Gamepad ? "RIGHT STICK + A: set a destination" : input->lastDevice == InputDevice::Touch ? "TAP the map to go there, beside it to close" : "CLICK the map to set a destination";
     ui::rect(sc.x * 0.5f - ui::textWidth(how, 16 * s) * 0.5f - 12 * s, y0 + size - 40 * s, ui::textWidth(how, 16 * s) + 24 * s, 32 * s, vec4(0, 0, 0, 0.6f));
     ui::text(sc.x * 0.5f, y0 + size - 32 * s, how, 16 * s, vec4(1, 1, 1, 0.95f), 1);
-    // legend
+    // legend: one line for each kind of place
+    std::vector<std::pair<size_t, int>> kinds;
+    for (size_t k = 0; k < world.data.landmarks.size(); k++) {
+        auto it = std::find_if(kinds.begin(), kinds.end(), [&](auto& q) { return world.data.landmarks[q.first].type == world.data.landmarks[k].type; });
+        if (it == kinds.end()) kinds.push_back({k, 1}); else it->second++;
+    }
+    const float LEG = 27.f;
     float lx = x0 + size + 20 * s, ly = y0 + 20 * s;
     if (lx + 260 * s > sc.x) { lx = x0 + 20 * s; }
-    ui::rect(lx - 10 * s, ly - 10 * s, 400 * s, 30 * s * (world.data.landmarks.size() + 1) + 10 * s, vec4(0, 0, 0, 0.6f));
+    ui::rect(lx - 10 * s, ly - 10 * s, 400 * s, LEG * s * (kinds.size() + 1) + 10 * s, vec4(0, 0, 0, 0.6f));
     ui::text(lx, ly, "PORT SOLACE", 18 * s, vec4(1, 0.4f, 0.7f, 1));
     int i = 1;
-    for (auto& l : world.data.landmarks) {
-        std::string t = std::string(landmarkIcon(l.type)) + "  " + l.name;
-        ui::text(lx, ly + i * 30 * s, t.c_str(), 14 * s, vec4(l.color * 0.5f + 0.5f, 1));
+    for (auto [li, count] : kinds) {
+        const Landmark& l = world.data.landmarks[li];
+        std::string t = std::string(landmarkIcon(l.type)) + "  " + l.name + (count > 1 ? "  x" + std::to_string(count) : "");
+        ui::text(lx, ly + i * LEG * s, t.c_str(), 14 * s, vec4(l.color * 0.5f + 0.5f, 1));
         i++;
     }
 }
