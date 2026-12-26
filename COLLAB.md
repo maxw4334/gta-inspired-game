@@ -45,6 +45,10 @@ Static review only. No gameplay files claimed. Please address the first two befo
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
 
+### 2026-12-26, Claude, 0.22.1: tree shadows sway
+- `shaders/wind.glsl` is shared by `mesh.vert` and `shadow.vert`, so a tree and its shadow move together. The shadow pass now binds set 0.
+- Tested: two moments of the same street, validation, mission 2. Not tested: real GPUs.
+
 ### 2026-12-26, Claude, 0.22.0: daylight, street trees, worn roads, parked cars
 - `sky.cpp`: golden sun in the morning and afternoon, white at noon; shade is neutral instead of blue; more light thrown back on to shaded walls.
 - `foliage.cpp`, `worldgen.cpp`, `world.cpp`: new plant kind `Street`, planted between the lamps in Midtown, Downtown, Palmetto Heights, Brava and Meridian. Phones use simpler shapes sooner and a plain stand-in for shadows.

@@ -228,7 +228,7 @@ bool Renderer::createPipelines() {
         VkPipelineLayout l; vkCreatePipelineLayout(d, &li, nullptr, &l); return l;
     };
     meshLayout = layout(0, 0, true);
-    shadowLayout = layout(64, VK_SHADER_STAGE_VERTEX_BIT, false);
+    shadowLayout = layout(64, VK_SHADER_STAGE_VERTEX_BIT, true);
     skinShadowLayout = layout(64, VK_SHADER_STAGE_VERTEX_BIT, true);
     waterLayout = layout(16, VK_SHADER_STAGE_VERTEX_BIT, true);
     postLayout = layout(64, VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_VERTEX_BIT, true);
@@ -273,7 +273,7 @@ bool Renderer::createPipelines() {
 
     PipeDesc s;
     s.vs = shadowV; s.bindings = meshBind;
-    s.attrs = {meshAttr[0], meshAttr[5], meshAttr[6], meshAttr[7]};
+    s.attrs = {meshAttr[0], meshAttr[4], meshAttr[5], meshAttr[6], meshAttr[7]};
     s.depthTest = s.depthWrite = true; s.depthOp = VK_COMPARE_OP_LESS_OR_EQUAL; s.depthBias = true;
     VkPhysicalDeviceFeatures f; vkGetPhysicalDeviceFeatures(ctx->gpu, &f);
     s.depthClamp = f.depthClamp; // pancaking keeps casters behind the near plane
@@ -1030,6 +1030,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         vkCmdSetViewport(cmd, 0, 1, &v); vkCmdSetScissor(cmd, 0, 1, &sc);
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, shadowPipe);
         vkCmdSetDepthBias(cmd, 1.5f, 0.f, 2.0f);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, shadowLayout, 0, 1, &sets[fi], 0, nullptr);
         vkCmdPushConstants(cmd, shadowLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, 64, &cascades[c].vp);
         drawBatches(shadowBatches[c]);
         if (!skinShadowBatches[c].empty()) {
@@ -1060,7 +1061,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         vkCmdBeginRendering(cmd, &ri);
         for (int skin = 0; skin < 2; skin++) {
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, skin ? skinShadowPipe : shadowPipe);
-            if (skin) vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, skinShadowLayout, 0, 1, &sets[fi], 0, nullptr);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, skin ? skinShadowLayout : shadowLayout, 0, 1, &sets[fi], 0, nullptr);
             for (int k = 0; k < TILE_COUNT; k++) {
                 auto& list = skin ? localSkins[k] : localBatches[k];
                 if (list.empty()) continue;

@@ -1,6 +1,7 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
 #include "common.glsl"
+#include "wind.glsl"
 layout(location = 0) in vec3 inPos;
 layout(location = 1) in vec4 inNormal;   // snorm8
 layout(location = 2) in vec4 inColor;    // unorm8
@@ -34,25 +35,7 @@ void main() {
         vec2 w = rel.xz + g.camPos.xz; float ws = length(g.wind.xy), t = g.camPos.w;
         rel.xz += g.wind.xy * inUV.y * (0.0045 + 0.0035 * sin(t * (1.6 + ws * 0.10) + dot(w, vec2(0.9, 0.7))) + 0.0015 * sin(t * 5.1 + dot(w, vec2(4.0, 3.0))));
     } else if (mat == 7u || (mat == 0u && inParams.z == 7u)) {
-        vec3 w = rel + g.camPos.xyz;
-        float h = max(w.y - max(terrainHeightAt(w.xz), g.worldInfo.z), 0.0);
-        float ws = length(g.wind.xy);
-        if (ws > 0.1 && h > 0.5) {
-            vec2 wd = g.wind.xy / ws;
-            float phase = dot(w.xz, vec2(0.031, 0.047));
-            float t = g.camPos.w;
-            float bend = h * h * 0.0032 * min(ws / 10.0, 2.0);
-            // slow trunk sway (~0.1-0.15 Hz) with a gentle secondary gust term
-            float sway = 0.8 + 0.2 * sin(t * (0.7 + ws * 0.02) + phase) + 0.06 * sin(t * 1.6 + phase * 2.3);
-            rel.xz += wd * bend * sway;
-            rel.y -= bend * bend * 0.08;
-            if (mat == 7u) { // fronds flutter
-                // coherent per-frond motion: phase varies smoothly along the frond, not per vertex
-                float fp = phase * 7.0 + dot(inPos.xz, vec2(0.35, 0.27));
-                float f = sin(t * (2.2 + ws * 0.06) + fp) * 0.008 * min(ws, 18.0) * min(h * 0.1, 1.0);
-                rel += vec3(-wd.y, 0.6, wd.x) * f;
-            }
-        }
+        rel = windSway(rel, inPos, mat == 7u);
     }
     vRel = rel;
     vColor = vec4(pow(inColor.rgb, vec3(2.2)) * iColor.rgb, inColor.a * iColor.a);
