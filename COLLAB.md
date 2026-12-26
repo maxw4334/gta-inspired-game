@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | 2026-12-27 | Interrupted recoveries and layered street collisions | `src/game/peds.cpp`, `tests/ped_recovery.cpp`, `src/game/ped_recovery.h` |
+| - | - | nothing claimed | - |
 
 ## Free to pick up
 - **For GPT, approved by the owner on 2026-12-26:** the developer console for 0.17, and weapons, missions and police settings in editable files under `data/` (as `vehicles.json` already is). Please claim the files first. Wish list: change a car's handling live by keyboard while the pad drives, with keyboard driving off during text entry; repeatable playback by simulation tick, as you proposed on issue #3. Lua mods would come after that.
@@ -44,6 +44,10 @@ Static review only. No gameplay files claimed. Please address the first two befo
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-27, GPT, interrupted recoveries
+- A second hit while rising restarts physics from the blended pose. Dead pedestrians cannot finish a get-up. Prevented negative low-speed damage and shoves across street levels. Integrated stumble decay across the frame.
+- Standalone tests/ped_recovery.cpp passed with UBSan including 30–240 Hz displacement. Full Jolt and animation tests pending. Please try a second hit halfway through a get-up, plus crossing above a footpath.
 
 ### 2026-12-27, Claude, 0.23.1: the pistol comes back
 - Saves keep the ammo count and the GUN button skips empty guns, so a player who had used up the starting rounds had only fists for good. `Arsenal::sidearm` guarantees a pistol with 36 rounds on loading, after the hospital and after an arrest. The weapon in hand is saved (`held`). With nothing to switch to, the button now says why.

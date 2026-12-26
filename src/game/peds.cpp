@@ -1,7 +1,19 @@
 #include "game/peds.h"
+#include "game/ped_recovery.h"
 #include "game/vehicle.h"
 #include "game/footnav.h"
 #include <algorithm>
+
+static void blendRecovery(const Ped& p, BonePose& bp) {
+    if (p.rise) {
+        float k = smoothstepf(1.f, 0.35f, p.fall);
+        for (int i = 0; i < BONE_COUNT; i++) {
+            quat a = p.rise->b[i].q;
+            if (glm::dot(a, bp.b[i].q) < 0) a = -a;
+            bp.b[i] = {glm::mix(p.rise->b[i].p, bp.b[i].p, k), glm::slerp(a, bp.b[i].q, k)};
+        }
+    }
+}
 
 static float densityFor(District d) {
     switch (d) {
@@ -274,14 +286,17 @@ void PedSystem::damage(int idx, float amount, vec3 impulse) {
     p.pose.hit = 1.f;
     if (p.state != Ped::Down) stagger(p, vec3(impulse.x, 0, impulse.z) * 0.55f);
     p.fireTimer = std::max(p.fireTimer, p.swat ? 0.08f : 0.15f); // staggered: the next shot has to wait
-    if (p.state == Ped::Down && p.health > 0) { p.kick += impulse * 0.35f; return; }
+    if (p.state == Ped::Down && p.health > 0) {
+        if (p.rise && amount > 0) p.timer = 0; // interrupt the get-up on the next update
+        p.kick += impulse * 0.35f;
+        return;
+    }
     if (p.health <= 0 || amount > 75.f || glm::length(impulse) > 6.5f || (amount > 20.f && !p.swat && rng.chance(0.3f))) {
         // a bullet they survive staggers them and sometimes drops them; blasts and cars always bowl them over
         if (p.state != Ped::Down) { p.fallYaw = std::atan2(impulse.x, impulse.z); p.timer = 0; }
         if (p.state != Ped::Down) p.vel = p.vel * 0.7f + vec3(0, std::max(impulse.y * 0.3f, 0.f), 0);
         p.kick += impulse;
         falls.push_back(p.pos);
-        p.rise.reset(); // hit again while getting up: down they go
         p.state = p.health <= 0 ? Ped::Dead : Ped::Down;
         p.timer = 0;
         p.diveT = -1; p.dive = 0; p.pose.crouch = 0; p.crouch = 0;
@@ -405,8 +420,12 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
                 p.timer = 0;
                 p.diveT = -1; p.dive = 0; p.pose.crouch = 0; p.crouch = 0;
             }
-            if (wasUp) { p.vel = push; p.kick = -0.45f * push; }
-            float dmg = (spd - 2.5f) * (wasUp ? 9.f : 2.f);
+            if (wasUp || p.rise) {
+                p.timer = 0;
+                p.vel = push;
+                p.kick = -0.45f * push;
+            }
+            float dmg = std::max(0.f, spd - 2.5f) * (wasUp ? 9.f : 2.f);
             p.health -= dmg;
             if (wasUp && o.driven && !p.gang) { runOverByPlayer++; if (p.cop) copsRunOver++; }
             if (p.health <= 0 && p.state != Ped::Dead) {
@@ -420,10 +439,15 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
 
         if (p.state == Ped::Down || p.state == Ped::Dead) {
             p.pose.move = vec2(0); p.pose.speed = 0; p.pose.aim = 0; p.pose.airborne = 0;
+            // Only an uninterrupted get-up can return to walking. Damage resets
+            // the down timer, but retains the visible pose for the new ragdoll.
+            bool resumePhysics = ped_recovery::needsBody(p.rag != 0, bool(p.rise), p.state == Ped::Dead, p.timer);
             p.timer += dt;
-            if (!p.rag && !p.rise) { // goes limp from whatever they were doing
+            if (resumePhysics) { // goes limp from whatever they were doing
                 BonePose bp;
                 solveHuman(skeleton(p.outfit.female), p.pose, bp);
+                blendRecovery(p, bp);
+                p.rise.reset();
                 quat q = glm::angleAxis(p.yaw, vec3(0, 1, 0));
                 if (p.dive > 0) q = q * glm::angleAxis(p.dive * PI * 0.46f, vec3(1, 0, 0));
                 p.rag = rags->spawn(bp, p.pos + vec3(0, 0.03f + 0.16f * p.dive, 0), q, p.scale, p.outfit.female, p.vel + p.stumble, p.kick, p.state == Ped::Down);
@@ -455,7 +479,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
                     dropRag(p);
                     p.pose.hasYaw = false;
                 }
-            } else {
+            } else if (p.state == Ped::Down && p.rise) {
                 p.vel = vec3(0);
                 p.pos.y += (groundAt(p) - p.pos.y) * saturate(dt * 12.f);
                 p.fall -= dt / 1.35f;
@@ -633,7 +657,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
             p.pos += out;
         }
         // separation from other peds and the player
-        if (onFoot) {
+        if (onFoot && ped_recovery::sameLevel(p.pos.y, pp.y)) {
             vec2 d(p.pos.x - pp.x, p.pos.z - pp.z);
             float l = glm::length(d);
             if (l < 0.72f && l > 0.01f && glm::dot(p.stumble, p.stumble) < 0.3f) { // barged into: a stumble, or flat on their back if he was sprinting
@@ -648,8 +672,10 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
         }
         if (glm::dot(p.stumble, p.stumble) > 0.01f) {
             float l = glm::length(p.stumble); vec3 way = p.stumble / l;
-            if (phys->castRay(p.pos + vec3(0, 0.8f, 0), way, 0.4f, true).hit) p.stumble = vec3(0); else p.pos += p.stumble * dt;
-            p.stumble *= std::exp(-3.0f * dt);
+            float decay = std::exp(-3.f * dt);
+            if (phys->castRay(p.pos + vec3(0, 0.8f, 0), way, 0.4f, true).hit) p.stumble = vec3(0);
+            else p.pos += p.stumble * ped_recovery::travel(decay);
+            p.stumble *= decay;
         }
         const bool offBalance = glm::dot(p.stumble, p.stumble) > 0.2f;
         vec3 mv = p.pos - prev; mv.y = 0;
@@ -716,14 +742,7 @@ void PedSystem::render(Renderer& r, GpuMesh* cube, dvec3 cam, float alpha) const
             if (p.dive > 0) root = glm::rotate(glm::translate(root, vec3(0, 0.16f * p.dive, 0)), p.dive * PI * 0.46f, vec3(1, 0, 0));
             root = glm::scale(root, vec3(p.scale));
             solveHuman(skeleton(p.outfit.female), pose, bp);
-            if (p.rise) {
-                float k = smoothstepf(1.f, 0.35f, p.fall);
-                for (int i = 0; i < BONE_COUNT; i++) {
-                    quat a = p.rise->b[i].q;
-                    if (glm::dot(a, bp.b[i].q) < 0) a = -a;
-                    bp.b[i] = {glm::mix(p.rise->b[i].p, bp.b[i].p, k), glm::slerp(a, bp.b[i].q, k)};
-                }
-            }
+            blendRecovery(p, bp);
             drawHumanPosed(r, root, bp, pose, p.outfit, cam);
         }
         if (p.state == Ped::Dead && p.timer > 0.6f && p.rag) {
