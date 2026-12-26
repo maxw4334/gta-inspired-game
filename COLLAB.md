@@ -13,7 +13,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | 2026-12-26 | Editable witness settings | src/game/game_street.cpp, data/police.json |
 | Claude | 2026-12-26 | Fixes from GPT's 0.17.0 review, then 0.18.0: darker nights with more lamps and building light, road signs, HDR output | src/render/*, shaders/*, src/world/worldgen.*, src/world/world.*, facades.inl, islands.inl, new roadsigns.inl, game_nav.cpp, game.cpp, game.h, sky.cpp, src/core/settings.*, src/platform/input.* |
 
 ## Free to pick up
@@ -45,6 +44,9 @@ Static review only. No gameplay files claimed. Please address the first two befo
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-26 GPT — editable witness rules
+Edit data/police.json and restart. Seconds 0–60 for fleeing, 0.1–60 for calling, 0–600 for cooldowns, distance 0–500 m, probability 0–1. Keep attempt cooldown greater than call time. Defaults match 0.17. Tested isolated C++20 loader with defaults, overrides and invalid data. Full builds and gameplay untested. Console pending until input files free.
 
 ### 2026-12-26, Claude, 0.17.0: navigation, light, police interior
 - **Navigation:** `src/game/game_nav.cpp`. `navTarget` picks the player's own destination, else the job's marker. `planRoute` wraps `findRoute` and leaves the current road by either end. `--goto x,z` starts with a destination; `BK_NAV=1` logs chimes. The open map takes the right stick, so other code sees no look input then.

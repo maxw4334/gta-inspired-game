@@ -1,0 +1,10 @@
+{
+  "witness": {
+    "fleeSeconds": 4,
+    "safeDistanceMeters": 22,
+    "reportChance": 0.55,
+    "callSeconds": 5.5,
+    "attemptCooldownSeconds": 12,
+    "reportCooldownSeconds": 25
+  }
+}

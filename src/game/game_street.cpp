@@ -4,6 +4,50 @@
 #include "game/car_damage.h"
 #include <algorithm>
 
+#include <nlohmann/json.hpp>
+
+namespace {
+struct WitnessRules {
+    float flee = 4.f, distance = 22.f, chance = 0.55f, call = 5.5f, attempt = 12.f, report = 25.f;
+};
+
+WitnessRules loadWitnessRules() {
+    std::string text;
+    if (!loadGameFile("data/police.json", text)) {
+        LOGE("Missing data/police.json, using default witness rules");
+        return {};
+    }
+    const auto root = nlohmann::json::parse(text, nullptr, false);
+    if (!root.is_object() || !root.contains("witness") || !root["witness"].is_object()) {
+        LOGE("Invalid police.json witness object, using defaults");
+        return {};
+    }
+    WitnessRules rules;
+    const auto& w = root["witness"];
+    auto read = [&](const char* key, float& out, double low, double high) {
+        auto it = w.find(key);
+        if (it == w.end()) return true;
+        if (!it->is_number()) return false;
+        double v = it->get<double>();
+        if (!(v >= low && v <= high)) return false;
+        out = static_cast<float>(v);
+        return true;
+    };
+    // Keep the attempt cooldown longer than the call so two callers don't overlap.
+    if (!read("fleeSeconds", rules.flee, 0, 60) ||
+        !read("safeDistanceMeters", rules.distance, 0, 500) ||
+        !read("reportChance", rules.chance, 0, 1) ||
+        !read("callSeconds", rules.call, 0.1, 60) ||
+        !read("attemptCooldownSeconds", rules.attempt, 0, 600) ||
+        !read("reportCooldownSeconds", rules.report, 0, 600) ||
+        rules.attempt <= rules.call) {
+        LOGE("Invalid police.json witness values, using defaults");
+        return {};
+    }
+    return rules;
+}
+}
+
 static bool traceStreet() { static const bool t = getenv("BK_STREET_TRACE") != nullptr; return t; }
 
 // Someone who will not take it: fists, or a gun if they carry one.
@@ -210,28 +254,29 @@ void Game::updateStreet(float dt) {
     }
 
     // ---- witnesses: once they are clear of it, one of them rings the police
+    static const WitnessRules witnessRules = loadWitnessRules();
     for (auto& p : peds.peds) {
         if (p.calling >= 0) {
             if (p.state != Ped::Cower || wantedStars > 0) { p.calling = -1; if (p.pose.trait == 1) p.pose.trait = 0; continue; }
             p.calling += dt; p.panic = std::max(p.panic, 0.5f);
-            if (p.calling > 5.5f) {
+            if (p.calling > witnessRules.call) {
                 p.calling = -1; p.panic = 0;
                 forceWanted(1, p.threat);
                 showToast("A witness called the police", 3.f);
-                callCooldown = 25.f;
+                callCooldown = witnessRules.report;
                 if (traceStreet()) LOGI("street %.1f: %u got through to the police", gameTime, p.id);
             }
             continue;
         }
         if (!p.witness || !p.alive() || p.cop || p.gang || p.hostile || p.state == Ped::Down) continue;
         if (wantedStars > 0) { p.witness = false; continue; }
-        if (callCooldown > 0 || p.state != Ped::Flee || p.fledFor < 4.f || glm::length(p.pos - pp) < 22.f) continue;
+        if (callCooldown > 0 || p.state != Ped::Flee || p.fledFor < witnessRules.flee || glm::length(p.pos - pp) < witnessRules.distance) continue;
         p.witness = false;
-        if (!aiRng.chance(0.55f)) continue;
+        if (!aiRng.chance(witnessRules.chance)) continue;
         vec3 threat = p.threat;
-        peds.cower(p, threat, 7.f);
+        peds.cower(p, threat, witnessRules.call + 1.5f);
         p.calling = 0; p.pose.trait = 1;
-        callCooldown = 12.f;
+        callCooldown = witnessRules.attempt;
         showToast("Someone is calling the police", 2.5f);
         if (traceStreet()) LOGI("street %.1f: %u stops to call the police", gameTime, p.id);
     }
