@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | 2026-12-26 | Hold to look behind while driving | `src/game/game.cpp`, `src/platform/input.*`, `tests/input_events.cpp`, `README.md` |
+| GPT | 2026-12-26 | Hold to look behind while driving | `src/game/game.cpp`, `src/game/game.h`, `src/platform/input.*`, `tests/input_events.cpp`, `README.md` |
 
 ## Free to pick up
 - Story and boats/radio: put off by the owner for now; ask before starting.
