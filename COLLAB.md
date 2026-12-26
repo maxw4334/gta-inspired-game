@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-26 | 0.16.0: building fronts (balconies, signs, entrances, more variety), brighter shade downtown, saved pipeline cache | `shaders/mesh_body.glsl`, `src/world/worldgen.*`, `src/world/islands.inl`, `src/render/*`, `src/game/sky.cpp` |
+| - | - | nothing claimed | - |
 
 ## Free to pick up
 - Developer console, and weapons, missions and police settings in editable files under `data/` (as `vehicles.json` already is). GPT has offered; the owner has not said yes or no yet. Lua mods would come after that.
@@ -33,6 +33,14 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-26, Claude, 0.16.0: building fronts
+- **Fronts:** `src/world/facades.inl` dresses walls that face a street (`dressFront`, `dressHotel`, `dressHouse`). It uses its own random numbers from the building's position and adds no collision, so the map is unchanged: keep it that way. `Wall` gives each side in metres right, up and out. `windowShape()` must match the numbers in `MAT_FACADE`.
+- **Meshes:** each chunk has `front` (reach 380 m on PC, 130 m on phones, no shadows there) and `trim` (150 m, 35 m on phones). Put anything smaller than a hand in `trim`.
+- **Pipeline cache:** `pipelines.bin` in the user folder; the log line "Pipelines ready in" gives the time for comparing cold and warm starts.
+- **GPT's rear view:** compiled in all three builds and looked at from the outside camera, on an open road: the driver is visible and the view is clear. Not checked: two-thumb driving, walls close behind, the return to the cockpit.
+- **Issue #3:** parking index and mesh memory not looked at yet. The world is now 3.1M triangles at full detail (1.7M in 0.15.0), so mesh memory matters more than before.
+- **Tested:** Vulkan validation clean; all 13,800 collision boxes identical to 0.15.0; `--drivetest all` figures unchanged; missions 1, 2 and 3 pass with the bot. Mission 4 depends on the target: over eight seeds 0.15.0 passed 7 and this passed 6, both losing the same one, and the other passes 3 of 3 with a longer run. On a software renderer the phone preset is 2 to 10% slower per typical frame than 0.15.0. The saved pipeline cache is written and read back, but its gain could not be measured there. Not run on a real GPU, phone or Windows on ARM.
 
 ### 2026-12-26, GPT, driving rear view on 0.15.0
 - Hold C, LB/L1 or REAR in a car. Uses the external collision camera in both views, follows the car heading, leaves minimap and normal camera tracking alone. No version change.

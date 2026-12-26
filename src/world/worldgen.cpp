@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <map>
 #include <array>
+#include "stb_easy_font.h"
 
 const char* districtName(District d) {
     switch (d) {
@@ -213,7 +214,12 @@ void addStreetLamp(MeshBuilder& mb, vec3 base, vec3 toRoad) {
 }
 
 // ------------------------------------------------------------------ buildings
-struct BuildCtx { Gen& g; ChunkData& c; float y; District d; Rng& r; };
+struct BuildCtx {
+    Gen& g; ChunkData& c; float y; District d; Rng& r;
+    vec2 imn{0}, imx{0}; // the built part of the block: walls near its edge face a street
+    bool open = false;   // cut by the boulevard: any wall may
+    int front = -1;      // side a hotel looks after itself
+};
 
 void addCollisionBox(ChunkData& c, vec3 center, vec3 half) { c.boxes.push_back({center, half}); }
 
@@ -239,6 +245,8 @@ float facadeBox(BuildCtx& b, vec2 mn, vec2 mx, float y0, float height, vec3 col,
     return y0 + height;
 }
 
+#include "world/facades.inl"
+
 void buildTower(BuildCtx& b, vec2 mn, vec2 mx, float height) {
     vec3 col = pick(b.r, PAL_DOWNTOWN);
     uint8_t style = b.r.chance(0.5f) ? 3 : (b.r.chance(0.5f) ? 1 : 0);
@@ -250,6 +258,7 @@ void buildTower(BuildCtx& b, vec2 mn, vec2 mx, float height) {
         float th = t == tiers - 1 ? height - (y - b.y) : height * b.r.range(0.35f, 0.55f);
         if (th < 6) break;
         y = facadeBox(b, a, c, y, th, col, style, seed, v);
+        if (t == 0) dressFront(b, a, c, th, col, style, seed, Front::Tower);
         v += th;
         vec2 shrink = (c - a) * b.r.range(0.1f, 0.2f);
         a += shrink; c -= shrink;
@@ -269,7 +278,9 @@ void buildTower(BuildCtx& b, vec2 mn, vec2 mx, float height) {
 void buildMidrise(BuildCtx& b, vec2 mn, vec2 mx, float height, bool pastel) {
     vec3 col = pastel ? pick(b.r, PAL_PASTEL) : pick(b.r, PAL_MIDTOWN);
     uint8_t style = b.r.chance(0.5f) ? 0 : 2;
-    float top = facadeBox(b, mn, mx, b.y + 0.15f, height, col, style, (uint8_t)b.r.next());
+    uint8_t seed = (uint8_t)b.r.next();
+    float top = facadeBox(b, mn, mx, b.y + 0.15f, height, col, style, seed);
+    dressFront(b, mn, mx, height, col, style, seed, Front::Midrise);
     // parapet
     vec2 c = (mn + mx) * 0.5f, h = (mx - mn) * 0.5f;
     b.c.detail.addBox(vec3(c.x, top + 0.4f, mn.y + 0.15f), vec3(h.x, 0.4f, 0.15f), col * 0.9f, MatParams());
@@ -282,6 +293,9 @@ void buildHotel(BuildCtx& b, vec2 mn, vec2 mx, float height, bool frontEast) {
     vec3 neon = pick(b.r, PAL_NEON);
     uint8_t seed = (uint8_t)b.r.next();
     float top = facadeBox(b, mn, mx, b.y + 0.15f, height, col, 0, seed);
+    b.front = frontEast ? 2 : 3;
+    dressFront(b, mn, mx, height, col, 0, seed, Front::Hotel);
+    dressHotel(b, mn, mx, height, col, neon, seed, b.front);
     vec2 c = (mn + mx) * 0.5f, h = (mx - mn) * 0.5f;
     float fx = frontEast ? mx.x : mn.x, dir = frontEast ? 1.f : -1.f;
     // Art-deco central fin with a vertical neon stripe
@@ -312,6 +326,7 @@ void buildHouse(BuildCtx& b, vec2 mn, vec2 mx) {
     b.c.main.addBoxSides(vec3(hc.x, y0 + hgt * 0.5f, hc.y), vec3(hs.x, hgt * 0.5f, hs.y), col, MatParams(MAT_FACADE, 0, 2, (uint8_t)b.r.next()),
                          col, MatParams(MAT_ROOF), 0, 0.8f, 3.7f);
     b.c.farMesh.addBox(vec3(hc.x, y0 + hgt * 0.5f, hc.y), vec3(hs.x, hgt * 0.5f, hs.y), col, MatParams());
+    if (b.imx.x > b.imn.x) dressHouse(b, hc - hs, hc + hs, mn, mx, y0, hgt, col);
     vec3 roofCol = b.r.chance(0.6f) ? rgb(0xb5573a) : rgb(0x6a6e75);
     b.c.main.addPrism(vec3(hc.x, y0 + hgt, hc.y), hs.x + 0.5f, hs.y + 0.5f, 2.2f, hs.x * 0.35f, 0.3f, 0, roofCol, MatParams(MAT_ROOF));
     addCollisionBox(b.c, vec3(hc.x, y0 + hgt * 0.5f + 0.5f, hc.y), vec3(hs.x, hgt * 0.5f + 0.5f, hs.y));
@@ -1045,6 +1060,7 @@ void buildBlock(Gen& g, Gen::Block& blk, int landmark) {
 
     BuildCtx b{g, ch, y, blk.d, r};
     vec2 imn = mn + vec2(4.f), imx = mx - vec2(4.f);
+    b.imn = imn; b.imx = imx; b.open = blk.crossed;
     // Landmark blocks: the landmark sits in the middle (door faces +z); the rest of the block is filled normally.
     vec2 exMn(1e9f), exMx(-1e9f);
     if (landmark >= 0) {

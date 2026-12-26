@@ -1,4 +1,8 @@
 #include "render/renderer.h"
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <algorithm>
 #include <cstring>
 #include "stb_image_write.h"
@@ -46,6 +50,17 @@ static uint16_t floatToHalf(float f) {
     if (exp <= 0) return (uint16_t)sign;
     if (exp >= 31) return (uint16_t)(sign | 0x7c00);
     return (uint16_t)(sign | (exp << 10) | (mant >> 13));
+}
+
+static VkPipelineCache pipeCache = VK_NULL_HANDLE; // what the driver made of the shaders last time, kept in the user folder
+static void savePipelines(VkDevice d, size_t had) {
+    size_t n = 0;
+    if (!pipeCache || vkGetPipelineCacheData(d, pipeCache, &n, nullptr) != VK_SUCCESS || n == had) return;
+    std::vector<char> data(n);
+    if (vkGetPipelineCacheData(d, pipeCache, &n, data.data()) != VK_SUCCESS) return;
+    std::string to = userDataPath("pipelines.bin"), tmp = to + ".new"; // never leaves half a file behind
+    { std::ofstream f(tmp, std::ios::binary); f.write(data.data(), (std::streamsize)n); if (!f) return; }
+    std::error_code ec; std::filesystem::rename(tmp, to, ec);
 }
 
 bool Renderer::init(VkContext* c, const QualitySettings& q) {
@@ -116,7 +131,18 @@ bool Renderer::init(VkContext* c, const QualitySettings& q) {
 
     shadowMap = ctx->createImage(quality.shadowSize * 2, quality.shadowSize, ctx->depthFormat,
                                  VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
+    std::vector<char> old;
+    { std::ifstream f(userDataPath("pipelines.bin"), std::ios::binary); if (f) old.assign(std::istreambuf_iterator<char>(f), {}); }
+    VkPipelineCacheCreateInfo keep{VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
+    keep.initialDataSize = old.size(); keep.pInitialData = old.data(); // the driver ignores data from another driver or card
+    if (vkCreatePipelineCache(d, &keep, nullptr, &pipeCache) != VK_SUCCESS) {
+        keep.initialDataSize = 0;
+        if (vkCreatePipelineCache(d, &keep, nullptr, &pipeCache) != VK_SUCCESS) pipeCache = VK_NULL_HANDLE;
+    }
+    auto began = std::chrono::steady_clock::now();
     if (!createPipelines()) return false;
+    LOGI("Pipelines ready in %.0f ms (%zu bytes kept from before)", std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - began).count(), old.size());
+    savePipelines(d, old.size());
     if (!createTargets()) return false;
     buildWaterGrid();
     return true;
@@ -179,7 +205,7 @@ static VkPipeline buildPipeline(VkDevice d, const PipeDesc& p) {
     gi.pRasterizationState = &rs; gi.pMultisampleState = &ms; gi.pDepthStencilState = &ds;
     gi.pColorBlendState = &cbs; gi.pDynamicState = &dys; gi.layout = p.layout;
     VkPipeline pipe = VK_NULL_HANDLE;
-    if (vkCreateGraphicsPipelines(d, VK_NULL_HANDLE, 1, &gi, nullptr, &pipe) != VK_SUCCESS) LOGE("Pipeline creation failed");
+    if (vkCreateGraphicsPipelines(d, pipeCache, 1, &gi, nullptr, &pipe) != VK_SUCCESS) LOGE("Pipeline creation failed");
     return pipe;
 }
 
@@ -1047,6 +1073,7 @@ void Renderer::shutdown() {
     if (!ctx || !ctx->device) return;
     VkDevice d = ctx->device;
     vkDeviceWaitIdle(d);
+    if (pipeCache) { vkDestroyPipelineCache(d, pipeCache, nullptr); pipeCache = VK_NULL_HANDLE; }
     destroyTargets();
     ctx->destroyImage(shadowMap); ctx->destroyImage(heightTex); ctx->destroyImage(mapTex); ctx->destroyImage(weatherTex); ctx->destroyImage(noiseTex); ctx->destroyImage(cloudTex);
     if (queries) vkDestroyQueryPool(d, queries, nullptr);

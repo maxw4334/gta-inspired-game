@@ -37,6 +37,6 @@ private:
     void submitGrass(Renderer& r, dvec3 cam, float radius);
     std::vector<std::vector<uint16_t>> roadCells; // edges near each 64 m square
     void buildRoadCells();
-    struct ChunkGpu { GpuMesh* terrain[2]{}; GpuMesh* main = nullptr; GpuMesh* farMesh = nullptr; GpuMesh* detail = nullptr; vec2 mn{0}, mx{0}; };
+    struct ChunkGpu { GpuMesh* terrain[2]{}; GpuMesh* main = nullptr; GpuMesh* farMesh = nullptr; GpuMesh* detail = nullptr; GpuMesh* front = nullptr; GpuMesh* trim = nullptr; vec2 mn{0}, mx{0}; };
     ChunkGpu gpu[CHUNKS][CHUNKS];
 };

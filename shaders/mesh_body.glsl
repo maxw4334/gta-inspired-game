@@ -64,12 +64,15 @@ void main() {
         // Procedural windows: uv = (metres along wall, metres up).
         uint style = vParams.z;
         float floorH = style == 2u ? 4.2 : 3.4;
-        float winW = style == 1u ? 1.6 : (style == 3u ? 3.0 : 2.2);
+        // four window shapes to each style, by the building's seed: the same numbers as windowShape() in facades.inl
+        uint shape = vParams.w & 3u;
+        vec4 widths = style == 1u ? vec4(1.6, 1.4, 2.1, 1.8) : style == 2u ? vec4(2.2, 2.8, 1.8, 3.2) : style == 3u ? vec4(3.0, 2.0, 4.0, 1.5) : vec4(2.2, 1.7, 3.0, 2.6);
+        float winW = widths[shape], lo = vec4(0.25, 0.20, 0.30, 0.08)[shape];
         vec2 cell = vec2(vUV.x / winW, vUV.y / floorH);
         vec2 f = fract(cell);
         vec2 id = floor(cell);
-        float frameX = style == 3u ? 0.04 : 0.16;
-        float isWin = step(frameX, f.x) * step(f.x, 1.0 - frameX) * step(0.25, f.y) * step(f.y, 0.88);
+        float frameX = style == 3u ? 0.04 : vec4(0.16, 0.24, 0.09, 0.20)[shape];
+        float isWin = step(frameX, f.x) * step(f.x, 1.0 - frameX) * step(lo, f.y) * step(f.y, 0.88);
         if (vUV.y < 3.6 && style != 3u) isWin *= 0.0; // ground floor handled by storefront band
         if (abs(n.y) > 0.5) isWin = 0.0;
         float seed = float(vParams.w);
@@ -79,18 +82,18 @@ void main() {
         if (abs(n.y) < 0.5) {
             float streak = farK > 0.0 && f.y < 0.30 ? noise2(vec2(vUV.x * 2.6 + seed, vUV.y * 0.16)) * 0.6 + noise2(vec2(vUV.x * 7.3, vUV.y * 0.31 + seed)) * 0.4 : 0.0;
             albedo *= 0.80 + 0.15 * noise2(vUV * 0.21 + seed) + 0.10 * (wallK > 0.0 ? noise2(vUV * vec2(33.0, 37.0)) * wallK : 0.0);
-            albedo *= 1.0 - 0.26 * smoothstep(0.50, 0.85, streak) * smoothstep(0.30, 0.0, f.y) * farK;
+            albedo *= 1.0 - 0.26 * smoothstep(0.50, 0.85, streak) * smoothstep(lo + 0.05, 0.0, f.y) * farK;
             albedo *= 1.0 - 0.22 * smoothstep(1.3, 0.0, vUV.y);
             if (style != 3u) {
                 float inX = step(frameX - 0.035, f.x) * step(f.x, 1.035 - frameX);
-                float sill = inX * step(0.215, f.y) * step(f.y, 0.25), shade = inX * smoothstep(0.13, 0.215, f.y) * step(f.y, 0.215);
+                float sill = inX * step(lo - 0.035, f.y) * step(f.y, lo), shade = inX * smoothstep(lo - 0.12, lo - 0.035, f.y) * step(f.y, lo - 0.035);
                 albedo *= 1.0 + (0.28 * sill - 0.30 * shade) * farK * step(3.6, vUV.y);
                 albedo *= 1.0 - 0.16 * step(0.97, f.y) * farK;
             }
         }
         vec3 glass = mix(vec3(0.05, 0.08, 0.12), vec3(0.25, 0.35, 0.45), r * 0.5);
         // set back in the wall: the reveal shades the top and one side, a bar splits the pane, curtains hang in some
-        vec2 g01 = vec2((f.x - frameX) / (1.0 - 2.0 * frameX), (f.y - 0.25) / 0.63);
+        vec2 g01 = vec2((f.x - frameX) / (1.0 - 2.0 * frameX), (f.y - lo) / (0.88 - lo));
         float side = dot(g.sunDir.xz, vec2(n.z, -n.x)) > 0.0 ? 1.0 - g01.x : g01.x;
         float reveal = style == 3u ? 1.0 : mix(1.0, smoothstep(0.0, 0.16, 1.0 - g01.y) * 0.65 + 0.35, farK) * mix(1.0, smoothstep(0.0, 0.09, side) * 0.5 + 0.5, farK);
         float barW = 0.012 + camDist * 0.0004, bar = (1.0 - smoothstep(barW, barW * 1.6, abs(g01.x - 0.5))) * farK;
@@ -103,7 +106,7 @@ void main() {
         vec3 warm = mix(vec3(1.0, 0.75, 0.45), vec3(0.75, 0.85, 1.0), hash12(id + 3.1));
         // fake interior: brighter ceiling light near the top of the pane, blinds on some windows
         float blind = hash12(id + 17.0) > 0.7 ? 0.35 + 0.65 * step(0.5, fract(f.y * 14.0)) : 1.0;
-        float interior = mix(0.55, 1.0, smoothstep(0.25, 0.88, f.y)) * blind;
+        float interior = mix(0.55, 1.0, smoothstep(lo, 0.88, f.y)) * blind;
         // rooms behind the glass: where the view through the pane lands on a back wall, side wall, floor or ceiling
         vec3 tan_ = normalize(vec3(n.z, 0.0, -n.x) + vec3(1e-5, 0.0, 0.0));
         float along = duv[0].x * dot(dpx, tan_) + duv[1].x * dot(dpy, tan_);
@@ -128,7 +131,8 @@ void main() {
             albedo = mix(albedo * 0.8, vec3(0.06, 0.08, 0.1), sf);
             spec = mix(spec, 0.5, sf);
             float shop = floor(vUV.x / 6.0), kind = hash12(vec2(shop, seed) * 1.31 + 5.0), open = step(0.3, hash12(floor(vec2(vUV.x / 6.0, seed))));
-            if (sf * night * open > 0.0) { // a shop floor: shelves of goods along the back and sides, strip lights
+            float glow = fine ? mix(0.30, 1.0, night) : night; // by day the shop is only a dim shape behind the glass
+            if (sf * glow * open > 0.0 && (night > 0.0 || farOff < 1.0)) { // a shop floor: shelves of goods along the back and sides, strip lights
                 vec3 q = vec3((fract(vUV.x / 6.0) - 0.5) * 6.0, vUV.y, 0.0);
                 float tx = (sign(into.x) * 2.9 - q.x) / (abs(into.x) < 1e-3 ? 1e-3 : into.x), tz = 4.5 / into.z;
                 float ty = ((into.y > 0.0 ? 3.2 : 0.05) - q.y) / (abs(into.y) < 1e-3 ? 1e-3 : into.y);
@@ -147,7 +151,7 @@ void main() {
                     c = mix(wall * (at.y < 2.1 ? 0.35 : 0.85), col * 0.75, goods) * (tt == tz ? 0.9 : 0.75);
                 }
                 c *= mix(1.1, 0.65, clamp(at.z / 4.5, 0.0, 1.0));
-                emissive += mix(c, wall * 0.55, farOff) * vec3(1.0, 0.90, 0.74) * 0.42 * sf * night;
+                emissive += mix(c, wall * 0.55, farOff) * vec3(1.0, 0.90, 0.74) * 0.42 * sf * glow * mix(1.0 - farOff, 1.0, night);
             }
         }
     } else if (mat == MAT_ROAD) {
@@ -338,6 +342,8 @@ void main() {
     vec3 moonLight = vec3(0.22, 0.3, 0.5) * g.moonDir.w * max(dot(n, moonL), 0.0);
     // Hemisphere ambient
     vec3 amb = mix(g.ambientGround.rgb, g.ambientSky.rgb, n.y * 0.5 + 0.5) * ao;
+    // walls in a shaded street still get the light thrown back by the sunny side and the pavement
+    amb += g.sunColor.rgb * g.sunDir.w * max(g.sunDir.y, 0.0) * 0.055 * (1.0 - abs(n.y)) * ao;
     amb += lightningLight(vRel) * (n.y * 0.4 + 0.6) * ao;
     // ceiling lamps: constant after tone mapping (divide out the sky-driven auto exposure) so a shop looks the same day or night
     if (indoor) amb = amb * 0.15 + vec3(1.0, 0.94, 0.84) * (0.78 + 0.18 * max(-n.y, 0.0) + 0.12 * n.y) * ao * 0.4 / max(g.ambientSky.w, 0.2);

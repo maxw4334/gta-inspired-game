@@ -47,7 +47,9 @@ struct ChunkData {
     MeshBuilder terrain[2];  // LOD0 / LOD1
     MeshBuilder main;        // roads, sidewalks, buildings
     MeshBuilder farMesh;         // simplified buildings for distance
-    MeshBuilder detail;      // props: palms, lamps, rooftop clutter
+    MeshBuilder detail;      // props: benches, railings, rooftop clutter
+    MeshBuilder front;       // what stands out from buildings: balconies, awnings, ledges, boards
+    MeshBuilder trim;        // small things on buildings, drawn close by only: doors, letters, bars
     std::vector<CollisionBox> boxes;
     std::vector<StreetLamp> lamps;
     std::vector<Plant> plants;

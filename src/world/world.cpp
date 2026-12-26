@@ -35,10 +35,12 @@ bool World::init(Renderer& r, Physics& p, uint32_t seed) {
             g.main = r.createMesh(c.main);
             g.farMesh = r.createMesh(c.farMesh);
             g.detail = r.createMesh(c.detail);
-            tris += (c.terrain[0].idx.size() + c.main.idx.size() + c.detail.idx.size()) / 3;
+            g.front = r.createMesh(c.front);
+            g.trim = r.createMesh(c.trim);
+            tris += (c.terrain[0].idx.size() + c.main.idx.size() + c.detail.idx.size() + c.front.idx.size() + c.trim.idx.size()) / 3;
             p.addStaticBoxes(c.boxes);
             // free CPU copies
-            c.terrain[0] = {}; c.terrain[1] = {}; c.main = {}; c.farMesh = {}; c.detail = {};
+            c.terrain[0] = {}; c.terrain[1] = {}; c.main = {}; c.farMesh = {}; c.detail = {}; c.front = {}; c.trim = {};
             for (auto& l : c.lamps) { lampCells[z * CHUNKS + x].push_back((int)lamps.size()); lamps.push_back({l.pos, l.arm, p.addPost(l.pos + vec3(0, 2, 0), vec3(0.13f, 2.f, 0.13f))}); }
             c.boxes.shrink_to_fit(); // kept: cover and foot pathfinding use them
         }
@@ -61,7 +63,7 @@ void World::destroy(Renderer& r) {
     for (auto& row : gpu)
         for (auto& g : row) {
             for (auto* m : g.terrain) r.destroyMesh(m);
-            r.destroyMesh(g.main); r.destroyMesh(g.farMesh); r.destroyMesh(g.detail);
+            r.destroyMesh(g.main); r.destroyMesh(g.farMesh); r.destroyMesh(g.detail); r.destroyMesh(g.front); r.destroyMesh(g.trim);
             g = {};
         }
 }
@@ -94,6 +96,9 @@ void World::submit(Renderer& r, dvec3 cam, const QualitySettings& q, bool tight,
             float reach = 380.f * std::max(scale, 0.6f);
             if (d >= reach) continue;
             r.draw(g.detail, inst, d < q.shadowDistance * 0.7f, d < 2.f, d);
+            const bool phone = !q.fineSky;
+            if (d < (phone ? 130.f : reach)) r.draw(g.front, inst, !phone && d < q.shadowDistance * 0.7f, d < 2.f, d);
+            if (d < (phone ? 35.f : 150.f * std::max(scale, 0.5f))) r.draw(g.trim, inst, !phone && d < 20.f, d < 2.f, d);
             for (int i : lampCells[(&row - gpu) * CHUNKS + (&g - row)]) {
                 const Lamp& l = lamps[i];
                 float ld = glm::length(vec2(l.pos.x, l.pos.z) - c2);
