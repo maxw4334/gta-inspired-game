@@ -18,7 +18,7 @@ Working now:
   - A road graph with bridges, about 1.5M triangles of buildings, palms, street lamps and parked cars.
 - **Rendering:**
   - Vulkan 1.3 (dynamic rendering, sync2), volk and VMA, with a reversed-Z infinite projection and camera-relative coordinates.
-  - Two-cascade shadows and an HDR pipeline with ACES tonemapping.
+  - Two-cascade shadows from the sun and moon, shadows of people and cars from street lamps, headlights and the police searchlight, contact shadows, and an HDR pipeline with ACES tonemapping.
   - Automatic render scale (the default on phones): the resolution follows the GPU's load to hold 60 fps. The frame-rate line on phones shows GPU time by stage.
   - Procedural facade windows that light up at night, and lamp light pools on the streets.
   - Gerstner-wave ocean with depth colour and foam, and a physically based sky with a 48-minute day/night cycle, moon and stars.
@@ -170,7 +170,7 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 
 `BK_CAR=w` shows the player's car burnt out, `BK_CAR=h` its hazard lights, and `BK_CARDETAIL=0` the distant car models up close. `--fp` starts in first person.
 
-Debug environment variables print traces to the log: `BK_MISSION_TRACE`, `BK_POLICE_TRACE`, `BK_PED_TRACE` (people hit by cars), `BK_NAV_TRACE` (foot path search times), `BK_ROAD_CHECK` (casts along every lane for obstacles) and `BK_LOT_TRACE` (parked cars that can't reach the road).
+Debug environment variables print traces to the log: `BK_MISSION_TRACE`, `BK_POLICE_TRACE`, `BK_PED_TRACE` (people hit by cars), `BK_NAV_TRACE` (foot path search times), `BK_ROAD_CHECK` (casts along every lane for obstacles), `BK_SEAMS` (ground showing between roads that meet) and `BK_LOT_TRACE` (parked cars that can't reach the road).
 
 ## Roadmap
 

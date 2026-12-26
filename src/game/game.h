@@ -184,6 +184,7 @@ private:
     void policeCarTaken(Vehicle* v);
     void clearWanted(const char* msg);
     void finishBust();
+    void nightCars(Lighting& L, bool lights);
     void renderSirens(Lighting& L);
     void drawWantedHud(float x, float y, float s);
     std::vector<vec2> findRoute(vec2 from, vec2 to) const;

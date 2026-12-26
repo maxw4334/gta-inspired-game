@@ -267,7 +267,7 @@ void levelPads(Gen& g, const std::vector<Pad>& pads) {
     }
 }
 
-struct IslandPlan { std::vector<int> hill; std::vector<Pad> villas; Pad lookout{}, light{}; std::vector<BigBridge> bridges; std::vector<int> aprons, bends; };
+struct IslandPlan { std::vector<int> hill; std::vector<Pad> villas; Pad lookout{}, light{}; std::vector<BigBridge> bridges; std::vector<int> aprons; };
 
 void planHill(Gen& g, IslandPlan& pl) {
     pl.lookout = {HILL_C, 2.5f + hillAt(52.f), 40.f};
@@ -289,7 +289,6 @@ void buildIslandSights(Gen& g, const IslandPlan& pl, uint32_t seed) {
         const RoadNode& n = w.nodes[pl.hill[i]];
         disc(g.chunk(n.pos), vec3(n.pos.x, n.y + 0.025f, n.pos.y), 5.f, 14, vec3(1), MatParams(MAT_ROAD, 0, 3, 10), true);
     }
-    for (int i : pl.bends) { const RoadNode& n = w.nodes[i]; disc(g.chunk(n.pos), vec3(n.pos.x, n.y + 0.025f, n.pos.y), 7.f, 18, vec3(1), MatParams(MAT_ROAD, 0, 3, 14), true); }
     // crash barrier on the drop side of the upper road
     for (size_t i = 8; i + 2 < pl.hill.size(); i++) {
         const RoadNode &a = w.nodes[pl.hill[i]], &b = w.nodes[pl.hill[i + 1]];

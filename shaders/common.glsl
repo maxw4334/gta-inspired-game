@@ -29,6 +29,12 @@ layout(set = 0, binding = 0, std140) uniform Globals {
     vec4 weatherInfo2;  // x = heaviest rain anywhere on the map, y = 1: clouds with depth
     vec4 tunnel;        // undersea tunnel: camera-relative xz of its two mouths
     vec4 tunnelInfo;    // x half width (0: none), y how far the open cuts run inside the mouths (m), z = length
+    vec4 localInfo;     // x = one texel of a local shadow (0: none), y = lamps with shadows, z = cars that give light, w bits: 1 the big shadow map is the moon's, 2 headlights, 4 searchlight
+    mat4 localMat[8];   // five lamps, the player's headlights, the searchlight, and from below (contact)
+    vec4 lampPos[5];    // camera-relative, w = strength
+    vec4 lampInfo[5];   // x = brightness, y = height squared: as in world/nightlight.cpp
+    vec4 carPos[8];     // camera-relative middle of a car, w = headlights
+    vec4 carDir[8];     // the way it points, as long as half the car; w = brake lamps
 } g;
 
 // Distance in from the nearer mouth of the undersea tunnel, or -1 off to the side of it.
@@ -49,6 +55,7 @@ layout(set = 0, binding = 2) uniform sampler2D heightMap;
 layout(set = 0, binding = 5) uniform sampler2D weatherMap; // r cloud cover, g rain, b ground wetness, a storm
 layout(set = 0, binding = 7) uniform sampler2D noiseMap;   // 256x256 random values, repeating
 layout(set = 0, binding = 11) uniform sampler2D nightMap; // rgb lamplight (square roots), a the height it lies at
+layout(set = 0, binding = 12) uniform sampler2DShadow localMap; // shadows of single lights, 4 x 2 (renderer.cpp)
 layout(set = 0, binding = 8) uniform sampler2D cloudMap;   // how much sun gets through the clouds, drawn each frame (cloud.frag)
 
 float hash12(vec2 p) {
@@ -139,12 +146,47 @@ float cloudShade(vec3 world) {
     return textureLod(cloudMap, (q - g.weatherInfo.zw) / CLOUD_MAP, 0.0).r;
 }
 
+// One of the small shadow maps. spread: how far apart the four looks are, in texels; lift: metres towards the light.
+float localShadow(int k, vec3 rel, float spread) {
+    vec4 sp = g.localMat[k] * vec4(rel, 1.0);
+    if (sp.w <= 0.0) return 1.0;
+    vec3 p = sp.xyz / sp.w; float t = g.localInfo.x * spread, e = g.localInfo.x;
+    if (p.x <= 0.0 || p.x >= 1.0 || p.y <= 0.0 || p.y >= 1.0 || p.z >= 1.0) return 1.0;
+    vec2 at = vec2(k & 3, k >> 2), lo = vec2(e), hi = vec2(1.0 - e); const vec2 grid = vec2(0.25, 0.5);
+    return 0.25 * (texture(localMap, vec3((at + clamp(p.xy + vec2(-t, -0.4 * t), lo, hi)) * grid, p.z)) + texture(localMap, vec3((at + clamp(p.xy + vec2(0.4 * t, -t), lo, hi)) * grid, p.z))
+                 + texture(localMap, vec3((at + clamp(p.xy + vec2(t, 0.4 * t), lo, hi)) * grid, p.z)) + texture(localMap, vec3((at + clamp(p.xy + vec2(-0.4 * t, t), lo, hi)) * grid, p.z)));
+}
+
+// How much of the light on the ground is kept from it by someone standing between it and a street lamp.
+// The night map holds the sum of all lamps; each lamp's part in it is worked out again with the formula it was made with.
+float lampShade(vec3 rel, vec3 n, float bright) {
+    float raw = min(bright, 1.25); raw = max(raw / (1.0 - 0.75 * raw), 0.02);
+    float left = 1.0;
+    for (int i = 0; i < int(g.localInfo.y); i++) {
+        vec3 d = rel - g.lampPos[i].xyz; float d2 = dot(d.xz, d.xz);
+        if (d2 > 400.0 || d.y > -0.5) continue;
+        float q = d2 + g.lampInfo[i].y, share = min(g.lampInfo[i].x * 105.0 / ((q * q * 0.02 + q) * raw), 1.0);
+        // the root of its share: the sum of the lamps alone would leave shadows too faint for the eye, which looks for them
+        left *= 1.0 - 0.90 * pow(share, 0.33) * g.lampPos[i].w * smoothstep(400.0, 220.0, d2) * (1.0 - localShadow(i, rel + n * 0.04, 1.3));
+    }
+    return left;
+}
+
+// The dark under feet and cars: is something just above this spot? One look close by, one wider and fainter.
+float contactShade(vec3 rel, vec3 n) {
+    if (g.localInfo.x <= 0.0 || n.y < 0.6 || dot(rel.xz, rel.xz) > 1700.0) return 1.0;
+    float a = 1.0 - localShadow(7, rel + vec3(0.0, 0.32, 0.0), 0.0011 / g.localInfo.x), b = 1.0 - localShadow(7, rel + vec3(0.0, 1.25, 0.0), 0.0040 / g.localInfo.x);
+    return (1.0 - 0.70 * a) * (1.0 - 0.78 * b);
+}
+
 // Light from lamps, neon and shop windows, worked out when the map was built (world/nightlight.cpp).
-vec3 nightLight(vec3 world, vec3 n) {
+vec3 nightLight(vec3 world, vec3 n, bool shaded) {
     vec4 t = textureLod(nightMap, (world.xz - g.worldInfo.x) / g.worldInfo.y, 0.0);
     float h = world.y - (t.a * 127.5 - 12.0); // above the ground or deck it lies on
     float k = smoothstep(-2.5, -0.8, h) / (1.0 + max(h - 1.0, 0.0) * max(h - 1.0, 0.0) * 0.035);
-    return t.rgb * t.rgb * 3.0 * k * (0.62 + 0.38 * n.y);
+    vec3 c = t.rgb * t.rgb * 3.0;
+    if (shaded && k > 0.01 && g.localInfo.y > 0.0) k *= lampShade(world - g.camPos.xyz, n, max(c.r, max(c.g, c.b)));
+    return c * k * (0.62 + 0.38 * n.y);
 }
 
 // Lightning: brightens everything a little, more toward the strike.

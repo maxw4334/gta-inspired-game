@@ -40,6 +40,10 @@ struct GlobalsUBO {
     vec4 interiorMin, interiorMax;
     vec4 spotPos, spotDir;
     vec4 weatherInfo2, tunnel, tunnelInfo;
+    vec4 localInfo;
+    mat4 localMat[TILE_COUNT];
+    vec4 lampPos[MAX_LAMP_SHADOWS], lampInfo[MAX_LAMP_SHADOWS];
+    vec4 carPos[MAX_CAR_LIGHTS], carDir[MAX_CAR_LIGHTS];
 };
 
 static uint16_t floatToHalf(float f) {
@@ -81,15 +85,15 @@ bool Renderer::init(VkContext* c, const QualitySettings& q) {
     si.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE;
     vkCreateSampler(d, &si, nullptr, &shadowSampler);
 
-    VkDescriptorSetLayoutBinding b[12]{};
+    VkDescriptorSetLayoutBinding b[13]{};
     b[0] = {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
     for (int i = 1; i < 6; i++) b[i] = {(uint32_t)i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
-    for (int i = 7; i < 12; i++) b[i] = {(uint32_t)i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+    for (int i = 7; i < 13; i++) b[i] = {(uint32_t)i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
     b[6] = {6, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr};
     VkDescriptorSetLayoutCreateInfo lci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    lci.bindingCount = 12; lci.pBindings = b;
+    lci.bindingCount = 13; lci.pBindings = b;
     vkCreateDescriptorSetLayout(d, &lci, nullptr, &setLayout);
-    VkDescriptorPoolSize ps[3] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, FRAMES_IN_FLIGHT}, {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 10 * FRAMES_IN_FLIGHT}, {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, FRAMES_IN_FLIGHT}};
+    VkDescriptorPoolSize ps[3] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, FRAMES_IN_FLIGHT}, {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 11 * FRAMES_IN_FLIGHT}, {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, FRAMES_IN_FLIGHT}};
     VkDescriptorPoolCreateInfo pci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     pci.maxSets = FRAMES_IN_FLIGHT; pci.poolSizeCount = 3; pci.pPoolSizes = ps;
     vkCreateDescriptorPool(d, &pci, nullptr, &descPool);
@@ -133,6 +137,7 @@ bool Renderer::init(VkContext* c, const QualitySettings& q) {
 
     shadowMap = ctx->createImage(quality.shadowSize * 2, quality.shadowSize, ctx->depthFormat,
                                  VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
+    createLocalMap();
     std::vector<char> old;
     { std::ifstream f(userDataPath("pipelines.bin"), std::ios::binary); if (f) old.assign(std::istreambuf_iterator<char>(f), {}); }
     VkPipelineCacheCreateInfo keep{VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
@@ -376,13 +381,14 @@ void Renderer::applyQuality(const QualitySettings& nq) {
     if (q.msaa != 1 && q.msaa != 2 && q.msaa != 4 && q.msaa != 8) q.msaa = 1;
     const auto& lim = ctx->gpuProps.limits;
     if (q.msaa == 2 && !(lim.framebufferColorSampleCounts & lim.framebufferDepthSampleCounts & VK_SAMPLE_COUNT_2_BIT)) q.msaa = maxMsaa() >= 4 ? 4 : 1; // a few drivers skip 2x
-    bool newShadow = q.shadowSize != quality.shadowSize;
+    bool newShadow = q.shadowSize != quality.shadowSize || q.localShadow != quality.localShadow;
     bool newMsaa = q.msaa != quality.msaa;
     if (newShadow || newMsaa) vkDeviceWaitIdle(ctx->device);
     quality = q;
     if (!quality.autoScale) liveScale = quality.renderScale;
     for (auto& c : cascades) c.valid = false;
     if (newShadow) {
+        ctx->destroyImage(localMap); createLocalMap();
         ctx->destroyImage(shadowMap);
         shadowMap = ctx->createImage(quality.shadowSize * 2, quality.shadowSize, ctx->depthFormat,
                                      VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
@@ -400,10 +406,16 @@ void Renderer::applyQuality(const QualitySettings& nq) {
          quality.shadowSize, quality.shadowDistance, quality.viewDistance);
 }
 
+void Renderer::createLocalMap() {
+    uint32_t s = std::max(quality.localShadow, 16u);
+    localMap = ctx->createImage(s * 4, s * 2, ctx->depthFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
+    localInitialized = false;
+}
+
 void Renderer::updateDescriptors() {
     for (int i = 0; i < FRAMES_IN_FLIGHT; i++) {
         VkDescriptorBufferInfo bi{ubo[i].buf, 0, sizeof(GlobalsUBO)};
-        VkDescriptorImageInfo ii[10] = {
+        VkDescriptorImageInfo ii[11] = {
             {shadowSampler, shadowMap.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
             {linearClamp, heightTex.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
             {linearClamp, hdr.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
@@ -413,16 +425,17 @@ void Renderer::updateDescriptors() {
             {linearClamp, cloudTex.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
             {linearClamp, bloomTex[0].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
             {linearClamp, bloomTex[1].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
-            {linearClamp, nightTex.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
+            {linearClamp, nightTex.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+            {shadowSampler, localMap.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
         VkDescriptorBufferInfo si{skinBuf[i].buf, 0, VK_WHOLE_SIZE};
-        VkWriteDescriptorSet w[12]{};
-        for (int k = 0; k < 12; k++) {
+        VkWriteDescriptorSet w[13]{};
+        for (int k = 0; k < 13; k++) {
             w[k].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             w[k].dstSet = sets[i]; w[k].dstBinding = k; w[k].descriptorCount = 1;
             w[k].descriptorType = k == 0 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : k == 6 ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
             if (k == 0) w[k].pBufferInfo = &bi; else if (k == 6) w[k].pBufferInfo = &si; else w[k].pImageInfo = &ii[k > 6 ? k - 2 : k - 1];
         }
-        vkUpdateDescriptorSets(ctx->device, 12, w, 0, nullptr);
+        vkUpdateDescriptorSets(ctx->device, 13, w, 0, nullptr);
     }
 }
 
@@ -621,7 +634,10 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
     lastViewProj = vp;
 
     // ---- Shadow cascades (stable: snapped to texels in world space) ----
-    vec3 Ld = glm::normalize(L.sunDir.y > 0.05f ? L.sunDir : (L.moonIntensity > 0 ? L.moonDir : vec3(0.3f, 1, 0.2f)));
+    // By night the same map is drawn from the moon.
+    const bool moon = L.sunVisible <= 0.f, moonUp = moon && L.moonDir.y > 0.05f && L.night > 0.f;
+    if (moon != wasMoon) { cascades[0].valid = cascades[1].valid = false; wasMoon = moon; }
+    vec3 Ld = glm::normalize(!moon ? L.sunDir : moonUp ? L.moonDir : vec3(0.3f, 1, 0.2f));
     if (Ld.y < 0.15f) Ld = glm::normalize(vec3(Ld.x, 0.15f, Ld.z));
     vec3 lUp = std::fabs(Ld.y) > 0.99f ? vec3(1, 0, 0) : vec3(0, 1, 0);
     vec3 lRight = glm::normalize(glm::cross(lUp, Ld));
@@ -641,7 +657,8 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         float depthRange = 600.f;
         mat4 lv = glm::lookAt(rel + Ld * depthRange * 0.5f, rel, lUp2);
         mat4 lp = glm::ortho(-r, r, -r, r, 0.f, depthRange);
-        redraw[c] = c == 0 || quality.farShadowEvery <= 1 || !cascades[c].valid || frameNo % quality.farShadowEvery == 0;
+        redraw[c] = (!moon || moonUp) && quality.shadowDistance > 0.f;
+        redraw[c] = redraw[c] && (c == 0 || quality.farShadowEvery <= 1 || !cascades[c].valid || frameNo % quality.farShadowEvery == 0);
         cascadeRel[c] = rel;
         if (redraw[c]) { cascades[c].vp = lp * lv; cascades[c].cam = cam.pos; cascades[c].valid = true; }
         mat4 bias(1.f);
@@ -702,6 +719,37 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         nearTunnel = glm::length(tunnelA + ab * saturate(glm::dot(c2 - tunnelA, ab) / glm::dot(ab, ab)) - c2) < 700.f;
     }
     u.tunnelInfo = vec4(nearTunnel ? tunnelHalf : 0.f, tunnelCut, glm::length(tunnelB - tunnelA), 0);
+    // ---- Shadows of single lights: people and vehicles only, from the nearest lamps, the headlights and the searchlight,
+    // and once from straight below, which tells how close the ground is to what stands on it ----
+    struct Local { bool on = false; mat4 vp{1.f}; vec3 at{0}, dir{0, -1, 0}; float reach = 0; } local[TILE_COUNT];
+    if (quality.localShadow > 0) {
+        auto look = [](vec3 at, vec3 dir) { return glm::lookAt(at, at + dir, std::fabs(dir.y) > 0.9f ? vec3(0, 0, 1) : vec3(0, 1, 0)); };
+        if (L.cityLights > 0.02f && !L.hasInterior)
+            for (int i = 0; i < std::min<int>((int)L.lamps.size(), MAX_LAMP_SHADOWS); i++) {
+                const auto& l = L.lamps[i]; Local& t = local[i];
+                t.at = vec3(dvec3(l.pos) - cam.pos); t.reach = 23.f; t.on = true;
+                t.vp = glm::perspective(2.46f, 1.f, 0.4f, 32.f) * look(t.at, t.dir);
+                u.lampPos[i] = vec4(t.at, l.strength); u.lampInfo[i] = vec4(l.amp, l.h2, 0, 0);
+            }
+        if (head.on && head.power > 0.1f) {
+            Local& t = local[TILE_HEAD]; t.on = true; t.at = head.relPos; t.dir = glm::normalize(head.dir); t.reach = 60.f;
+            t.vp = glm::perspective(0.9f, 1.f, 0.15f, 70.f) * look(t.at, t.dir);
+        }
+        if (L.spotIntensity > 0.f) {
+            Local& t = local[TILE_SPOT]; t.on = true; t.at = vec3(dvec3(L.spotPos) - cam.pos); t.dir = glm::normalize(L.spotDir); t.reach = 160.f;
+            t.vp = glm::perspective(2.f * std::acos(clampf(L.spotCos, 0.5f, 0.9999f)) + 0.02f, 1.f, 5.f, 170.f) * look(t.at, t.dir);
+        }
+        Local& t = local[TILE_CONTACT]; const float r = 24.f; // whole texels, so the edges don't crawl
+        const double tx = 2.0 * r / quality.localShadow; dvec3 mid = cam.pos + dvec3(glm::normalize(vec3(cam.forward.x, 0, cam.forward.z) + vec3(1e-4f, 0, 0)) * (r * 0.75f));
+        mid.x = std::floor(mid.x / tx) * tx; mid.z = std::floor(mid.z / tx) * tx;
+        t.on = true; t.at = vec3(mid - cam.pos) - vec3(0, 40.f, 0); t.dir = vec3(0, 1, 0); t.reach = r;
+        t.vp = glm::ortho(-r, r, -r, r, 0.f, 80.f) * look(t.at, t.dir);
+        for (int i = 0; i < TILE_COUNT; i++) { mat4 b(1.f); b[0][0] = b[1][1] = b[3][0] = b[3][1] = 0.5f; u.localMat[i] = b * local[i].vp; }
+    }
+    const int nCars = std::min({(int)L.cars.size(), quality.carLights, MAX_CAR_LIGHTS});
+    for (int i = 0; i < nCars; i++) { const auto& c = L.cars[i]; u.carPos[i] = vec4(vec3(dvec3(c.pos) - cam.pos), c.head); u.carDir[i] = vec4(c.dir * c.half, c.brake); }
+    int nLamps = 0; while (nLamps < MAX_LAMP_SHADOWS && local[nLamps].on) nLamps++;
+    u.localInfo = vec4(quality.localShadow > 0 ? 1.f / quality.localShadow : 0.f, (float)nLamps, (float)nCars, (float)((moonUp ? 1 : 0) | (local[TILE_HEAD].on ? 2 : 0) | (local[TILE_SPOT].on ? 4 : 0)));
     memcpy(ubo[fi].mapped, &u, sizeof(u));
     vmaFlushAllocation(ctx->allocator, ubo[fi].alloc, 0, VK_WHOLE_SIZE);
 
@@ -716,7 +764,8 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         if (it.key < 0) it.key = std::max(d, 0.f);
     }
     std::sort(items.begin(), items.end(), [](const DrawItem& a, const DrawItem& b) { return a.mesh != b.mesh ? a.mesh < b.mesh : a.fade != b.fade ? a.fade < b.fade : a.key < b.key; });
-    size_t need = items.size() * 3 + transItems.size() + 16;
+    size_t casters = 0; for (auto& it : items) casters += !it.seen; // stand-ins for vehicles
+    size_t need = items.size() * 3 + casters * TILE_COUNT + transItems.size() + 16;
     if (need > instanceCapacity || !instanceBuf[fi].buf) {
         size_t cap = std::max<size_t>(need * 2, 8192);
         for (auto& b : instanceBuf) { ctx->deferDestroy(b); b = ctx->createBuffer(cap * sizeof(InstanceData), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, true); }
@@ -763,6 +812,25 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
             n++;
         }
     }
+    std::vector<Batch> localBatches[TILE_COUNT], localSkins[TILE_COUNT];
+    auto lit = [&](const Local& t, bool contact, vec3 p, float r) { // could its shadow be seen in this light?
+        vec3 d = p - t.at;
+        if (contact) return std::fabs(d.x) < t.reach + r && std::fabs(d.z) < t.reach + r;
+        if (glm::dot(d, d) > (t.reach + r) * (t.reach + r)) return false;
+        float along = glm::dot(d, t.dir);
+        return along > 0.f && (t.dir.y < -0.95f || glm::length(d - t.dir * along) < along * 0.62f + r); // whatever is behind the lamp glass, the car itself first of all, is out
+    };
+    for (int k = 0; k < TILE_COUNT; k++) if (local[k].on)
+        for (auto& it : items) {
+            if (it.seen) continue;
+            const vec3& mc = it.mesh->center;
+            vec3 p(it.inst.row0.w + glm::dot(vec3(it.inst.row0), mc), it.inst.row1.w + glm::dot(vec3(it.inst.row1), mc), it.inst.row2.w + glm::dot(vec3(it.inst.row2), mc));
+            if (!lit(local[k], k == TILE_CONTACT, p, it.mesh->radius)) continue;
+            inst[n] = it.inst;
+            auto& list = localBatches[k];
+            if (!list.empty() && list.back().mesh == it.mesh) list.back().count++; else list.push_back({it.mesh, n, 1});
+            n++;
+        }
     if (!transItems.empty()) { // far to near, so nearer glass and smoke cover what is behind them
         std::vector<std::pair<float, uint32_t>> order;
         for (uint32_t i = 0; i < transItems.size(); i++) {
@@ -786,7 +854,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
     if (!skins.empty()) {
         memcpy(skinBuf[fi].mapped, skins.data(), skins.size() * sizeof(SkinInstance));
         vmaFlushAllocation(ctx->allocator, skinBuf[fi].alloc, 0, VK_WHOLE_SIZE);
-        uint32_t want = (uint32_t)(skinItems.size() + skinShadowItems.size() * 2) + 16;
+        uint32_t want = (uint32_t)(skinItems.size() + skinShadowItems.size() * (2 + TILE_COUNT)) + 16;
         if (want > skinIndexCapacity) {
             skinIndexCapacity = std::max(want * 2, 4096u);
             for (auto& b : skinIndexBuf) { ctx->deferDestroy(b); b = ctx->createBuffer(skinIndexCapacity * 4, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, true); }
@@ -812,6 +880,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
             vec3 p = vec3(b) - cascadeRel[c];
             return glm::length(vec3(b)) < std::min(quality.shadowDistance, 110.f) && std::fabs(glm::dot(p, lRight)) < radii[c] + b.w && std::fabs(glm::dot(p, lUp2)) < radii[c] + b.w;
         });
+        for (int t = 0; t < TILE_COUNT; t++) if (local[t].on) fill(skinShadowItems, localSkins[t], [&](vec4 b) { return lit(local[t], t == TILE_CONTACT, vec3(b), b.w); });
         vmaFlushAllocation(ctx->allocator, skinIndexBuf[fi].alloc, 0, VK_WHOLE_SIZE);
     }
     auto drawSkins = [&](const std::vector<Batch>& batches) {
@@ -901,6 +970,38 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
     VkContext::imageBarrier(cmd, shadowMap.img, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                             VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT, VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
                             VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
+
+    if (quality.localShadow > 0 || !localInitialized) { // the single lights, side by side in one picture
+        VkContext::imageBarrier(cmd, localMap.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+                                VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT,
+                                VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                                VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
+        localInitialized = true;
+        const uint32_t S = quality.localShadow;
+        VkRenderingAttachmentInfo da{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+        da.imageView = localMap.view; da.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+        da.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR; da.storeOp = VK_ATTACHMENT_STORE_OP_STORE; da.clearValue.depthStencil = {1.f, 0};
+        VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
+        ri.renderArea = {{0, 0}, {localMap.w, localMap.h}}; ri.layerCount = 1; ri.pDepthAttachment = &da;
+        vkCmdBeginRendering(cmd, &ri);
+        for (int skin = 0; skin < 2; skin++) {
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, skin ? skinShadowPipe : shadowPipe);
+            if (skin) vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, skinShadowLayout, 0, 1, &sets[fi], 0, nullptr);
+            for (int k = 0; k < TILE_COUNT; k++) {
+                auto& list = skin ? localSkins[k] : localBatches[k];
+                if (list.empty()) continue;
+                VkViewport v{(float)(k % 4 * S), (float)(k / 4 * S), (float)S, (float)S, 0, 1}; VkRect2D sc{{(int)(k % 4 * S), (int)(k / 4 * S)}, {S, S}};
+                vkCmdSetViewport(cmd, 0, 1, &v); vkCmdSetScissor(cmd, 0, 1, &sc);
+                vkCmdSetDepthBias(cmd, k == TILE_CONTACT ? 0.f : 1.5f, 0.f, k == TILE_CONTACT ? 0.f : 1.5f);
+                vkCmdPushConstants(cmd, skin ? skinShadowLayout : shadowLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, 64, &local[k].vp);
+                if (skin) drawSkins(list); else drawBatches(list);
+            }
+        }
+        vkCmdEndRendering(cmd);
+        VkContext::imageBarrier(cmd, localMap.img, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                                VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT, VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                                VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
+    }
 
     if (queries) vkCmdWriteTimestamp2(cmd, VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT, queries, fi * 4 + 1);
 
@@ -1101,7 +1202,7 @@ void Renderer::shutdown() {
     vkDeviceWaitIdle(d);
     if (pipeCache) { vkDestroyPipelineCache(d, pipeCache, nullptr); pipeCache = VK_NULL_HANDLE; }
     destroyTargets();
-    ctx->destroyImage(shadowMap); ctx->destroyImage(heightTex); ctx->destroyImage(nightTex); ctx->destroyImage(mapTex); ctx->destroyImage(weatherTex); ctx->destroyImage(noiseTex); ctx->destroyImage(cloudTex);
+    ctx->destroyImage(shadowMap); ctx->destroyImage(localMap); ctx->destroyImage(heightTex); ctx->destroyImage(nightTex); ctx->destroyImage(mapTex); ctx->destroyImage(weatherTex); ctx->destroyImage(noiseTex); ctx->destroyImage(cloudTex);
     if (queries) vkDestroyQueryPool(d, queries, nullptr);
     for (auto& b : weatherStaging) ctx->destroyBuffer(b);
     if (waterGrid) { ctx->destroyBuffer(waterGrid->vbuf); ctx->destroyBuffer(waterGrid->ibuf); delete waterGrid; }

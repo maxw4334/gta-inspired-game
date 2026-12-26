@@ -86,6 +86,7 @@ public:
     float doorOpen(int side) const { return doorAt[side & 1]; }
     vec3 doorHandle(int side, float a) const; // outside handle, in the world
     float tireSlip() const { return slip; }
+    bool brakeLamps() const { return braking && occupied; }
     float brakeWork() const { return braking ? pedal * grip4 : 0.f; } // 0..1, for the sound: pedal while the wheels are on the ground
     float grip4 = 1;                // share of the wheels touching the road
     const WheelState& wheel(int i) const { return wheels[i]; }

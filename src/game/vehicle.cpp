@@ -579,7 +579,7 @@ void Vehicle::render(Renderer& r, const VehicleLibrary& lib, dvec3 cam, float al
     bool full = dist < r.quality.carDetail;
     InstanceData paintI = makeInstance(bodyM, cam);
     paintI.color = vec4(glm::pow(paint, vec3(2.2f)), 1);
-    paintI.params.w = (inside ? 8.f : 0.f) + (wrecked ? 16.f : 0.f);     // seen from the driver's seat: don't fade what is close to the eye
+    paintI.params.w = (inside ? 8.f : 0.f) + (wrecked ? 16.f : 0.f) + 1024.f;     // 1024: part of a vehicle; seen from the driver's seat: don't fade what is close to the eye
     if (dmg && dist < 120.f) dmg->update(r, bendBudget);
     bool own = dmg && dmg->ready();
     GpuMesh *farP = own ? dmg->mesh(3) : def.farPaint, *farT = own ? dmg->mesh(4) : def.farTrim;
@@ -614,13 +614,13 @@ void Vehicle::render(Renderer& r, const VehicleLibrary& lib, dvec3 cam, float al
     // lamps: x brake/tail, z headlights, w bits: 1 reversing, 2 left and 4 right indicator (lit half of the time)
     bool blink = std::fmod(time * 1.45f + (float)((uintptr_t)this >> 6 & 15) / 16.f, 1.f) < 0.5f;
     int w = (appliedReverse && occupied ? 1 : 0) + (blink && (signal > 0 || hazard) ? 2 : 0) + (blink && (signal < 0 || hazard) ? 4 : 0) + (inside ? 8 : 0);
-    trimI.params = wrecked ? vec4(0) : vec4(braking && occupied ? 1.f : headlights ? 0.3f : 0.03f, 0, headlights ? 1.f : 0.f, (float)w);
+    trimI.params = wrecked ? vec4(0) : vec4(braking && occupied ? 1.f : headlights ? 0.3f : 0.03f, 0, headlights ? 1.f : 0.f, (float)(w | 1024));
     if (wrecked) trimI.color = vec4(vec3(0.12f), 1);
     if (apart) pieces(1, own ? dmg->mesh(1) : def.trimMesh, 1, trimI, false);
     else r.draw(full ? own ? dmg->mesh(1) : def.trimMesh : farT, trimI, false);
     if (full) { // the cabin: a plain one from the pavement across the road, the real one up close or once it is bent
         bool bent = own && dmg->mesh(5), close = inside || dist < r.quality.carDetail * 0.26f;
-        InstanceData ci = trimI; ci.params = vec4(0, 0, 0, inside ? 8.f : 0.f);
+        InstanceData ci = trimI; ci.params = vec4(0, 0, 0, inside ? 1032.f : 1024.f);
         GpuMesh* cab = bent ? dmg->mesh(5) : close ? def.fineMesh : def.cabinMesh;
         if (apart) pieces(2, cab, bent || close ? 3 : 2, ci, false); else r.draw(cab, ci, false);
         if (bent || close) {

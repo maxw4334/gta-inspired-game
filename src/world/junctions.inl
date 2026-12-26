@@ -109,7 +109,8 @@ int stopSign(Gen& g, bool allWay) {
             }
         };
         octagon(0.42f, 0.f, SIGN_WHITE, SIGN, false); octagon(0.385f, 0.006f, red, SIGN, false); octagon(0.42f, -0.012f, SIGN_POST, MatParams(MAT_PAINT), true);
-        letters(m, w, "STOP", 0, -0.11f, 0.012f, 0.25f, SIGN_WHITE, SIGN);
+        Wall narrow = w; narrow.u *= 0.62f; // tall, narrow capitals: as wide as the red allows
+        letters(m, narrow, "STOP", 0, -0.125f, 0.012f, 0.25f, SIGN_WHITE, SIGN);
         if (allWay) { w.o0.y = 1.86f; plate(m, w, 0.26f, 0.09f, red, SIGN_WHITE); letters(m, w, "ALL WAY", 0, -0.045f, 0.014f, 0.10f, SIGN_WHITE, SIGN); }
     });
 }

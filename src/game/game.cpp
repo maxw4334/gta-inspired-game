@@ -999,11 +999,38 @@ void Game::render() {
         head.relPos = vec3(dvec3(p + q * vec3(0, 0.1f, current->def.size.z * 0.5f)) - cam.pos);
         head.dir = q * glm::normalize(vec3(0, -0.12f, 1));
     }
+    if (L.cityLights > 0.02f) {
+        world.nightLamps(vec3(cam.pos) + vec3(cam.forward.x, 0, cam.forward.z) * 9.f, L.lamps);
+        nightCars(L, lights);
+    }
     ui::begin(&renderer->ui(), W, H, H / 1080.f);
     drawHud(L);
     CameraView shown = cam;
     shown.fovY = clampf(cam.fovY + g_settings.fovOffset * PI / 180.f, 0.5f, 2.2f);
     renderer->renderFrame(shown, L, head, (float)gameTime);
+}
+
+// The cars whose headlights and brake lamps are worth working out: the nearest ones, fading out before they lose their place.
+void Game::nightCars(Lighting& L, bool lights) {
+    struct Near { float d; const Vehicle* v; }; std::vector<Near> best;
+    vec3 focus = vec3(cam.pos) + cam.forward * 14.f;
+    for (auto& e : vehicles) {
+        const Vehicle& v = *e.v;
+        if (v.wrecked || !v.occupied) continue;
+        if (float d = glm::length(v.interpPosition(alpha) - focus); d < 75.f) best.push_back({d, &v});
+    }
+    const size_t most = (size_t)std::min(renderer->quality.carLights, MAX_CAR_LIGHTS), n = std::min(best.size(), most + 1);
+    std::partial_sort(best.begin(), best.begin() + n, best.end(), [](const Near& a, const Near& b) { return a.d < b.d; });
+    const float edge = n > most ? best[most].d : 75.f;
+    for (size_t k = 0; k < std::min(n, most); k++) {
+        const Vehicle& v = *best[k].v; float s = smoothstepf(edge, edge * 0.75f, best[k].d) * saturate(L.cityLights * 1.5f);
+        quat q = v.interpRotation(alpha); int out = v.damaged() ? v.damaged()->lampsBroken() : 0;
+        Lighting::Car c;
+        c.pos = v.interpPosition(alpha) + q * vec3(0, 0.1f, 0); c.dir = q * glm::normalize(vec3(0, -0.10f, 1)); c.half = v.def.size.z * 0.5f;
+        c.head = &v == current || !lights ? 0.f : s * (out >= 2 ? 0.f : out ? 0.45f : 0.9f); // the player's own are the renderer's Headlight
+        c.brake = s * (v.brakeLamps() ? 1.5f : lights ? 0.30f : 0.f);
+        L.cars.push_back(c);
+    }
 }
 
 const char* Game::buttonName(const char* action) const {
@@ -1302,6 +1329,8 @@ QualitySettings qualityFromSettings(bool mobile) {
     static const uint32_t shSize[] = {1024, 1024, 2048, 2048, 4096};
     static const float shDist[] = {0.f, 150.f, 200.f, 260.f, 380.f}, shC0[] = {30.f, 30.f, 40.f, 45.f, 55.f};
     int sh = resolvedShadows(mobile);
+    static const uint32_t local[] = {0, 512, 768, 1024, 1536};
+    q.localShadow = local[sh]; q.carLights = mobile ? 5 : 8;
     q.shadowSize = shSize[sh]; q.shadowDistance = shDist[sh]; q.cascade0 = shC0[sh];
     static const float vd[] = {1400.f, 2000.f, 2600.f, 3400.f};
     q.viewDistance = vd[resolvedView(mobile)];

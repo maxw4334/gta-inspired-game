@@ -19,6 +19,9 @@ struct SkinInstance {
 };
 constexpr uint32_t MAX_SKINS = 192;
 
+constexpr int MAX_LAMP_SHADOWS = 5, MAX_CAR_LIGHTS = 8;
+enum LocalTile { TILE_HEAD = MAX_LAMP_SHADOWS, TILE_SPOT, TILE_CONTACT, TILE_COUNT }; // the lamps come first; 4 x 2 in one picture
+
 struct Lighting {
     vec3 sunDir{0, 1, 0};
     vec3 sunColor{1};
@@ -49,6 +52,13 @@ struct Lighting {
     // a searchlight (police helicopter): world position, direction, cos of the cone half-angle, intensity (0 = off)
     vec3 spotPos{0}, spotDir{0, -1, 0};
     float spotCos = 0.97f, spotIntensity = 0;
+    // Street lamps near the player, which cast shadows of whoever stands or drives under them. The light itself is in the
+    // night map (world/nightlight.cpp), so these repeat its figures: amp / h2 as in Canvas::splat, strength fades one in or out.
+    struct Lamp { vec3 pos{0}; float amp = 1, h2 = 52, strength = 1; };
+    std::vector<Lamp> lamps;                  // nearest first, up to MAX_LAMP_SHADOWS
+    // Other people's cars: headlights, and the red of the brake lamps on the road behind.
+    struct Car { vec3 pos{0}, dir{0, 0, 1}; float half = 2.2f, head = 0, brake = 0; };
+    std::vector<Car> cars;                    // up to MAX_CAR_LIGHTS
     // walk-in interior near the player: everything inside this box gets indoor light (no sun/sky, no rain)
     bool hasInterior = false; vec3 interiorMin{0}, interiorMax{0};
 };
@@ -71,6 +81,8 @@ struct QualitySettings {
     float viewDistance = 2600.f;
     float shadowDistance = 260.f;
     float cascade0 = 45.f;
+    uint32_t localShadow = 1024; // shadows of lamps and headlights, and under feet and cars: size of each (0: none)
+    int carLights = 8;           // cars near the player that light the road
     float carDetail = 60.f;    // metres within which cars show their full model, windows and people
     uint32_t rainDrops = 9000; // streaks at full rain intensity
     uint32_t msaa = 1;         // 1, 2, 4 or 8 samples for the scene
@@ -159,7 +171,7 @@ private:
     std::vector<SkinItem> skinItems, skinShadowItems;
     size_t instanceCapacity = 0, uiCapacity = 0;
 
-    Image hdr, hdrMsaa, depth, shadowMap, heightTex, nightTex, mapTex, weatherTex, noiseTex, cloudTex, bloomTex[2];
+    Image hdr, hdrMsaa, depth, shadowMap, localMap, heightTex, nightTex, mapTex, weatherTex, noiseTex, cloudTex, bloomTex[2];
     float liveScale = 1.f, scaleTimer = 0; double scaleGpu = 0; int scaleFrames = 0;
     VkQueryPool queries = VK_NULL_HANDLE; bool queryUsed[FRAMES_IN_FLIGHT]{};
     struct Cascade { mat4 vp{1.f}; dvec3 cam{0}; bool valid = false; } cascades[2]; // as last drawn
@@ -171,7 +183,8 @@ private:
     float mapRain = 0; // heaviest rain anywhere on the map
     bool weatherDirty = false, weatherInitialized = false;
     float weatherOrigin = -4096.f, weatherSize = 8192.f;
-    bool shadowInitialized = false;
+    bool shadowInitialized = false, localInitialized = false, wasMoon = false;
+    void createLocalMap();
     GpuMesh* waterGrid = nullptr;
     float waterLevel = 0, heightOrigin = -2048.f, heightSize = 4096.f;
 

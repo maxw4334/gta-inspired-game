@@ -402,6 +402,15 @@ void main() {
         }
     }
 
+    // What stands still takes the shadows of people and cars; those shade themselves well enough.
+#ifdef CHARACTER
+    const bool still = false;
+#else
+    bool still = !indoor && !cabin && mat != MAT_PAINT && (uint(max(vInst.w, 0.0) + 0.5) & 1024u) == 0u;
+#endif
+    float contact = still || (indoor && !cabin && mat != MAT_PAINT) ? contactShade(vRel, n) : 1.0;
+    ao *= contact;
+
     // Lighting
     vec3 L = g.sunDir.xyz;
     float ndl = max(dot(n, L), 0.0);
@@ -429,6 +438,8 @@ void main() {
     // Moon light
     vec3 moonL = g.moonDir.xyz;
     vec3 moonLight = vec3(0.22, 0.3, 0.5) * g.moonDir.w * max(dot(n, moonL), 0.0);
+    uint lit_ = uint(g.localInfo.w + 0.5);
+    if ((lit_ & 1u) != 0u && !indoor && dot(n, moonL) > 0.0) moonLight *= sampleShadow(vRel, n);
     // Hemisphere ambient
     vec3 amb = mix(g.ambientGround.rgb, g.ambientSky.rgb, n.y * 0.5 + 0.5) * ao;
     // walls in a shaded street still get the light thrown back by the sunny side and the pavement
@@ -482,7 +493,8 @@ void main() {
         float d = length(toP);
         vec3 ld = toP / max(d, 0.001);
         float cone = smoothstep(g.headlightDir.w, g.headlightDir.w + 0.08, dot(ld, g.headlightDir.xyz));
-        head = vec3(1.0, 0.92, 0.8) * g.headlightPos.w * cone * max(dot(n, -ld), 0.0) * 60.0 / (d * d + 4.0);
+        head = vec3(1.0, 0.92, 0.8) * g.headlightPos.w * cone * (0.10 * max(n.y, 0.0) + max(dot(n, -ld), 0.0)) * 140.0 / (d * d + 45.0); // the lens throws it down the road, not at the bumper
+        if ((lit_ & 2u) != 0u && cone > 0.0) head *= localShadow(5, vRel + n * (0.03 + 0.004 * d) - ld * 0.05, 1.0);
         // glare off wet tarmac
         vec3 hh = normalize(-ld + V);
         specular += vec3(1.0, 0.92, 0.8) * cone * spec * pow(max(dot(n, hh), 0.0), gloss) * (gloss + 8.0) / 8.0 * 1.5 / (d * d * 0.05 + 1.0) * wet;
@@ -493,12 +505,24 @@ void main() {
         float d = length(toP);
         vec3 ld = toP / max(d, 0.001);
         float cone = smoothstep(g.spotDir.w, g.spotDir.w + 0.006, dot(ld, g.spotDir.xyz));
+        if ((lit_ & 4u) != 0u && cone > 0.0) cone *= localShadow(6, vRel + n * 0.08 - ld * 0.05, 1.0);
         head += vec3(0.92, 0.96, 1.0) * cone * max(dot(n, -ld), 0.0) * g.spotPos.w / (d * d * 0.02 + 1.0);
+    }
+    // Everyone else's headlights, and the red of their brake lamps on the road
+    for (int i = 0; i < int(g.localInfo.z); i++) {
+        vec3 r = vRel - g.carPos[i].xyz; float d2 = dot(r, r);
+        if (d2 > 1600.0) continue;
+        vec3 f = g.carDir[i].xyz;
+        vec3 a = r - f; float al = length(a); vec3 ad = a / max(al, 0.01); vec3 beam = normalize(f);
+        float cone = smoothstep(0.90, 0.985, dot(ad, beam)) * smoothstep(40.0, 24.0, al);
+        head += vec3(1.0, 0.93, 0.82) * g.carPos[i].w * cone * (0.10 * max(n.y, 0.0) + max(dot(n, -ad), 0.0)) * 120.0 / (al * al + 45.0);
+        vec3 b = r + f; float bl2 = dot(b, b);
+        if (bl2 < 49.0) head += vec3(1.0, 0.07, 0.04) * g.carDir[i].w * smoothstep(-0.2, 1.0, -dot(b, beam)) * (0.35 + 0.65 * max(dot(n, -b) / sqrt(bl2 + 0.01), 0.0)) * smoothstep(49.0, 9.0, bl2) / (bl2 + 1.5);
     }
     // City light after dark. Lamps stand every LAMP_EVERY m from LAMP_FIRST m along each road, on alternate sides, reaching ~0.8 m inside the kerb.
     const float LAMP_FIRST = 5.0, LAMP_EVERY = 24.0;
     vec3 street = vec3(0.0);
-    if (night > 0.0 && !indoor) street = nightLight(world, n) * night * (mat == MAT_ROAD ? 1.0 - 0.35 * wet : cabin ? 0.22 : 1.0); // a wet road turns it into reflections
+    if (night > 0.0 && !indoor) street = nightLight(world, n, still) * contact * night * (mat == MAT_ROAD ? 1.0 - 0.35 * wet : cabin ? 0.22 : 1.0); // a wet road turns it into reflections
     if (mat == MAT_ROAD && vParams.z != 3u && vParams.y == 0u && night > 0.0) {
         float halfW = float(vParams.w) * 0.5;
         float k = max(floor((vUV.y - LAMP_FIRST) / LAMP_EVERY + 0.5), 0.0);

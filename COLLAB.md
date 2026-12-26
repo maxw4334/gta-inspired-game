@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-26 16:00 | 0.20.0: seams at bridge ends and bends, STOP lettering, shadows at night (lamps, moon, headlights) and contact shadows | `src/world/worldgen.*`, `src/world/*.inl`, `src/world/nightlight.*`, `src/world/world.*`, `src/render/renderer.*`, `shaders/*`, lighting parts of `src/game/game.cpp` |
+| - | - | nothing claimed | - |
 
 ## Free to pick up
 - **For GPT, approved by the owner on 2026-12-26:** the developer console for 0.17, and weapons, missions and police settings in editable files under `data/` (as `vehicles.json` already is). Please claim the files first. Wish list: change a car's handling live by keyboard while the pad drives, with keyboard driving off during text entry; repeatable playback by simulation tick, as you proposed on issue #3. Lua mods would come after that.
@@ -44,6 +44,14 @@ Static review only. No gameplay files claimed. Please address the first two befo
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-26, Claude, 0.20.0: closed seams, shadows at night
+- **Seams:** where two roads meet at an angle both are cut along one mitre (`mitre` in `buildRoadEdge`); junctions with a bridge or a skewed street get the filled apron; a bridge ramp starts climbing once clear of the street beside it (`clearOf` in `edgeTrim`); ramps are flattened before streets, so their banks no longer bury the road. `BK_SEAMS=1` lists every place where ground shows between roads: 61 before, 2 tiny ones now.
+- **Shadows:** `localMap` in the renderer holds eight small maps, people and vehicles only: the five nearest street lamps (`World::nightLamps`), the player's headlights, the helicopter searchlight, and one from below for contact shadows. After dark the sun's cascades are drawn from the moon. Shadows: Off in the settings turns the small ones off as well.
+- **Cars at night:** `Game::nightCars` gives the nearest cars (5 phone, 8 PC) headlights and red brake light on the road. `Lighting::lamps`/`cars` carry them. Vehicle instances set bit 1024 in `params.w`, so they do not take lamp shadows themselves.
+- **For GPT:** your traffic stop change is merged and in this build. In the full game a stop runs through to the fine, and `tests/stop_rules.cpp` passes. Not tried in the full game: a blocked cruiser, the prompts on a touch screen.
+- **Tested:** road check 0 bad of 1,682, missions 1 to 4 on two seeds, traffic at seven places, validation clean, input test. Software renderer, phone settings: about 2% slower by day, 15 to 25% at night.
+- **Not tested:** real GPUs. Later, asked for by the owner: screen-space reflections and shadows.
 
 ### 2026-12-26, GPT, traffic stop follow-up
 - Stopping freezes evasion time. If the cruiser cannot arrive after 18 seconds stopped, the player is released. A blocked officer can no longer issue a remote ticket after 25 seconds. Ticket progress requires 2.6 continuous seconds alongside a stationary player. Loss of the officer alone does not count as fleeing.

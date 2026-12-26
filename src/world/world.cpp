@@ -73,6 +73,30 @@ void World::destroy(Renderer& r) {
         }
 }
 
+void World::nightLamps(vec3 focus, std::vector<Lighting::Lamp>& out) const {
+    out.clear();
+    struct Near { float d; int i; vec2 at; }; std::vector<Near> best;
+    const int cx = (int)((focus.x + WORLD_HALF) / CHUNK_SIZE), cz = (int)((focus.z + WORLD_HALF) / CHUNK_SIZE); const float R = 60.f;
+    for (int z = std::max(0, cz - 1); z <= std::min(CHUNKS - 1, cz + 1); z++)
+        for (int x = std::max(0, cx - 1); x <= std::min(CHUNKS - 1, cx + 1); x++)
+            for (int i : lampCells[z * CHUNKS + x]) {
+                const Lamp& l = lamps[i];
+                if (l.thin() || l.fallen >= 0) continue;
+                // where the lamp head hangs: the same places as in nightlight.cpp
+                vec2 at = vec2(l.pos.x, l.pos.z) + (l.node >= 0 ? glm::normalize(l.arm + vec2(-l.arm.y, l.arm.x)) * 4.f : l.arm * 1.8f);
+                float d = glm::length(at - vec2(focus.x, focus.z)) + std::max(0.f, std::fabs(l.pos.y - focus.y) - 4.f) * 3.f;
+                if (d < R) best.push_back({d, i, at});
+            }
+    const size_t n = std::min<size_t>(best.size(), MAX_LAMP_SHADOWS + 1);
+    std::partial_sort(best.begin(), best.begin() + n, best.end(), [](const Near& a, const Near& b) { return a.d < b.d; });
+    const float edge = n > MAX_LAMP_SHADOWS ? best[MAX_LAMP_SHADOWS].d : R; // the next in line: by the time a lamp trades places with it, its shadows have gone
+    for (size_t k = 0; k < std::min<size_t>(n, MAX_LAMP_SHADOWS); k++) {
+        const Lamp& l = lamps[best[k].i]; vec3 c = lampColour(l.pos); const bool node = l.node >= 0;
+        const float h2 = node ? 60.f : 52.f;
+        out.push_back({vec3(best[k].at.x, l.pos.y + std::sqrt(h2), best[k].at.y), std::max(c.x, std::max(c.y, c.z)) * (node ? 0.8f : 1.f), h2, smoothstepf(edge, edge * 0.8f, best[k].d)});
+    }
+}
+
 void World::submit(Renderer& r, dvec3 cam, const QualitySettings& q, bool tight, float alpha) {
     InstanceData inst;
     vec3 t = -vec3(cam);
