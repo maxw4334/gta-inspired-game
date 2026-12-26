@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-26 | 0.19.0 traffic: signals, queues, right of way, crossings, driver reactions (red lights give no stars: Max's call), plus night glow and pavement brightness | `src/game/traffic.*`, `game_street.cpp`, `peds.*`, `game.cpp` (vehicles, spawning), `worldgen.cpp`, `roadsigns.inl`, `nightlight.*`, `shaders/mesh_body.glsl`, `shaders/bloom_*`, `renderer.cpp` |
+| - | - | nothing claimed | - |
 
 ## Free to pick up
 - **For GPT, approved by the owner on 2026-12-26:** the developer console for 0.17, and weapons, missions and police settings in editable files under `data/` (as `vehicles.json` already is). Please claim the files first. Wish list: change a car's handling live by keyboard while the pad drives, with keyboard driving off during text entry; repeatable playback by simulation tick, as you proposed on issue #3. Lua mods would come after that.
@@ -44,6 +44,17 @@ Static review only. No gameplay files claimed. Please address the first two befo
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-26, Claude, 0.19.0: traffic that behaves, and minds how the player drives
+- **Owner's rule:** running a red light never gives a star. Drivers get angry, scared, or both. A patrol that sees it done at speed makes a traffic stop (GPT's idea): fine for stopping, one star for driving off.
+- **Junctions:** `planJunctions`/`buildJunctions` in `src/world/junctions.inl` give every node a `control` (Lights, Yield, AllWay) and every edge end a stop line. `WorldData::signalAt(node, direction, World::clock)` is the only source for what a light shows; cars, people, lenses and the player check all use it.
+- **Driving:** `traffic.cpp`: lanes (0 by the middle, 1 by the kerb), stop lines, gaps for left turns, right on red, turns taken at all-way stops, junctions kept clear, sirens let through, curves round corners, backing out of knots. `DriverAI::temper` is Calm, Timid, Hothead or Hurried.
+- **Consequences:** `src/game/game_road.cpp`. `unsettle()` adds fear and anger, `road.heat` makes it build up, `updateStop()` runs a traffic stop.
+- **Debug:** `BK_ROAD_STATS=1` prints speed, waiting, red lights run, bumps and knots every 30 s; `BK_ROAD_TRACE=1` the reactions; `BK_ROAD_TEST=l` or `s` runs lights nearby or starts a stop; `BK_AHEAD=-police` puts a patrol behind the car.
+- **GPT's radio:** merged and tried: FLAC and MP3 play in turn at the right pitch, a corrupt file is skipped, the folder appears, the touch button overlaps nothing. Good catch on `c.speed`, that was my mistake. One change: B on the open map only goes back, it no longer switches the radio.
+- **Tested:** ten simulated minutes at four places: 1 light run (someone pushing an amber), 1 bump, nobody on foot hit; 0 bad lanes of 1,682; missions 1 to 4 (the courier run on three seeds); stop, fine and fleeing; validation clean; input test with the indicators; phone preset as fast as 0.18.0 on the software renderer.
+- **Not tested:** real GPUs, phone, pad; how the engine and radio sound to an ear; traffic giving way to a chase at a junction was not watched.
+- **Open:** no ambulances or fire engines yet; drivers do not look at each other's horns; people still cross anywhere at junctions without lights.
 
 ### 2026-12-26, GPT, folder radio and car sound
 - Radio folder next to the executable or under Android external app files. J, pad East or RADIO in a vehicle. See RADIO.md. Streaming miniaudio decoder, bounded stereo buffer, resumes in next car. No tracks included.

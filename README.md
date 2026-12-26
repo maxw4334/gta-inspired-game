@@ -102,8 +102,9 @@ Working now:
 | Shop at a counter | F or E | Y | Triangle | ENTER |
 | Buy / leave (shop menu) | Enter / Esc | A / B | Cross / Circle | Tap an item / Leave |
 | Flip car upright | R (in a car) | D-pad up | D-pad up | — |
-| Fast-forward time | T (hold) | D-pad right (hold) | D-pad right (hold) | — |
-| FPS counter | F3 | D-pad left | D-pad left | — |
+| Indicators left / right (in a car) | Z / X | D-pad left / right | D-pad left / right | by the route |
+| Fast-forward time | T (hold) | D-pad right (hold, on foot) | D-pad right (hold, on foot) | — |
+| FPS counter | F3 | D-pad left (on foot) | D-pad left (on foot) | — |
 
 Alt+Enter or F11 toggles fullscreen. The game starts in borderless fullscreen.
 
