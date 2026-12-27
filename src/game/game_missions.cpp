@@ -261,6 +261,7 @@ void Game::endMission(bool passed, const std::string& why) {
         pay += mission.pot;
         money += pay;
         bannerSub = "+$" + std::to_string(pay);
+        if (mission.type == MissionType::Steal && traffic.security.cleanJob) bannerSub += "  (includes $250 quiet entry)";
         bool wasReady = ct.bigReady();
         if (!mission.steps.empty()) ct.bigDone = true;
         ct.done++;
@@ -501,6 +502,7 @@ void Game::updateMissions(float dt) {
                 const VehicleDef* d = vehicleLib.get(m.carId);
                 m.car = spawnVehicle(*d, at + vec3(0, 0.15f, 0), aiRng.range(0.f, 2 * PI), d->colors[aiRng.next() % d->colors.size()], -1);
                 vehicles.back().mission = true;
+                traffic.security.cleanJob = false;
                 int guards = (place.type == LandmarkType::Mansion || place.type == LandmarkType::Docks) ? 3 : aiRng.irange(0, 2);
                 if (guards > 0) spawnCrew(guards, false);
                 m.stage = 1;
@@ -514,7 +516,7 @@ void Game::updateMissions(float dt) {
             m.objective = "Steal the " + m.car->def.name;
             if (current == m.car) {
                 m.stage = 2;
-                if (place.type == LandmarkType::Mansion || place.type == LandmarkType::Docks) { forceWanted(2, pp); showToast("The alarm went off!", 3.f); }
+                if (opts.bot && (place.type == LandmarkType::Mansion || place.type == LandmarkType::Docks)) { forceWanted(2, pp); showToast("The alarm went off!", 3.f); }
                 m.alerted = true;
             }
         } else {
@@ -524,9 +526,11 @@ void Game::updateMissions(float dt) {
             m.objective = "Deliver the " + m.car->def.name + " to " + dst.name + "  (condition " + std::to_string((int)(cond * 100)) + "%)";
             if (current != m.car) m.objective = "Get back in the " + m.car->def.name;
             if (wantedStars > 0 && current == m.car) m.objective = "Lose the cops, then deliver the " + m.car->def.name;
-            if (current == m.car && wantedStars == 0 && glm::length(m.car->position() - dst.pos) < 8.f && m.car->speed() < 3.f) {
+            if (current == m.car && !wantedStars && glm::length(m.car->position() - dst.pos) < 16.f) m.objective = "Stop in the delivery circle";
+            if (current == m.car && wantedStars == 0 && glm::length(m.car->position() - dst.pos) < 8.f && m.car->speed() < 1.f) {
                 m.payout = (int)(m.reward * (0.4f + 0.6f * cond));
                 if (!m.steps.empty()) m.payout = (int)(1500 * cond); // on top of the final pay: a bonus for a clean car
+                if (traffic.security.cleanJob) m.payout += 250;
                 exitVehicle();
                 endMission(true, "");
                 return;

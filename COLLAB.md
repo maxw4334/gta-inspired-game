@@ -13,7 +13,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | 2026-12-27 | Parked car locks, alarms and tracker reports | `game_missions.cpp` (theft alarm and delivery), `traffic.h`, `game_shops.cpp` (context input), `game_street.cpp`, `car_security.h`, `tests/car_security.cpp` |
 | Claude | 2026-12-27 12:27 | Car interiors in the garage; bailing out of moving cars; entry past walls; cockpit view; saving (position, slots, autosave); player cover (RB / Q) | `car_mesh.*`, `vehicle.*`, `seat_transfer.cpp`, `human.h`, `human_anim.cpp`, `player.*`, `game_garage.cpp`, `game_save.cpp`, `game_combat.cpp`, `game_police.cpp` (aim at the player), `input.*`, `game.cpp` / `game.h` outside the chase camera, new `game_cover.cpp`, `mesh*.{vert,glsl}`, `renderer.*` |
 
 ## Free to pick up
@@ -52,6 +51,11 @@ Static review only. No gameplay files claimed. Please address the first two befo
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-27, GPT, parked car security
+- Tap Enter Vehicle, tap again on green for quiet entry or earlier to force. Walk away or time out to cancel. Alarm honks and flashes for 8s. Tracked cars report at 10/22/34 occupied seconds. Stop and hold handbrake 4s to disable. Devices live with streamed vehicles only.
+- Steal jobs use tracked locks and +$250 for quiet entry even if guards already reported you. Stop below 1 m/s for delivery. Test bot keeps scripted alarms. Please test with entry/cover changes, controller and touch.
+- Standalone tests/car_security.cpp passed at 30/60/120/240 Hz. Full game not built here.
 
 ### 2026-12-27, GPT, chase camera
 - Third-person only. Catch turns sooner with a yaw speed limit and ease back from obstructions. Handling unchanged. Claude is working on exits and indoor shadows per owner screenshot. Please retain these camera changes when integrating.

@@ -126,6 +126,48 @@ void Game::updateStreet(float dt) {
     bool raised = gun && aimingNow() && aimBlend > 0.35f;
     aimCrime -= dt; callCooldown -= dt;
 
+    // Commit only if the requested car was actually boarded.
+    auto& sec = traffic.security;
+    if (sec.pending && current && current->bodyId().GetIndexAndSequenceNumber() == sec.attempt.id) {
+        bool job = mission.active && mission.type == MissionType::Steal && mission.car == current && mission.stage == 1;
+        if (job) sec.cleanJob = sec.quiet;
+        theft::Device device{sec.attempt.id};
+        if (sec.attempt.tier == theft::Level::Tracker) device.pulses = 3;
+        if (!sec.quiet && sec.attempt.tier != theft::Level::Locked) {
+            device.alarm = 8.f;
+            forceWanted(job ? 2 : 1, current->position());
+            peds.alarm(current->position(), 22.f);
+            showToast("Car alarm reported", 2.f);
+        } else if (!sec.quiet) reportCrime(8.f, 1, current->position());
+        else showToast(device.pulses ? "Quiet entry - tracker active" : "Quiet entry", 2.f);
+        if (device.alarm > 0 || device.pulses) sec.devices.push_back(device);
+    }
+    sec.pending = false;
+    for (auto it = sec.devices.begin(); it != sec.devices.end();) {
+        auto& d = *it;
+        Vehicle* car = nullptr;
+        for (auto& e : vehicles) if (e.v->bodyId().GetIndexAndSequenceNumber() == d.id) { car = e.v.get(); break; }
+        if (!car || car->wrecked || car->kept) {
+            if (car && d.alarm > 0) car->hazard = false;
+            it = sec.devices.erase(it);
+            continue;
+        }
+        bool driving = out && current == car;
+        bool sounding = d.alarm > 0;
+        int remaining = d.pulses;
+        d.tick(dt, driving, input->a.handbrake && car->speed() < 0.5f && !showMap && !garage.open && transfer.remaining <= 0);
+        if (sounding) car->hazard = d.alarm > 0;
+        if (d.beep && audioOk) audio.play(Sfx::Honk, car->position(), 1.f, 1.15f);
+        if (d.ping) {
+            forceWanted(1, car->position());
+            lastSeenPos = car->position();
+            unseenTime = 0;
+            showToast(d.pulses ? "Tracker reported the car" : "Last tracker report", 2.f);
+        } else if (remaining && !d.pulses) showToast("Tracker disabled", 2.f);
+        if (!d.pulses && d.alarm <= 0) it = sec.devices.erase(it);
+        else ++it;
+    }
+
     // ---- a raised gun
     streetTimer -= dt;
     if (streetTimer <= 0) {
