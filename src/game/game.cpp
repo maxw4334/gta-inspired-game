@@ -566,7 +566,12 @@ void Game::update(float dt) {
                 float dx = a.pointerPos.x - e.width * 0.5f;
                 if (std::fabs(a.pointerPos.y - y - 14 * s) < menuStep() * 0.5f * s && std::fabs(dx) < 550 * s) {
                     menuIndex = i;
-                    pauseActivate(i, isSetting(i) && dx < 0 ? -1 : 1); // the left half of a setting lowers it, the right half raises it
+                    if (menuPage == 4 && i < 3 && std::fabs(dx) <= 300*s) {
+                        int value = int(std::lround((dx/(600*s) + 0.5f)*100));
+                        g_settings.levels.set(i, value);
+                        g_settings.save();
+                    } else pauseActivate(i, isSetting(i) && dx < 0 ? -1 : 1);
+                    break;
                 }
             }
         }
@@ -593,8 +598,8 @@ void Game::update(float dt) {
     updateAutosave(dt);
     for (auto& e : vehicles)
         if (e.v->swingDoors(dt) && audioOk) audio.play(Sfx::DoorClose, e.v->position() + vec3(0, 0.2f, 0));
-    if (opts.openPause && gameTime > 2.0) { opts.openPause = false; paused = true; menuIndex = 9; }
-    if (const char* e = getenv("BK_MENU")) { paused = true; sscanf(e, "%d,%d", &menuPage, &menuIndex); if (menuPage > 1 && slotText[1].empty()) readSlots(); } // debug: open this menu page at this row
+    if (opts.openPause && gameTime > 2.0) { opts.openPause = false; paused = true; menuIndex = 10; }
+    if (const char* e = getenv("BK_MENU")) { paused = true; sscanf(e, "%d,%d", &menuPage, &menuIndex); if ((menuPage == 2 || menuPage == 3) && slotText[1].empty()) readSlots(); } // debug: open this menu page at this row
 
     updateBot(dt);
     if (static const char* seq = getenv("BK_DOOR"); seq) { // debug: press the enter key at these times
@@ -1558,6 +1563,12 @@ std::string Game::pauseItemText(int i) const {
         default: return "Back";
         }
     }
+    if (menuPage == 4) {
+        if (i == 3) return g_settings.radioEnabled ? "Car radio: On" : "Car radio: Off";
+        if (i == 4) return "Back";
+        static const char* names[] = {"Sound effects", "Music", "Cars"};
+        return std::string(names[i]) + "   " + std::to_string(g_settings.levels.slider(i)) + "%";
+    }
     if (menuPage >= 2) {
         const int slot = menuPage == 2 ? i + 1 : i;
         if (slot >= SAVE_SLOTS) return "Back";
@@ -1569,12 +1580,13 @@ std::string Game::pauseItemText(int i) const {
     case 1: return "Save game";
     case 2: return "Load game";
     case 3: return "Graphics settings";
-    case 4: return std::string("Performance overlay: ") + overlay[g_settings.perfOverlay];
-    case 5: return std::string("V-Sync: ") + (g_settings.vsync ? "On" : "Off");
-    case 6: return std::string("Frame pacing: ") + (!renderer->context()->presentWaitSupported ? "Not supported" : (g_settings.pacing ? "On" : "Off"));
-    case 7: if (g_settings.fpsLimit) snprintf(buf, sizeof(buf), "FPS limit: %d", g_settings.fpsLimit); else snprintf(buf, sizeof(buf), "FPS limit: Off"); return buf;
-    case 8: { static const char* wm[] = {"Dynamic", "Clear", "Rain", "Storm"}; return std::string("Weather: ") + wm[(int)weather.mode()]; }
-    case 9: return newGameConfirm ? "Erase saved progress? Press again" : "New game";
+    case 4: return "Audio settings";
+    case 5: return std::string("Performance overlay: ") + overlay[g_settings.perfOverlay];
+    case 6: return std::string("V-Sync: ") + (g_settings.vsync ? "On" : "Off");
+    case 7: return std::string("Frame pacing: ") + (!renderer->context()->presentWaitSupported ? "Not supported" : (g_settings.pacing ? "On" : "Off"));
+    case 8: if (g_settings.fpsLimit) snprintf(buf, sizeof(buf), "FPS limit: %d", g_settings.fpsLimit); else snprintf(buf, sizeof(buf), "FPS limit: Off"); return buf;
+    case 9: { static const char* wm[] = {"Dynamic", "Clear", "Rain", "Storm"}; return std::string("Weather: ") + wm[(int)weather.mode()]; }
+    case 10: return newGameConfirm ? "Erase saved progress? Press again" : "New game";
     default: return "Quit";
     }
 }
@@ -1617,6 +1629,13 @@ void Game::pauseActivate(int i, int dir) {
         g_settings.save();
         return;
     }
+    if (menuPage == 4) {
+        if (i == 4) { openMenuPage(0); return; }
+        if (i == 3) g_settings.radioEnabled = !g_settings.radioEnabled;
+        else g_settings.levels.set(i, g_settings.levels.slider(i) + 5*dir);
+        g_settings.save();
+        return;
+    }
     if (menuPage >= 2) {
         if (dir <= 0) { newGameConfirm = 0; return; }
         const int slot = menuPage == 2 ? i + 1 : i;
@@ -1640,22 +1659,23 @@ void Game::pauseActivate(int i, int dir) {
     case 1: if (dir > 0) openMenuPage(2); return;
     case 2: if (dir > 0) openMenuPage(3); return;
     case 3: if (dir > 0) openMenuPage(1); return;
-    case 4: g_settings.perfOverlay = (g_settings.perfOverlay + 3 + dir) % 3; break;
-    case 5: g_settings.vsync = !g_settings.vsync; break;
-    case 6: g_settings.pacing = !g_settings.pacing; break;
-    case 7: {
+    case 4: if (dir > 0) openMenuPage(4); return;
+    case 5: g_settings.perfOverlay = (g_settings.perfOverlay + 3 + dir) % 3; break;
+    case 6: g_settings.vsync = !g_settings.vsync; break;
+    case 7: g_settings.pacing = !g_settings.pacing; break;
+    case 8: {
         int n = (int)(sizeof(FPS_LIMITS) / sizeof(int)), k = 0;
         for (int j = 0; j < n; j++) if (FPS_LIMITS[j] == g_settings.fpsLimit) k = j;
         g_settings.fpsLimit = FPS_LIMITS[(k + n + dir) % n];
         break;
     }
-    case 8: {
+    case 9: {
         int n = (int)WeatherMode::Count;
         vec3 pp = current ? current->position() : player.position();
         weather.setMode((WeatherMode)(((int)weather.mode() + n + dir) % n), vec2(pp.x, pp.z));
         return; // a testing switch, not saved
     }
-    case 9:
+    case 10:
         if (dir <= 0) { newGameConfirm = 0; return; }
         if (!newGameConfirm) { newGameConfirm = 1; return; }
         newGameConfirm = 0; newGame(); paused = false; return;
@@ -1666,16 +1686,16 @@ void Game::pauseActivate(int i, int dir) {
 
 void Game::openMenuPage(int page) {
     newGameConfirm = 0;
-    menuIndex = page ? 0 : menuPage == 2 ? 1 : menuPage == 3 ? 2 : 3;
+    menuIndex = page ? 0 : menuPage == 2 ? 1 : menuPage == 3 ? 2 : menuPage == 4 ? 4 : 3;
     menuPage = page;
-    if (page >= 2) readSlots();
+    if (page == 2 || page == 3) readSlots();
 }
 
 void Game::drawPause() {
     vec2 sc = ui::screen();
     float s = ui::scale();
     ui::rect(0, 0, sc.x, sc.y, vec4(0.02f, 0.0f, 0.05f, 0.65f));
-    ui::text(sc.x * 0.5f, sc.y * 0.14f, menuPage == 1 ? "GRAPHICS" : menuPage == 2 ? "SAVE GAME" : menuPage == 3 ? "LOAD GAME" : "PAUSED", 64 * s, vec4(1, 0.35f, 0.65f, 1), 1);
+    ui::text(sc.x * 0.5f, sc.y * 0.14f, menuPage == 1 ? "GRAPHICS" : menuPage == 2 ? "SAVE GAME" : menuPage == 3 ? "LOAD GAME" : menuPage == 4 ? "AUDIO" : "PAUSED", 64 * s, vec4(1, 0.35f, 0.65f, 1), 1);
     int n = pageItems();
     for (int i = 0; i < n; i++) {
         float y = sc.y * menuTop() + i * menuStep() * s;
@@ -1683,6 +1703,13 @@ void Game::drawPause() {
         std::string t = pauseItemText(i);
         float half = std::max(300.f * s, ui::textWidth(t.c_str(), 28 * s) * 0.5f + 24 * s);
         if (sel) ui::rect(sc.x * 0.5f - half, y - 11 * s, half * 2, (menuStep() - 4) * s, vec4(1, 0.3f, 0.6f, 0.35f));
+        if (menuPage == 4 && i < 3) {
+            float left = sc.x*0.5f-300*s, bar = y+43*s;
+            float fill = 6*s*g_settings.levels.slider(i);
+            ui::rect(left,bar,600*s,7*s,vec4(0.24f,0.26f,0.32f,1));
+            if (fill > 0) ui::rect(left,bar,fill,7*s,vec4(1,0.32f,0.61f,1));
+            ui::circle(left+fill,bar+3.5f*s,9*s,vec4(1));
+        }
         if (isSetting(i)) // buttons for fingers and the mouse; the whole left / right half of the row works too
             for (float side : {-1.f, 1.f}) {
                 float bx = sc.x * 0.5f + side * 500 * s, by = y + 14 * s;
@@ -1692,7 +1719,9 @@ void Game::drawPause() {
             }
         ui::text(sc.x * 0.5f, y, t.c_str(), 28 * s, sel ? vec4(1, 1, 1, 1) : vec4(0.8f, 0.8f, 0.85f, 1), 1);
     }
-    const char* hint = menuPage == 1 && menuIndex >= 7 && menuIndex <= 9 ? (renderer->context()->hdrOffered ? "HDR makes lamps, neon and the sun brighter than white. Peak: what your screen can reach. White level: menus and daylight."
+    if (menuPage == 4) ui::text(sc.x*0.5f, sc.y*0.79f, audio.radioStatus(), 24*s, vec4(0.55f,0.95f,0.88f,1),1);
+    const char* hint = menuPage == 4 ? "Tap a slider or use left/right. Radio plays WAV, MP3 and FLAC in the Radio folder."
+                     : menuPage == 1 && menuIndex >= 7 && menuIndex <= 9 ? (renderer->context()->hdrOffered ? "HDR makes lamps, neon and the sun brighter than white. Peak: what your screen can reach. White level: menus and daylight."
                                                                              : "HDR needs a screen that offers it. On Windows, switch on HDR in the display settings first.")
                      : menuPage == 2 ? (whySaveNot().empty() ? "Where you are, the car, your money and gear, garage and jobs done." : "")
                      : menuPage == 3 ? "The game also saves by itself every minute, after jobs and when you leave."
