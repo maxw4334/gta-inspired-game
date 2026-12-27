@@ -8,14 +8,16 @@
 int carPrice(const std::string& id); // game_shops.cpp
 
 namespace {
-enum Page { ROOT, ENGINE, TURBO, BRAKES, TYRES, SPRINGS, PAINT, FINISH, STRIPES, STRIPE_COLOUR, WHEELS, RIMS, TINT, PAGES };
+enum Page { ROOT, ENGINE, TURBO, BRAKES, TYRES, SPRINGS, PAINT, FINISH, STRIPES, STRIPE_COLOUR, WHEELS, RIMS, TINT, INTERIOR, SEATS, HIDE, SEAT_COLOUR, INSERTS, STITCHING, TRIMS, PAGES };
+bool isMenu(int p) { return p == ROOT || p == INTERIOR; } // leads on to other pages
+bool inCabin(int p) { return p >= INTERIOR; }
 enum { DO_REPAIR = 100, DO_SELL, DO_LEAVE };
 struct Part { const char* name; const char* note; int price; };
 struct Shade { const char* name; uint32_t col; };
-const char* TITLE[PAGES] = {"", "Engine", "Turbo", "Brakes", "Tyres", "Suspension", "Paint", "Finish", "Stripes", "Stripe colour", "Wheels", "Rim colour", "Window tint"};
+const char* TITLE[PAGES] = {"", "Engine", "Turbo", "Brakes", "Tyres", "Suspension", "Paint", "Finish", "Stripes", "Stripe colour", "Wheels", "Rim colour", "Window tint", "Interior", "Seats", "Upholstery", "Seat colour", "Insert colour", "Stitching", "Trim"};
 const Part ENGINES[] = {{"Stock engine", "as it left the factory", 0}, {"Street tune", "+10% power", 1200}, {"Sport cams and heads", "+20% power", 2800}, {"Race build", "+32% power", 5500}};
 const Part TURBOS[] = {{"No turbo", "", 0}, {"Single turbo", "+8% power", 2200}, {"Twin turbo", "+16% power", 4200}};
-const Part BRAKE[] = {{"Stock brakes", "", 0}, {"Sport pads", "stops 12% harder", 500}, {"Vented discs", "stops 24% harder", 1300}, {"Race calipers", "stops 36% harder", 2600}};
+const Part BRAKE[] = {{"Stock brakes", "", 0}, {"Sport pads", "brakes 6% harder", 500}, {"Vented discs", "brakes 12% harder", 1300}, {"Race calipers", "brakes 18% harder", 2600}};
 const Part TYRE[] = {{"Road tyres", "good at everything", 0}, {"Sport tyres", "+6% grip", 700}, {"Slicks", "+12% grip, poor in the rain and off the road", 1500}, {"All-terrain", "-5% grip, happy on sand and grass", 800}};
 const Part SPRING[] = {{"Stock springs", "", 0}, {"Sport springs", "lower and firmer", 650}, {"Race coilovers", "lowest and stiffest", 1700}};
 const Part FINISHES[] = {{"Metallic", "", 0}, {"Gloss", "", 120}, {"Matte", "", 400}, {"Pearl", "changes with the light", 650}};
@@ -28,6 +30,13 @@ const Part TINTS[] = {{"Clear", "", 0}, {"Light smoke", "", 100}, {"Dark smoke",
 const Shade PAINTS[] = {{"Signal red", 0xc4181c}, {"Candy apple", 0x7d0f16}, {"Sunset orange", 0xe8641a}, {"Tangerine dream", 0xf09a2c}, {"Canary", 0xf4c820}, {"Lime rind", 0x9ccb2a}, {"Racing green", 0x12402a}, {"Mangrove", 0x2f6b4a},
                         {"Sea glass", 0x7ccbb4}, {"Lagoon", 0x1696a4}, {"Gulf blue", 0x6fb2dc}, {"Cobalt", 0x1c49b8}, {"Midnight", 0x141f42}, {"Violet hour", 0x5a2f96}, {"Orchid", 0xb04aa8}, {"Flamingo", 0xf07fa4},
                         {"Bone", 0xe8e0cc}, {"Pure white", 0xf4f4f2}, {"Silver", 0xb8bcc0}, {"Storm grey", 0x6a7078}, {"Gunmetal", 0x3a3e44}, {"Jet black", 0x101012}, {"Bronze", 0x7a5632}, {"Champagne gold", 0xc8ac74}};
+const Part SEAT[] = {{"Standard seats", "", 0}, {"Bucket seats", "one-piece shells with belt slots", 1400}};
+const Part HIDES[] = {{"As made", "", 0}, {"Woven cloth", "", 300}, {"Leather", "", 700}, {"Suede", "", 950}, {"Quilted leather", "diamond stitched middles", 1300}, {"Perforated leather", "", 1000}};
+// colours as in mesh.vert, which paints them on
+const Shade SEAT_COLOURS[] = {{"As made", 0x6c6c6c}, {"Black", 0x131314}, {"Charcoal", 0x333437}, {"Stone", 0x787875}, {"Ivory", 0xdbd4c2}, {"Tan", 0xb38c61}, {"Cognac", 0x8f4f26}, {"Chocolate", 0x452b1c}, {"Oxblood", 0x541217}, {"Red", 0xad1a17}, {"Navy", 0x1c294f}, {"Forest", 0x1a3d2b}, {"Burnt orange", 0xe06b1f}};
+const Shade THREADS[] = {{"As made", 0x6c6c6c}, {"Black", 0x141414}, {"White", 0xebebeb}, {"Grey", 0x8c8c8c}, {"Red", 0xd11f1a}, {"Orange", 0xf28019}, {"Yellow", 0xf5d126}, {"Blue", 0x296beb}, {"Green", 0x40c752}};
+const Part TRIM_[] = {{"As made", "", 0}, {"Carbon fibre", "", 900}, {"Walnut", "", 650}, {"Pale ash", "", 600}, {"Brushed aluminium", "", 500}, {"Piano black", "", 450}, {"Red carbon", "", 1100}};
+static_assert(std::size(SEAT) == CarInterior::SEATS && std::size(HIDES) == CarInterior::HIDES && std::size(SEAT_COLOURS) == CarInterior::COLOURS && std::size(THREADS) == CarInterior::STITCHES && std::size(TRIM_) == CarInterior::TRIMS);
 constexpr int ROWS = 9;
 int firstRow(int n, int sel) { return std::clamp(sel - ROWS / 2, 0, std::max(0, n - ROWS)); }
 int count(int page) {
@@ -35,6 +44,7 @@ int count(int page) {
     case ENGINE: return (int)std::size(ENGINES); case TURBO: return (int)std::size(TURBOS); case BRAKES: return (int)std::size(BRAKE); case TYRES: return (int)std::size(TYRE);
     case SPRINGS: return (int)std::size(SPRING); case PAINT: return (int)std::size(PAINTS); case FINISH: return (int)std::size(FINISHES); case STRIPES: return (int)std::size(STRIPE);
     case STRIPE_COLOUR: return (int)std::size(STRIPE_COLOURS); case WHEELS: return (int)std::size(WHEEL); case RIMS: return (int)std::size(RIM); case TINT: return (int)std::size(TINTS);
+    case SEATS: return (int)std::size(SEAT); case HIDE: return (int)std::size(HIDES); case SEAT_COLOUR: case INSERTS: return (int)std::size(SEAT_COLOURS); case STITCHING: return (int)std::size(THREADS); case TRIMS: return (int)std::size(TRIM_);
     } return 0;
 }
 Part part(int page, int i) {
@@ -42,6 +52,8 @@ Part part(int page, int i) {
     case ENGINE: return ENGINES[i]; case TURBO: return TURBOS[i]; case BRAKES: return BRAKE[i]; case TYRES: return TYRE[i]; case SPRINGS: return SPRING[i];
     case PAINT: return {PAINTS[i].name, "", 150}; case FINISH: return FINISHES[i]; case STRIPES: return STRIPE[i]; case STRIPE_COLOUR: return {STRIPE_COLOURS[i].name, "", 80};
     case WHEELS: return WHEEL[i]; case RIMS: return RIM[i]; case TINT: return TINTS[i];
+    case SEATS: return SEAT[i]; case HIDE: return HIDES[i]; case SEAT_COLOUR: return {SEAT_COLOURS[i].name, "", i ? 250 : 0}; case INSERTS: return {SEAT_COLOURS[i].name, "", i ? 180 : 0};
+    case STITCHING: return {THREADS[i].name, "", i ? 90 : 0}; case TRIMS: return TRIM_[i];
     } return {"", "", 0};
 }
 // What is on the car now, on each page; -1: nothing on the list (the maker's paint).
@@ -51,6 +63,7 @@ int fitted(int page, const CarLook& c) {
     case PAINT: for (int i = 0; i < (int)std::size(PAINTS); i++) if (glm::length(rgb(PAINTS[i].col) - c.paint) < 0.012f) return i; return -1;
     case FINISH: return (c.livery >> 9) & 3; case STRIPES: return c.livery & 7; case STRIPE_COLOUR: return (c.livery >> 6) & 7;
     case WHEELS: return c.wheel; case RIMS: return c.mods.rim; case TINT: return c.mods.tint;
+    case SEATS: return c.cabin.seats; case HIDE: return c.cabin.hide; case SEAT_COLOUR: return c.cabin.colour; case INSERTS: return c.cabin.insert; case STITCHING: return c.cabin.stitch; case TRIMS: return c.cabin.trim;
     } return -1;
 }
 void put(int page, int i, CarLook& c) {
@@ -62,11 +75,13 @@ void put(int page, int i, CarLook& c) {
     case STRIPES: c.livery = (c.livery & ~7u) | (uint32_t)i; break;
     case STRIPE_COLOUR: c.livery = (c.livery & ~(7u << 6)) | (uint32_t)i << 6; break;
     case WHEELS: c.wheel = (int8_t)i; break; case RIMS: c.mods.rim = (uint8_t)i; break; case TINT: c.mods.tint = (uint8_t)i; break;
+    case SEATS: c.cabin.seats = (uint8_t)i; break; case HIDE: c.cabin.hide = (uint8_t)i; break; case SEAT_COLOUR: c.cabin.colour = (uint8_t)i; break;
+    case INSERTS: c.cabin.insert = (uint8_t)i; break; case STITCHING: c.cabin.stitch = (uint8_t)i; break; case TRIMS: c.cabin.trim = (uint8_t)i; break;
     }
 }
-CarLook lookOf(const Vehicle& v) { return {v.paint, v.livery, (int8_t)(v.wheelChoice >= 0 ? v.wheelChoice : v.def.wheelStyle), v.mods}; }
+CarLook lookOf(const Vehicle& v) { return {v.paint, v.livery, (int8_t)(v.wheelChoice >= 0 ? v.wheelChoice : v.def.wheelStyle), v.mods, v.cabin}; }
 // Only what can be seen; the rest is fitted when it is paid for.
-void show(Vehicle& v, const CarLook& c) { v.paint = c.paint; v.livery = c.livery; v.wheelChoice = c.wheel; v.mods.rim = c.mods.rim; v.mods.tint = c.mods.tint; }
+void show(Vehicle& v, const CarLook& c) { v.paint = c.paint; v.livery = c.livery; v.wheelChoice = c.wheel; v.mods.rim = c.mods.rim; v.mods.tint = c.mods.tint; v.cabin = c.cabin; }
 // Out of ten.
 void figures(const VehicleDef& d, float out[5]) {
     out[0] = d.topSpeed / 9.6f;
@@ -113,7 +128,7 @@ void Game::fetchCar(int i) {
 
 int Game::partPrice(int page, int i) const {
     const int base = part(page, i).price;
-    if (page == PAINT) return base; // a respray is a respray
+    if (page == PAINT || inCabin(page)) return base; // a respray is a respray, and a hide a hide
     const float k = clampf(std::sqrt((float)carPrice(garage.car->stock().id) / 11000.f), 0.6f, 2.2f);
     return (int)std::lround(base * k / 10.f) * 10;
 }
@@ -125,7 +140,8 @@ void Game::garageRows() {
         const bool hurt = v.health < Vehicle::HEALTH - 25.f || v.damaged() || v.flatTyres;
         if (hurt) g.rows.push_back({"Repair", "it has to be put right before anything else", 60 + (int)(clampf(1.f - v.health / Vehicle::HEALTH, 0.f, 1.f) * 90.f) * 10, DO_REPAIR});
         else {
-            for (int p = ENGINE; p < PAGES; p++) {
+            for (int p = ENGINE; p <= INTERIOR; p++) {
+                if (p == INTERIOR) { g.rows.push_back({TITLE[p], "seats, upholstery, stitching, trim", 0, p}); continue; }
                 if (p == STRIPE_COLOUR && !(v.livery & 7u)) continue;
                 const int on = fitted(p, g.now);
                 g.rows.push_back({TITLE[p], on < 0 ? "original" : part(p, on).name, 0, p});
@@ -133,6 +149,8 @@ void Game::garageRows() {
             if (v.kept) g.rows.push_back({"Sell this car", "", sellPrice(v), DO_SELL});
         }
         g.rows.push_back({"Drive out", "", 0, DO_LEAVE});
+    } else if (g.page == INTERIOR) {
+        for (int p = SEATS; p < PAGES; p++) g.rows.push_back({TITLE[p], part(p, fitted(p, g.now)).name, 0, p});
     } else {
         const int on = fitted(g.page, g.now);
         for (int i = 0; i < count(g.page); i++) g.rows.push_back({part(g.page, i).name, i == on ? "on the car" : part(g.page, i).note, i == on ? 0 : partPrice(g.page, i), i});
@@ -143,6 +161,7 @@ void Game::garageRows() {
 int Game::sellPrice(const Vehicle& v) const {
     int parts = 0;
     for (int p = ENGINE; p <= SPRINGS; p++) parts += part(p, fitted(p, garage.now)).price;
+    for (int p = SEATS; p < PAGES; p++) parts += part(p, fitted(p, garage.now)).price;
     bool papers = false; for (auto& c : myCars) papers |= c.id == v.kept && c.bought;
     return (int)((carPrice(v.stock().id) * (papers ? 0.5f : 0.08f) + parts * 0.4f) / 10.f) * 10; // nobody pays much for a stolen one
 }
@@ -175,6 +194,7 @@ void Game::garagePick() {
         if (money < price) { showToast("Not enough cash", 1.5f); input->rumble(0.2f, 0.1f, 120); return false; }
         money -= price; if (audioOk && price > 0) audio.playUI(Sfx::Cash); return true;
     };
+    if (g.page == INTERIOR) { g.sub = g.sel; g.page = row.act; g.sel = fitted(g.page, g.now); garageRows(); return; }
     if (g.page == ROOT) {
         if (row.act == DO_LEAVE) { closeGarage(); return; }
         if (row.act == DO_REPAIR) {
@@ -191,7 +211,7 @@ void Game::garagePick() {
             std::erase_if(myCars, [&](const MyCar& c) { return c.id == id; });
             showToast("Sold", 2.f); saveProgress(); return;
         }
-        g.root = g.sel; g.page = row.act; g.sel = std::max(0, fitted(g.page, g.now)); garageRows(); return;
+        g.root = g.sel; g.page = row.act; g.sel = g.page == INTERIOR ? 0 : std::max(0, fitted(g.page, g.now)); garageRows(); return;
     }
     if (row.act == fitted(g.page, g.now)) return;
     if (!v.kept && myCars.size() >= 12) { showToast("You own twelve cars already. Sell one first", 3.f); return; }
@@ -268,20 +288,22 @@ void Game::updateGarageMenu(float dt) {
                 if (n > ROWS && px > x0 + w * 0.5f) g.sel = first + ROWS >= n ? 0 : std::min(n - 1, first + ROWS + ROWS / 2); else a.back = true;
             } else for (int i = first; i < first + rows; i++) {
                 const float y = y0 + (i - first) * 64 * s;
-                if (py > y - 10 * s && py < y + 52 * s) { if (i == g.sel || g.page == ROOT) { g.sel = i; a.confirm = true; } else g.sel = i; break; } // first tap looks, second buys
+                if (py > y - 10 * s && py < y + 52 * s) { if (i == g.sel || isMenu(g.page)) { g.sel = i; a.confirm = true; } else g.sel = i; break; } // first tap looks, second buys
             }
         }
     }
     // the part under the finger, on the car
-    if (g.page != ROOT) { g.look = g.now; put(g.page, g.rows[g.sel].act, g.look); show(*g.car, g.look); }
+    if (!isMenu(g.page)) { g.look = g.now; put(g.page, g.rows[g.sel].act, g.look); show(*g.car, g.look); }
     if (back || a.back) {
         if (g.page == ROOT) closeGarage();
-        else { g.page = ROOT; g.sel = g.root; g.look = g.now; show(*g.car, g.now); garageRows(); }
+        else { const bool up = g.page > INTERIOR; g.page = up ? INTERIOR : ROOT; g.sel = up ? g.sub : g.root; g.look = g.now; show(*g.car, g.now); garageRows(); }
     } else if (a.confirm && g.age > 0.3f) garagePick();
     a.throttle = a.brake = a.steer = 0; a.handbrake = true; a.move = vec2(0); a.fire = a.aim = a.firePressed = false; a.horn = false;
     a.enterExitPressed = a.pausePressed = a.mapPressed = a.cameraPressed = a.confirm = a.back = a.resetVehiclePressed = false;
     a.weaponNext = a.weaponPrev = a.reloadPressed = false; a.weaponSlot = -1;
 }
+
+bool Game::garageInside() const { return garage.open && garage.car == current && current && inCabin(garage.page); }
 
 // The camera goes to whatever is being looked at.
 void Game::garageCamera(vec3& eye, vec3& f) {
@@ -295,6 +317,14 @@ void Game::garageCamera(vec3& eye, vec3& f) {
     case FINISH: from = {2.8f, 0.8f, 3.9f}; at = {0.2f, 0, 0.9f}; break;
     case STRIPES: case STRIPE_COLOUR: from = {2.9f, 1.7f, 4.7f}; at = {0, 0.1f, 0.3f}; break;
     case TINT: from = {3.8f, 0.55f, 0.9f}; at = {0.3f, 0.35f, -0.2f}; break;
+    }
+    if (garageInside()) { // from the dash back at the seats, or from between them at the dash
+        const vec3 s = v.def.seat; const float sway = std::sin(g.age * 0.35f) * 0.03f;
+        const bool dash = page == TRIMS; const mat4 m = v.bodyMatrix(1.f);
+        const vec3 a = dash ? vec3(-0.02f + sway, s.y + 0.58f, s.z - 0.12f) : vec3(s.x * 0.45f + sway, s.y + 0.58f, s.z + 0.52f), b = dash ? vec3(-s.x * 0.45f, s.y + 0.20f, s.z + 0.75f) : vec3(-s.x * 1.02f, s.y + 0.13f, s.z - 0.10f);
+        eye = vec3(m * vec4(a, 1)); f = glm::normalize(vec3(m * vec4(b, 1)) - eye); g.eye = vec3(0);
+        f = glm::normalize(f - glm::normalize(glm::cross(f, vec3(0, 1, 0))) * 0.20f);
+        return;
     }
     const float k = v.def.size.z / 4.7f, turn = std::sin(g.age * 0.22f) * 0.10f;
     const quat q = glm::angleAxis(turn, vec3(0, 1, 0)) * v.rotation();
@@ -322,21 +352,22 @@ void Game::drawGarage(float W, float H, float s) {
         const GarageRow& r = g.rows[i]; const float y = y0 + (i - first) * 64 * s; const bool on = r.note == "on the car", sell = g.page == ROOT && r.act == DO_SELL;
         if (i == g.sel) ui::rect(x0 - 10 * s, y - 10 * s, w + 20 * s, 60 * s, vec4(hue * 0.5f, 0.45f));
         float x = x0 + 6 * s;
-        if (g.page == PAINT || g.page == STRIPE_COLOUR || g.page == RIMS) {
-            const vec3 c = rgb(g.page == PAINT ? PAINTS[r.act].col : g.page == RIMS ? RIM_SHOWN[r.act] : STRIPE_COLOURS[r.act].col);
+        if (g.page == PAINT || g.page == STRIPE_COLOUR || g.page == RIMS || g.page == SEAT_COLOUR || g.page == INSERTS || g.page == STITCHING) {
+            const vec3 c = rgb(g.page == PAINT ? PAINTS[r.act].col : g.page == STITCHING ? THREADS[r.act].col : inCabin(g.page) ? SEAT_COLOURS[r.act].col : g.page == RIMS ? RIM_SHOWN[r.act] : STRIPE_COLOURS[r.act].col);
             ui::rect(x - 1 * s, y - 3 * s, 46 * s, 46 * s, vec4(1, 1, 1, 0.35f)); ui::rect(x + 1 * s, y - 1 * s, 42 * s, 42 * s, vec4(c, 1)); x += 62 * s;
         }
         const bool afford = r.price <= money || sell;
         ui::text(x, y, r.label.c_str(), 26 * s, afford ? white : vec4(0.62f, 0.62f, 0.64f, 0.85f));
         if (!r.note.empty()) ui::text(x, y + 30 * s, r.note.c_str(), 15 * s, on ? vec4(hue, 1) : soft);
         if (r.price > 0) { snprintf(buf, sizeof buf, sell ? "+$%d" : "$%d", r.price); ui::text(x0 + w - 6 * s, y + 4 * s, buf, 24 * s, afford ? green : vec4(1, 0.4f, 0.4f, 0.9f), 2); }
-        else if (g.page != ROOT && !on) ui::text(x0 + w - 6 * s, y + 4 * s, "free", 20 * s, soft, 2);
+        else if (!isMenu(g.page) && !on) ui::text(x0 + w - 6 * s, y + 4 * s, "free", 20 * s, soft, 2);
     }
     const bool touch = input->lastDevice == InputDevice::Touch, pad = input->lastDevice == InputDevice::Gamepad;
     const bool ps = pad && (input->gamepadName.find("DualSense") != std::string::npos || input->gamepadName.find("PS") != std::string::npos);
     const char* hint = touch ? (g.page == ROOT ? "Tap here to drive out" : "Tap to look, again to buy. Here: back") : pad ? (ps ? "Cross choose   Circle back" : "A choose   B back") : "Enter choose   Esc back";
     ui::text(x0, y0 + rows * 64 * s + 14 * s, hint, 18 * s, soft);
     if (n > ROWS) { snprintf(buf, sizeof buf, touch ? "%d-%d of %d  more" : "%d-%d of %d", first + 1, first + rows, n); ui::text(x0 + w, y0 + rows * 64 * s + 14 * s, buf, 18 * s, soft, 2); }
+    if (inCabin(g.page)) return;
     // what the car can do, and what the part under the finger would change
     static const char* NAMES[] = {"Top speed", "Acceleration", "Cornering", "Braking", "Off road"};
     float now[5], then[5]; figures(Vehicle::tuned(g.car->stock(), g.now.mods), now); figures(Vehicle::tuned(g.car->stock(), g.look.mods), then);

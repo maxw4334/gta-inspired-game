@@ -614,9 +614,9 @@ private:
         seatPos = vec3(sx, hip, zs);
         auto seatAt = [&](vec3 h, float wide, int sides) {
             mat3 lean = glm::mat3_cast(glm::angleAxis(-0.30f, vec3(1, 0, 0)));
-            pod(t, h + vec3(0, -0.13f, 0.10f), vec3(wide, 0.085f, 0.27f), cloth, MatParams(), 0.35f, sides);
-            pod(t, h + vec3(0, 0.20f, -0.20f), vec3(wide * 0.96f, 0.34f, 0.075f), cloth, MatParams(), 0.35f, sides, lean);
-            pod(t, h + vec3(0, 0.60f, -0.33f), vec3(std::min(wide * 0.55f, 0.13f), 0.085f, 0.045f), cloth, MatParams(), 0.4f, sides, lean);
+            pod(t, h + vec3(0, -0.13f, 0.10f), vec3(wide, 0.085f, 0.27f), cloth, MatParams(MAT_DEFAULT, 1, 77), 0.35f, sides);
+            pod(t, h + vec3(0, 0.20f, -0.20f), vec3(wide * 0.96f, 0.34f, 0.075f), cloth, MatParams(MAT_DEFAULT, 1, 77), 0.35f, sides, lean);
+            pod(t, h + vec3(0, 0.60f, -0.33f), vec3(std::min(wide * 0.55f, 0.13f), 0.085f, 0.045f), cloth, MatParams(MAT_DEFAULT, 1, 77), 0.4f, sides, lean);
         };
         seatAt(seatPos, 0.235f, 3);
         if (sedanLike() || is("suv")) seatAt(vec3(0.0f, hip, zs - (is("suv") ? 0.95f : 0.86f)), W * 0.5f - 0.24f, 1);

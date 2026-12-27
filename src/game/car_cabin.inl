@@ -3,6 +3,10 @@
 // Surfaces use material style 78 (mesh_body.glsl); the seed picks the grain.
 enum Grain : uint8_t { PLASTIC, CLOTH, LEATHER, CARPET, WOOD, METAL, SCREEN, CARBON };
 static MatParams in(Grain g) { return MatParams(MAT_DEFAULT, 0, 78, g); }
+// What the garage can change (CarInterior): mesh.vert swaps the colour and grain of these. MAKER_SEAT and BUCKET_SEAT are the two
+// shapes of front seat; the one that is not fitted is folded away there. DOOR: the pattern runs along the car instead of across.
+enum Role : uint8_t { SEAT = 1, INSERT, STITCH, TRIM, MAKER_SEAT = 8, BUCKET_SEAT = 16, DOOR = 32 };
+static MatParams in(Grain g, int role) { return MatParams(MAT_DEFAULT, (uint8_t)role, 78, g); }
 
 struct Face { vec3 o, X, U, N; }; // a flat face turned to the driver: X to their right, U up
 void slab(MeshBuilder& t, const Face& f, float x, float y, float hw, float hh, float thick, vec3 col, MatParams m) const {
@@ -63,15 +67,15 @@ Style cabinStyle() const {
     return {rgb(0x6a6054), rgb(0x857a6a), rgb(0x54514d), rgb(0x9a9da2), rgb(0xb0a690), CLOTH, CLOTH, METAL};
 }
 
-void seatFine(MeshBuilder& t, vec3 h, float wide, const Style& c, int sides, bool rest = true) const {
-    MatParams A = in(c.seatG), B = in(c.insertG);
+void seatFine(MeshBuilder& t, vec3 h, float wide, const Style& c, int sides, bool rest = true, int shape = 0) const {
+    MatParams A = in(c.seatG, SEAT | shape), B = in(c.insertG, INSERT | shape); const MatParams thread = in(CLOTH, STITCH | shape);
     const float an = -0.30f; mat3 lean = glm::mat3_cast(glm::angleAxis(an, vec3(1, 0, 0)));
     float in_ = wide - 0.062f;
     // cushion: a base, two bolsters, and an insert of stitched rolls
     pod(t, h + vec3(0, -0.150f, 0.09f), vec3(wide * 0.98f, 0.070f, 0.275f), c.seat, A, 0.35f, sides, mat3(1.f), 16);
     for (float s_ : {-1.f, 1.f}) pod(t, h + vec3(s_ * (wide - 0.036f), -0.090f, 0.09f), vec3(0.040f, 0.050f, 0.255f), c.seat, A, 0.55f, sides, mat3(1.f), 12);
     for (int i = 0; i < 5; i++) pod(t, h + vec3(0, -0.098f, -0.085f + i * 0.088f), vec3(in_, 0.026f, 0.046f), c.insert, B, 0.42f, sides, mat3(1.f), 12);
-    box(t, h + vec3(0, -0.205f, 0.08f), vec3(wide * 0.86f, 0.035f, 0.22f), rgb(0x1c1d1f), in(PLASTIC), sides);
+    box(t, h + vec3(0, -0.205f, 0.08f), vec3(wide * 0.86f, 0.035f, 0.22f), rgb(0x1c1d1f), in(PLASTIC, shape), sides);
     // backrest
     vec3 foot = h + vec3(0, -0.10f, -0.135f), up = lean * vec3(0, 1, 0), fw = lean * vec3(0, 0, 1);
     pod(t, foot + up * 0.315f - fw * 0.035f, vec3(wide * 0.95f, 0.335f, 0.058f), c.seat, A, 0.32f, sides, lean, 16);
@@ -80,13 +84,49 @@ void seatFine(MeshBuilder& t, vec3 h, float wide, const Style& c, int sides, boo
     // piping
     for (float s_ : {-1.f, 1.f}) {
         vec3 a = foot + up * 0.06f + fw * 0.036f + vec3(s_ * in_, 0, 0), b = foot + up * 0.53f + fw * 0.036f + vec3(s_ * in_, 0, 0);
-        for (int k = 0; k < (sides == 3 ? 2 : 1); k++) { vec3 m(k ? -1.f : 1.f, 1, 1); t.addTube(a * m, b * m, 0.0035f, 0.0035f, 5, c.stitch, in(CLOTH)); }
+        for (int k = 0; k < (sides == 3 ? 2 : 1); k++) { vec3 m(k ? -1.f : 1.f, 1, 1); t.addTube(a * m, b * m, 0.0035f, 0.0035f, 5, c.stitch, thread); }
     }
     if (!rest) return;
     vec3 head = foot + up * 0.745f - fw * 0.022f;
     pod(t, head, vec3(std::min(wide * 0.56f, 0.135f), 0.082f, 0.043f), c.seat, A, 0.40f, sides, lean, 14);
     pod(t, head + fw * 0.020f, vec3(std::min(wide * 0.40f, 0.095f), 0.058f, 0.030f), c.insert, B, 0.45f, sides, lean, 12);
-    for (float s_ : {-0.05f, 0.05f}) for (int k = 0; k < (sides == 3 ? 2 : 1); k++) { vec3 m(k ? -1.f : 1.f, 1, 1); t.addTube((foot + up * 0.60f - fw * 0.03f + vec3(s_, 0, 0)) * m, (head + vec3(s_, 0, 0) - fw * 0.005f) * m, 0.006f, 0.006f, 6, CHROME, in(METAL)); }
+    for (float s_ : {-0.05f, 0.05f}) for (int k = 0; k < (sides == 3 ? 2 : 1); k++) { vec3 m(k ? -1.f : 1.f, 1, 1); t.addTube((foot + up * 0.60f - fw * 0.03f + vec3(s_, 0, 0)) * m, (head + vec3(s_, 0, 0) - fw * 0.005f) * m, 0.006f, 0.006f, 6, CHROME, in(METAL, shape)); }
+}
+
+// One hard shell with deep sides, a smooth middle, belt slots and no separate headrest.
+void bucketSeat(MeshBuilder& t, vec3 h, float wide, const Style& c, int sides) const {
+    const MatParams A = in(c.seatG, SEAT | BUCKET_SEAT), B = in(c.insertG, INSERT | BUCKET_SEAT), thread = in(CLOTH, STITCH | BUCKET_SEAT), shell = in(CARBON, TRIM | BUCKET_SEAT), hard = in(PLASTIC, BUCKET_SEAT);
+    const mat3 lean = glm::mat3_cast(glm::angleAxis(-0.30f, vec3(1, 0, 0))); const vec3 black = rgb(0x17181a);
+    // cushion
+    pod(t, h + vec3(0, -0.165f, 0.08f), vec3(wide * 0.98f, 0.060f, 0.275f), black, shell, 0.35f, sides, mat3(1.f), 16);
+    for (float s_ : {-1.f, 1.f}) pod(t, h + vec3(s_ * (wide - 0.034f), -0.070f, 0.075f), vec3(0.042f, 0.080f, 0.262f), c.seat, A, 0.60f, sides, mat3(1.f), 14);
+    pod(t, h + vec3(0, -0.104f, 0.090f), vec3(wide - 0.052f, 0.032f, 0.262f), c.insert, B, 0.30f, sides, mat3(1.f), 18);
+    // back: widest at the shoulders, drawn in at the waist, closing over the head
+    const vec3 foot = h + vec3(0, -0.10f, -0.135f), up = lean * vec3(0, 1, 0), fw = lean * vec3(0, 0, 1);
+    auto half = [&](float v) { return wide * (v < 0.55f ? lerpf(0.90f, 1.04f, smoothstepf(0.10f, 0.50f, v)) : lerpf(1.04f, 0.60f, smoothstepf(0.55f, 0.92f, v))); };
+    const float tall = 0.80f;
+    auto sheet = [&](float lift, float in0, float bow, float v0, float v1, vec3 col, MatParams m, bool back) {
+        for (int k = 0; k < (sides == 3 ? 2 : 1); k++) {
+            const float side = k ? -1.f : 1.f;
+            surf(t, 16, 18, [&](float u, float v) {
+                const float V = lerpf(v0, v1, v), a = (u - 0.5f) * 2.f, x = a * (half(V) - in0);
+                return (foot + up * (V * tall) + fw * (lift + bow * a * a) + vec3(x, 0, 0)) * vec3(side, 1, 1); },
+                [&](vec3 p) { return p + fw * vec3(1, 1, 1) * (back ? 0.2f : -0.2f); }, col, m);
+        }
+    };
+    sheet(-0.055f, 0.f, 0.055f, 0.f, 1.f, black, shell, true);
+    sheet(0.022f, 0.040f, 0.012f, 0.03f, 0.95f, c.insert, B, false);
+    // the padded edge: one roll up one side, over the head and down the other
+    auto edge = [&](float q) { const float a = std::fabs(q), V = 0.965f * (1.f - std::pow(a, 3.4f)), x = half(V) - 0.026f; return vec2(std::copysign(a < 0.42f ? x * std::sin(a / 0.42f * PI * 0.5f) : x, q), V * tall); };
+    for (int k = 0; k < (sides == 3 ? 2 : 1); k++) grid(t, 48, 12, [&](float u, float v) {
+        const float q = lerpf(-1.f, 1.f, u), an = v * 2 * PI; const vec2 p = edge(q), d = glm::normalize(edge(std::min(1.f, q + 0.02f)) - edge(std::max(-1.f, q - 0.02f)));
+        const float deep = lerpf(0.040f, 0.066f, smoothstepf(0.95f, 0.45f, p.y / tall)); const vec3 out_ = vec3(-d.y, 0, 0) + up * d.x, m(k ? -1.f : 1.f, 1, 1);
+        return Pt{(foot + up * p.y + fw * 0.004f + vec3(p.x, 0, 0) + out_ * (std::cos(an) * 0.034f) + fw * (std::sin(an) * deep)) * m, glm::normalize((out_ * (std::cos(an) / 0.034f) + fw * (std::sin(an) / deep)) * m)}; }, c.seat, A, 1);
+    for (float s_ : {-1.f, 1.f}) for (int k = 0; k < (sides == 3 ? 2 : 1); k++) { // belt slots, seams
+        const vec3 m(k ? -1.f : 1.f, 1, 1);
+        t.addOrientedBox((foot + up * (0.715f * tall) + fw * 0.030f + vec3(s_ * 0.062f, 0, 0)) * m, vec3(0.030f, 0.011f, 0.005f), k ? glm::mat3(lean[0], lean[1], lean[2]) : lean, rgb(0x08080a), hard);
+        for (int i = 0; i < 18; i++) { auto at = [&](float V) { return (foot + up * (V * tall) + fw * 0.036f + vec3(s_ * (half(V) - 0.064f), 0, 0)) * m; }; const float a = lerpf(0.06f, 0.86f, i / 18.f), b = lerpf(0.06f, 0.86f, (i + 1) / 18.f); t.addTube(at(a), at(b), 0.0028f, 0.0028f, 5, c.stitch, thread); }
+    }
 }
 
 void fineCabin() {
@@ -110,9 +150,9 @@ void fineCabin() {
                 [&](vec3 p) { return p + vec3(0.2f, 0, 0); }, col, m, 3);
         };
         patch(0.f, 1.f, 0.88f, 0.985f, 0.006f, dark, in(PLASTIC), 0.020f);          // sill the elbow rests on
-        patch(0.05f, 0.95f, 0.56f, 0.84f, 0.006f, c.insert, in(c.insertG), 0.012f); // upholstered panel
-        patch(0.02f, 0.98f, 0.845f, 0.872f, 0.014f, c.trim, in(c.trimG));           // trim strip
-        patch(0.14f, 0.80f, 0.42f, 0.53f, 0.010f, c.seat, in(c.seatG), 0.060f);     // armrest
+        patch(0.05f, 0.95f, 0.56f, 0.84f, 0.006f, c.insert, in(c.insertG, INSERT | DOOR), 0.012f); // upholstered panel
+        patch(0.02f, 0.98f, 0.845f, 0.872f, 0.014f, c.trim, in(c.trimG, TRIM));           // trim strip
+        patch(0.14f, 0.80f, 0.42f, 0.53f, 0.010f, c.seat, in(c.seatG, SEAT), 0.060f);     // armrest
         patch(0.12f, 0.88f, 0.05f, 0.24f, 0.010f, dark, in(PLASTIC), 0.040f);       // pocket
         patch(0.13f, 0.87f, 0.235f, 0.250f, 0.052f, soft * 1.3f, in(PLASTIC));
         for (int side = 0; side < 2; side++) {
@@ -178,10 +218,10 @@ void fineCabin() {
     surf(t, 36, 39, [&](float u, float v) { return dashP(lerpf(-dw, dw, u), v, 0.f); }, core, soft, in(c.seatG == CLOTH ? PLASTIC : LEATHER));
     auto onDash = [&](float x0, float x1, float v0, float v1, float lift, vec3 col, MatParams m) { surf(t, std::max(2, (int)(std::fabs(x1 - x0) / 0.06f)), std::max(1, (int)((v1 - v0) * 26)), [&](float u, float v) { return dashP(lerpf(x0, x1, u), lerpf(v0, v1, v), lift); }, core, col, m); };
     auto V = [&](float i) { return i / (PN - 1); }; // by profile point
-    onDash(-dw + 0.01f, -0.165f, V(6.05f), V(6.95f), 0.004f, c.trim, in(c.trimG));       // the strip across the passenger side
-    onDash(sx + 0.17f, dw - 0.01f, V(6.05f), V(6.95f), 0.004f, c.trim, in(c.trimG));
+    onDash(-dw + 0.01f, -0.165f, V(6.05f), V(6.95f), 0.004f, c.trim, in(c.trimG, TRIM));       // the strip across the passenger side
+    onDash(sx + 0.17f, dw - 0.01f, V(6.05f), V(6.95f), 0.004f, c.trim, in(c.trimG, TRIM));
     onDash(-dw + 0.01f, -0.165f, V(7.05f), V(7.15f), 0.006f, CHROME * 0.8f, in(METAL));
-    for (float v_ : {V(5.1f)}) onDash(-dw + 0.01f, dw - 0.01f, v_, v_ + 0.004f, 0.0015f, c.stitch, in(CLOTH)); // stitching along the edge
+    for (float v_ : {V(5.1f)}) onDash(-dw + 0.01f, dw - 0.01f, v_, v_ + 0.004f, 0.0015f, c.stitch, in(CLOTH, STITCH)); // stitching along the edge
     // glovebox: a gap round it, a latch
     {
         float x0 = -sx - 0.19f, x1 = -sx + 0.19f, v0 = V(9.2f), v1 = V(11.f);
@@ -198,7 +238,7 @@ void fineCabin() {
     const vec3 N = glm::normalize(vec3(0, 0.20f, -1)), U = glm::normalize(vec3(0, 1, 0.20f)), X(-1, 0, 0);
     Face st{vec3(0, dy - 0.135f, dz - 0.200f), X, U, N};
     pod(t, st.o - N * 0.035f + U * -0.03f, vec3(0.150f, 0.195f, 0.055f), soft, in(PLASTIC), 0.25f, 1, mat3(-X, U, -N), 16);
-    slab(t, st, 0, -0.035f, 0.128f, 0.150f, 0.024f, muscle || sporty || is("suv") ? c.trim * 0.9f : rgb(0x1d1f22), in(muscle || sporty || is("suv") ? c.trimG : PLASTIC));
+    slab(t, st, 0, -0.035f, 0.128f, 0.150f, 0.024f, muscle || sporty || is("suv") ? c.trim * 0.9f : rgb(0x1d1f22), muscle || sporty || is("suv") ? in(c.trimG, TRIM) : in(PLASTIC));
     Face sf{st.o + N * 0.024f, X, U, N};
     vent(t, sf, -0.064f, 0.088f, 0.050f, 0.021f); vent(t, sf, 0.064f, 0.088f, 0.050f, 0.021f);
     slab(t, sf, 0, 0.088f, 0.008f, 0.012f, 0.005f, rgb(0xc02018), in(PLASTIC)); // hazard switch
@@ -263,7 +303,7 @@ void fineCabin() {
         vec3 a = cb - axis * 0.035f + X * (m * 0.035f), b = a + X * (m * 0.105f) + wup * 0.022f + axis * 0.012f;
         t.addTube(a, b, 0.0055f, 0.0065f, 7, rgb(0x141517), in(PLASTIC)); pod(t, b, vec3(0.018f, 0.009f, 0.009f), rgb(0x141517), in(PLASTIC), 0.7f, 1);
     }
-    { vec3 k = cb - axis * 0.06f + X * 0.055f - wup * 0.045f; t.addTube(k, k + X * 0.012f + axis * 0.012f, 0.012f, 0.012f, 10, CHROME * 0.8f, in(METAL)); t.addTube(k + axis * 0.012f, k + axis * 0.045f, 0.004f, 0.004f, 5, CHROME, in(METAL)); box(t, k + axis * 0.055f, vec3(0.010f, 0.012f, 0.004f), rgb(0x121315), in(PLASTIC)); vec3 r = k + axis * 0.052f; t.addTube(r, r - vec3(0, 0.06f, 0), 0.003f, 0.003f, 4, c.stitch, in(CLOTH)); pod(t, r - vec3(0, 0.068f, 0), vec3(0.012f, 0.014f, 0.004f), CHROME * 0.7f, in(METAL), 0.6f, 1); }
+    { vec3 k = cb - axis * 0.06f + X * 0.055f - wup * 0.045f; t.addTube(k, k + X * 0.012f + axis * 0.012f, 0.012f, 0.012f, 10, CHROME * 0.8f, in(METAL)); t.addTube(k + axis * 0.012f, k + axis * 0.045f, 0.004f, 0.004f, 5, CHROME, in(METAL)); box(t, k + axis * 0.055f, vec3(0.010f, 0.012f, 0.004f), rgb(0x121315), in(PLASTIC)); vec3 r = k + axis * 0.052f; t.addTube(r, r - vec3(0, 0.06f, 0), 0.003f, 0.003f, 4, c.stitch, in(CLOTH, STITCH)); pod(t, r - vec3(0, 0.068f, 0), vec3(0.012f, 0.014f, 0.004f), CHROME * 0.7f, in(METAL), 0.6f, 1); }
 
     // ---- console, or a bench in the pickup
     float ct = floor + 0.23f;
@@ -278,7 +318,7 @@ void fineCabin() {
             return vec3(0.122f * std::copysign(std::pow(std::fabs(std::sin(a * PI * 0.5f)), 0.6f), a), floor + h * std::pow(std::max(0.f, 1 - std::pow(std::fabs(a), 5.f)), 0.5f), z); },
             [&](vec3 p) { return vec3(0, floor, p.z); }, soft, in(PLASTIC));
         Face top{vec3(0, ct + 0.001f, 0), X, vec3(0, 0, 1), vec3(0, 1, 0)};
-        slab(t, top, 0, zs + 0.13f, 0.090f, 0.225f, 0.005f, c.trim * (c.trimG == METAL ? 0.55f : 1.f), in(c.trimG));
+        slab(t, top, 0, zs + 0.13f, 0.090f, 0.225f, 0.005f, c.trim * (c.trimG == METAL ? 0.55f : 1.f), in(c.trimG, TRIM));
         // gear lever in a leather gaiter
         vec3 gl(0, ct + 0.006f, zs + 0.24f);
         t.addTube(gl, gl + vec3(0, 0.050f, -0.006f), 0.042f, 0.013f, 12, rgb(0x1a1a1c), in(LEATHER)); disc(t, top, 0, gl.z, 0.040f, 0.048f, 0, 2 * PI, 0.008f, CHROME, in(METAL));
@@ -290,12 +330,13 @@ void fineCabin() {
         if (!sporty) { vec3 q(0.030f, ct - 0.02f, zs + 0.025f); t.addTube(q, q + vec3(0, 0.105f, 0), 0.027f, 0.035f, 14, rgb(0xe8e4da), in(PLASTIC)); t.addTube(q + vec3(0, 0.035f, 0), q + vec3(0, 0.080f, 0), 0.0305f, 0.0338f, 14, rgb(0x8a5230), in(CLOTH)); t.addTube(q + vec3(0, 0.105f, 0), q + vec3(0, 0.113f, 0), 0.0365f, 0.034f, 14, rgb(0x2a1c14), in(PLASTIC)); Face lid{q + vec3(0, 0.113f, 0), X, vec3(0, 0, 1), vec3(0, 1, 0)}; disc(t, lid, 0, 0, 0, 0.034f, 0, 2 * PI, 0.f, rgb(0x2a1c14), in(PLASTIC)); }
         // handbrake and armrest
         vec3 hb(0.060f, ct + 0.012f, zs - 0.08f); t.addTube(hb, hb + vec3(0, 0.055f, 0.17f), 0.010f, 0.011f, 8, rgb(0x2a2b2e), in(METAL)); t.addTube(hb + vec3(0, 0.026f, 0.08f), hb + vec3(0, 0.055f, 0.17f), 0.0155f, 0.0165f, 10, rgb(0x18191b), in(LEATHER)); pod(t, hb + vec3(0, 0.056f, 0.174f), vec3(0.008f), CHROME, in(METAL), 1.f, 1);
-        pod(t, vec3(0, ct + 0.035f, zs - 0.235f), vec3(0.092f, 0.038f, 0.115f), c.seat, in(c.seatG), 0.35f, 1, mat3(1.f), 14);
-        for (float x : {-0.070f, 0.070f}) t.addTube(vec3(x, ct + 0.070f, zs - 0.33f), vec3(x, ct + 0.070f, zs - 0.14f), 0.002f, 0.002f, 4, c.stitch, in(CLOTH));
+        pod(t, vec3(0, ct + 0.035f, zs - 0.235f), vec3(0.092f, 0.038f, 0.115f), c.seat, in(c.seatG, SEAT), 0.35f, 1, mat3(1.f), 14);
+        for (float x : {-0.070f, 0.070f}) t.addTube(vec3(x, ct + 0.070f, zs - 0.33f), vec3(x, ct + 0.070f, zs - 0.14f), 0.002f, 0.002f, 4, c.stitch, in(CLOTH, STITCH));
     }
 
     // ---- seats, belts
-    seatFine(t, seatPos, sporty ? 0.225f : 0.235f, c, 3);
+    seatFine(t, seatPos, sporty ? 0.225f : 0.235f, c, 3, true, MAKER_SEAT);
+    bucketSeat(t, seatPos, sporty ? 0.225f : 0.235f, c, 3);
     for (float m : {1.f, -1.f}) {
         vec3 top = houseP(1.f + clampf((ringF - pillar) / (ringF - ringR), 0.f, 1.f), 0.62f); top.x -= 0.05f; vec3 low = doorP(pillar + 0.05f, floor + 0.10f, 0.02f); vec3 M(m, 1, 1);
         t.addOrientedBox(top * M, vec3(0.010f, 0.035f, 0.018f), mat3(1.f), rgb(0x1a1b1d), in(PLASTIC));
@@ -306,13 +347,13 @@ void fineCabin() {
     const float zr = zs - (is("suv") ? 0.95f : 0.86f);
     if (rear) {
         float bw = hw - 0.24f; const mat3 lean = glm::mat3_cast(glm::angleAxis(-0.36f, vec3(1, 0, 0))); vec3 h(0, hip, zr);
-        pod(t, h + vec3(0, -0.15f, 0.09f), vec3(bw, 0.075f, 0.26f), c.seat, in(c.seatG), 0.25f, 1, mat3(1.f), 18);
+        pod(t, h + vec3(0, -0.15f, 0.09f), vec3(bw, 0.075f, 0.26f), c.seat, in(c.seatG, SEAT), 0.25f, 1, mat3(1.f), 18);
         vec3 foot = h + vec3(0, -0.10f, -0.13f), up = lean * vec3(0, 1, 0), fw = lean * vec3(0, 0, 1);
-        pod(t, foot + up * 0.30f - fw * 0.03f, vec3(bw, 0.32f, 0.06f), c.seat, in(c.seatG), 0.25f, 1, lean, 18);
+        pod(t, foot + up * 0.30f - fw * 0.03f, vec3(bw, 0.32f, 0.06f), c.seat, in(c.seatG, SEAT), 0.25f, 1, lean, 18);
         for (int i = -1; i <= 1; i++) {
             float x = i * bw * 0.64f, w = i ? bw * 0.30f : bw * 0.26f;
-            for (int k = 0; k < 4; k++) { pod(t, h + vec3(x, -0.092f, -0.05f + k * 0.095f), vec3(w, 0.026f, 0.049f), c.insert, in(c.insertG), 0.4f, 1, mat3(1.f), 10); pod(t, foot + up * (0.13f + k * 0.115f) + fw * 0.012f + vec3(x, 0, 0), vec3(w, 0.058f, 0.028f), c.insert, in(c.insertG), 0.4f, 1, lean, 10); }
-            if (i || is("suv")) pod(t, foot + up * 0.665f - fw * 0.03f + vec3(x, 0, 0), vec3(0.12f, 0.060f, 0.040f), c.seat, in(c.seatG), 0.45f, 1, lean, 12);
+            for (int k = 0; k < 4; k++) { pod(t, h + vec3(x, -0.092f, -0.05f + k * 0.095f), vec3(w, 0.026f, 0.049f), c.insert, in(c.insertG, INSERT), 0.4f, 1, mat3(1.f), 10); pod(t, foot + up * (0.13f + k * 0.115f) + fw * 0.012f + vec3(x, 0, 0), vec3(w, 0.058f, 0.028f), c.insert, in(c.insertG, INSERT), 0.4f, 1, lean, 10); }
+            if (i || is("suv")) pod(t, foot + up * 0.665f - fw * 0.03f + vec3(x, 0, 0), vec3(0.12f, 0.060f, 0.040f), c.seat, in(c.seatG, SEAT), 0.45f, 1, lean, 12);
         }
         if (!is("suv")) { // shelf under the rear window, with speakers
             float z1 = zr - 0.30f, y = waistY(ringR) + 0.004f;
@@ -416,7 +457,7 @@ void steeringWheel(const Style& c, bool sporty, bool muscle) {
         float a = u * 2 * PI, b = v * 2 * PI, rr = r * (1.f + (muscle ? 0.08f * std::cos(a * 22) : 0.14f * std::exp(-std::pow((std::fabs(std::sin(a)) - 0.42f) * 6, 2.f))) * (std::cos(b) < 0 ? 1.f : 0.3f)); // thumb rests
         vec3 k(std::cos(a), 0, std::sin(a)), n = k * std::cos(b) + vec3(0, std::sin(b), 0); return Pt{k * R + n * rr, n};
     }, muscle ? c.trim : leather, in(muscle ? WOOD : LEATHER), 1);
-    if (!muscle) grid(t, 44, 1, [&](float u, float v) { float a = u * 2 * PI; vec3 k(std::cos(a), 0, std::sin(a)); return Pt{k * (R - r - 0.0008f) + vec3(0, (v - 0.5f) * 0.003f, 0), -k}; }, c.stitch, in(CLOTH), 1);
+    if (!muscle) grid(t, 44, 1, [&](float u, float v) { float a = u * 2 * PI; vec3 k(std::cos(a), 0, std::sin(a)); return Pt{k * (R - r - 0.0008f) + vec3(0, (v - 0.5f) * 0.003f, 0), -k}; }, c.stitch, in(CLOTH, STITCH), 1);
     if (sporty) disc(t, f, 0, R, 0, 0.0085f, 0, 2 * PI, r + 0.001f, rgb(0xc03428), in(LEATHER));
     auto spoke = [&](float a, float w0, float w1, vec3 col, MatParams m) { // a from the driver's right, anticlockwise
         vec3 out_(-std::cos(a), 0, std::sin(a)), sd(std::sin(a), 0, std::cos(a));

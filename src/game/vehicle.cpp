@@ -747,7 +747,7 @@ void Vehicle::render(Renderer& r, const VehicleLibrary& lib, dvec3 cam, float al
     else r.draw(full ? bent_ ? dmg->mesh(1) : def.trimMesh : farT, trimI, false);
     if (full) { // the cabin: a plain one from the pavement across the road, the real one up close or once it is bent
         bool bent = bent_ && dmg->mesh(5), close = inside || dist < r.quality.carDetail * 0.26f;
-        InstanceData ci = trimI; ci.params = vec4(0, 0, 0, inside ? 1032.f : 1024.f);
+        InstanceData ci = trimI; ci.params = vec4(0, 0, wrecked ? 0.f : cabin.bits(), inside ? 1032.f : 1024.f);
         GpuMesh* cab = bent ? dmg->mesh(5) : close ? def.fineMesh : def.cabinMesh;
         if (apart) pieces(2, cab, bent || close ? 3 : 2, ci, false); else r.draw(cab, ci, false);
         if (bent || close) {

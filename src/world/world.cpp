@@ -96,6 +96,7 @@ void World::submit(Renderer& r, dvec3 cam, const QualitySettings& q, bool tight,
     inst.row0 = vec4(1, 0, 0, t.x); inst.row1 = vec4(0, 1, 0, t.y); inst.row2 = vec4(0, 0, 1, t.z);
     vec2 c2((float)cam.x, (float)cam.z);
     float scale = q.viewDistance / 2600.f;
+    static const float treeSwap = getenv("BK_TREESWAP") ? (float)atof(getenv("BK_TREESWAP")) : 62.f;
     for (auto& row : gpu)
         for (auto& g : row) {
             vec2 cl = glm::clamp(c2, g.mn, g.mx);
@@ -120,7 +121,7 @@ void World::submit(Renderer& r, dvec3 cam, const QualitySettings& q, bool tight,
                 const bool casts = pd < q.shadowDistance * 0.8f && (q.streets > 0 || !light || pd < 45.f), plain = light;
                 r.draw(plantMesh[(int)p.kind][p.shape][lod], pi, casts && !plain, pd < 7.f, pd);
                 if (pd < 62.f) r.castsInLamplight(plantMesh[(int)p.kind][p.shape][light ? 2 : 1]);
-                if (casts && plain) r.drawShadow(plantMesh[(int)p.kind][p.shape][q.streets == 1 && pd < 34.f ? 1 : 2], pi);
+                if (casts && plain) r.drawShadow(plantMesh[(int)p.kind][p.shape][q.streets == 1 && pd < treeSwap ? 1 : 2], pi); // a low sun throws a crown's shadow a long way: swapped at 34 m, it jumped in plain sight whenever the camera swung round
             }
             float reach = 380.f * std::max(scale, 0.6f);
             if (d >= reach) continue;

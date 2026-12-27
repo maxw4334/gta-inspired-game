@@ -131,8 +131,9 @@ private:
     struct MyCar { uint32_t id = 0; std::string model; CarLook look; vec3 pos{0}; float yaw = 0; bool wrecked = false, bought = false; }; // bought: from the dealer, so it sells for what it is worth
     std::vector<MyCar> myCars; uint32_t lastCarId = 0; Vehicle* starter = nullptr;
     struct GarageRow { std::string label, note; int price = 0, act = 0; };
-    struct GarageMenu { bool open = false, sure = false; int lm = -1, page = 0, sel = 0, root = 0; Vehicle* car = nullptr; CarLook now, look; std::vector<GarageRow> rows; float age = 0; vec3 eye{0}, at{0}; } garage;
+    struct GarageMenu { bool open = false, sure = false; int lm = -1, page = 0, sel = 0, root = 0, sub = 0; Vehicle* car = nullptr; CarLook now, look; std::vector<GarageRow> rows; float age = 0; vec3 eye{0}, at{0}; } garage;
     float frameDt = 1.f / 60.f;
+    bool garageInside() const;
     MyCar* myCar(uint32_t id);
     Vehicle* liveCar(uint32_t id);
     void noteCar(Vehicle& v);

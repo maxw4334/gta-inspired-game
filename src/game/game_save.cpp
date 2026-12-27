@@ -40,7 +40,7 @@ void Game::saveProgress() {
     j["races"] = rs;
     json mc = json::array();
     for (auto& c : myCars) mc.push_back({{"model", c.model}, {"paint", col(c.look.paint)}, {"livery", c.look.livery}, {"wheel", c.look.wheel}, {"engine", c.look.mods.engine}, {"turbo", c.look.mods.turbo}, {"brakes", c.look.mods.brakes},
-                                        {"tyres", c.look.mods.tyres}, {"springs", c.look.mods.springs}, {"rim", c.look.mods.rim}, {"tint", c.look.mods.tint}, {"pos", col(c.pos)}, {"yaw", c.yaw}, {"wrecked", c.wrecked}, {"bought", c.bought}, {"last", current && current->kept == c.id}});
+                                        {"tyres", c.look.mods.tyres}, {"springs", c.look.mods.springs}, {"rim", c.look.mods.rim}, {"tint", c.look.mods.tint}, {"cabin", {c.look.cabin.seats, c.look.cabin.hide, c.look.cabin.colour, c.look.cabin.insert, c.look.cabin.stitch, c.look.cabin.trim}}, {"pos", col(c.pos)}, {"yaw", c.yaw}, {"wrecked", c.wrecked}, {"bought", c.bought}, {"last", current && current->kept == c.id}});
     j["cars"] = mc;
     // written aside first, so a crash or a dead battery half-way can't destroy the old save
     std::string path = userDataPath("save.json"), tmp = userDataPath("save.tmp");
@@ -109,6 +109,11 @@ void Game::loadProgress() {
                 auto small = [&](const char* k, int most) { return (uint8_t)std::clamp(o.value(k, 0), 0, most); };
                 c.id = ++lastCarId; c.look.paint = glm::clamp(readCol(o.value("paint", json()), vec3(0.8f)), vec3(0), vec3(1)); c.look.livery = o.value("livery", 0u) & 2047u; c.look.wheel = (int8_t)std::clamp(o.value("wheel", 0), 0, 4);
                 c.look.mods = {small("engine", 3), small("turbo", 2), small("brakes", 3), small("tyres", 3), small("springs", 2), small("rim", 7), small("tint", 3)};
+                if (o.contains("cabin") && o["cabin"].is_array() && o["cabin"].size() == 6) {
+                    uint8_t* q[6] = {&c.look.cabin.seats, &c.look.cabin.hide, &c.look.cabin.colour, &c.look.cabin.insert, &c.look.cabin.stitch, &c.look.cabin.trim};
+                    for (int k = 0; k < 6; k++) if (o["cabin"][k].is_number_integer()) *q[k] = (uint8_t)std::clamp(o["cabin"][k].get<int>(), 0, 255);
+                    c.look.cabin.clamp();
+                }
                 c.pos = readCol(o.value("pos", json()), vec3(0)); c.yaw = o.value("yaw", 0.f); c.wrecked = o.value("wrecked", false); c.bought = o.value("bought", false);
                 myCars.push_back(c);
                 if (o.value("last", false) && !c.wrecked && starter && !current) { // the one last driven waits outside in place of the loaner

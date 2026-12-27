@@ -910,6 +910,7 @@ void Game::updateCamera(float dt) {
     cam.forward = glm::normalize(f);
     cam.fovY = 0.96f + fovBoost - 0.22f * aimBlend;
     cam.nearZ = 0.15f;
+    if (garageInside()) { cam.fovY = 1.02f; cam.nearZ = 0.05f; }
 }
 
 // Debug (--lineup N): people side by side. 8 reactions, 1 outfits, 2 walk to sprint, 3 weapons and actions, 4 the outfits again walking,
@@ -1040,7 +1041,7 @@ void Game::render() {
         if (in < 0) in = interiorAt(vec3(cam.pos));
         if (in >= 0) {
             const Landmark& l = world.data.landmarks[in];
-            L.hasInterior = true;
+            L.hasInterior = true; L.workshop = l.type == LandmarkType::Garage;
             L.interiorMin = vec3(l.inMn.x, l.floorY - 0.5f, l.inMn.y);
             L.interiorMax = vec3(l.inMx.x, l.ceilY, l.inMx.y);
         }
@@ -1054,7 +1055,7 @@ void Game::render() {
     world.submit(*renderer, cam.pos, renderer->quality, tight || indoors, alpha);
     bool lights = L.cityLights > 0.3f;
     Vehicle::bendBudget = 1; // spread over frames: a pile-up must not cause a hitch
-    for (auto& v : vehicles) v.v->render(*renderer, vehicleLib, cam.pos, alpha, v.v.get() == current ? lights : (lights && v.v->occupied), (float)gameTime, firstPerson && !rearView && (v.v.get() == current || (transfer.remaining > 0 && v.v.get() == exitCar)));
+    for (auto& v : vehicles) v.v->render(*renderer, vehicleLib, cam.pos, alpha, v.v.get() == current ? lights : (lights && v.v->occupied), (float)gameTime, ((firstPerson && !rearView) || garageInside()) && (v.v.get() == current || (transfer.remaining > 0 && v.v.get() == exitCar)));
     renderDebris();
     renderCrews();
     peds.render(*renderer, cube, cam.pos, alpha);

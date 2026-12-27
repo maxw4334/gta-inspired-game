@@ -719,7 +719,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
     u.pointLight = vec4(vec3(dvec3(L.pointPos) - cam.pos), L.pointRadius);
     u.pointColor = vec4(L.pointColor, 0);
     u.interiorMin = vec4(vec3(dvec3(L.interiorMin) - cam.pos), L.hasInterior ? 1.f : 0.f);
-    u.interiorMax = vec4(vec3(dvec3(L.interiorMax) - cam.pos), 0);
+    u.interiorMax = vec4(vec3(dvec3(L.interiorMax) - cam.pos), L.workshop ? 1.f : 0.f);
     u.spotPos = vec4(vec3(dvec3(L.spotPos) - cam.pos), L.spotIntensity);
     u.spotDir = vec4(glm::normalize(L.spotDir), L.spotCos);
     u.weatherInfo2 = vec4(mapRain, quality.fineSky ? 1.f : 0.f, getenv("BK_SHADE") ? 1.f : 0.f, 0);
@@ -767,7 +767,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
                 end = vec2(at.x, at.z) + d / std::max(D, 0.05f) * std::min(len + 0.3f, 20.f);
                 return true;
             };
-            auto shown = [&](vec2 a, vec2 b) { for (vec2 p : {a, (a + b) * 0.5f, b}) { float f = glm::dot(p, ahead), l2 = glm::dot(p, p); if (l2 < 100.f || (f > 0 && f * f > 0.18f * l2 && l2 < 48.f * 48.f)) return true; } return false; };
+            auto shown = [&](vec2 a, vec2 b) { for (vec2 p : {a, (a + b) * 0.5f, b}) { float f = glm::dot(p, ahead), l2 = glm::dot(p, p); if (l2 < 400.f || (f > 0 && f * f > 0.10f * l2 && l2 < 48.f * 48.f)) return true; } return false; };
             struct Pick { float d; int i; }; std::vector<Pick> picks;
             for (int i = 0; i < (int)L.lamps.size(); i++) {
                 vec3 at = vec3(dvec3(L.lamps[i].pos) - cam.pos); vec2 end; bool use = false, alive = false;
@@ -780,7 +780,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
                 const auto& l = L.lamps[picks[i].i]; Local& t = local[i];
                 t.at = vec3(dvec3(l.pos) - cam.pos); t.reach = 23.f; t.on = true; t.own = l.h2 > 55.f ? 4.8f : 2.4f;
                 u.lampPos[i] = vec4(t.at, saturate((edge - picks[i].d) / 5.f)); // the picture is fitted round the shadows that can be seen: sharper than the whole pool of light
-                vec2 end, lo(9.f), hi(-9.f); const float h = std::sqrt(l.h2), step = 0.35f;
+                vec2 end, lo(9.f), hi(-9.f); const float h = std::sqrt(l.h2), step = 0.7f;
                 for (auto& c : casters) if (strip(l, t.at, c, end)) {
                     if (shown(c.at, end)) for (int k = 0; k < 2; k++) {
                         vec2 q = ((k ? end : c.at) - vec2(t.at.x, t.at.z)) / h; q.x = -q.x; const float w = (c.r + 0.35f) / h * (k ? 1.8f : 1.f);

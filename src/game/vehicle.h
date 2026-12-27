@@ -74,7 +74,16 @@ struct CarMods {
                    rim = std::min<uint8_t>(rim, RIM_COLOURS - 1); tint = std::min<uint8_t>(tint, TINTS - 1); }
 };
 
-struct CarLook { vec3 paint{0.8f}; uint32_t livery = 0; int8_t wheel = -1; CarMods mods; }; // everything a workshop can change
+// Inside. 0 is always the maker's own; mesh.vert unpacks bits().
+struct CarInterior {
+    uint8_t seats = 0, hide = 0, colour = 0, insert = 0, stitch = 0, trim = 0; // seats: 1 buckets; hide: cloth, leather, suede, quilted, perforated
+    static constexpr int SEATS = 2, HIDES = 6, COLOURS = 13, STITCHES = 9, TRIMS = 7;
+    float bits() const { return (float)(seats | hide << 1 | colour << 4 | insert << 8 | stitch << 12 | trim << 16); }
+    void clamp() { seats = std::min<uint8_t>(seats, SEATS - 1); hide = std::min<uint8_t>(hide, HIDES - 1); colour = std::min<uint8_t>(colour, COLOURS - 1);
+                   insert = std::min<uint8_t>(insert, COLOURS - 1); stitch = std::min<uint8_t>(stitch, STITCHES - 1); trim = std::min<uint8_t>(trim, TRIMS - 1); }
+};
+
+struct CarLook { vec3 paint{0.8f}; uint32_t livery = 0; int8_t wheel = -1; CarMods mods; CarInterior cabin; }; // everything a workshop can change
 
 struct VehicleInput { float throttle = 0, brake = 0, steer = 0; bool handbrake = false; };
 
@@ -129,7 +138,7 @@ public:
     const VehicleDef& stock() const { return *maker; }
     static VehicleDef tuned(const VehicleDef& stock, const CarMods& m);
     void fit(const CarMods& m);    // puts the parts on; the car should be standing still
-    CarMods mods;
+    CarMods mods; CarInterior cabin;
     uint32_t kept = 0;             // the player's own car: its number in Game::myCars, else 0
     vec3 paint;
     // What sets this one apart from others of its model: two-tone and stripes, dirt, wheels, something on the roof.

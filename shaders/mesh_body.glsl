@@ -120,6 +120,12 @@ void main() {
     }
 #endif
     vec3 n = normalize(vNormal);
+#ifndef CHARACTER
+    // The ground one pixel covers, and how much of a grain that fine it can still show. Anything finer than a pixel sparkles as the camera turns.
+    vec2 pixW = max(abs(dFdx(vRel.xz)), abs(dFdy(vRel.xz))), pixU = max(abs(dFdx(vUV)), abs(dFdy(vUV))); float pix = max(pixW.x, pixW.y);
+#define SHOWS(cells) (1.0 - smoothstep(0.30, 0.95, pix * (cells)))
+#define STRIPE(d, h) (clamp(((h) - (d)) / max(pixU.x, 0.004) + 0.5, 0.0, 1.0) - clamp((-(h) - (d)) / max(pixU.x, 0.004) + 0.5, 0.0, 1.0))
+#endif
     bool fine = g.weatherInfo2.y > 0.5; // the finest detail is left out on phones
     bool leaf = vParams.x == MAT_FOLIAGE && vParams.z != 0u; // normals of leaves follow the crown, not the card
     if (!gl_FrontFacing && !leaf) n = -n;
@@ -248,8 +254,8 @@ void main() {
         float nearK = 1.0 - smoothstep(6.0, 28.0, camDist), midK = 1.0 - smoothstep(60.0, 160.0, camDist);
         float broad = noise2(world.xz * 0.11) * 0.6 + noise2(world.xz * 0.37 + 5.0) * 0.4;
         float tone = 0.112 + 0.040 * broad;
-        float stone = nearK > 0.0 ? (fine ? noise2(world.xz * 41.0) * 0.6 + noise2(world.xz * 97.0) * 0.4 : noise2(world.xz * 53.0)) : 0.5;
-        tone *= 1.0 + (stone - 0.5) * 1.1 * nearK;
+        float stone = nearK > 0.0 ? (fine ? 0.5 + (noise2(world.xz * 41.0) - 0.5) * 0.6 * SHOWS(41.0) + (noise2(world.xz * 97.0) - 0.5) * 0.4 * SHOWS(97.0) : 0.5 + (noise2(world.xz * 53.0) - 0.5) * SHOWS(53.0)) : 0.5;
+        tone *= 1.0 + (stone - 0.5) * 0.85 * nearK;
         float tar = 0.0; // black and a little shiny: seams, patches and rubber
         float wornK = fine ? midK : 1.0 - smoothstep(30.0, 60.0, camDist);
         if (vParams.z < 3u && wornK > 0.0) {
@@ -290,14 +296,14 @@ void main() {
         float line = 0.0; vec3 lineCol = vec3(0.9);
         if (style != 3u) {
             if (style == 4u) { line = 1.0; lineCol = vec3(0.92); } // stop lines and crossings
-            else if (style == 0u) { line = step(ax, 0.1) * step(fract(vUV.y / 6.0), 0.5); lineCol = vec3(0.95, 0.95, 0.9); }
-            else { line = step(abs(ax - 0.2), 0.08); lineCol = vec3(0.95, 0.75, 0.15); }
-            float edge = step(abs(ax - (halfW - 0.6)), 0.08);
+            else if (style == 0u) { line = STRIPE(ax, 0.1) * step(fract(vUV.y / 6.0), 0.5); lineCol = vec3(0.95, 0.95, 0.9); }
+            else { line = STRIPE(abs(ax - 0.2), 0.08); lineCol = vec3(0.95, 0.75, 0.15); }
+            float edge = STRIPE(abs(ax - (halfW - 0.6)), 0.08);
             if (style != 4u) line = max(line, edge);
             if (style >= 1u && style != 4u) {
                 bool parking = halfW == 9.0; // avenues: two lanes and a strip along the kerb
-                if (parking) line = max(line, step(abs(ax - 6.5), 0.06));
-                float lane = step(abs(ax - (parking ? 3.55 : halfW * 0.5)), 0.07) * step(fract(vUV.y / 9.0), 0.4);
+                if (parking) line = max(line, STRIPE(abs(ax - 6.5), 0.06));
+                float lane = STRIPE(abs(ax - (parking ? 3.55 : halfW * 0.5)), 0.07) * step(fract(vUV.y / 9.0), 0.4);
                 line = max(line, lane);
             }
         }
@@ -348,7 +354,7 @@ void main() {
         float nearK = 1.0 - smoothstep(8.0, 40.0, camDist);
         vec2 sq = world.xz / 1.5, tile = fract(sq), e0 = min(tile, 1.0 - tile) * 1.5;
         float wide = 0.012 + camDist * 0.0016, joint = 1.0 - smoothstep(wide * 0.5, wide * 1.5, min(e0.x, e0.y));
-        float slab = hash12(floor(sq)), grit = nearK > 0.0 ? (fine ? noise2(world.xz * 53.0) * 0.6 + noise2(world.xz * 21.0) * 0.4 : noise2(world.xz * 37.0)) : 0.5;
+        float slab = hash12(floor(sq)), grit = nearK > 0.0 ? (fine ? 0.5 + (noise2(world.xz * 53.0) - 0.5) * 0.6 * SHOWS(53.0) + (noise2(world.xz * 21.0) - 0.5) * 0.4 * SHOWS(21.0) : 0.5 + (noise2(world.xz * 37.0) - 0.5) * SHOWS(37.0)) : 0.5;
         float stain = smoothstep(0.55, 0.85, noise2(world.xz * 0.45) * 0.6 + noise2(world.xz * 1.7) * 0.4);
         albedo *= vec3(0.80, 0.785, 0.75) * (0.84 + 0.15 * slab) * (1.0 + (grit - 0.5) * 0.34 * nearK) * (1.0 - 0.24 * stain);
         albedo *= 1.0 - joint * 0.50 * (0.012 / wide * 0.7 + 0.3);
@@ -407,6 +413,16 @@ void main() {
         else if (kind == 5u) { spec = 0.60; gloss = 60.0; albedo *= 0.94 + 0.12 * noise2(vec2(vLocal.x * 20.0, vLocal.y * 700.0)) * near; }
         else if (kind == 6u) { spec = 0.55; gloss = 160.0; }
         else if (kind == 8u) { albedo = vec3(0.0); }
+        else if (kind == 9u) { albedo *= 0.80 + 0.40 * mix(0.5, noise2(q * 300.0) * 0.5 + noise2(q * 37.0) * 0.5, near); albedo += albedo * pow(1.0 - max(dot(n, -normalize(vRel)), 0.0), 3.0) * 0.9; spec = 0.0; } // suede: a nap that catches the light at the edges
+        else if (kind == 10u) { // quilted leather: puffed diamonds between sunk seams
+            vec2 d = vec2(vUV.x + vUV.y, vUV.x - vUV.y) / 0.062, f = abs(fract(d) - 0.5) * 2.0; float m = max(f.x, f.y), aa = clamp(camDist * 0.05, 0.03, 0.4);
+            float far = smoothstep(2.0, 5.0, camDist); albedo *= mix(mix(1.10 - 0.30 * m * m, 0.42, smoothstep(0.93 - aa, 0.95, m)), 0.90, far) * (0.95 + 0.10 * noise2(q * 240.0) * near); spec = 0.22; gloss = 36.0;
+        }
+        else if (kind == 11u) { // rows of small holes
+            vec2 d = vUV / 0.0085; d.x += 0.5 * mod(floor(d.y), 2.0); float r = length(fract(d) - 0.5);
+            albedo *= mix(0.88, 1.0 - 0.75 * (1.0 - smoothstep(0.17, 0.27, r)), 1.0 - smoothstep(0.6, 1.6, camDist)); spec = 0.18; gloss = 30.0;
+        }
+        else if (kind == 12u) { spec = 0.75; gloss = 220.0; } // piano black
         else { vec2 w = floor(q * 210.0); float tw = mod(w.x + w.y, 2.0); albedo *= mix(1.0, 0.55 + 0.9 * tw, near); spec = 0.5; gloss = 120.0; }
     } else if (mat == MAT_DEFAULT && vParams.z == 7u) { // bark
         float k = 1.0 - smoothstep(14.0, 40.0, camDist);
@@ -485,7 +501,11 @@ void main() {
 #else
     bool still = !indoor && !cabin && mat != MAT_PAINT && (uint(max(vInst.w, 0.0) + 0.5) & 1024u) == 0u;
 #endif
+#ifdef CHARACTER
+    float contact = 1.0; // nobody stands on their own shoulders
+#else
     float contact = still || (indoor && !cabin && mat != MAT_PAINT && n.y > 0.5) ? contactShade(vRel, n) : 1.0;
+#endif
     ao *= contact;
 
     // Lighting
@@ -525,7 +545,7 @@ void main() {
     amb += lightningLight(vRel) * (n.y * 0.4 + 0.6) * ao;
     // ceiling lamps: constant after tone mapping (divide out the sky-driven auto exposure) so a shop looks the same day or night
     if (indoor) amb = amb * 0.15 + vec3(1.0, 0.94, 0.84) * (0.78 + 0.18 * max(-n.y, 0.0) + 0.12 * n.y) * ao * 0.4 / max(g.ambientSky.w, 0.2);
-    bool room = inInterior(vRel); // the room the player is in: brighter under its strip lights, darker in the corners
+    bool room = g.interiorMax.w > 0.5 && inInterior(vRel); // the workshop, when it is the room the player is in: brighter under its strip lights, darker in the corners
     vec3 lampsHere = vec3(0.0);
     if (room) {
         vec2 c = vRel.xz - (g.interiorMin.xz + g.interiorMax.xz) * 0.5;
@@ -538,7 +558,7 @@ void main() {
         }
     }
     if (tube > g.tunnelInfo.y) amb *= 0.86 + 0.14 * cos((tube - g.tunnelInfo.y) * 0.6283 - 2.5); // pools of light under the lamps, every 10 m
-    if (cabin) amb = mix(amb, (g.ambientSky.rgb * 0.6 + g.ambientGround.rgb * 0.4) * ao, 0.45) * 1.7 + g.sunColor.rgb * g.sunDir.w * max(L.y, 0.0) * 0.05 * ao + vec3(0.017, 0.018, 0.021) * night; // daylight bounces around in there; the dials' glow at night
+    if (cabin) amb = mix(amb, (g.ambientSky.rgb * 0.6 + g.ambientGround.rgb * 0.4) * ao, 0.45) * 1.7 + g.sunColor.rgb * g.sunDir.w * max(L.y, 0.0) * 0.05 * ao + vec3(0.046, 0.045, 0.048) * night; // daylight bounces around in there; the dials' glow at night
     if (cabin) amb = mix(amb, vec3(dot(amb, vec3(0.30, 0.59, 0.11))), 0.45); // and loses the blue of the sky on the way
     // Sky reflection for glossy surfaces
     vec3 R = reflect(-V, n);
@@ -547,6 +567,7 @@ void main() {
     vec3 refl = skyColor(R, false) * spec * (fres * 0.35 + 0.02) * ao; // skin and cloth aren't mirrors
 #else
     vec3 refl = spec > 0.0 && (mat != MAT_PAINT || cabin) ? (fine || spec > 0.15 ? skyColor(R, false) : mix(g.fogColor.rgb, g.skyZenith.rgb, clamp(R.y * 1.6, 0.0, 1.0))) * (spec * 0.6 + fres * spec) : vec3(0.0); // tar and plaster on a phone: two colours of sky are plenty
+    if (cabin) refl = mix(refl, vec3(dot(refl, vec3(0.30, 0.59, 0.11))), 0.55) * (indoor ? 0.45 : 1.0); // through the windows, not straight from the sky
     if (room && mat == MAT_SIDEWALK && n.y > 0.5) refl += lampsHere * (0.035 + fres * 0.5);
     bool burnt = (uint(max(vInst.w, 0.0) + 0.5) & 16u) != 0u;
     if (mat == MAT_PAINT && burnt) { refl *= 0.15; specular *= 0.1; }

@@ -61,7 +61,7 @@ struct Lighting {
     struct Car { vec3 pos{0}, dir{0, 0, 1}; float half = 2.2f, head = 0, brake = 0; };
     std::vector<Car> cars;                    // up to MAX_CAR_LIGHTS
     // walk-in interior near the player: everything inside this box gets indoor light (no sun/sky, no rain)
-    bool hasInterior = false; vec3 interiorMin{0}, interiorMax{0};
+    bool hasInterior = false, workshop = false; vec3 interiorMin{0}, interiorMax{0};
 };
 
 struct CameraView {
