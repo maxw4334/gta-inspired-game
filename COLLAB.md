@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| - | - | nothing claimed | - |
+| Claude | 2026-12-27 | Bodies the GTA IV way: long staggers, weakening legs, real wound places, bracing for cars, core muscles, more get-ups | `src/game/peds.*`, `ragdoll.*`, `human.h`, `human_anim.cpp`, `game_combat.cpp`, small hooks in `game.cpp` |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
