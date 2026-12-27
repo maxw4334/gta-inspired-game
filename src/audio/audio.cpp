@@ -3,6 +3,7 @@
 #include "audio/vorbis.h"
 #include "miniaudio.h"
 #include "audio/radio.h"
+#include "core/settings.h"
 #include <SDL3/SDL.h>
 #include <cstdlib>
 #include <filesystem>
@@ -61,6 +62,7 @@ const char* const LOOP_FILES[LOOPS] = {"rain", "city", "swamp", "heli", "horn"};
 
 struct Voice {
     const Sample* s = nullptr;
+    bool vehicle = false;
     double at = 0, inc = 1;
     int wait = 0;           // samples until the sound arrives
     float gl = 0, gr = 0, send = 0, cut = 1, lpL = 0, lpR = 0;
@@ -104,6 +106,7 @@ struct Echo {
 class AudioMixer {
 public:
     CarRadio radio;
+    AudioLevels levels, targetLevels;
     float bodyBass = 0, bodyMid = 0;
     float sr = 48000;
     std::mutex lock;
@@ -133,7 +136,7 @@ public:
 
     void mix(float* out, int frames) {
         bool fresh = false;
-        if (std::unique_lock<std::mutex> g(lock, std::try_to_lock); g.owns_lock()) { sc = next; work.swap(queue); fresh = true; }
+        if (std::unique_lock<std::mutex> g(lock, std::try_to_lock); g.owns_lock()) { sc = next; levels = targetLevels; work.swap(queue); fresh = true; }
         if (fresh) { for (auto& e : work) begin(e); work.clear(); }
         // work in short blocks so moving things glide
         while (frames > 0) { int n = std::min(frames, 64); block(out, n); out += n * 2; frames -= n; }
@@ -208,12 +211,13 @@ private:
         if (e.ui) { float a = (e.pan * 0.8f + 1.f) * PI * 0.25f; p.gl = std::cos(a) * 1.3f; p.gr = std::sin(a) * 1.3f; }
         else p = place(e.pos, d.ref);
         v->s = &s;
+        v->vehicle = (e.s >= Sfx::DoorOpen && e.s <= Sfx::Bump) || e.s == Sfx::Honk || e.s == Sfx::HonkLong;
         v->inc = s.rate / sr * e.pitch * rng.range(1.f - d.jitter, 1.f + d.jitter);
         v->wait = dist > 6.f ? (int)(dist / SOUND_SPEED * sr) : 0;
         v->gl = p.gl * d.vol * e.vol; v->gr = p.gr * d.vol * e.vol; v->cut = p.cut;
         // the echo fades with distance more slowly than the sound itself
         v->send = e.ui ? 0.f : d.send * d.vol * e.vol * std::sqrt(d.ref / (d.ref + std::max(0.f, dist - d.ref)));
-        if (d.duck > 0) duckTo = std::max(duckTo, d.duck * std::min(1.f, (v->gl + v->gr) * 0.6f));
+        if (d.duck > 0 && (v->vehicle ? levels.cars : levels.sfx)) duckTo = std::max(duckTo, d.duck * std::min(1.f, (v->gl + v->gr) * 0.6f));
     }
     void loopInto(int id, float vol, float cut, double inc, float& l, float& r, float gl = 1, float gr = 1) {
         const Sample& s = loops[id]; LoopState& st = ls[id];
@@ -230,6 +234,8 @@ private:
     void block(float* out, int n) {
         float music[64 * 2]; // mix() splits the callback into at most 64 frames
         radio.read(music, unsigned(n));
+        const float carsGain = AudioLevels::gain(levels.cars), fx = AudioLevels::gain(levels.sfx);
+        const float musicGain = AudioLevels::gain(levels.music);
         float bt = n / sr;
         enclosure += (sc.enclosure - enclosure) * (1.f - std::exp(-bt * 1.5f));
         room += (sc.roomSize - room) * (1.f - std::exp(-bt * 1.5f));
@@ -294,6 +300,7 @@ private:
                 l += s.lpL * s.now.gl; r += s.lpL * s.now.gr;
                 send += s.lpL * (s.now.gl + s.now.gr) * 0.10f;
             }
+            l *= carsGain; r *= carsGain; send *= carsGain;
             // ---- sirens: an amplifier driving a horn speaker, sweeping slowly or yelping up close
             for (auto& s : sirens) {
                 if (s.fade <= 0.f) continue;
@@ -306,7 +313,7 @@ private:
                 float q = std::sin(s.phase * 2 * PI), x = std::tanh(q * 3.5f) + 0.18f * std::sin(s.phase * 4 * PI + 0.6f);
                 float f = 2.f * std::sin(PI * 1500.f / sr); // the horn's own ring; nothing much below 500 Hz comes out
                 s.b1 += f * s.b2; s.b2 += f * (x - s.b1 - 0.9f * s.b2);
-                float y = (s.b2 * 0.8f + (x - s.b1) * 0.25f) * s.fade * 0.34f;
+                float y = (s.b2 * 0.8f + (x - s.b1) * 0.25f) * s.fade * 0.34f * fx;
                 s.lpL += (y - s.lpL) * s.now.cut;
                 l += s.lpL * s.now.gl; r += s.lpL * s.now.gr;
                 send += s.lpL * (s.now.gl + s.now.gr) * 0.35f;
@@ -315,13 +322,13 @@ private:
                 step(heliNow, heliTo);
                 float a = 0, b = 0;
                 loopInto(LOOP_HELI, 0.8f, 0.9f, 1.0, a, b);
-                float x = (a + b) * 0.5f * heliFade;
+                float x = (a + b) * 0.5f * heliFade * fx;
                 l += x * heliNow.gl; r += x * heliNow.gr; send += x * (heliNow.gl + heliNow.gr) * 0.15f;
             }
             {
                 float a = 0, b = 0;
                 loopInto(LOOP_HORN, sc.horn ? 0.30f : 0.f, 0.7f, sc.hornPitch, a, b);
-                l += a; r += b; send += a * 0.5f;
+                l += a * carsGain; r += b * carsGain; send += a * 0.5f * carsGain;
             }
             // ---- air tearing past at speed
             airSm += (sc.airSpeed - airSm) * 0.0001f;
@@ -329,7 +336,7 @@ private:
                 float v = saturate(airSm / 65.f);
                 air1 += (rng.n() - air1) * (0.03f + 0.16f * v); air2 += (air1 - air2) * 0.012f;
                 float x = (air1 - air2) * v * v * (1.15f + 0.9f * v); // roars past a hundred
-                l += x; r += x * 0.94f;
+                l += x * carsGain; r += x * 0.94f * carsGain;
             }
             // ---- everything that has happened
             for (auto& v : voices) {
@@ -339,19 +346,20 @@ private:
                 v.at += v.inc;
                 if (v.at >= v.s->frames - 1) { v.s = nullptr; continue; }
                 v.lpL += (a - v.lpL) * v.cut; v.lpR += (b - v.lpR) * v.cut;
-                l += v.lpL * v.gl; r += v.lpR * v.gr;
-                send += (v.lpL + v.lpR) * 0.5f * v.send;
+                float gain = v.vehicle ? carsGain : fx;
+                l += v.lpL * v.gl * gain; r += v.lpR * v.gr * gain;
+                send += (v.lpL + v.lpR) * 0.5f * v.send * gain;
             }
             echo.tick(send, l, r);
 
             duck += (duckTo - duck) * (duckTo > duck ? 0.004f : 0.00006f);
-            float bed = bedVol * (1.f - 0.6f * duck);
+            float bed = fx * bedVol * (1.f - 0.6f * duck);
             l += bedL * bed; r += bedR * bed;
             // keep the very lowest rumble out, then hold peaks under the ceiling without crushing the rest
             dcL += (l - dcL) * 0.0028f; dcR += (r - dcR) * 0.0028f;
             l = (l - dcL) * 0.85f; r = (r - dcR) * 0.85f;
             // Stereo source inside the vehicle, outside the environmental reverb.
-            float musicLevel = 1.f - 0.45f * duck;
+            float musicLevel = musicGain * (1.f - 0.45f * duck);
             l += music[k * 2] * musicLevel;
             r += music[k * 2 + 1] * musicLevel;
             float pk = std::max(std::fabs(l), std::fabs(r)) * limit;
@@ -393,7 +401,7 @@ bool Audio::init() {
 #endif
     if (radioBase && *radioBase)
         mixer->radio.start(std::filesystem::u8path(radioBase) / "Radio", dev->sampleRate);
-    else mixer->radio.empty = true;
+    else mixer->radio.status = CarRadio::Unavailable;
     mixer->loader = std::thread([m = mixer.get()] { m->load(); });
     LOGI("Audio: %u Hz", dev->sampleRate);
     return true;
@@ -409,23 +417,38 @@ void Audio::pause(bool p) {
     if (p) ma_device_stop((ma_device*)device); else ma_device_start((ma_device*)device);
 }
 
+const char* Audio::radioStatus() const {
+    if (!mixer) return "Audio device unavailable";
+    if (!g_settings.radioEnabled) return "Radio off";
+    if (!g_settings.levels.music) return "Music muted";
+    switch (mixer->radio.status.load()) {
+    case CarRadio::Empty: return "Radio: add WAV, MP3 or FLAC files";
+    case CarRadio::Unavailable: return "Radio folder unavailable";
+    case CarRadio::Invalid: return "Radio: files found but decoding failed";
+    case CarRadio::Playing: return "Radio: shuffle ready";
+    default: return "Radio: scanning when driving";
+    }
+}
+
 const char* Audio::updateRadio(bool driving, bool toggle) {
     if (!mixer) return nullptr;
-    if (driving && toggle) radioOn = !radioOn;
-    bool playing = driving && radioOn;
+    if (driving && toggle) {
+        g_settings.radioEnabled = !g_settings.radioEnabled;
+        g_settings.save();
+    }
+    bool playing = driving && g_settings.radioEnabled;
     mixer->radio.enable(playing);
-    bool missing = playing && mixer->radio.empty.load();
-    bool notify = missing && !radioWarned;
-    radioWarned = missing;
-    if (notify) return "Radio: add MP3 or FLAC files to Radio";
-    if (driving && toggle) return radioOn ? "Radio on - shuffle" : "Radio off";
-    return nullptr;
+    int status = playing ? int(mixer->radio.status.load()) : -1;
+    bool changed = status != lastRadioStatus && status > CarRadio::Scanning;
+    lastRadioStatus = status;
+    return (driving && toggle) || (changed && status != CarRadio::Empty) ? radioStatus() : nullptr;
 }
 
 void Audio::setScene(const AudioScene& s) {
     if (!mixer) return;
     std::lock_guard<std::mutex> g(mixer->lock);
     mixer->next = s;
+    mixer->targetLevels = g_settings.levels;
 }
 
 void Audio::play(Sfx s, vec3 pos, float vol, float pitch) {

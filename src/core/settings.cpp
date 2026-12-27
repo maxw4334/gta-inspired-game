@@ -13,6 +13,10 @@ void Settings::load() {
     std::stringstream ss; ss << f.rdbuf();
     auto j = nlohmann::json::parse(ss.str(), nullptr, false);
     if (j.is_discarded() || !j.is_object()) return;
+    levels.set(0, j.value("sfxVolume", levels.sfx));
+    levels.set(1, j.value("musicVolume", levels.music));
+    levels.set(2, j.value("carVolume", levels.cars));
+    radioEnabled = j.value("radioEnabled", radioEnabled);
     perfOverlay = j.value("perfOverlay", perfOverlay);
     vsync = j.value("vsync", vsync);
     pacing = j.value("pacing", pacing);
@@ -29,7 +33,8 @@ void Settings::load() {
 }
 
 void Settings::save() const {
-    nlohmann::json j = {{"perfOverlay", perfOverlay}, {"vsync", vsync}, {"pacing", pacing}, {"fpsLimit", fpsLimit},
+    nlohmann::json j = {{"sfxVolume", levels.sfx}, {"musicVolume", levels.music}, {"carVolume", levels.cars},
+                       {"radioEnabled", radioEnabled}, {"perfOverlay", perfOverlay}, {"vsync", vsync}, {"pacing", pacing}, {"fpsLimit", fpsLimit},
                        {"antiAliasing", antiAliasing}, {"renderScale", renderScale}, {"shadows", shadows},
                        {"viewDistance", viewDistance}, {"streets", streets}, {"fovOffset", fovOffset}, {"carCamera", carCamera}, {"bloom", bloom}, {"vignette", vignette},
                        {"hdr", hdr}, {"hdrPeak", hdrPeak}, {"hdrPaper", hdrPaper}};

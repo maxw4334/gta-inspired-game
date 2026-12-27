@@ -1,8 +1,11 @@
 #pragma once
 // Player-facing settings, saved to settings.json in the user data folder.
 #include <string>
+#include "audio/levels.h"
 
 struct Settings {
+    AudioLevels levels;
+    bool radioEnabled = true;
     int perfOverlay = 2;    // 0 off, 1 FPS counter, 2 FPS + frame-time graph
     bool vsync = true;
     bool pacing = true;     // present-wait frame pacing (when the driver supports it)

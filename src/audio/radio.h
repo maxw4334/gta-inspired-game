@@ -27,12 +27,12 @@ class CarRadio {
         while (!quit) {
             if (!active) { std::this_thread::sleep_for(50ms); continue; }
             std::vector<Path> tracks;
-            for (std::filesystem::directory_iterator it(folder, ec), end; !ec && it != end && !quit; it.increment(ec)) {
+            for (std::filesystem::recursive_directory_iterator it(folder, std::filesystem::directory_options::skip_permission_denied, ec), end; !ec && it != end && !quit; it.increment(ec)) {
                 std::error_code err;
                 if (!it->is_regular_file(err)) continue;
                 auto ext = it->path().extension().u8string();
                 for (auto& c : ext) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
-                if (ext == u8".mp3" || ext == u8".flac") tracks.push_back(it->path());
+                if (ext == u8".mp3" || ext == u8".flac" || ext == u8".wav") tracks.push_back(it->path());
             }
             std::shuffle(tracks.begin(), tracks.end(), rng);
             if (tracks.size() > 1 && tracks.front() == last) std::swap(tracks.front(), tracks.back());
@@ -56,19 +56,20 @@ class CarRadio {
                     if (count) {
                         head.store(h + unsigned(count), std::memory_order_release);
                         if (last != file) last = file;
-                        if (!played) empty = false;
+                        if (!played) status = Playing;
                         played = true;
                     }
                     if (!count || result != MA_SUCCESS) break;
                 }
                 ma_decoder_uninit(&decoder);
             }
-            empty = !played;
+            if (!played) status = ec ? Unavailable : tracks.empty() ? Empty : Invalid;
             if (!played) for (int i = 0; i < 40 && !quit; ++i) std::this_thread::sleep_for(50ms);
         }
     }
 public:
-    std::atomic<bool> empty{false};
+    enum Status { Scanning, Empty, Unavailable, Invalid, Playing };
+    std::atomic<Status> status{Scanning};
     void start(Path folder, unsigned rate) {
         worker = std::thread([this, folder, rate] { stream(folder, rate); });
     }
@@ -79,7 +80,7 @@ public:
         unsigned available = head.load(std::memory_order_acquire) - t;
         bool on = active.load();
         for (unsigned i = 0; i < frames; ++i) {
-            gain = on && available ? std::min(0.30f, gain + 0.0002f) : std::max(0.f, gain - 0.0002f);
+            gain = on && available ? std::min(0.65f, gain + 0.0002f) : std::max(0.f, gain - 0.0002f);
             if (gain > 0 && available) {
                 unsigned pos = (t++ % capacity) * 2;
                 dst[2*i] = pcm[pos] * gain;

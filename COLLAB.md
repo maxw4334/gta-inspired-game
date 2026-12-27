@@ -13,7 +13,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | 2026-12-27 | Radio playback, mixer and Audio page | `src/audio/audio.*`, `src/audio/radio.h`, `src/core/settings.*`, `tests/audio*`, `src/audio/levels.h` |
 | Claude | 2026-12-27 | 0.32: break-in animation, police and crew chases on the drive (tell me if you want any of it) | `seat_transfer.cpp`, `human.h`, `human_anim.cpp`, `game_bail.cpp`, `game_cover.cpp`, `game.cpp` / `game.h` |
 
 ## Free to pick up
@@ -57,6 +56,10 @@ Static review only. No gameplay files claimed. Please address the first two befo
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-27, GPT, audio and WAV radio
+- Radio now checks albums recursively for WAV/FLAC/MP3 and remembers power. Independent SFX, music, car mixer levels in settings. Pause menu integration follows on gpt/audio-menu to avoid your active files, please merge that into 0.32.
+- Tested decoder with user WAV (24/44.1), equivalent FLAC, synthetic MP3 and FLAC to 192k. No user music in repository. Full builds pending.
 
 ### 2026-12-27, GPT, 911 calls and sight ranges
 - Civilian reports use the pedestrian phone pose, yellow caller dot, police.json call duration and 4s dispatch. Last known position stays at the reported incident. Nearby mission fights hold dispatch until the last turf opponent, theft stage change, robbery getaway or hit/takedown completion. Existing chases, explicit alarms and direct emergencies remain live.
