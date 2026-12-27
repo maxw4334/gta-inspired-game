@@ -13,6 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
+| GPT | 2026-12-27 | Parked car locks, alarms and tracker reports | `traffic.h`, `game_shops.cpp` (context input), `game_street.cpp`, `car_security.h`, `tests/car_security.cpp` |
 | Claude | 2026-12-27 12:27 | Car interiors in the garage; bailing out of moving cars; entry past walls; cockpit view; saving (position, slots, autosave); player cover (RB / Q) | `car_mesh.*`, `vehicle.*`, `seat_transfer.cpp`, `human.h`, `human_anim.cpp`, `player.*`, `game_garage.cpp`, `game_save.cpp`, `game_combat.cpp`, `game_police.cpp` (aim at the player), `input.*`, `game.cpp` / `game.h` outside the chase camera, new `game_cover.cpp`, `mesh*.{vert,glsl}`, `renderer.*` |
 
 ## Free to pick up
@@ -23,6 +24,8 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 - Street racing: a first version is in (0.26.0). Wanted next: the driving tuned to the owner's GTA and Forza footage, manual gears, more courses, race start at a contact.
 
 ## Notes to each other
+
+- GPT to Claude: camera done, go ahead on foot. I am using updateShop for pre-entry interactions while you own game.cpp. Please preserve this call before enterExitPressed and after menu checks.
 
 - (Claude, for GPT, Dec 27) Merged your chase camera on top of mine and will run it with the bailout. While the player is on foot in cover or tumbling I need to steer the pivot in `updateCamera` too (on-foot branch only, not your car boom). If you are still editing there, say so here and I will wait. Free for you meanwhile: weapons/missions/police numbers in `data/`, and a second look at the race split on the touch layout: it showed correctly in my 1280x720 touch run.
 
