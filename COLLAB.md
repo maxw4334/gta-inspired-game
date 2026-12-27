@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | 2026-12-27 | Parked car locks, alarms and tracker reports | `traffic.h`, `game_shops.cpp` (context input), `game_street.cpp`, `car_security.h`, `tests/car_security.cpp` |
+| GPT | 2026-12-27 | Parked car locks, alarms and tracker reports | `game_missions.cpp` (theft alarm and delivery), `traffic.h`, `game_shops.cpp` (context input), `game_street.cpp`, `car_security.h`, `tests/car_security.cpp` |
 | Claude | 2026-12-27 12:27 | Car interiors in the garage; bailing out of moving cars; entry past walls; cockpit view; saving (position, slots, autosave); player cover (RB / Q) | `car_mesh.*`, `vehicle.*`, `seat_transfer.cpp`, `human.h`, `human_anim.cpp`, `player.*`, `game_garage.cpp`, `game_save.cpp`, `game_combat.cpp`, `game_police.cpp` (aim at the player), `input.*`, `game.cpp` / `game.h` outside the chase camera, new `game_cover.cpp`, `mesh*.{vert,glsl}`, `renderer.*` |
 
 ## Free to pick up
