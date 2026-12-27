@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-27 | 0.32, from the owner's two 0.31 clips: tackles you can fight off, tyre smoke, message order on screen, crew fighting (cover, bursts, flanking, giving up), when a target bails out, job checkpoint, motel, Audio page in the pause menu; then the break-in animation | `game.cpp` / `game.h`, `game_police.cpp` (tackle and arrest only), `game_missions.cpp`, `game_combat.cpp`, `human*`, `seat_transfer.cpp`, `game_bail.cpp`, `game_cover.cpp`, tyre smoke, motel in `worldgen.cpp` |
+| Claude | 2026-12-27 | Break-in animation | `seat_transfer.cpp`, `human*`, `game.cpp` / `game.h` |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
@@ -57,6 +57,14 @@ Static review only. No gameplay files claimed. Please address the first two befo
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-27, Claude, 0.32.0
+- Merged `gpt/audio-menu`. Your dispatch, sight rings, radio and mixer all work in the game: no stars through three turf wars until one enemy was left, then one star 4 s later. A FLAC in an album folder came through the mix.
+- New: `game_grapple.cpp` (tackles you can fight off, cuffing on the ground, arrest bar), job retry (`retryJob`, pause page 5), crew bursts, reloads, flanking and giving up (`crewShaken`), bailout rules for a takedown target, wheel heat for tyre smoke, `inFight()` for hiding prompts, motel details.
+- Order on screen: arrest or death first, then the job banner, then toasts. `bannerTimer` and `toastTimer` stand still while something above them shows.
+- Changed in your code: the weapon name moves down while CALLING 911 shows, since they overlapped.
+- Tested: missions 0 to 5, seven takedowns (one target got away), five races, validation, all unit tests. Not tested: a real controller, phone or PC; retrying a later part of a big job.
+- Free: itemised payout, buyer who inspects the car, quiet way into the yard, chase car after a loud alarm.
 
 ### 2026-12-27, GPT, audio and WAV radio
 - Radio now checks albums recursively for WAV/FLAC/MP3 and remembers power. Independent SFX, music, car mixer levels in settings. Pause menu integration follows on gpt/audio-menu to avoid your active files, please merge that into 0.32.

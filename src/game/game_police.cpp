@@ -52,13 +52,18 @@ bool Game::findCover(Ped& c, vec3 pp) {
     bool advance = c.coverCycles > 0;
     auto add = [&](vec2 q) {
         float dp = glm::length(q - p2), dc = glm::length(q - c2);
-        if (dp < 8.f || dp > 34.f || dc > 30.f) return;
+        if (dp < (c.gang ? 5.5f : 8.f) || dp > 34.f || dc > 30.f) return;
         if (advance && dp > curDp - 2.f) return;
         // don't run past the player to get there
         vec2 seg = q - c2;
         float t = glm::dot(p2 - c2, seg) / std::max(glm::dot(seg, seg), 1e-3f);
         if (glm::length(c2 + seg * clampf(t, 0.f, 1.f) - p2) < 5.f) return;
         float score = dc + std::fabs(dp - 15.f) * 0.6f + dp * 0.2f;
+        if (c.flank) { // round to one side, rather than straight at them
+            const vec2 now = (c2 - p2) / std::max(curDp, 0.1f), then = (q - p2) / dp;
+            const float turn = std::atan2(now.x * then.y - now.y * then.x, glm::dot(now, then)) * c.flank;
+            score -= 14.f * clampf(turn, -0.3f, 1.2f);
+        }
         for (auto& o : peds.peds)
             if ((o.cop || o.gang) && &o != &c && o.alive()) {
                 float od = glm::length((o.tactic != TacNone ? vec2(o.cover.x, o.cover.z) : vec2(o.pos.x, o.pos.z)) - q);
@@ -149,8 +154,20 @@ void Game::copCombat(Ped& c, float d, vec3 pp, float dt) {
         c.copMove = d > 18.f ? 2 : 0;
         c.goal = pp;
         c.aiming = true;
+        if (c.gang && d <= 18.f && !current) { // nothing to hide behind: at least don't stand still, and back off when it gets close
+            const vec3 to = (pp - c.pos) / std::max(d, 0.1f), side(-to.z, 0, to.x);
+            const float sway = std::sin((float)gameTime * 1.1f + c.id * 2.4f) > 0 ? 1.f : -1.f;
+            c.goal = c.pos + side * sway * 4.f - to * (d < 6.f ? 3.f : 0.f); c.copMove = 2;
+        }
         copShoot(c, d, dt);
     };
+    if (c.gang && c.pose.reload >= 0) { // changing magazines: down, or away
+        c.aiming = false; c.crouch = 1;
+        c.copMove = 0;
+        if (c.tactic != TacNone) { c.goal = c.cover; c.copMove = glm::length(vec2(c.pos.x - c.cover.x, c.pos.z - c.cover.z)) > 0.5f ? 1 : 0; }
+        else if (d < 20.f) { c.crouch = 0; c.goal = c.pos + (c.pos - pp) / std::max(d, 0.1f) * 5.f; c.copMove = 1; }
+        return;
+    }
     if (d < 5.f || (current && current->speed() > 3.f)) { standAndShoot(); return; }
     if (c.tactic != TacNone) {
         float dp = glm::length(vec2(c.cover.x - pp.x, c.cover.z - pp.z));
@@ -650,8 +667,13 @@ void Game::policeDrive(PoliceUnit& u, float dt, VehicleInput& vi) {
 void Game::copShoot(Ped& c, float dist, float dt) {
     c.fireTimer -= dt;
     if (c.fireTimer > 0 || c.pose.aim < 0.7f) return;
+    if (c.gang) {
+        if (c.rounds <= 0) { c.pose.reload = 0; return; } // updateCrew sees to the rest
+        c.rounds--;
+    }
     bool rifle = c.weapon == W_RIFLE, smg = c.weapon == W_SMG || rifle;
     c.fireTimer = rifle ? aiRng.range(0.22f, 0.55f) : (smg ? aiRng.range(0.18f, 0.4f) : aiRng.range(0.7f, 1.3f));
+    if (c.gang && smg) c.fireTimer = c.rounds % 4 ? aiRng.range(0.09f, 0.13f) : aiRng.range(0.7f, 1.4f); // bursts
     c.pose.recoil = 1.f;
     HumanPose hold = c.pose;
     hold.aim = 1; hold.weapon = c.weapon;
@@ -888,15 +910,12 @@ void Game::updatePolice(float dt) {
             float d = glm::length(c->pos - pp);
             if (c->transfer.remaining > 0) continue;
             c->tackleCooldown -= dt;
+            if (grapple.cop == c->id && (grapple.on || (bustedTimer >= 0 && bustTackled))) continue; // busy: game_grapple.cpp
             if (c->diveT >= 0) {
                 // mid-tackle: did he get the player?
                 c->aiming = false; c->copMove = 0;
                 if (!opts.god && c->diveT > 0.05f && c->diveT < 0.5f && !current && wantedStars > 0 && bustedTimer < 0 && wastedTimer < 0 &&
-                    glm::length(vec2(c->pos.x - pp.x, c->pos.z - pp.z)) < 1.15f) {
-                    bustedTimer = 4.f; bustTackled = true; bustTimer = 0;
-                    c->vel.x = c->vel.z = 0;
-                    if (audioOk) audio.play(Sfx::Fall, pp, 1.4f);
-                }
+                    !grapple.on && grapple.grace <= 0 && !tumble.down && tackleLands(*c)) startGrapple(*c);
                 continue;
             }
             if (u.pulling) continue; // at a traffic stop: game_road.cpp has them
@@ -933,7 +952,7 @@ void Game::updatePolice(float dt) {
             bool engaged = sees || (c->tactic != TacNone && c->blind < 5.f);
             // 1 star: they only shoot back; 2: also at a getaway car; 3+: on sight
             bool threat = wantedStars >= 3 || armedSeen > 0 || (wantedStars == 2 && current && current->speed() > 4.f);
-            bool shoot = engaged && d < 34.f && threat;
+            bool shoot = engaged && d < 34.f && threat && !grapple.on;
             if (shoot) {
                 copCombat(*c, d, pp, dt);
             } else {
@@ -943,10 +962,10 @@ void Game::updatePolice(float dt) {
                 float pspd = glm::length(vec2(player.velocity.x, player.velocity.z));
                 vec3 lead = pp + vec3(player.velocity.x, 0, player.velocity.z) * std::min(0.6f, d / 10.f);
                 c->goal = sees ? (current ? pp : lead) : lastSeenPos;
-                c->copMove = d > 1.1f ? (sees && !current && d < 30.f ? 3 : 1) : 0;
+                c->copMove = d > (grapple.on ? 2.2f : 1.1f) ? (sees && !current && d < 30.f ? 3 : 1) : 0;
                 if (d < 6.f && !sees) c->copMove = 2;
                 // a running player gets tackled
-                if (!current && !tumble.down && wantedStars <= 2 && sees && pspd > 2.5f && d < 2.9f && c->tackleCooldown <= 0 && bustedTimer < 0 && wastedTimer < 0) {
+                if (!current && !tumble.down && wantedStars <= 2 && sees && pspd > 2.5f && d < 2.6f && grapple.onFoot > 2.5f && grapple.grace <= 0 && !grapple.on && c->tackleCooldown <= 0 && bustedTimer < 0 && wastedTimer < 0) {
                     vec3 aim = pp + vec3(player.velocity.x, 0, player.velocity.z) * 0.2f - c->pos; aim.y = 0;
                     if (glm::length(aim) > 0.05f) {
                         aim = glm::normalize(aim);
@@ -1001,7 +1020,7 @@ void Game::updatePolice(float dt) {
     }
 
     // ---- busted (1-2 stars: an officer gets hold of you)
-    if (wantedStars > 0 && wantedStars <= 2 && wastedTimer < 0 && bustedTimer < 0) {
+    if (wantedStars > 0 && wantedStars <= 2 && wastedTimer < 0 && bustedTimer < 0 && !grapple.on) {
         bool grabbed = false;
         for (auto& c : peds.peds) {
             if (!c.cop || c.state != Ped::Police) continue;
@@ -1010,8 +1029,8 @@ void Game::updatePolice(float dt) {
             if (current && d < 3.2f && current->speed() < 1.f) grabbed = true;
         }
         bustTimer = grabbed ? bustTimer + dt : std::max(0.f, bustTimer - dt * 2.f);
-        if (opts.god) bustTimer = 0;
-        if (bustTimer > (current ? 1.5f : 0.9f)) {
+        if (opts.god || grapple.grace > 0) bustTimer = 0;
+        if (bustTimer > bustLimit()) {
             if (current) exitVehicle();
             bustedTimer = 4.f; bustTackled = false;
             bustTimer = 0;

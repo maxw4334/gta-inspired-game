@@ -59,6 +59,7 @@ struct Ped {
     float crouch = 0;             // wanted crouch 0..1
     float tacticTimer = 0, coverSearch = 0, tackleCooldown = 0, blind = 0; // blind: seconds since this officer last saw the player
     int coverCycles = 0;
+    int rounds = 12; float flank = 0; // left in the magazine (crews); going round to the left / right of the player: -1, 1
     std::vector<vec2> path; size_t pathAt = 0; float repath = 0; // way round obstacles to the goal
     float diveT = -1, dive = 0;   // tackle lunge: time since it started (-1 none), pose 0..1
     bool aiming = false;

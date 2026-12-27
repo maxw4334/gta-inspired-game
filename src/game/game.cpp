@@ -508,8 +508,8 @@ void Game::fixedStep(float dt) {
             float s = w.contact ? w.slide : 0.f;
             if (!v.offRoad) effects.skid((uint64_t)(uintptr_t)&v * 4 + i, w.point, w.normal, v.def.wheelWidth * 0.9f, s > 0.2f ? saturate((s - 0.1f) * (wet ? 0.35f : 0.9f)) : 0.f);
             float roll = v.offRoad ? saturate((v.speed() - 6.f) / 20.f) * 0.5f : 0.f;
-            float puff = std::max(v.offRoad ? s : saturate((s - 0.45f) * 1.8f) * (wet ? 0.3f : 1.f), roll);
-            if (w.contact && puff > 0.05f && aiRng.chance(dt * (8.f + 26.f * puff))) effects.tyreSmoke(w.point, v.velocity(), puff, v.offRoad);
+            float puff = std::max(v.offRoad ? s : saturate((w.heat - 0.22f) * 1.5f) * s * (wet ? 0.15f : 1.f), roll);
+            if (w.contact && puff > 0.05f && aiRng.chance(dt * (5.f + 17.f * puff))) effects.tyreSmoke(w.point, v.velocity(), puff, v.offRoad);
         }
     }
     if (race.stage == Race::Running || race.stage == Race::Over) stepRaceClock(dt);
@@ -538,7 +538,7 @@ void Game::update(float dt) {
     if (a.pausePressed && shopOpen >= 0) { shopOpen = -1; input->a.pausePressed = false; }
     if (a.pausePressed) {
         if (showMap) showMap = false;
-        else if (paused && menuPage != 0) openMenuPage(0); // back out of a sub-page first
+        else if (paused && menuPage != 0 && menuPage != 5) openMenuPage(0); // back out of a sub-page first
         else { paused = !paused; menuIndex = 0; menuPage = 0; }
     }
     if (a.mapPressed && !paused) {
@@ -551,6 +551,7 @@ void Game::update(float dt) {
     if (audioOk) audio.pause(paused);
     if (paused) {
         const int N = pageItems();
+        if (a.back && menuPage == 5) { paused = false; menuPage = 0; return; }
         if (a.back && menuPage != 0) { openMenuPage(0); return; }
         if (a.menuUp || a.menuDown || a.pausePressed) newGameConfirm = 0;
         if (a.menuUp) menuIndex = (menuIndex + N - 1) % N;
@@ -613,6 +614,12 @@ void Game::update(float dt) {
             if (!(w > clock - dt && w <= clock)) continue;
             if (what == 's') saveProgress(slot); else if (what == 'l') loadGame(slot); else if (what == 'n') newGame();
             else if (what == 'k') hurtPlayer(500.f, vec3(0, 1, 3), false); else if (what == 'b') bustedTimer = 4.f;
+            else if (what == 'g') { // an officer right behind, diving
+                forceWanted(1, player.position()); const vec3 f(std::sin(player.yaw), 0, std::cos(player.yaw));
+                if (Ped* c = peds.find(peds.spawnCop(player.position() - f * 1.8f, player.yaw, W_PISTOL, -1))) { c->diveT = 0; c->vel = f * 8.8f; startGrapple(*c); }
+            }
+            else if (what == 'r') retryJob(slot == 0);
+            else if (what == 'f') endMission(false, "You got arrested");
             LOGI("seq %c%d at %.1f: %.1f %.1f %.1f in %s $%d hp %.0f", what, slot, w, player.position().x, player.position().y, player.position().z, current ? current->def.id.c_str() : "-", money, playerHealth);
         }
         if (std::fmod(clock, 1.f) < dt) LOGI("seq . at %.1f: %.1f %.1f %.1f in %s $%d hp %.0f tumble %d transfer %.1f", clock, player.position().x, player.position().y, player.position().z, current ? current->def.id.c_str() : "-", money, playerHealth, (int)tumble.down, transfer.remaining);
@@ -624,6 +631,7 @@ void Game::update(float dt) {
         m.move = vec2(0); m.sprint = false; m.jumpPressed = false; m.fire = false; m.aim = false; m.firePressed = false;
         m.enterExitPressed = false; m.throttle = m.brake = m.steer = 0;
     }
+    updateGrapple(dt);
     if (static const char* c = getenv("BK_COVER"); c) { // debug: "press,aimFrom,aimTo,stickX,stickY,stickFrom,stickTo" in seconds
         static float v[7] = {1, 99, 99, 0, 0, 99, 99}; static bool got = false; if (!got) { got = true; sscanf(c, "%f,%f,%f,%f,%f,%f,%f", v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6); }
         const float t = (float)gameTime; input->a.coverPressed |= t >= v[0] && t - dt < v[0];
@@ -809,7 +817,7 @@ void Game::update(float dt) {
     District d = world.data.districtAt(pp.x, pp.z);
     if (d != lastDistrict && d != District::Ocean) { lastDistrict = d; districtTimer = 4.f; }
     districtTimer -= dt;
-    toastTimer -= dt;
+    if (bustedTimer < 0 && wastedTimer < 0 && bannerTimer <= 0) toastTimer -= dt; // after the big words
 }
 
 void Game::updateCamera(float dt) {
@@ -1142,7 +1150,7 @@ void Game::render() {
     } else if (!opts.lineup && !current && (!firstPerson || wastedTimer >= 0 || tumble.down)) {
         vec3 p = player.interpPosition(alpha);
         mat4 root = glm::translate(mat4(1.f), p) * glm::rotate(mat4(1.f), player.interpYaw(alpha), vec3(0, 1, 0));
-        if (bustedTimer >= 0 && bustTackled) root = glm::translate(mat4(1.f), p + vec3(0, 0.14f, 0)) * glm::rotate(mat4(1.f), player.yaw, vec3(0, 1, 0)) * glm::rotate(mat4(1.f), PI * 0.5f * saturate((4.f - bustedTimer) * 4.f), vec3(1, 0, 0));
+        if (grapple.down > 0) root = grappleRoot(p);
         if (wastedTimer >= 0) root = glm::translate(mat4(1.f), p + vec3(0, 0.14f, 0)) * glm::rotate(mat4(1.f), player.yaw, vec3(0, 1, 0)) * glm::rotate(mat4(1.f), -PI * 0.5f * saturate((5.f - wastedTimer) * 3.f), vec3(1, 0, 0));
         if (BonePose bp; playerRag > 0 && ragdolls.pose(playerRag, alpha, bp)) {
             HumanPose limp = player.pose;
@@ -1203,6 +1211,7 @@ const char* Game::buttonName(const char* action) const {
     std::string act = action;
     if (input->lastDevice == InputDevice::Touch) return act == "enter" ? "ENTER" : "";
     if (act == "enter") return pad ? (ps ? "Triangle" : "Y") : "F";
+    if (act == "jump") return pad ? (ps ? "Cross" : "A") : "Space";
     if (act == "map") return pad ? "D-Pad Down" : "M";
     return "";
 }
@@ -1266,7 +1275,7 @@ void Game::drawHud(const Lighting& L) {
             ui::rect(bx - 220 * s, by + 104 * s, 220 * s * rf, 8 * s, rf > 0.85f ? vec4(1, 0.3f, 0.3f, 0.9f) : vec4(1, 0.4f, 0.75f, 0.9f));
         } else if (counterNear(player.position()) >= 0 || shopOpen >= 0) {
             drawShopPrompt(W, H, s);
-        } else if (Vehicle* v = wastedTimer < 0 && bustedTimer < 0 && transfer.remaining <= 0 && !traffic.security.attempt.active && !cover.on ? nearestEnterable(4.5f) : nullptr) {
+        } else if (Vehicle* v = wastedTimer < 0 && bustedTimer < 0 && transfer.remaining <= 0 && !traffic.security.attempt.active && !cover.on && !grapple.on && !(aimBlend > 0.4f) ? nearestEnterable(inFight() ? 2.2f : 4.5f) : nullptr) {
             std::string msg = std::string("Press ") + buttonName("enter") + " to drive the " + v->def.name;
             if (input->lastDevice == InputDevice::Touch) msg = "Tap ENTER to drive the " + v->def.name;
             ui::rect(W * 0.5f - ui::textWidth(msg.c_str(), 22 * s) * 0.5f - 18 * s, H * 0.7f - 12 * s, ui::textWidth(msg.c_str(), 22 * s) + 36 * s, 46 * s, vec4(0, 0, 0, 0.5f));
@@ -1280,12 +1289,12 @@ void Game::drawHud(const Lighting& L) {
         }
         if (savedMark > 0 && !garage.open) ui::text(touchHud ? W * 0.5f : W - 40 * s, H - 40 * s, "Saved", 18 * s, vec4(0.8f, 0.9f, 1.f, 0.8f * saturate(savedMark)), touchHud ? 1 : 2);
         drawSpeech(W, H, s);
-        if (toastTimer > 0) {
-            float toastY = touchHud ? 30 * s + 2 * r + 24 * s : H * 0.20f; // below the top-centre minimap on touch
+        if (toastTimer > 0 && bustedTimer < 0 && wastedTimer < 0 && bannerTimer <= 0) {
+            float toastY = touchHud ? 30 * s + 2 * r + 24 * s : briefTimer > 0 && mission.active && !inFight() ? H * 0.25f : H * 0.20f; // below the top-centre minimap on touch
             ui::text(garage.open || shopOpen >= 0 ? W * 0.68f : W * 0.5f, toastY, toast.c_str(), 30 * s, vec4(1, 1, 1, saturate(toastTimer)), 1);
         }
     }
-    if (!showMap && !garage.open) drawCombatHud(W, H, s);
+    if (!showMap && !garage.open) { drawCombatHud(W, H, s); drawGrapple(W, H, s); }
     if (!showMap) drawMissionHud(W, H, s);
     if (!showMap) drawRaceHud(W, H, s);
     if (!showMap) drawShop(W, H, s);
@@ -1563,6 +1572,7 @@ std::string Game::pauseItemText(int i) const {
         default: return "Back";
         }
     }
+    if (menuPage == 5) return i == 0 ? (retry.stage >= 2 && jobStart.type == MissionType::Steal ? "Try again from the stolen car" : "Try again near the job") : i == 1 ? "Start the job over" : "Leave it";
     if (menuPage == 4) {
         if (i == 3) return g_settings.radioEnabled ? "Car radio: On" : "Car radio: Off";
         if (i == 4) return "Back";
@@ -1629,6 +1639,7 @@ void Game::pauseActivate(int i, int dir) {
         g_settings.save();
         return;
     }
+    if (menuPage == 5) { if (dir < 0) return; paused = false; menuPage = 0; if (i < 2) retryJob(i == 0); return; }
     if (menuPage == 4) {
         if (i == 4) { openMenuPage(0); return; }
         if (i == 3) g_settings.radioEnabled = !g_settings.radioEnabled;
@@ -1695,7 +1706,7 @@ void Game::drawPause() {
     vec2 sc = ui::screen();
     float s = ui::scale();
     ui::rect(0, 0, sc.x, sc.y, vec4(0.02f, 0.0f, 0.05f, 0.65f));
-    ui::text(sc.x * 0.5f, sc.y * 0.14f, menuPage == 1 ? "GRAPHICS" : menuPage == 2 ? "SAVE GAME" : menuPage == 3 ? "LOAD GAME" : menuPage == 4 ? "AUDIO" : "PAUSED", 64 * s, vec4(1, 0.35f, 0.65f, 1), 1);
+    ui::text(sc.x * 0.5f, sc.y * 0.14f, menuPage == 1 ? "GRAPHICS" : menuPage == 2 ? "SAVE GAME" : menuPage == 3 ? "LOAD GAME" : menuPage == 4 ? "AUDIO" : menuPage == 5 ? "JOB FAILED" : "PAUSED", 64 * s, vec4(1, 0.35f, 0.65f, 1), 1);
     int n = pageItems();
     for (int i = 0; i < n; i++) {
         float y = sc.y * menuTop() + i * menuStep() * s;
@@ -1720,7 +1731,8 @@ void Game::drawPause() {
         ui::text(sc.x * 0.5f, y, t.c_str(), 28 * s, sel ? vec4(1, 1, 1, 1) : vec4(0.8f, 0.8f, 0.85f, 1), 1);
     }
     if (menuPage == 4) ui::text(sc.x*0.5f, sc.y*0.79f, audio.radioStatus(), 24*s, vec4(0.55f,0.95f,0.88f,1),1);
-    const char* hint = menuPage == 4 ? "Tap a slider or use left/right. Radio plays WAV, MP3 and FLAC in the Radio folder."
+    const char* hint = menuPage == 5 ? "The checkpoint puts you in a car close to the job."
+                     : menuPage == 4 ? "Tap a slider or use left/right. Radio plays WAV, MP3 and FLAC in the Radio folder."
                      : menuPage == 1 && menuIndex >= 7 && menuIndex <= 9 ? (renderer->context()->hdrOffered ? "HDR makes lamps, neon and the sun brighter than white. Peak: what your screen can reach. White level: menus and daylight."
                                                                              : "HDR needs a screen that offers it. On Windows, switch on HDR in the display settings first.")
                      : menuPage == 2 ? (whySaveNot().empty() ? "Where you are, the car, your money and gear, garage and jobs done." : "")

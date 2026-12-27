@@ -63,7 +63,7 @@ InstanceData makeInstance(const mat4& m, dvec3 cam);
 
 class CarDamage;
 
-struct WheelState { bool contact = false; float slide = 0; vec3 point{0}, normal{0, 1, 0}; }; // slide: 0 rolling .. 1 scrubbing hard
+struct WheelState { bool contact = false; float slide = 0, heat = 0; /* heat: 0..1, how long and hard it has been dragged: smoke needs that */ vec3 point{0}, normal{0, 1, 0}; }; // slide: 0 rolling .. 1 scrubbing hard
 
 // What a workshop has done to a car. 0 is always how the maker built it.
 struct CarMods {

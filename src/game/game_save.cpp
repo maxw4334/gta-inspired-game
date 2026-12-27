@@ -209,6 +209,7 @@ void Game::resetGame() {
     if (mission.active) { releaseCrew(); mission = Mission{}; }
     clearWanted(nullptr);
     if (current) exitVehicle();
+    letGo(); grapple = {}; retry.ready = false;
     transfer.remaining = 0; endTumble(); if (playerRag > 0) ragdolls.release(playerRag); playerRag = 0; wastedTimer = bustedTimer = -1; here.clear();
     showMap = false; shopOpen = -1;
     money = 2500; playerHealth = 100; playerArmor = 0; missionsPassed = missionsFailed = 0;

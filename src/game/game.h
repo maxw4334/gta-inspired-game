@@ -219,6 +219,16 @@ private:
     enum CopTactic : uint8_t { TacNone, TacMove, TacHide, TacPeek };
     bool findCover(Ped& c, vec3 pp);
     void copCombat(Ped& c, float d, vec3 pp, float dt);
+    struct Grapple { // held down by an officer (game_grapple.cpp)
+        bool on = false; uint32_t cop = 0; int count = 0; // count: tackles so far in this chase; each is harder to get out of
+        float t = 0, meter = 0.5f, kick = 0, down = 0, grace = 0, onFoot = 0;
+    } grapple;
+    bool tackleLands(const Ped& c); void startGrapple(Ped& c); void holdDown(Ped& c, float dt); void letGo();
+    void updateGrapple(float dt); mat4 grappleRoot(vec3 p) const; void drawGrapple(float W, float H, float s);
+    float bustLimit() const { return current ? 2.5f : 2.2f; }
+    bool inFight() const;               // shooting going on: nothing on screen that isn't about that
+    struct Retry { bool ready = false; int stage = 0; float wait = 0; std::string car; vec3 color{0.8f}; } retry; // after a job goes wrong
+    void retryJob(bool fromCheckpoint);
     bool bustTackled = false;           // the current bust started with a tackle (the player is on the ground)
     float armedSeen = 0;                // seconds the cops still treat the player as armed
     vec3 playerTargetPos() const { return current ? current->position() : player.position(); }
@@ -297,13 +307,14 @@ private:
         vec3 marker{0}; bool markerOn = false; float markerR = 4.f;
         std::vector<vec3> route;
         bool alerted = false;
+        int crewStart = 0; vec3 anchor{0}; Vehicle* left = nullptr; // anchor: where the runner's car last got anywhere; left: the one they climb out of
         // big jobs: several parts played one after another, paid out together at the end
         std::vector<JobStep> steps; int step = 0, pot = 0;
         std::string bigTitle;
         bool lastStep() const { return step + 1 >= (int)steps.size(); }
     };
     std::vector<Contact> contacts;
-    Mission mission;
+    Mission mission, jobStart; // jobStart: the current part as it was given
     std::vector<int> recentPlaces;
     MissionType lastMissionType = MissionType::Turf;
     int missionsPassed = 0, missionsFailed = 0;
@@ -325,7 +336,7 @@ private:
     void spawnCrew(int count, bool withTarget);
     Vehicle* spawnRunner(vec3 around, const char* id);
     bool missionCarAlive();
-    void updateCrew(float dt, vec3 pp);
+    void updateCrew(float dt, vec3 pp); void crewShaken(vec3 pp, int alive);
     void renderMissionMarkers();
     void drawMissionHud(float W, float H, float s);
 
@@ -420,11 +431,11 @@ private:
     std::string pauseItemText(int i) const;
     void pauseActivate(int i, int dir);
     void drawPerfGraph(float x, float y, float w, float h);
-    int menuIndex = 0, menuPage = 0; // page 0: main, 1: graphics, 2: save, 3: load, 4: audio
+    int menuIndex = 0, menuPage = 0; // page 0: main, 1: graphics, 2: save, 3: load, 4: audio, 5: a job gone wrong
     bool isSetting(int i) const { return menuPage == 4 ? i < 4 : menuPage == 1 ? i < GRAPHICS_ITEMS - 2 : (menuPage == 0 && i >= 5 && i <= 9); } // has values to step through
     float menuStep() const { return menuPage == 1 ? 51.f : menuPage == 0 ? 57.f : menuPage == 4 ? 92.f : 64.f; } // between rows, at 1080 lines
     float menuTop() const { return menuPage == 1 ? 0.215f : menuPage >= 2 ? 0.3f : 0.235f; }
-    int pageItems() const { return menuPage == 4 ? 5 : menuPage == 1 ? GRAPHICS_ITEMS : menuPage == 2 ? SAVE_SLOTS : menuPage == 3 ? SAVE_SLOTS + 1 : PAUSE_ITEMS; }
+    int pageItems() const { return menuPage == 5 ? 3 : menuPage == 4 ? 5 : menuPage == 1 ? GRAPHICS_ITEMS : menuPage == 2 ? SAVE_SLOTS : menuPage == 3 ? SAVE_SLOTS + 1 : PAUSE_ITEMS; }
     void openMenuPage(int page); // 0 goes back to the row it was opened from
     int money = 2500;
     float fps = 0, fpsTimer = 0; int fpsFrames = 0;

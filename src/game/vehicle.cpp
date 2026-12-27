@@ -628,6 +628,7 @@ void Vehicle::postPhysics() {
             // m/s of rubber dragged across the road, less what a rolling tyre does anyway
             float scrub = std::sqrt(spin * spin + across * across) - 1.2f - 0.1f * glm::length(pv);
             ws.slide = saturate(scrub / 4.f);
+            { const float want = saturate((scrub - 2.5f) / 8.f); ws.heat += (want - ws.heat) * expDecay(want > ws.heat ? 1.5f : 2.6f, 1.f / 60.f); }
             float noise = street_motion::tireNoise(spin, across, glm::length(pv), pedal, handbrakeOn && i >= 2);
             soundSlip += noise * 0.25f;
             maxSlip = std::max(maxSlip, noise);

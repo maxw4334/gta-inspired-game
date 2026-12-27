@@ -788,12 +788,65 @@ void placeMotel(BuildCtx& b, vec2 a, vec2 z, Landmark& lm) {
         // doors on both floors facing the courtyard, walkway and rail upstairs
         bool alongX = w == 0;
         float len = alongX ? wz.x - wa.x : wz.y - wa.y;
-        for (float t = 2.f; t < len - 1.f; t += 4.f)
+        const Wall W = wallOf(wa, wz, y0, alongX ? 0 : 2);
+        const MatParams paint(MAT_PAINT), plain, lit(MAT_EMISSIVE, 2);
+        const vec3 frame = rgb(0xe8e2d4), door = glm::mix(col * 0.32f, rgb(0x2a5a60), 0.5f), base = col * 0.62f;
+        static const uint32_t DRAPE[] = {0xb8a888, 0x9a5a48, 0x6a7a80, 0xc8b070};
+        W.box(b.c.detail, len * 0.5f, 0.45f, 0.03f, len * 0.5f, 0.45f, 0.03f, base, plain); // a darker band along the foot of the wall
+        int room = 0;
+        for (float t = 2.f; t < len - 1.f; t += 4.f, room++)
             for (int fl = 0; fl < 2; fl++) {
-                vec3 p = alongX ? vec3(wa.x + t, y0 + 1.1f + fl * 3.3f, wz.y + 0.05f) : vec3(wz.x + 0.05f, y0 + 1.1f + fl * 3.3f, wa.y + t);
-                b.c.detail.addBox(p, alongX ? vec3(0.5f, 1.05f, 0.05f) : vec3(0.05f, 1.05f, 0.5f), rgb(0x6a3a2a), MatParams(MAT_PAINT));
-                if (fl == 0) lm.spots.push_back(alongX ? vec3(p.x + 1.2f, y0, wz.y + 1.2f) : vec3(wz.x + 1.2f, y0, p.z + 1.2f));
+                const float u = alongX ? t : len - t, v = fl * 3.3f;
+                const uint32_t h = (uint32_t)(room * 73 + fl * 151 + w * 37) * 2654435761u >> 8; // no two rooms alike, and none of the town's own dice
+                const bool on = h % 5 == 0;
+                // the door: frame, two panels, handle, number, lamp, mat
+                W.box(b.c.detail, u, v + 1.1f, 0.04f, 0.60f, 1.14f, 0.05f, frame, plain);
+                W.box(b.c.detail, u, v + 1.07f, 0.06f, 0.48f, 1.05f, 0.05f, door, paint);
+                for (float q : {0.60f, 1.35f}) W.box(b.c.trim, u, v + q, 0.115f, 0.33f, 0.28f, 0.012f, door * 0.75f, paint);
+                W.box(b.c.trim, u + 0.38f, v + 1.0f, 0.15f, 0.035f, 0.07f, 0.04f, rgb(0xc8b468), paint);
+                char no[8]; snprintf(no, sizeof(no), "%d", (fl + 1) * 100 + (w ? 20 : 1) + room);
+                letters(b.c.trim, W, no, u, v + 1.72f, 0.125f, 0.17f, rgb(0xe8d9a0), paint);
+                W.box(b.c.trim, u - 0.85f, v + 2.05f, 0.09f, 0.07f, 0.13f, 0.07f, rgb(0xffd9a0), lit);
+                if (fl == 0) W.box(b.c.trim, u, 0.015f, 0.55f, 0.45f, 0.012f, 0.28f, rgb(0x4a4238), plain);
+                if (u + 2.95f < len) { // the window, its curtains and the air conditioner under it
+                    const float wu = u + 1.95f;
+                    if (fl == 0 && (room % 6) == 2) { // drinks and ice instead of the ground floor window
+                        for (int k = 0; k < 2; k++) {
+                            const float mu = wu - 0.55f + k * 1.1f; const vec3 mc = k ? rgb(0xdfe6ea) : rgb(0xc02a2a);
+                            W.box(b.c.main, mu, 0.92f, 0.42f, 0.46f, 0.92f, 0.38f, mc, paint);
+                            W.box(b.c.detail, mu - 0.06f, 1.15f, 0.81f, 0.32f, 0.52f, 0.02f, k ? rgb(0x9fd8ff) : rgb(0xffe0c0), MatParams(MAT_EMISSIVE, 1));
+                            letters(b.c.trim, W, k ? "ICE" : "COLD", mu, 1.68f, 0.82f, 0.13f, k ? rgb(0x2a5aa0) : rgb(0xffffff), paint);
+                            addCollisionBox(b.c, W.at(mu, 0.92f, 0.42f), alongX ? vec3(0.46f, 0.92f, 0.38f) : vec3(0.38f, 0.92f, 0.46f));
+                        }
+                        continue;
+                    }
+                    W.box(b.c.detail, wu, v + 1.5f, 0.04f, 0.92f, 0.68f, 0.05f, frame, plain);
+                    W.box(b.c.detail, wu, v + 1.5f, 0.06f, 0.84f, 0.60f, 0.035f, on ? rgb(0xffd8a0) : rgb(0x20282e), on ? MatParams(MAT_EMISSIVE, 1) : MatParams(MAT_GLASS));
+                    const float shut = 0.16f + 0.26f * ((h >> 5) % 4) / 3.f; const vec3 drape = rgb(DRAPE[(h >> 9) % 4]);
+                    for (float sg : {-1.f, 1.f}) W.box(b.c.detail, wu + sg * (0.84f - shut), v + 1.5f, 0.09f, shut, 0.60f, 0.012f, drape, plain);
+                    W.box(b.c.trim, wu, v + 1.5f, 0.105f, 0.02f, 0.60f, 0.012f, frame, plain);
+                    W.box(b.c.detail, wu, v + 0.48f, 0.18f, 0.42f, 0.24f, 0.17f, rgb(0xb8b4a8), plain);
+                    for (int k = 0; k < 4; k++) W.box(b.c.trim, wu, v + 0.34f + k * 0.09f, 0.355f, 0.35f, 0.018f, 0.008f, rgb(0x55534c), plain);
+                    W.box(b.c.trim, wu + 0.1f, v + 0.12f, 0.03f, 0.05f, 0.14f, 0.004f, col * 0.45f, plain); // it drips
+                }
+                if (fl == 0) { const vec3 p = W.at(u, 0, 0); lm.spots.push_back(alongX ? vec3(p.x + 1.2f, y0, wz.y + 1.2f) : vec3(wz.x + 1.2f, y0, p.z + 1.2f)); }
+                // out in front: posts under the walkway, and here and there a planter or a bin
+                if (fl == 0) {
+                    W.box(b.c.detail, u - 1.4f, 1.6f, 1.5f, 0.05f, 1.6f, 0.05f, rgb(0xe4e0d6), paint);
+                    for (int k = 0; k < 8; k++) if (float q = u - 1.9f + k * 0.5f; q > 0.05f && q < len - 0.05f) W.box(b.c.trim, q, 3.75f, 1.55f, 0.015f, 0.45f, 0.015f, rgb(0xf0f0f0), paint);
+                    if (room % 3 == 1 && u > 3.f && u < len - 3.f) {
+                        const vec3 half = alongX ? vec3(1.25f, 0.42f, 0.42f) : vec3(0.42f, 0.42f, 1.25f), at = W.at(u - 0.2f, 0.42f, 3.1f);
+                        solid(b, at, half, rgb(0x9a5a42), plain);
+                        for (int k = 0; k < 5; k++) { const vec3 q = W.at(u - 1.15f + k * 0.48f, 0.98f + 0.07f * ((h >> k) & 1), 3.1f); b.c.detail.addBox(q, vec3(0.27f, 0.24f + 0.03f * (k % 2), 0.27f), rgb(k % 2 ? 0x3f6a34 : 0x4d7a3a), MatParams(MAT_FOLIAGE)); }
+                    } else if (room % 3 == 2) {
+                        const vec3 at = W.at(u - 0.95f, 0.f, 1.95f);
+                        b.c.detail.addCylinder(at, 0.27f, 0.85f, 10, rgb(0x3e5148), paint); b.c.detail.addCylinder(at + vec3(0, 0.85f, 0), 0.29f, 0.06f, 10, rgb(0x2a2c2e), paint);
+                    }
+                }
             }
+        // up to the first floor at the free end
+        for (int k = 0; k < 11 && !alongX; k++) W.box(b.c.detail, 1.4f + k * 0.3f, 0.15f + k * 0.3f, 2.3f, 0.17f, 0.05f, 0.6f, rgb(0xc8c4ba), plain);
+        W.box(b.c.detail, len * 0.5f, H - 0.12f, 0.35f, len * 0.5f, 0.12f, 0.35f, frame, plain); // eaves
         vec3 wc = alongX ? vec3(c.x, y0 + 3.2f, wz.y + 0.8f) : vec3(wz.x + 0.8f, y0 + 3.2f, c.y);
         vec3 wh = alongX ? vec3(h.x, 0.1f, 0.8f) : vec3(0.8f, 0.1f, h.y);
         b.c.detail.addBox(wc, wh, rgb(0xd8d4cc), MatParams());
@@ -806,8 +859,14 @@ void placeMotel(BuildCtx& b, vec2 a, vec2 z, Landmark& lm) {
     vec3 pole(z.x - 2.f, y0, z.y - 1.5f);
     b.c.main.addCylinder(pole, 0.3f, 9.f, 6, rgb(0x707478), MatParams());
     addCollisionBox(b.c, pole + vec3(0, 4.5f, 0), vec3(0.3f, 4.5f, 0.3f));
-    b.c.main.addBox(pole + vec3(0, 10.2f, 0), vec3(2.4f, 1.3f, 0.3f), rgb(0x39ff88), MatParams(MAT_NEON, 0, 0, 8));
-    b.c.main.addBox(pole + vec3(0, 8.3f, 0), vec3(1.8f, 0.4f, 0.25f), rgb(0xff3355), MatParams(MAT_NEON, 0, 0, 2));
+    b.c.main.addBox(pole + vec3(0, 10.2f, 0), vec3(2.4f, 1.3f, 0.26f), rgb(0x14342c), MatParams(MAT_PAINT));
+    b.c.main.addBox(pole + vec3(0, 8.3f, 0), vec3(1.8f, 0.4f, 0.2f), rgb(0x2a1418), MatParams(MAT_PAINT));
+    for (int side = 0; side < 2; side++) {
+        const Wall W = wallOf(vec2(pole.x - 2.4f, pole.z - 0.26f), vec2(pole.x + 2.4f, pole.z + 0.26f), y0, side);
+        letters(b.c.main, W, "PALM COURT", 2.4f, 10.45f, 0.05f, 0.62f, rgb(0x39ff88), MatParams(MAT_NEON, 0, 0, 7));
+        letters(b.c.main, W, "MOTEL", 2.4f, 9.25f, 0.05f, 0.85f, rgb(0xffd070), MatParams(MAT_NEON, 0, 0, 7));
+        letters(b.c.main, W, "VACANCY", 2.4f, 8.1f, -0.01f, 0.42f, rgb(0xff3355), MatParams(MAT_NEON, 0, 0, 2));
+    }
     lm.pos = vec3((la.x + lz.x) * 0.5f, y0, z.y - 1.f);
 }
 

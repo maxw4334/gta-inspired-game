@@ -61,7 +61,7 @@ void Effects::tyreSmoke(vec3 pos, vec3 vel, float amount, bool dust) {
     vec3 v = vel * 0.18f + vec3(rng.range(-0.5f, 0.5f), rng.range(0.25f, 0.8f), rng.range(-0.5f, 0.5f));
     float life = rng.range(0.8f, 1.6f) * (0.5f + 0.5f * amount) * (dust ? 1.3f : 1.f);
     Particle p{pos + vec3(0, 0.12f, 0), v, dust ? vec3(0.66f, 0.57f, 0.44f) : vec3(rng.range(0.80f, 0.90f)), life, life, rng.range(0.35f, 0.6f), 1.6f, 0, -0.12f, 1.6f, true};
-    p.density = (dust ? 0.30f : 0.34f) * amount;
+    p.density = (dust ? 0.24f : 0.22f) * amount;
     add(p);
 }
 
