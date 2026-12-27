@@ -60,6 +60,13 @@ void Game::takeCover() {
     cover = {}; cover.on = true; cover.entering = true;
     cover.n = best.n; cover.high = best.high; cover.car = best.car;
     cover.home = vec3(best.point.x, at.y, best.point.z) + best.n * OFF;
+    if (best.car) { // well along the side, not off a corner of it
+        const Vehicle& v = *best.car; const quat inv = glm::conjugate(v.rotation()); const vec3 h = v.def.size * 0.5f, n = inv * best.n;
+        vec3 l = inv * (cover.home - v.position());
+        if (std::fabs(n.x) > std::fabs(n.z)) { l.x = (n.x > 0 ? 1.f : -1.f) * (h.x + OFF); l.z = clampf(l.z, -h.z + 0.75f, h.z - 0.75f); }
+        else { l.z = (n.z > 0 ? 1.f : -1.f) * (h.z + OFF); l.x = clampf(l.x, -h.x + 0.5f, h.x - 0.5f); }
+        cover.home = v.position() + v.rotation() * l; cover.home.y = at.y;
+    }
     cover.timer = 0.6f + glm::length(cover.home - at) / 4.f;
 }
 

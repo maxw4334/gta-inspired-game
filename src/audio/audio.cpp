@@ -328,7 +328,7 @@ private:
             if (airSm > 4.f) {
                 float v = saturate(airSm / 65.f);
                 air1 += (rng.n() - air1) * (0.03f + 0.16f * v); air2 += (air1 - air2) * 0.012f;
-                float x = (air1 - air2) * v * v * 1.15f;
+                float x = (air1 - air2) * v * v * (1.15f + 0.9f * v); // roars past a hundred
                 l += x; r += x * 0.94f;
             }
             // ---- everything that has happened

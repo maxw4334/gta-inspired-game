@@ -565,12 +565,8 @@ void Game::updateMissions(float dt) {
             m.objective = "Deliver the " + m.car->def.name + " to " + dst.name + "  (condition " + std::to_string((int)(cond * 100)) + "%)";
             if (current != m.car) m.objective = "Get back in the " + m.car->def.name;
             if (wantedStars > 0 && current == m.car) m.objective = "Lose the cops, then deliver the " + m.car->def.name;
-<<<<<<< HEAD
-            if (current == m.car && !wantedStars && glm::length(m.car->position() - dst.pos) < 16.f) m.objective = "Stop in the delivery circle";
-            if (current == m.car && wantedStars == 0 && glm::length(m.car->position() - dst.pos) < 8.f && m.car->speed() < 1.f) {
-=======
-            if (current == m.car && wantedStars == 0 && glm::length(m.car->position() - bay) < 7.f && m.car->speed() < 2.f) {
->>>>>>> 3c598e3 (Player cover, engine and body wear apart, drop-off bays off the road)
+            if (current == m.car && !wantedStars && glm::length(m.car->position() - bay) < 16.f) m.objective = "Stop in the delivery circle";
+            if (current == m.car && wantedStars == 0 && glm::length(m.car->position() - bay) < 7.f && m.car->speed() < 1.f) {
                 m.payout = (int)(m.reward * (0.4f + 0.6f * cond));
                 if (!m.steps.empty()) m.payout = (int)(1500 * cond); // on top of the final pay: a bonus for a clean car
                 if (traffic.security.cleanJob) m.payout += 250;
