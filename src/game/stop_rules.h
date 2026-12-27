@@ -1,6 +1,36 @@
 #pragma once
 
+
 namespace stop_rules {
+struct Enforcement {
+    float extremeMph = 105, sustainedSeconds = 4, speedChance = 0.12f;
+    float redMph = 65, redChance = 0.04f, retrySeconds = 60;
+    // One decision per sustained burst. Rearm only after leaving extreme speed.
+    bool burst(float mph, float dt, float& elapsed) const {
+        if (mph < extremeMph - 5) elapsed = 0;
+        if (mph < extremeMph || elapsed >= sustainedSeconds) return false;
+        elapsed += dt;
+        return elapsed >= sustainedSeconds;
+    }
+};
+template<class Json>
+inline Enforcement parseEnforcement(const Json& root) {
+    Enforcement e;
+    if (!root.is_object() || !root.contains("trafficStops")) return e;
+    const auto& rules = root["trafficStops"];
+    auto read = [&](const char* key, float& dest, float lo, float hi) {
+        if (!rules.contains(key) || !rules[key].is_number()) return;
+        float v = rules[key].template get<float>();
+        if (v >= lo && v <= hi) dest = v;
+    };
+    read("extremeMph", e.extremeMph, 30, 300);
+    read("sustainedSeconds", e.sustainedSeconds, 0.5f, 60);
+    read("speedChance", e.speedChance, 0, 1);
+    read("redMph", e.redMph, 0, 300);
+    read("redChance", e.redChance, 0, 1);
+    read("retrySeconds", e.retrySeconds, 1, 600);
+    return e;
+}
 enum class Result { Wait, Approach, Release, Fled, Ticket };
 constexpr float ticketSeconds = 2.6f;
 

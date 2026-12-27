@@ -147,12 +147,12 @@ void Game::updateStreet(float dt) {
         auto& d = *it;
         Vehicle* car = nullptr;
         for (auto& e : vehicles) if (e.v->bodyId().GetIndexAndSequenceNumber() == d.id) { car = e.v.get(); break; }
-        if (!car || car->wrecked || car->kept) {
+        if (!car || car->wrecked) {
             if (car && d.alarm > 0) car->hazard = false;
             it = sec.devices.erase(it);
             continue;
         }
-        bool driving = out && current == car;
+        bool driving = out && current == car && !garage.open;
         bool sounding = d.alarm > 0;
         int remaining = d.pulses;
         d.tick(dt, driving, input->a.handbrake && car->speed() < 0.5f && !showMap && !garage.open && transfer.remaining <= 0);

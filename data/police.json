@@ -1,4 +1,12 @@
 {
+  "trafficStops": {
+    "extremeMph": 105,
+    "sustainedSeconds": 4,
+    "speedChance": 0.12,
+    "redMph": 65,
+    "redChance": 0.04,
+    "retrySeconds": 60
+  },
   "witness": {
     "fleeSeconds": 4,
     "safeDistanceMeters": 22,

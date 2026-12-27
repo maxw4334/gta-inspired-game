@@ -4,6 +4,16 @@
 #include "game/game.h"
 #include "game/stop_rules.h"
 #include <unordered_map>
+#include <string_view>
+#include <nlohmann/json.hpp>
+
+static const stop_rules::Enforcement& enforcement() {
+    static const auto policy = [] {
+        std::string data;
+        return loadGameFile("data/police.json",data) ? stop_rules::parseEnforcement(nlohmann::json::parse(data,nullptr,false)) : stop_rules::Enforcement{};
+    }();
+    return policy;
+}
 
 static bool traceRoad() { static const bool t = getenv("BK_ROAD_TRACE") != nullptr; return t; }
 
@@ -43,9 +53,8 @@ void Game::ranLight(int node, float speed) {
     for (auto& p : peds.peds) // those about to step out, or already on the crossing
         if ((p.state == Ped::Cross) && speed > 10.f && p.waitNode < 0 && glm::length(vec2(p.pos.x, p.pos.z) - n.pos) < n.size + 6.f && aiRng.chance(0.6f)) peds.alarmOne(p, playerTargetPos());
     road.heat = std::min(1.f, road.heat + 0.16f);
-    bool empty = saw == 0;
     if (traceRoad()) LOGI("road %.1f: ran the light at node %d, %.1f m/s, %d drivers saw", gameTime, node, speed, saw);
-    if (speed > (empty ? 15.f : 9.f)) trafficOffence("running a red light", 150);
+    if (saw > 0 && speed * 2.23694f >= enforcement().redMph) trafficOffence("running a red light", 150);
 }
 
 // An officer in a patrol car who saw it wants a word.
@@ -57,6 +66,12 @@ void Game::trafficOffence(const char* why, int fine) {
         if (!u.car || !u.patrol || u.mode != PoliceUnit::Leave || u.inCar != u.seats || u.car->wrecked) continue;
         float d = glm::length(u.car->position() - pp);
         if (d > 75.f || !lineOfSight(u.car->position() + vec3(0, 1.2f, 0), pp + vec3(0, 1.f, 0))) continue;
+        // Roll once per incident, regardless of how many patrols are present.
+        if (!getenv("BK_ROAD_TEST")) {
+            const auto& rules = enforcement();
+            float chance = std::string_view(why) == "speeding" ? rules.speedChance : rules.redChance;
+            if (chance <= 0 || !aiRng.chance(chance)) { stop.rest = rules.retrySeconds; return; }
+        }
         stop = {}; stop.car = u.car; stop.phase = 1; stop.why = why; stop.fine = fine;
         u.pulling = true; u.route.clear(); u.routeTimer = 0;
         if (traceRoad()) LOGI("road %.1f: traffic stop for %s, patrol %.0f m away", gameTime, why, d);
@@ -165,6 +180,10 @@ void Game::updateRoad(float dt) {
     if (!current) { road.node = -1; road.still = road.fast = 0; road.signal = 0; }
     else {
         vec3 p3 = current->position(), f3 = current->forward(); vec2 p(p3.x, p3.z), f(f3.x, f3.z); float v = current->forwardSpeed();
+        if (enforcement().burst(v * 2.23694f, dt, road.fast)) {
+            road.heat = std::min(1.f, road.heat + 0.05f);
+            trafficOffence("speeding", 150);
+        }
         if (road.timer <= 0) {
             road.timer = 0.12f;
             traffic.join(*current, road.lane);
@@ -173,10 +192,6 @@ void Game::updateRoad(float dt) {
             vec2 dir = glm::normalize(n.pos - world.data.nodes[l.from].pos);
             float rem = glm::dot(n.pos - p, dir) - e.end(l.to).stop - current->def.size.z * 0.5f, off = std::fabs((n.pos - p).x * dir.y - (n.pos - p).y * dir.x);
             if (n.control == RoadNode::Lights && rem > 0.f && rem < 45.f && glm::dot(f, dir) > 0.7f && off < e.width * 0.5f + 1.f) { road.node = l.to; road.dir = dir; road.stopAt = e.end(l.to).stop; }
-            // well over what anyone does here
-            float limit = traffic.roadSpeed(e);
-            road.fast = v > std::max(limit * 1.9f, 27.f) ? road.fast + 0.12f : std::max(0.f, road.fast - 0.12f);
-            if (road.fast > 1.8f) { road.fast = 0; road.heat = std::min(1.f, road.heat + 0.05f); trafficOffence("speeding", 100 + (int)((v - limit) * 5.f) / 10 * 10); }
         }
         road.redAhead = false;
         if (road.node >= 0) {

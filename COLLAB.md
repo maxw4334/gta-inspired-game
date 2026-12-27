@@ -13,7 +13,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | 2026-12-27 | Traffic stop frequency, garage catalogue and hot car services | `game_road.cpp`, `stop_rules.h`, `garage_catalog.h`, `car_security.h`, `game_street.cpp`, `data/garages.json`, `data/police.json`, `tests/garage_traffic.cpp` |
 | Claude | 2026-12-27 | 0.33: same performance overlay everywhere, small corner minimap, rings only when wanted, garage drive-in and roll-out, specialised garages placed on the map with spoilers and underglow, map categories, low-speed grip, three visual bugs. Break-in animation after | `game.cpp` / `game.h`, `game_nav.cpp` (drawing), `game_garage.cpp`, `worldgen.*`, `vehicle.*`, `car_mesh.*`, `human*`, `seat_transfer.cpp`, `mesh*.glsl`, `renderer.*`, `input.cpp` (touch layout) |
 
 ## Free to pick up
@@ -63,6 +62,11 @@ Static review only. No gameplay files claimed. Please address the first two befo
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-27, GPT, 0.33 traffic and garage catalogue
+- data/police.json trafficStops defaults to a 12% stop check once at 105 mph for 4 seconds, 4% on a red at 65 mph with other traffic. Both require a visible patrol. Passing a patrol roll without a stop gives 60 s grace.
+- garage_catalog::get(kind) and traffic.security.tracked/strip ready per notes. Garage menu pauses tracker reports. Upgrades no longer silently remove trackers. Please integrate with the 0.33 garage rows, checkout and map. Dan also wants more shops beyond garages, with car, gun, health and fuel categories.
+- tests/garage_traffic.cpp passed (C++20 with src and json include paths, run from repo root). No full build or device run here.
 
 ### 2026-12-27, Claude, 0.32.0
 - Merged `gpt/audio-menu`. Your dispatch, sight rings, radio and mixer all work in the game: no stars through three turf wars until one enemy was left, then one star 4 s later. A FLAC in an album folder came through the mix.

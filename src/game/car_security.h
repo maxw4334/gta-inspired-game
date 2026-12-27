@@ -56,5 +56,18 @@ struct Security {
     bool pending = false, quiet = false;
     bool cleanJob = false;
     std::vector<Device> devices;
+    bool tracked(uint32_t id) const {
+        for (const auto& d : devices) if (d.id == id && d.pulses > 0) return true;
+        return false;
+    }
+    bool strip(uint32_t id) {
+        for (auto& d : devices) if (d.id == id && d.pulses > 0) {
+            d.pulses = 0;
+            d.ping = false;
+            d.progress = 0;
+            return true; // the horn and previous police reports remain independent
+        }
+        return false;
+    }
 };
 }
