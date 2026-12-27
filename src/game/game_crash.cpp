@@ -92,9 +92,10 @@ void Game::updateCrashes(float dt) {
     for (auto& e : vehicles) {
         Vehicle& v = *e.v;
         const CarDamage* d = v.damaged();
-        if (!d || d->engineWear < 0.12f || v.wrecked || v.burnTimer >= 0 || glm::length(v.position() - vec3(cam.pos)) > 120.f) continue;
-        if (aiRng.chance(dt * (4.f + 16.f * d->engineWear)))
-            effects.steam(v.position() + v.rotation() * vec3(aiRng.range(-0.4f, 0.4f), 0.15f, v.def.size.z * 0.36f), v.velocity(), d->engineWear);
+        if (!d || d->engineWear < 0.25f || v.wrecked || v.burnTimer >= 0 || glm::length(v.position() - vec3(cam.pos)) > 120.f) continue;
+        const float still = 1.f - 0.85f * saturate(v.speed() / 18.f); // on the move the wind thins it out, and nobody should have to drive blind
+        if (aiRng.chance(dt * (2.f + 14.f * d->engineWear) * still))
+            effects.steam(v.position() + v.rotation() * vec3(aiRng.range(-0.4f, 0.4f), 0.15f, v.def.size.z * 0.36f), v.velocity(), d->engineWear * still);
     }
     for (auto& d : debris) {
         d.age += dt;

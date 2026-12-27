@@ -175,6 +175,7 @@ public:
     mat4 bodyMatrix(float alpha) const; // the bodywork, rocking on its springs; the wheels don't
     // damage: bullets / crashes / blasts lower health; below 25% the engine burns and the car explodes
     float health = HEALTH;
+    float condition() const;    // 0..1, what a buyer sees: bodywork first, then what is under it
     bool wrecked = false;
     float burnTimer = -1.f;
     bool flatTyres = false;   // ran over a police spike strip: little grip until repaired

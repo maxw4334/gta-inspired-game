@@ -321,6 +321,7 @@ private:
     void endMission(bool passed, const std::string& why);
     int pickPlace(std::initializer_list<LandmarkType> types, int avoid);
     vec3 placeCenter(int landmark) const;
+    vec3 dropBay(int landmark);
     void spawnCrew(int count, bool withTarget);
     Vehicle* spawnRunner(vec3 around, const char* id);
     bool missionCarAlive();
@@ -454,6 +455,21 @@ private:
         std::shared_ptr<BonePose> lying; // while getting up
         float t = 0, fall = 0, low = 0, toll = 0, owed = 0, speed = 0; bool landed = false;
     } tumble;
+    // Behind something (game_cover.cpp)
+    struct CoverHit { float dist = 0; vec3 point{0}, n{0}; bool high = false; Vehicle* car = nullptr; };
+    struct Cover {
+        bool on = false, entering = false, high = false, edge = false, door = false, peeking = false;
+        vec3 n{0, 0, 1}, home{0}; int side = 1, kind = 0; Vehicle* car = nullptr; // side: 1 their left with the back to the wall
+        float timer = 0, blend = 0, shoulder = 1;
+    } cover;
+    bool probeCover(vec3 from, vec3 dir, float range, CoverHit& out);
+    void takeCover();
+    void listCover();
+    void leaveCover();
+    bool stepCover(float dt, vec2& mv, bool& sprint, bool& strafe, float& face);
+    void updateCover(float dt);
+    float playerBodyHeight() const;
+    bool shotBlocked(vec3 muzzle, vec3 at);
     void bailOut(int side);
     void startTumble(const BonePose& bp, vec3 at, quat q, vec3 vel, float toll);
     void updateTumble(float dt);

@@ -92,9 +92,9 @@ void Effects::crash(vec3 pos, vec3 out, vec3 vel, vec3 paint, float power) {
 }
 
 void Effects::steam(vec3 pos, vec3 vel, float amount) {
-    float life = rng.range(0.9f, 1.7f);
+    float life = rng.range(0.9f, 1.7f) / (1.f + glm::length(vel) * 0.08f);
     Particle p{pos, vel * 0.55f + vec3(rng.range(-0.3f, 0.3f), rng.range(1.1f, 2.f), rng.range(-0.3f, 0.3f)), vec3(0.88f), life, life, 0.22f, 0.9f, 0, -0.5f, 1.1f, true};
-    p.density = 0.22f + 0.3f * amount;
+    p.density = 0.10f + 0.36f * amount;
     add(p);
 }
 

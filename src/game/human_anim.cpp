@@ -387,6 +387,15 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
         qCh = glm::slerp(qCh, fours ? rx(1.32f) : ry(gs * 0.25f) * rz(-gs * 0.22f) * rx(0.16f), gnd);
     }
 
+    const float cv = p.seat > 0 ? 0.f : p.cover, cs = p.coverSide; const int ck = p.coverKind; // 2 is the ordinary crouch with a hand on the car
+    if (cv > 0 && ck != 2) {
+        const bool sat = ck == 0;
+        pel = mixv(pel, sat ? vec3(0, lerpf(0.33f, 0.62f, m), -0.20f) : vec3(ck == 3 ? cs * 0.05f : 0.f, pel.y - 0.045f, -0.20f), cv);
+        qPel = glm::slerp(qPel, sat ? rx(lerpf(-0.14f, 0.12f, m)) : rx(-0.07f), cv);
+        qSp = glm::slerp(qSp, sat ? rx(0.02f + 0.1f * m) : ry(ck == 3 ? cs * 0.12f : 0.f) * rx(-0.03f), cv);
+        qCh = glm::slerp(qCh, sat ? ry(cs * 0.18f) * rx(0.14f + breathe * 0.012f) : ck == 3 ? ry(cs * 0.30f) * rz(-cs * 0.07f) * rx(0.05f + breathe * 0.01f) : ry(cs * 0.10f) * rx(0.02f + breathe * 0.012f), cv);
+    }
+
     Xf* B = o.b;
     auto rel = [&](int child, int parent) { return sk.bind[child].p - sk.bind[parent].p; };
     B[B_PELVIS] = {pel, qPel};
@@ -441,6 +450,11 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
             ankle = mixv(ankle, fours ? vec3(s * 0.13f, 0.09f, hip.z - sk.shin * 0.93f) : prop ? vec3(s * 0.05f, 0.09f, 0.42f) : vec3(s * 0.15f, h, 0.44f), gnd);
             fp = lerpf(fp, fours ? 1.45f : prop ? 0.5f : 0.f, gnd);
             pole = mixv(pole, fours ? vec3(0, -0.6f, 0.8f) : prop ? vec3(s, 0.25f, 0.2f) : vec3(s * 0.15f, 1, 0.1f), gnd);
+        }
+        if (cv > 0 && ck != 2) {
+            const float k = cv * (1 - m), fwd = s == cs ? 0.f : 1.f; // the far foot a little ahead
+            ankle = mixv(ankle, ck == 0 ? vec3(s * 0.13f, h, 0.10f + 0.13f * fwd) : vec3(s * (ck == 3 ? 0.13f : 0.10f), h, -0.06f + 0.13f * fwd), k);
+            fp = lerpf(fp, 0.f, k); if (ck == 0) pole = mixv(pole, vec3(s * 0.22f, 0.9f, 0.7f), cv);
         }
         if (p.seat > 0) pole = vec3(s * 0.12f, 1.f, 0.3f);
         if (cr > 0 && i == 0) pole = mixv(pole, vec3(0.25f, -0.9f, 0.8f), cr * (1 - m));
@@ -547,6 +561,7 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
             // low ready, muzzle down across the body; swings with the shoulders
             quat rq = qCh * ry(0.95f) * rx(0.55f) * rz(-0.25f);
             Xf ready{chestP + qCh * vec3(-0.10f, -0.05f + 0.01f * std::sin(ph * 2) * m, 0.27f), rq};
+            if (cv > 0 && ck != 2) { ready.p = mixv(ready.p, chestP + qCh * vec3(-0.07f, -0.06f + (ck == 3 ? 0.05f : 0.f), 0.25f), cv); ready.q = glm::slerp(ready.q, qCh * ry(0.25f) * rx(-1.10f), cv); } // upright in front of the chest
             gun = {mixv(ready.p, aimed.p, aim), glm::slerp(ready.q, aimed.q, aim)};
             gun.q = gun.q * rz(0.35f * rl) * rx(-0.15f * rl);
             blend(1, gun.p + gun.q * vec3(0, -0.012f, -0.088f), gun.q * handRot(-1, vec3(0.02f, -0.30f, 1), vec3(1, 0, 0)), vec3(-0.75f, -0.8f, -0.35f), 1.f);
@@ -562,6 +577,11 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
             low.p = wrist[1] + handQ[1] * vec3(0, -0.088f, 0.012f);
             aimed.q = aimed.q * rz(0.3f * rl); aimed.p.y -= 0.06f * rl;
             float k = std::max(aim, rl * 0.8f);
+            if (cv > 0 && ck != 2) { // both hands on it, muzzle up: by the cheek at a corner, before the chest otherwise
+                Xf hide{chestP + qCh * vec3(ck == 3 ? cs * 0.05f - 0.02f : -0.02f, ck == 3 ? 0.13f : 0.02f, 0.25f), qCh * rx(-1.20f)};
+                const float hk = cv * (1 - aim) * (1 - rl);
+                aimed.p = mixv(aimed.p, hide.p, hk); aimed.q = glm::slerp(aimed.q, hide.q, hk); k = std::max(k, cv);
+            }
             gun = {mixv(low.p, aimed.p, k), glm::slerp(low.q, aimed.q, k)};
             blend(1, gun.p + gun.q * vec3(0, -0.012f, -0.088f), gun.q * handRot(-1, vec3(0.05f, -0.18f, 1), vec3(1, 0, 0)), vec3(-0.32f, -1, -0.1f), k);
             blend(0, gun.p + gun.q * vec3(0.048f, -0.05f, -0.078f), gun.q * handRot(1, vec3(-0.45f, -0.15f, 1), vec3(-1, 0.1f, -0.35f)), vec3(0.38f, -1, -0.1f), k);
@@ -576,6 +596,16 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
     } else {
         gun.q = handQ[1] * rx(PI * 0.5f);
         gun.p = wrist[1] + handQ[1] * vec3(0, -0.085f, 0.0f);
+    }
+
+    if (cv > 0) {
+        if (ck == 2) { if (!longGun) { blend(0, vec3(0.20f, 0.70f, 0.42f), handRot(1, vec3(-0.1f, 0.75f, 0.65f), vec3(-0.1f, -0.5f, 0.8f)), vec3(0.8f, -0.8f, -0.2f), cv * (1 - aim) * (1 - rl)); curl[0] = lerpf(curl[0], 0.15f, cv * (1 - aim)); } }
+        else if (hasGun <= 0) for (int i = 0; i < 2; i++) { // empty hands: on the knees, or flat on the wall
+            float s = i ? -1.f : 1.f;
+            if (ck == 0) blend(i, vec3(s * 0.15f, 0.55f, 0.20f), handRot(s, vec3(0, -0.4f, 1), vec3(0, -1, 0)), vec3(s * 0.7f, -0.6f, -0.3f), cv * (1 - m));
+            else blend(i, pel + vec3(s * 0.30f, 0.02f, -0.06f), handRot(s, vec3(s * 0.3f, -1, 0), vec3(0, 0, -1)), vec3(s, -0.2f, 0.3f), cv);
+            curl[i] = lerpf(curl[i], 0.12f, cv);
+        }
     }
 
     if (p.seat > 0) {

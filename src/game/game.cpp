@@ -161,6 +161,7 @@ bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& o
     initRaces();
     saveEnabled = !opts.noSave || getenv("BK_SAVE"); // BK_SAVE: test runs keep their progress too
     loadProgress();
+    if (getenv("BK_COVERLIST")) { listCover(); for (size_t i = 0; i < world.data.landmarks.size(); i++) if (auto t = world.data.landmarks[i].type; t == LandmarkType::Docks || t == LandmarkType::Airstrip) dropBay((int)i); }
     if (opts.openShop && counterNear(player.position()) >= 0) openShop(counterNear(player.position()));
     if (const char* b = getenv("BK_BUY"); b && shopOpen >= 0) // debug: with --shop, buy these items, counted from 0: "3,12"
         for (std::string rest = b; !rest.empty(); rest = rest.find(',') == std::string::npos ? "" : rest.substr(rest.find(',') + 1)) { shopSel = std::clamp(atoi(rest.c_str()), 0, (int)shopItems.size() - 1); shopBuy(shopSel); }
@@ -431,7 +432,10 @@ void Game::fixedStep(float dt) {
             if (t > 1.9f && t < 3.2f && (int)(t * 60) % 4 == 0) LOGI("uturn t=%.2f yaw=%.0f speed=%.1f x=%.2f z=%.2f", t - 2.f, player.yaw * 57.3f, glm::length(vec2(player.velocity.x, player.velocity.z)), player.position().x, player.position().z);
         }
         if (wastedTimer >= 0) mv = vec2(0);
-        player.fixedUpdate(dt, mv, sprint, jumpQueued && wastedTimer < 0, aimingNow(), camYaw);
+        bool strafe = aimingNow(); float face = camYaw;
+        if (cover.on && jumpQueued) { leaveCover(); jumpQueued = false; }
+        if (cover.on && !stepCover(dt, mv, sprint, strafe, face)) sprint = a.sprint;
+        player.fixedUpdate(dt, mv, sprint, jumpQueued && wastedTimer < 0, strafe, face);
         jumpQueued = false;
     }
     if (wastedTimer >= 0 && !current && !playerRag) { // the player drops where they stood
@@ -596,7 +600,7 @@ void Game::update(float dt) {
     frameDt = dt; updateGarageMenu(dt);
     updateShop(); // strips movement / combat input while the shop menu is open
     if (bustedTimer >= 0 || transfer.remaining > 0 || tumble.down) {
-        Actions& m = input->a;
+        Actions& m = input->a; m.coverPressed = false;
         m.move = vec2(0); m.sprint = false; m.jumpPressed = false; m.fire = false; m.aim = false; m.firePressed = false;
         m.enterExitPressed = false; m.throttle = m.brake = m.steer = 0;
     }
@@ -604,6 +608,13 @@ void Game::update(float dt) {
         float t0 = (float)gameTime - dt;
         for (const char* q = seq; q && *q; q = strchr(q, ','), q = q ? q + 1 : q) if (float w = (float)atof(q); w > t0 && w <= (float)gameTime) input->a.enterExitPressed = true;
     }
+    if (static const char* c = getenv("BK_COVER"); c) { // debug: "press,aimFrom,aimTo,stickX,stickY,stickFrom,stickTo" in seconds
+        static float v[7] = {1, 99, 99, 0, 0, 99, 99}; static bool got = false; if (!got) { got = true; sscanf(c, "%f,%f,%f,%f,%f,%f,%f", v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6); }
+        const float t = (float)gameTime; input->a.coverPressed |= t >= v[0] && t - dt < v[0];
+        if (t > v[1] && t < v[2]) input->a.aim = true;
+        if (t > v[5] && t < v[6]) input->a.move = vec2(v[3], v[4]);
+    }
+    if (a.coverPressed && !current && wastedTimer < 0 && bustedTimer < 0 && transfer.remaining <= 0 && !tumble.down) { takeCover(); if (getenv("BK_COVER")) LOGI("cover %d kind high=%d car=%d at %.1f %.1f", cover.on, cover.high, cover.car != nullptr, cover.home.x, cover.home.z); }
     if (a.jumpPressed) jumpQueued = true;
     if (a.enterExitPressed && wastedTimer < 0) {
         int shop = current ? -1 : counterNear(player.position());
@@ -640,6 +651,7 @@ void Game::update(float dt) {
     alpha = accumulator / FIXED_DT;
     for (auto& e : vehicles) e.v->newFrame();
     updateCombat(dt);
+    updateCover(dt);
     updateGarage(dt);
     indoors = interiorAt(vec3(cam.pos)) >= 0;
     inTunnel = world.data.tunnel.covered(vec3(cam.pos));
@@ -834,7 +846,7 @@ void Game::updateCamera(float dt) {
         dist = lerpf(len + 1.6f, len * 1.75f + 0.5f, away) + saturate(spd / 50.f) * 0.9f + camSurge * lerpf(0.07f, 0.095f, away);
         fovBoost += (saturate((spd - 10.f) / 45.f) * 0.24f - fovBoost) * expDecay(2.f, dt);
         // a little shudder from rough ground and from real speed
-        float buzz = (current->offRoad ? saturate(spd / 18.f) * 0.022f : 0.f) + saturate((spd - 38.f) / 25.f) * 0.008f;
+        float buzz = (current->offRoad ? saturate(spd / 18.f) * 0.022f : 0.f) + saturate((spd - 34.f) / 22.f) * 0.011f;
         if (buzz > 0 && !paused) pivot += vec3(std::sin((float)gameTime * 41.f), std::sin((float)gameTime * 53.f + 1.f), std::sin((float)gameTime * 47.f + 2.f)) * buzz;
         // Keep the forward camera and minimap tracking the drive. Use the
         // external collision-tested boom even when looking back from the cabin.
@@ -857,7 +869,7 @@ void Game::updateCamera(float dt) {
         vec3 p = player.interpPosition(alpha);
         if (BonePose bp; playerRag > 0 && ragdolls.pose(playerRag, alpha, bp)) p = bp.b[B_PELVIS].p - vec3(0, 0.75f, 0);
         else if (tumble.lying) p.y += tumble.low * smoothstepf(0.f, 1.f, tumble.fall);
-        pivot = p + vec3(0, 1.55f + 0.08f * aimBlend, 0);
+        pivot = p + vec3(0, 1.55f + 0.08f * aimBlend - (cover.kind == 0 || cover.kind == 2 ? 0.38f : 0.f) * cover.blend, 0);
         dist = lerpf(camDist, 2.5f, aimBlend);
         fovBoost += (0.f - fovBoost) * expDecay(2.f, dt);
         if (firstPerson && wastedTimer < 0 && !tumble.down) {
@@ -874,7 +886,7 @@ void Game::updateCamera(float dt) {
     float viewPitch = rearView ? rearPitch : camPitch;
     vec3 f(std::sin(viewYaw) * std::cos(viewPitch), std::sin(viewPitch), std::cos(viewYaw) * std::cos(viewPitch));
     vec3 right = glm::normalize(glm::cross(f, vec3(0, 1, 0)));
-    if (!current) pivot += right * lerpf(0.35f, 0.62f, aimBlend); // over-the-shoulder
+    if (!current) pivot += right * lerpf(0.35f, 0.62f, std::max(aimBlend, cover.blend * 0.8f)) * cover.shoulder; // over-the-shoulder
     vec3 want;
     RayHit h = physics.castRay(pivot, -f, dist + 0.3f, true);
     float clearDist = h.hit ? std::max(0.4f, h.fraction * (dist + 0.3f) - 0.3f) : dist;

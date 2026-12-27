@@ -31,7 +31,8 @@ public:
     GpuMesh* mesh(int i) const { return gpu[i]; } // CarMeshes order: paint, trim, glass, then the distant paint and trim, then the detailed cabin
     bool ready() const { return gpu[0] != nullptr; }
     int lampsBroken() const { return lamp[0] + lamp[1]; } // headlamps
-    float engineWear = 0; // 0..1: lost power, steam
+    float engineWear = 0; // 0..1: lost power, steam. Only hits hard enough to reach it count
+    float bodyWear = 0;   // 0..1: bent and scraped panels. Looks and price, nothing else
     float steerPull = 0;  // radians at the front wheels, + = right
     float bent[4]{};      // wheels knocked out of true, radians
 

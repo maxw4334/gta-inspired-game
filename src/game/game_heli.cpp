@@ -138,13 +138,14 @@ void Game::updateHeli(float dt) {
             h.fireTimer = aiRng.range(1.3f, 2.3f);
             vec3 f(std::sin(h.yaw), 0, std::cos(h.yaw)), side(-f.z, 0, f.x);
             vec3 muzzle = h.pos + side * 1.3f - vec3(0, 0.6f, 0);
-            vec3 target = pp + vec3(0, current ? 0.6f : 1.1f, 0);
+            vec3 target = pp + vec3(0, current ? 0.6f : playerBodyHeight(), 0);
             float pspd = current ? current->speed() : glm::length(vec2(player.velocity.x, player.velocity.z));
             float settle = clampf(h.seenTimer / 3.f, 0.3f, 1.f);
             float chance = clampf(0.34f - dist * 0.0016f, 0.12f, 0.34f) * (pspd > 4.f ? 0.6f : 1.f) * settle;
             bool hit = aiRng.chance(chance);
             vec3 point = target;
-            if (!hit) point += vec3(aiRng.range(-2.f, 2.f), aiRng.range(-0.5f, 1.f), aiRng.range(-2.f, 2.f));
+            if (hit && !current && shotBlocked(muzzle, target)) hit = false;
+            else if (!hit) point += vec3(aiRng.range(-2.f, 2.f), aiRng.range(-0.5f, 1.f), aiRng.range(-2.f, 2.f));
             vec3 dir = glm::normalize(point - muzzle);
             if (hit) {
                 if (current) { damageVehicle(current, 40.f, point, dir); if (aiRng.chance(0.25f)) hurtPlayer(8.f); }

@@ -22,6 +22,7 @@ struct Actions {
     bool menuUp = false, menuDown = false, menuLeft = false, menuRight = false, confirm = false, back = false;
     bool pointerPressed = false; vec2 pointerPos{0};
     // weapons (on foot)
+    bool coverPressed = false;
     bool firePressed = false, weaponNext = false, weaponPrev = false, reloadPressed = false;
     int weaponSlot = -1; // number keys 1..6 -> 0..5
 };

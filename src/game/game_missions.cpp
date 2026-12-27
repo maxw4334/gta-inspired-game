@@ -3,6 +3,7 @@
 // chosen so the same place and type don't come round twice in a row. Enemies are armed crews that use the same
 // cover-and-peek combat as the police; hold-ups bring the police down on you afterwards.
 #include "game/game.h"
+#include <map>
 #include "render/ui.h"
 #include "game/footnav.h"
 #include <algorithm>
@@ -399,6 +400,43 @@ void Game::updateCrew(float dt, vec3 pp) {
     mission.crewAlive = alive;
 }
 
+// Where a car is handed over: clear ground on the lot itself, off the road and in a straight line from it.
+vec3 Game::dropBay(int landmark) {
+    static std::map<int, vec3> known;
+    if (auto it = known.find(landmark); it != known.end()) return it->second;
+    const Landmark& l = world.data.landmarks[landmark];
+    vec3 best = l.pos;
+    auto fromRoad = [&](vec2 p) {
+        float d = 1e9f;
+        for (auto& e : world.data.edges) {
+            vec2 a = world.data.nodes[e.a].pos, b = world.data.nodes[e.b].pos, ab = b - a;
+            d = std::min(d, glm::length(p - a - ab * saturate(glm::dot(p - a, ab) / std::max(glm::dot(ab, ab), 1e-3f))));
+        }
+        return d;
+    };
+    if (!l.enterable) {
+        bool found = false;
+        for (float r = 0; r < 40.f && !found; r += 3.f) for (int k = 0; k < 20 && !found; k++) {
+            const float a = k * PI / 10.f; vec3 p = l.pos + vec3(std::sin(a), 0, std::cos(a)) * r;
+            RayHit g = physics.castRay(p + vec3(0, 6.f, 0), vec3(0, -1, 0), 12.f, true);
+            if (!g.hit || std::fabs(g.point.y - l.pos.y) > 0.6f) continue;
+            p.y = g.point.y;
+            if (fromRoad(vec2(p.x, p.z)) < 17.f) continue;
+            bool clear = true;
+            for (int i = 0; i < 12 && clear; i++) { const float b = i * PI / 6.f; clear = !physics.castRay(p + vec3(0, 0.7f, 0), vec3(std::sin(b), 0, std::cos(b)), 5.5f, true).hit; }
+            if (!clear) continue;
+            if (r > 0) { // a car has to fit through on the way in
+                const vec3 to = l.pos - p; const float d = glm::length(vec2(to.x, to.z)); const vec3 f(to.x / d, 0, to.z / d), s(f.z, 0, -f.x);
+                for (float o : {-1.3f, 0.f, 1.3f}) clear &= !physics.castRay(p + s * o + vec3(0, 0.7f, 0), f, d, true).hit;
+                if (!clear) continue;
+            }
+            best = p; found = true;
+        }
+    }
+    LOGI("Drop-off at %s: %.0f %.0f, %.0f m from the marker, %.0f m from the road", l.name.c_str(), best.x, best.z, glm::length(best - l.pos), fromRoad(vec2(best.x, best.z)));
+    return known[landmark] = best;
+}
+
 void Game::updateMissions(float dt) {
     contactCooldown -= dt;
     briefTimer -= dt;
@@ -521,13 +559,18 @@ void Game::updateMissions(float dt) {
             }
         } else {
             const Landmark& dst = world.data.landmarks[m.dest];
-            m.marker = dst.pos; m.markerOn = true;
-            float cond = saturate(m.car->health / 1400.f);
+            const vec3 bay = dropBay(m.dest);
+            m.marker = bay; m.markerOn = true;
+            const float cond = m.car->condition();
             m.objective = "Deliver the " + m.car->def.name + " to " + dst.name + "  (condition " + std::to_string((int)(cond * 100)) + "%)";
             if (current != m.car) m.objective = "Get back in the " + m.car->def.name;
             if (wantedStars > 0 && current == m.car) m.objective = "Lose the cops, then deliver the " + m.car->def.name;
+<<<<<<< HEAD
             if (current == m.car && !wantedStars && glm::length(m.car->position() - dst.pos) < 16.f) m.objective = "Stop in the delivery circle";
             if (current == m.car && wantedStars == 0 && glm::length(m.car->position() - dst.pos) < 8.f && m.car->speed() < 1.f) {
+=======
+            if (current == m.car && wantedStars == 0 && glm::length(m.car->position() - bay) < 7.f && m.car->speed() < 2.f) {
+>>>>>>> 3c598e3 (Player cover, engine and body wear apart, drop-off bays off the road)
                 m.payout = (int)(m.reward * (0.4f + 0.6f * cond));
                 if (!m.steps.empty()) m.payout = (int)(1500 * cond); // on top of the final pay: a bonus for a clean car
                 if (traffic.security.cleanJob) m.payout += 250;

@@ -18,6 +18,7 @@ void Input::init() {
         {"MAP",    {-0.15f, 0.10f}, 0.05f},  {"PAUSE",  {0.05f, 0.08f}, 0.045f},
         {"FIRE",   {-0.24f, 0.62f}, 0.085f}, {"AIM",    {-0.19f, 0.40f}, 0.06f},
         {"GUN",    {-0.33f, 0.88f}, 0.055f}, {"RELOAD", {-0.36f, 0.69f}, 0.06f},
+        {"COVER",  {-0.31f, 0.46f}, 0.06f},
     };
     carButtons = {
         {"GAS",    {-0.08f, 0.78f}, 0.10f},  {"BRAKE",  {-0.23f, 0.84f}, 0.08f},
@@ -253,6 +254,7 @@ void Input::finalize(float dt) {
     n.weaponNext = wheel < -0.1f;
     n.weaponPrev = wheel > 0.1f;
     n.reloadPressed = pressedKey(SDL_SCANCODE_R);
+    n.coverPressed = !driving && pressedKey(SDL_SCANCODE_Q);
     for (int i = 0; i < 6; i++) if (pressedKey((SDL_Scancode)(SDL_SCANCODE_1 + i))) n.weaponSlot = i;
 
     // Gamepad (XInput layout: A jump/handbrake, X sprint, Y enter/exit, View camera, Start pause)
@@ -284,7 +286,7 @@ void Input::finalize(float dt) {
         else n.timeSkip = n.timeSkip || padBtn[SDL_GAMEPAD_BUTTON_DPAD_RIGHT];
         n.resetVehiclePressed = n.resetVehiclePressed || pressedPad(SDL_GAMEPAD_BUTTON_DPAD_UP);
         n.fpsTogglePressed = n.fpsTogglePressed || (!driving && pressedPad(SDL_GAMEPAD_BUTTON_DPAD_LEFT));
-        n.weaponNext = n.weaponNext || pressedPad(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
+        n.coverPressed |= !driving && pressedPad(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
         if (driving) n.lookBehind |= padBtn[SDL_GAMEPAD_BUTTON_LEFT_SHOULDER];
         else n.weaponPrev |= pressedPad(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
         if (driving) n.radioPressed |= !mapOpen && pressedPad(SDL_GAMEPAD_BUTTON_EAST); // on the map this button goes back
@@ -316,6 +318,7 @@ void Input::finalize(float dt) {
             touchShot = pr("FIRE");
             n.fire |= held("FIRE") || touchShot;
             n.reloadPressed |= pr("RELOAD");
+            n.coverPressed |= pr("COVER");
             if (pr("AIM")) touchAim = !touchAim;
             n.aim |= touchAim;
             n.weaponNext |= pr("GUN");

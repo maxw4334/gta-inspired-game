@@ -112,6 +112,7 @@ void CarDamage::hit(const vec3* pts, int n, vec3 dir, float speed, std::vector<D
     d.a.y = d.b.y = std::max(d.a.y, def.deckLow + 0.05f);
     d.scrape = std::min(0.62f, 0.18f + d.depth * 0.8f);
     d.seed = noise3(mid * 7.f + (float)dents.size() * 3.1f);
+    bodyWear = std::min(1.f, bodyWear + d.depth * 0.5f);
     if (dents.size() < 48 || d.depth > 0.15f) dents.push_back(d);
     vec3 at = (d.a + d.b) * 0.5f;
     for (int i = 0, k = wide > 0.8f ? 3 : 1; i < k; i++) around(k == 1 ? at : glm::mix(d.a, d.b, i * 0.5f), d.depth, d.radius, out);
@@ -121,7 +122,7 @@ void CarDamage::hit(const vec3* pts, int n, vec3 dir, float speed, std::vector<D
             if ((def.nearSource->panes[i].windscreen && dir.z < 0) || (c.z < def.cabinR + 0.4f && std::fabs(c.x) < 0.1f && dir.z > 0)) breakPane(i, c + vec3(at.x * 0.7f, -0.12f, 0), d.depth > 0.55f, out);
         }
     if (dir.z < -0.5f && at.z > 0) {
-        engineWear = std::min(1.f, engineWear + std::max(0.f, d.depth - 0.08f) * 1.3f);
+        engineWear = std::min(1.f, engineWear + std::max(0.f, d.depth - 0.22f) * 1.2f);
         steerPull = clampf(steerPull - clampf(at.x, -0.6f, 0.6f) * d.depth * 0.12f, -0.035f, 0.035f);
     }
     for (int i = 0; i < 4; i++) { // wheels near the hit
@@ -132,6 +133,7 @@ void CarDamage::hit(const vec3* pts, int n, vec3 dir, float speed, std::vector<D
 }
 
 void CarDamage::scrape(vec3 at, vec3 dir, float amount) {
+    bodyWear = std::min(1.f, bodyWear + amount * 0.012f);
     if (dents.size() >= 48) return;
     if (!dents.empty()) { Dent& l = dents.back(); if (l.depth == 0 && glm::length(l.a - at) < 0.18f && (applied == dents.size() || l.scrape > 0.8f)) return; }
     Dent d; d.a = d.b = at; d.dir = dir; d.radius = 0.32f; d.scrape = amount; d.seed = hash3((int)(at.z * 40), (int)(at.y * 40), (int)dents.size());

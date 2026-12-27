@@ -355,6 +355,7 @@ void Vehicle::buildDrive() {
 int Vehicle::bendBudget = 0;
 float Vehicle::peakPower(const VehicleDef& d) { return topPower(d); }
 CarDamage& Vehicle::damage() { if (!dmg) dmg = std::make_unique<CarDamage>(def); return *dmg; }
+float Vehicle::condition() const { return 0.55f * (1.f - (dmg ? dmg->bodyWear : 0.f)) + 0.25f * (1.f - (dmg ? dmg->engineWear : 0.f)) + 0.20f * saturate(health / HEALTH); }
 void Vehicle::repair() { dmg.reset(); health = HEALTH; flatTyres = false; burnTimer = -1.f; }
 
 Vehicle::~Vehicle() {

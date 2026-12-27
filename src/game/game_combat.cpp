@@ -23,6 +23,7 @@ vec3 Game::muzzlePos() const {
 
 void Game::hurtPlayer(float dmg, vec3 kick, bool armoured) {
     if (wastedTimer >= 0 || dmg <= 0 || opts.god) return;
+    if (getenv("BK_HURT")) LOGI("hurt %.1f at %.2f s", dmg, gameTime);
     float absorbed = armoured ? std::min(playerArmor, dmg * 0.7f) : 0.f;
     playerArmor -= absorbed;
     playerHealth -= dmg - absorbed;

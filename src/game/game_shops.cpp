@@ -285,7 +285,7 @@ bool Game::updateShop() {
     if (close) shopOpen = -1;
     // the menu owns these this frame
     a.move = vec2(0); a.sprint = false; a.jumpPressed = false; a.fire = false; a.aim = false; a.firePressed = false;
-    a.weaponNext = a.weaponPrev = a.reloadPressed = false; a.weaponSlot = -1;
+    a.weaponNext = a.weaponPrev = a.reloadPressed = a.coverPressed = false; a.weaponSlot = -1;
     a.enterExitPressed = false; a.pausePressed = false; a.mapPressed = false; a.cameraPressed = false;
     return true;
 }

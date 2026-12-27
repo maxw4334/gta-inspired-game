@@ -636,14 +636,15 @@ void Game::copShoot(Ped& c, float dist, float dt) {
     HumanPose hold = c.pose;
     hold.aim = 1; hold.weapon = c.weapon;
     vec3 muzzle = humanMuzzle(glm::scale(glm::rotate(glm::translate(mat4(1.f), c.pos), c.yaw, vec3(0, 1, 0)), vec3(c.scale)), skeleton(c.outfit.female), hold);
-    vec3 target = playerTargetPos() + vec3(0, current ? 0.6f : 1.1f, 0);
+    vec3 target = playerTargetPos() + vec3(0, current ? 0.6f : playerBodyHeight(), 0);
     float pspd = current ? current->speed() : glm::length(vec2(player.velocity.x, player.velocity.z));
     // accuracy settles in over the first few seconds an officer has eyes on the player
     float settle = clampf(c.seenTimer / 4.f, 0.25f, 1.f);
     float chance = clampf(0.5f - dist * 0.012f, 0.08f, 0.5f) * (pspd > 4.f ? 0.55f : 1.f) * (wantedStars >= 4 ? 1.2f : 1.f) * settle * (c.gang ? 0.55f : 1.f);
     bool hit = aiRng.chance(chance);
     vec3 point = target;
-    if (!hit) point += vec3(aiRng.range(-1.5f, 1.5f), aiRng.range(-0.8f, 1.2f), aiRng.range(-1.5f, 1.5f));
+    if (hit && !current && shotBlocked(muzzle, target)) hit = false; // into whatever they are behind
+    else if (!hit) point += vec3(aiRng.range(-1.5f, 1.5f), aiRng.range(-0.8f, 1.2f), aiRng.range(-1.5f, 1.5f));
     vec3 dir = glm::normalize(point - muzzle);
     if (hit) {
         if (current) {
