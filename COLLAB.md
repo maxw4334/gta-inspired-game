@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-27 12:05 | Garage: drive-in workshop, car parts, paint, wheels, cars you keep | new `game_garage.cpp`; `vehicle.*`, `game_shops.cpp`, `game_save.cpp`, `game.cpp/h`, `worldgen.cpp` (landmark interiors), `mesh_body.glsl` (paint) |
+| - | - | nothing claimed | - |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
@@ -47,6 +47,14 @@ Static review only. No gameplay files claimed. Please address the first two befo
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-27, Claude, 0.30.0: the garage
+- Fresh Coat Auto (two of them) is a drive-in workshop; the old drive-by respray is gone. New `game_garage.cpp`: engine, turbo, brakes, tyres, suspension, paint, finish, stripes, wheels, rims, tint. A different paint colour clears the stars if no cop is watching; other parts do not.
+- `Vehicle` now keeps its own copy of its `VehicleDef`. `stock()` is the library one, `fit(CarMods)` applies parts. `Vehicle::kept` ties a car to `Game::myCars` (at most 12, saved under "cars"). Race rivals are matched to `stock()`, so parts are the player's edge.
+- Instance flag 32 with vertex tag 55 paints wheel rims. Livery bits 9-10 are the paint finish. `inInterior()` has a 5 cm margin, because room walls lie exactly on the box.
+- Debug: `BK_GARAGE="4:2,6:7,10:1"` (with `--car --pos -300,-985`), `BK_MODS=e,t,b,y,s` for `--drivetest`, `BK_SAVE` keeps progress in test runs.
+- Tested: buying, repair page, selling, driving out, desk fetch, save and load, stars cleared by paint, touch layout, missions 1-4, five races, validation, unit tests. A fully built sedan can still roll over a kerb at 67 mph. Not tested on a phone or a real GPU, nor by hand.
+- Next: detailed car interiors sold here, then gentle terrain (must not upset traffic or race AI), then indoor fights.
 
 ### 2026-12-27, Claude, 0.29.0: tighter cars, street events, planted feet
 - `vehicle.*`: more side grip (most at low speed), quicker steering, stronger yaw control. The anti-roll help is only switched off by a real sideways knock; before, any kerb did it and cars flipped. `--drivetest` prints "corner" and "kerb".

@@ -23,6 +23,8 @@ struct VehicleDef {
     std::string drive = "fwd";
     int engine = 0;           // which engine it sounds like (EngineKind)
     float brakes = 1.5f;      // stopping grip against cornering grip: well above 1, so the pedal feels strong
+    float drop = 0;           // sits this much lower on its springs (m)
+    float wetGrip = 1.f, dirtGrip = 1.f; // how these tyres do in the rain and off the road, against ordinary ones
     std::vector<vec3> colors;
     int weight = 1;
     // GPU meshes (shared by all vehicles of this type)
@@ -61,6 +63,18 @@ InstanceData makeInstance(const mat4& m, dvec3 cam);
 class CarDamage;
 
 struct WheelState { bool contact = false; float slide = 0; vec3 point{0}, normal{0, 1, 0}; }; // slide: 0 rolling .. 1 scrubbing hard
+
+// What a workshop has done to a car. 0 is always how the maker built it.
+struct CarMods {
+    uint8_t engine = 0, turbo = 0, brakes = 0, tyres = 0, springs = 0; // stages; tyres: 1 sport, 2 slick, 3 all-terrain
+    uint8_t rim = 0, tint = 0;                                         // rim colour (RIMS in vehicle.cpp), darkness of the windows
+    bool operator==(const CarMods&) const = default;
+    static constexpr int MOST[5] = {3, 2, 3, 3, 2}, RIM_COLOURS = 8, TINTS = 4;
+    void clamp() { engine = std::min<uint8_t>(engine, 3); turbo = std::min<uint8_t>(turbo, 2); brakes = std::min<uint8_t>(brakes, 3); tyres = std::min<uint8_t>(tyres, 3); springs = std::min<uint8_t>(springs, 2);
+                   rim = std::min<uint8_t>(rim, RIM_COLOURS - 1); tint = std::min<uint8_t>(tint, TINTS - 1); }
+};
+
+struct CarLook { vec3 paint{0.8f}; uint32_t livery = 0; int8_t wheel = -1; CarMods mods; }; // everything a workshop can change
 
 struct VehicleInput { float throttle = 0, brake = 0, steer = 0; bool handbrake = false; };
 
@@ -107,11 +121,20 @@ public:
     JPH::BodyID bodyId() const { return body; }
     float consoleBrakeScale = 1.f; // per instance, never saved
     float raceBrakes = 1.f;        // during a race: real stopping distances, and a pedal with more travel
-    const VehicleDef& def;
+private:
+    const VehicleDef* maker;       // the model in the library
+    VehicleDef own;                // this one's figures
+public:
+    const VehicleDef& def = own;
+    const VehicleDef& stock() const { return *maker; }
+    static VehicleDef tuned(const VehicleDef& stock, const CarMods& m);
+    void fit(const CarMods& m);    // puts the parts on; the car should be standing still
+    CarMods mods;
+    uint32_t kept = 0;             // the player's own car: its number in Game::myCars, else 0
     vec3 paint;
     // What sets this one apart from others of its model: two-tone and stripes, dirt, wheels, something on the roof.
     void dress(Rng& r);
-    uint32_t livery = 0;      // bits for the paint shader: 0-2 scheme, 3-5 dirt, 6-9 second colour
+    uint32_t livery = 0;      // bits for the paint shader: 0-2 scheme, 3-5 dirt, 6-8 second colour, 9-10 finish: metallic, gloss, matte, pearl
     int8_t wheelChoice = -1, load = -1;
     bool braking = false;
     bool occupied = false;
@@ -165,6 +188,8 @@ private:
     float slip = 0;
     float drift = 0;           // 1 = sliding on purpose (handbrake), fades out
     bool handbrakeOn = false;
+    void buildDrive();         // wheels, springs, engine and tyres from def
+    void dropDrive();
     void shiftGears(float forwardIn, float dt);
     float revsShown = 900;
     bool eased = false;       // pushed along directly this step (gentle)

@@ -39,6 +39,7 @@ void main() {
     }
     vRel = rel;
     vColor = vec4(pow(inColor.rgb, vec3(2.2)) * iColor.rgb, inColor.a * iColor.a);
+    if ((uint(max(iParams.w, 0.0) + 0.5) & 63u) == 32u) vColor = vec4(mat == 6u && inParams.w == 55u ? iColor.rgb : pow(inColor.rgb, vec3(2.2)), 1.0); // a wheel with painted rims: the rest of it stays as it is
     vUV = inUV;
     vParams = uvec4(mat, inParams.yzw);
     vLocal = inPos;

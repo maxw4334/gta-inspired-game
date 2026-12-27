@@ -1038,13 +1038,13 @@ void buildWheel(MeshBuilder& mb, WheelStyle style, bool lowDetail) {
     bool chunky = style == WheelStyle::Truck;
     float rim = chunky ? .58f : style == WheelStyle::Sport ? .74f : .67f;
     const vec3 tyre = rgb(0x1a1a1b), wall = rgb(0x202021);
-    const MatParams M(MAT_PAINT);
+    const MatParams M(MAT_PAINT), R(MAT_PAINT, 0, 0, 55); // R: takes the rim colour
     vec3 metal = style == WheelStyle::Sport ? rgb(0x34373b) : style == WheelStyle::Steel ? rgb(0x9a9ea4) : rgb(0xb4b8bd);
     for (float sd : {1.f, -1.f}) {
         spin({{1.f, 0.f}, {1.f, .34f}, {.965f, .45f}, {.90f, .495f}}, tyre, MatParams(), sd);
         spin({{.90f, .495f}, {.80f, .50f}, {rim + .02f, .475f}}, wall, MatParams(), sd);
-        spin({{rim + .02f, .485f}, {rim - .035f, .47f}, {rim - .05f, .40f}}, metal, M, sd);
-        if (lowDetail) { spin({{rim - .03f, .38f}, {0.f, .36f}}, metal * .8f, M, sd); continue; }
+        spin({{rim + .02f, .485f}, {rim - .035f, .47f}, {rim - .05f, .40f}}, metal, R, sd);
+        if (lowDetail) { spin({{rim - .03f, .38f}, {0.f, .36f}}, metal * .8f, R, sd); continue; }
         spin({{rim - .05f, .40f}, {rim - .07f, .02f}}, rgb(0x3a3c40), M, sd);     // barrel
         spin({{rim - .05f, .02f}, {0.f, .02f}}, rgb(0x101112), MatParams(), sd);   // back
         spin({{rim * .80f, .12f}, {rim * .34f, .12f}}, rgb(0x7c8086), M, sd);      // brake disc
@@ -1052,7 +1052,7 @@ void buildWheel(MeshBuilder& mb, WheelStyle style, bool lowDetail) {
             mat3 rot = glm::mat3_cast(glm::angleAxis(-an, vec3(0, 1, 0)));
             auto P = [&](float r, float z, float y) { return rot * vec3(r, 0, z) + vec3(0, y * sd, 0); };
             float w0 = half, w1 = half * .72f;
-            auto Q = [&](vec3 a, vec3 b, vec3 c, vec3 dd) { if (sd > 0) mb.addQuad(a, b, c, dd, col, M); else mb.addQuad(dd, c, b, a, col, M); };
+            auto Q = [&](vec3 a, vec3 b, vec3 c, vec3 dd) { if (sd > 0) mb.addQuad(a, b, c, dd, col, R); else mb.addQuad(dd, c, b, a, col, R); };
             Q(P(r0, w0 * .7f, y0), P(r1, w1 * .7f, y1), P(r1, -w1 * .7f, y1), P(r0, -w0 * .7f, y0));
             Q(P(r0, w0, y0 - .10f), P(r1, w1, y1 - .10f), P(r1, w1 * .7f, y1), P(r0, w0 * .7f, y0));
             Q(P(r0, -w0 * .7f, y0), P(r1, -w1 * .7f, y1), P(r1, -w1, y1 - .10f), P(r0, -w0, y0 - .10f));
@@ -1062,7 +1062,7 @@ void buildWheel(MeshBuilder& mb, WheelStyle style, bool lowDetail) {
         else if (style == WheelStyle::Sport) for (int i = 0; i < 10; i++) spoke(2 * PI * i / 10, .036f, .10f, edge, .30f, .45f, metal);
         else if (style == WheelStyle::Muscle) for (int i = 0; i < 5; i++) spoke(2 * PI * i / 5, .115f, .12f, edge, .34f, .42f, metal);
         else if (style == WheelStyle::Truck) for (int i = 0; i < 6; i++) spoke(2 * PI * i / 6, .085f, .12f, edge, .32f, .38f, metal);
-        else { spin({{edge, .36f}, {.42f, .43f}, {.30f, .40f}}, metal, M, sd); for (int i = 0; i < 10; i++) spoke(2 * PI * i / 10, .035f, .44f, .56f, .432f, .41f, rgb(0x202225)); }
+        else { spin({{edge, .36f}, {.42f, .43f}, {.30f, .40f}}, metal, R, sd); for (int i = 0; i < 10; i++) spoke(2 * PI * i / 10, .035f, .44f, .56f, .432f, .41f, rgb(0x202225)); }
         spin({{style == WheelStyle::Steel ? .31f : .17f, .38f}, {.12f, .46f}, {0.f, .47f}}, style == WheelStyle::Steel ? rgb(0x54585e) : metal * .85f, M, sd);
         if (style != WheelStyle::Steel) for (int i = 0; i < 5; i++) { float a = 2 * PI * (i + .5f) / 5; vec3 c(std::cos(a) * .115f, .445f * sd, std::sin(a) * .115f); mb.addBox(c, vec3(.014f, .02f, .014f), rgb(0x202225), M, 0, true); }
     }

@@ -4,7 +4,7 @@
 #include <algorithm>
 
 namespace {
-enum ShopKind { K_WEAPON, K_AMMO, K_ARMOR, K_HEAL, K_DRINK, K_OUTFIT, K_CAR, K_HAIR, K_BEARD, K_DYE, K_SHOES, K_HAT, K_GLASSES, K_INK, K_LEAVE };
+enum ShopKind { K_WEAPON, K_AMMO, K_ARMOR, K_HEAL, K_DRINK, K_OUTFIT, K_CAR, K_HAIR, K_BEARD, K_DYE, K_SHOES, K_HAT, K_GLASSES, K_INK, K_FETCH, K_LEAVE };
 
 struct OutfitDef { const char* name; int price; uint32_t shirt, pants, shoes, shirt2; uint8_t top, bottom, shoe; uint8_t pattern = PAT_NONE; float loose = 0; };
 const OutfitDef OUTFITS[] = {
@@ -33,6 +33,9 @@ struct CarPrice { const char* id; int price; };
 const CarPrice CARS[] = {{"sedan", 3500}, {"van", 5000}, {"pickup", 6500}, {"suv", 9000}, {"muscle", 14000}, {"sports", 24000},
                          {"hatch", 2800}, {"coupe", 11000}, {"exec", 16000}, {"dune", 12000}, {"classic", 19000}, {"super", 65000}};
 
+} // namespace
+int carPrice(const std::string& id) { for (auto& c : CARS) if (id == c.id) return c.price; return id == "box" || id == "boxtruck" ? 7000 : id == "minivan" || id == "wagon" ? 4200 : 6000; }
+namespace {
 // The same person behind the same counter every time, dressed for the job.
 Outfit clerkOutfit(const Landmark& l) {
     Rng r((uint64_t)((int)l.type * 7919 + (int)(l.pos.x * 3.f) + 5));
@@ -51,6 +54,7 @@ Outfit clerkOutfit(const Landmark& l) {
     case LandmarkType::Store:     wear(TOP_POLO, 0xc83a2a, 0xf4f0e0, 0x2a2c30, 0x202020); o.hat = HAT_CAP; o.hatColor = rgb(0xc83a2a); break;
     case LandmarkType::Burger:    wear(TOP_POLO, 0xf0c030, 0xc83028, 0x2a2c30, 0x202020); o.hat = HAT_CAP; o.hatColor = rgb(0xc83028); break;
     case LandmarkType::Pharmacy:  wear(TOP_SHIRT, 0xf4f6f4, 0x40a070, 0x3a4048, 0x2a2a2c); break;
+    case LandmarkType::Garage:    wear(TOP_POLO, 0x2f5d62, 0xf0e8d8, 0x24303a, 0x2a2018); o.shoe = SHOE_BOOT; o.hat = HAT_CAP; o.hatColor = rgb(0x2f5d62); break;
     case LandmarkType::Barber:    wear(TOP_SHIRT, 0x1c1c20, 0xf0f0f0, 0x1c1c20, 0x141414); break;
     case LandmarkType::Sneakers:  wear(TOP_HOODIE, 0x2a5ab0, 0xf0f0f0, 0x1a1a1e, 0xf2f2f2); o.shoe = SHOE_SNEAKER; o.bottom = BOT_JEANS; break;
     case LandmarkType::Hats:      wear(TOP_FLORAL, 0xe07a40, 0xf6ead0, 0xd8c8a0, 0x5a3a22); o.hat = HAT_STRAW; o.hatColor = rgb(0xdcc088); break;
@@ -161,6 +165,10 @@ void Game::buildShopItems() {
         shopItems.push_back({"Full sleeves", player.outfit.looks.ink ? "wearing" : "both arms", 450, K_INK, 1});
         shopItems.push_back({"Laser removal", player.outfit.looks.ink ? "" : "nothing to remove", 600, K_INK, 0});
         break;
+    case LandmarkType::Garage:
+        for (int i = 0; i < (int)myCars.size(); i++) shopItems.push_back({vehicleLib.get(myCars[i].model)->name, myCars[i].wrecked ? "a write-off: rebuilt from the ground up" : "bring it to the bay", myCars[i].wrecked ? 100 + carPrice(myCars[i].model) / 10 : 0, K_FETCH, i});
+        if (myCars.empty()) shopItems.push_back({"No cars of yours yet", "drive one in and spend something on it", 0, K_FETCH, -1});
+        break;
     default: break;
     }
     shopItems.push_back({"Leave", "", 0, K_LEAVE, 0});
@@ -174,6 +182,7 @@ void Game::shopBuy(int i) {
     // things that would be wasted
     if (it.kind == K_ARMOR && playerArmor >= 99.f) { showToast("You're already wearing armor", 1.5f); return; }
     if ((it.kind == K_HEAL || it.kind == K_DRINK) && playerHealth >= 99.f && it.kind == K_HEAL) { showToast("You don't need treatment", 1.5f); return; }
+    if (it.kind == K_FETCH && it.arg < 0) return;
     if (it.note == "wearing" || it.note == "nothing to remove") return;
     if (money < it.price) { showToast("Not enough cash", 1.5f); input->rumble(0.2f, 0.1f, 120); return; }
     money -= it.price;
@@ -205,7 +214,7 @@ void Game::shopBuy(int i) {
         if (g.hit) out.y = g.point.y;
         Rng r((uint64_t)(gameTime * 1000));
         vec3 col = d->colors.empty() ? vec3(0.8f) : d->colors[r.irange(0, (int)d->colors.size() - 1)];
-        spawnVehicle(*d, out + vec3(0, 0.15f, 0), PI * 0.5f, col, -1);
+        if (myCars.size() < 12) { noteCar(*spawnVehicle(*d, out + vec3(0, 0.15f, 0), PI * 0.5f, col, -1)); myCars.back().bought = true; } else spawnVehicle(*d, out + vec3(0, 0.15f, 0), PI * 0.5f, col, -1);
         showToast(std::string("Your ") + d->name + " is waiting outside", 3.f);
         break;
     }
@@ -216,6 +225,7 @@ void Game::shopBuy(int i) {
     case K_HAT: player.outfit.hat = (uint8_t)(it.arg & 255); player.outfit.hatColor = it.arg & 255 ? rgb((uint32_t)it.arg >> 8) : rgb(0x121214); showToast(it.arg & 255 ? it.label : "Hat off", 1.5f); break;
     case K_GLASSES: player.outfit.shades = it.arg == 1; player.outfit.looks.glasses = it.arg == 2; showToast(it.label, 1.5f); break;
     case K_INK: player.outfit.looks.ink = it.arg != 0; showToast(it.arg ? "Inked" : "Clean skin again", 1.5f); break;
+    case K_FETCH: fetchCar(it.arg); if (audioOk) audio.playUI(Sfx::Cash); saveProgress(); return;
     default: break;
     }
     if (audioOk) audio.playUI(Sfx::Cash);
@@ -252,35 +262,6 @@ bool Game::updateShop() {
     return true;
 }
 
-// Drive slowly into the Fresh Coat forecourt: repaired, resprayed, $150.
-void Game::updateGarage(float dt) {
-    garageCooldown -= dt;
-    if (!current) return;
-    for (auto& l : world.data.landmarks) {
-        if (l.type != LandmarkType::Garage) continue;
-        vec3 d = current->position() - l.pos;
-        float d2 = d.x * d.x + d.z * d.z;
-        if (d2 > 20.f * 20.f) garageCooldown = std::min(garageCooldown, 0.f); // drove away: ready for the next visit
-        if (d2 > 9.f * 9.f || current->speed() > 3.f || garageCooldown > 0) continue;
-        garageCooldown = 1e9f; // once per visit
-        if (wantedStars > 0 && copsSeePlayer) { showToast("Fresh Coat: the cops are watching. Lose them first.", 2.5f); return; }
-        if (money < 150) { showToast("Fresh Coat: $150. Come back with cash.", 2.5f); return; }
-        bool hot = wantedStars > 0;
-        money -= 150;
-        current->repair();
-        Rng r((uint64_t)(gameTime * 977) + 3);
-        const auto& cols = current->def.colors;
-        vec3 np = current->paint;
-        for (int k = 0; k < 6 && glm::length(np - current->paint) < 0.05f; k++)
-            np = cols.size() > 1 ? cols[r.irange(0, (int)cols.size() - 1)] : vec3(r.f(), r.f(), r.f());
-        current->paint = np;
-        if (audioOk) audio.playUI(Sfx::Cash);
-        if (hot) clearWanted(nullptr);
-        showToast(hot ? "Fresh Coat: new paint, and the cops lost track of you. $150" : "Fresh Coat: repaired and resprayed, $150", 3.f);
-        return;
-    }
-}
-
 void Game::renderClerks() {
     vec3 c(cam.pos);
     for (auto& l : world.data.landmarks) {
@@ -301,7 +282,7 @@ void Game::drawShopPrompt(float W, float H, float s) {
     int i = counterNear(player.position());
     if (i < 0) return;
     const Landmark& l = world.data.landmarks[i];
-    const char* verb = l.type == LandmarkType::Hospital ? "get treated" : (l.type == LandmarkType::Bar || l.type == LandmarkType::Burger ? "order" : l.type == LandmarkType::Barber ? "get a cut" : l.type == LandmarkType::Tattoo ? "get inked" : "shop");
+    const char* verb = l.type == LandmarkType::Hospital ? "get treated" : l.type == LandmarkType::Garage ? "fetch a car" : (l.type == LandmarkType::Bar || l.type == LandmarkType::Burger ? "order" : l.type == LandmarkType::Barber ? "get a cut" : l.type == LandmarkType::Tattoo ? "get inked" : "shop");
     std::string msg = std::string("Press ") + buttonName("enter") + " to " + verb;
     if (input->lastDevice == InputDevice::Touch) msg = std::string("Tap ENTER to ") + verb;
     float tw = ui::textWidth(msg.c_str(), 22 * s);

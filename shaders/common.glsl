@@ -51,7 +51,7 @@ float tunnelIn(vec3 rel) {
 }
 
 bool inInterior(vec3 rel) {
-    return g.interiorMin.w > 0.5 && all(greaterThan(rel, g.interiorMin.xyz)) && all(lessThan(rel, g.interiorMax.xyz));
+    return g.interiorMin.w > 0.5 && all(greaterThan(rel, g.interiorMin.xyz - 0.05)) && all(lessThan(rel, g.interiorMax.xyz + 0.05)) /* the walls lie right on the box */;
 }
 
 layout(set = 0, binding = 1) uniform sampler2DShadow shadowMap;

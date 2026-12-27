@@ -111,7 +111,7 @@ bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& o
         vec3 p = spawn + glm::angleAxis(yaw, vec3(0, 1, 0)) * vec3(-4.5f, 0, 3.f); // parked at the kerb
         RayHit g = physics.castRay(p + vec3(0, 30, 0), vec3(0, -1, 0), 60, true);
         if (g.hit) p.y = g.point.y;
-        spawnVehicle(*d, p, yaw + PI * 0.5f, d->colors[1], -1);
+        starter = spawnVehicle(*d, p, yaw + PI * 0.5f, d->colors[1], -1);
     }
     streamVehicles();
 
@@ -158,7 +158,7 @@ bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& o
     }
     initMissions();
     initRaces();
-    saveEnabled = !opts.noSave;
+    saveEnabled = !opts.noSave || getenv("BK_SAVE"); // BK_SAVE: test runs keep their progress too
     loadProgress();
     if (opts.openShop && counterNear(player.position()) >= 0) openShop(counterNear(player.position()));
     if (const char* b = getenv("BK_BUY"); b && shopOpen >= 0) // debug: with --shop, buy these items, counted from 0: "3,12"
@@ -518,8 +518,10 @@ void Game::update(float dt) {
             gpuShown.*m += (g_prof.*m - gpuShown.*m) * k;
     }
     profHistory[profHead] = g_prof; profHead = (profHead + 1) % 240;
-    input->setTouchContext(paused || showMap || shopOpen >= 0 ? TouchContext::Menu : (current ? TouchContext::Vehicle : TouchContext::OnFoot));
+    input->setTouchContext(paused || showMap || shopOpen >= 0 || garage.open ? TouchContext::Menu : (current ? TouchContext::Vehicle : TouchContext::OnFoot));
 
+    if (a.pausePressed && garage.open && !paused) { input->a.back = true; input->a.pausePressed = false; }
+    if (a.mapPressed && garage.open) input->a.mapPressed = false;
     if (a.pausePressed && shopOpen >= 0) { shopOpen = -1; input->a.pausePressed = false; }
     if (a.pausePressed) {
         if (showMap) showMap = false;
@@ -580,6 +582,7 @@ void Game::update(float dt) {
     if (const char* e = getenv("BK_MENU")) { paused = true; sscanf(e, "%d,%d", &menuPage, &menuIndex); } // debug: open this menu page at this row
 
     updateBot(dt);
+    frameDt = dt; updateGarageMenu(dt);
     updateShop(); // strips movement / combat input while the shop menu is open
     if (bustedTimer >= 0 || transfer.remaining > 0) {
         Actions& m = input->a;
@@ -717,11 +720,11 @@ void Game::update(float dt) {
         vec3 vp = v.v->position();
         if (v.v->speed() > 1.f || v.v.get() == current) v.v->offRoad = !world.paved(vec2(vp.x, vp.z));
         bool chunky = v.v->def.style == "suv" || v.v->def.style == "pickup"; // these don't mind sand and grass
-        v.v->gripScale = (1.f - 0.17f * weather.wetnessAt(vec2(vp.x, vp.z))) * (v.v->flatTyres ? 0.42f : 1.f) * (v.v->offRoad && v.v.get() != current ? (chunky ? 0.94f : 0.8f) : 1.f);
+        v.v->gripScale = lerpf(1.f, 0.83f * v.v->def.wetGrip, weather.wetnessAt(vec2(vp.x, vp.z))) * (v.v->flatTyres ? 0.42f : 1.f) * (v.v->offRoad && v.v.get() != current ? (chunky ? 0.94f : 0.8f) : 1.f);
         if (v.v.get() == current) { // wheel by wheel, and the hole other cars punch in the air
             for (int i = 0; i < 4; i++) {
                 vec3 w = v.v->wheel(i).contact ? v.v->wheel(i).point : vp;
-                v.v->wheelGrip[i] = world.paved(vec2(w.x, w.z)) ? 1.f : chunky ? 0.94f : 0.76f;
+                v.v->wheelGrip[i] = world.paved(vec2(w.x, w.z)) ? 1.f : std::min(1.f, (chunky ? 0.94f : 0.76f) * v.v->def.dirtGrip);
             }
             float draft = 0; vec3 f = v.v->forward();
             if (v.v->speed() > 18.f) for (auto& o : vehicles) {
@@ -869,6 +872,7 @@ void Game::updateCamera(float dt) {
         f = glm::normalize(c - want);
         fovBoost = -0.35f;
     }
+    if (garage.open && garage.car == current && current) { garageCamera(want, f); fovBoost = -0.16f; }
     if (opts.lineup > 0) { // in front of the people, looking at them
         vec3 b = player.position(), pf(std::sin(opts.yaw), 0, std::cos(opts.yaw));
         want = b - pf * opts.lineupCam.x + vec3(0, opts.lineupCam.y, 0) + vec3(-pf.z, 0, pf.x) * opts.lineupCam.z;
@@ -1030,7 +1034,7 @@ void Game::render() {
     {
         int in = interiorAt(player.interpPosition(alpha));
         if (in < 0) in = interiorAt(vec3(cam.pos));
-        if (in >= 0 && !current) {
+        if (in >= 0) {
             const Landmark& l = world.data.landmarks[in];
             L.hasInterior = true;
             L.interiorMin = vec3(l.inMn.x, l.floorY - 0.5f, l.inMn.y);
@@ -1148,8 +1152,8 @@ void Game::drawHud(const Lighting& L) {
         float r = 150 * s;
         float mx = 40 * s + r, my = H - 40 * s - r;
         if (input->lastDevice == InputDevice::Touch) { r = 115 * s; mx = W * 0.5f; my = 30 * s + r; }
-        if (shopOpen < 0) drawMinimap(mx, my, r, 0.92f);
-        if (shopOpen < 0 && briefTimer <= 0) { // the next turn: over the map, or to the left of it on a phone
+        if (shopOpen < 0 && !garage.open) drawMinimap(mx, my, r, 0.92f);
+        if (shopOpen < 0 && !garage.open && briefTimer <= 0) { // the next turn: over the map, or to the left of it on a phone
             if (input->lastDevice == InputDevice::Touch) drawTurnPanel(mx - r - 24 * s - 270 * s, my - 31 * s, 270 * s);
             else drawTurnPanel(mx - r, my - r - 84 * s, 2 * r);
         }
@@ -1160,10 +1164,10 @@ void Game::drawHud(const Lighting& L) {
         bool touchHud = input->lastDevice == InputDevice::Touch;
         float tx = W - 40 * s, ty = 34 * s;
         if (touchHud) { tx = W - 0.31f * H; ty = 0.035f * H; } // left of the MAP/CAM buttons
-        ui::text(tx, ty, buf, 34 * s, vec4(1, 1, 1, 0.95f), 2);
+        if (!garage.open) ui::text(tx, ty, buf, 34 * s, vec4(1, 1, 1, 0.95f), 2);
         snprintf(buf, sizeof(buf), "$%d", money);
-        ui::text(tx, ty + 52 * s, buf, 34 * s, vec4(0.45f, 1.f, 0.55f, 1), 2);
-        ui::text(tx, ty + 96 * s, weather.describe(), 18 * s, vec4(0.8f, 0.88f, 1.f, 0.85f), 2);
+        if (!garage.open) ui::text(tx, ty + 52 * s, buf, 34 * s, vec4(0.45f, 1.f, 0.55f, 1), 2);
+        if (!garage.open) ui::text(tx, ty + 96 * s, weather.describe(), 18 * s, vec4(0.8f, 0.88f, 1.f, 0.85f), 2);
         drawWantedHud(tx, ty + 124 * s, s);
         if (g_settings.perfOverlay > 0) {
             snprintf(buf, sizeof(buf), "%.0f FPS  %d draws  %.1fM tris", fps, renderer->drawCalls, renderer->trianglesDrawn / 1e6);
@@ -1179,7 +1183,9 @@ void Game::drawHud(const Lighting& L) {
             if (g_settings.perfOverlay > 1 && !touchHud) drawPerfGraph(20 * s, 46 * s, 480 * s, 110 * s);
         }
         // vehicle speed
-        if (current) {
+        drawGarage(W, H, s);
+        if (current && garage.open) {}
+        else if (current) {
             float mph = current->speed() * 2.23694f;
             snprintf(buf, sizeof(buf), "%d", (int)std::lround(mph));
             float bx = W - 60 * s, by = H - 150 * s;
@@ -1201,7 +1207,7 @@ void Game::drawHud(const Lighting& L) {
             ui::text(W * 0.5f, H * 0.7f, msg.c_str(), 22 * s, vec4(1, 1, 1, 1), 1);
         }
         // district name
-        if (districtTimer > 0) {
+        if (districtTimer > 0 && !garage.open) {
             float al = saturate(districtTimer);
             if (touchHud) ui::text(W * 0.5f, 30 * s + 2 * r + 70 * s, districtName(lastDistrict), 30 * s, vec4(1, 0.85f, 0.4f, al), 1);
             else ui::text(W - 40 * s, H - (current ? 230 : 90) * s, districtName(lastDistrict), 30 * s, vec4(1, 0.85f, 0.4f, al), 2);
@@ -1209,10 +1215,10 @@ void Game::drawHud(const Lighting& L) {
         drawSpeech(W, H, s);
         if (toastTimer > 0) {
             float toastY = touchHud ? 30 * s + 2 * r + 24 * s : H * 0.20f; // below the top-centre minimap on touch
-            ui::text(W * 0.5f, toastY, toast.c_str(), 30 * s, vec4(1, 1, 1, saturate(toastTimer)), 1);
+            ui::text(garage.open ? W * 0.68f : W * 0.5f, toastY, toast.c_str(), 30 * s, vec4(1, 1, 1, saturate(toastTimer)), 1);
         }
     }
-    if (!showMap) drawCombatHud(W, H, s);
+    if (!showMap && !garage.open) drawCombatHud(W, H, s);
     if (!showMap) drawMissionHud(W, H, s);
     if (!showMap) drawRaceHud(W, H, s);
     if (!showMap) drawShop(W, H, s);
@@ -1270,7 +1276,8 @@ void Game::drawMinimap(float cx, float cy, float r, float alphaV) {
         vec4 gold(1.f, 0.8f, 0.1f, 1.f), red(0.95f, 0.15f, 0.12f, 1.f);
         const vec4 cyan(0.15f, 0.85f, 1.f, 1.f);
         if (racing()) { for (auto& c : race.cars) if (!c.me && !c.out && c.car) dot(c.car->position(), 6 * ui::scale(), cyan, true); }
-        else if (!mission.active) for (auto& e : raceEvents) dot(e.pos, 6 * ui::scale(), cyan, false);
+        for (auto& c : myCars) if (!c.wrecked && !(current && current->kept == c.id)) dot(c.pos, 5 * ui::scale(), vec4(0.55f, 0.95f, 0.55f, 1.f), false);
+        if (racing()) {} else if (!mission.active) for (auto& e : raceEvents) dot(e.pos, 6 * ui::scale(), cyan, false);
         if (event.kind != StreetEvent::None && !racing()) { vec3 q = eventPlace(); if (glm::length(q - pp) < 170.f) dot(q, 6 * ui::scale(), event.kind == StreetEvent::Mugging ? red : vec4(0.92f, 0.92f, 0.95f, 1.f), false); }
         if (racing()) {}
         else if (!mission.active) { for (auto& c : contacts) dot(c.pos, 7 * ui::scale(), c.bigReady() ? vec4(1.f, 0.4f, 0.7f, 1.f) : gold, true); }

@@ -360,9 +360,10 @@ void main() {
     } else if (mat == MAT_PAINT) {
         spec = 0.5; gloss = 64.0;
         // metal flakes in the base coat: a fine sparkle up close, and the colour deepens toward the edges
-        uint own = uint(max(vInst.w, 0.0) + 0.5) >> 11u; // Vehicle::livery
+        uint own = uint(max(vInst.w, 0.0) + 0.5) >> 11u, coat = 0u; // Vehicle::livery; metallic, gloss, matte, pearl
         if (own != 0u && (uint(vInst.w + 0.5) & 1024u) != 0u) {
             const vec3 SECOND[8] = vec3[8](vec3(0.85), vec3(0.012), vec3(0.42, 0.43, 0.45), vec3(0.72, 0.62, 0.42), vec3(0.42, 0.02, 0.02), vec3(0.02, 0.05, 0.20), vec3(0.55, 0.22, 0.02), vec3(0.03, 0.03, 0.035));
+            coat = (own >> 9u) & 3u;
             uint scheme = own & 7u; vec3 second = SECOND[(own >> 6u) & 7u];
             if (length(second - vColor.rgb) < 0.25) second = dot(vColor.rgb, vec3(0.33)) > 0.2 ? vec3(0.012) : vec3(0.8);
             float px = max(camDist * 0.0008, 0.002), ax = abs(vLocal.x), part = 0.0;
@@ -378,7 +379,10 @@ void main() {
             }
         }
         float face = max(dot(n, V), 0.0);
-        if (camDist < 9.0) albedo *= 1.0 + (hash12(floor(vLocal.xz * 900.0) + floor(vLocal.y * 900.0)) - 0.5) * 0.10 * (1.0 - camDist / 9.0);
+        if (coat == 1u) { spec = 0.75; gloss = 160.0; }
+        else if (coat == 2u) { spec = 0.05; gloss = 8.0; worn = max(worn, 0.9); }
+        else if (coat == 3u) { albedo = mix(albedo * 1.12, albedo.gbr * 0.7 + albedo * 0.35, pow(1.0 - face, 1.4)); spec = 0.7; gloss = 110.0; }
+        if (camDist < 9.0 && (coat & 1u) == 0u && coat != 2u) albedo *= 1.0 + (hash12(floor(vLocal.xz * 900.0) + floor(vLocal.y * 900.0)) - 0.5) * 0.10 * (1.0 - camDist / 9.0);
         albedo *= mix(0.72, 1.06, face);
         if (vParams.z == 77u && (vUV.x > 0.01 || vUV.y > 0.01)) { // crashed: scraped to primer and metal, crumpled paint gone dull
             vec2 q = abs(vNormal.x) > 0.6 ? vLocal.zy : abs(vNormal.y) > 0.6 ? vLocal.xz : vLocal.xy;
@@ -481,7 +485,7 @@ void main() {
 #else
     bool still = !indoor && !cabin && mat != MAT_PAINT && (uint(max(vInst.w, 0.0) + 0.5) & 1024u) == 0u;
 #endif
-    float contact = still || (indoor && !cabin && mat != MAT_PAINT) ? contactShade(vRel, n) : 1.0;
+    float contact = still || (indoor && !cabin && mat != MAT_PAINT && n.y > 0.5) ? contactShade(vRel, n) : 1.0;
     ao *= contact;
 
     // Lighting
@@ -521,6 +525,18 @@ void main() {
     amb += lightningLight(vRel) * (n.y * 0.4 + 0.6) * ao;
     // ceiling lamps: constant after tone mapping (divide out the sky-driven auto exposure) so a shop looks the same day or night
     if (indoor) amb = amb * 0.15 + vec3(1.0, 0.94, 0.84) * (0.78 + 0.18 * max(-n.y, 0.0) + 0.12 * n.y) * ao * 0.4 / max(g.ambientSky.w, 0.2);
+    bool room = inInterior(vRel); // the room the player is in: brighter under its strip lights, darker in the corners
+    vec3 lampsHere = vec3(0.0);
+    if (room) {
+        vec2 c = vRel.xz - (g.interiorMin.xz + g.interiorMax.xz) * 0.5;
+        amb *= 0.70 + 0.48 * exp(-dot(c, c) * 0.022);
+        vec3 r = reflect(-V, n); // and the strips again in anything polished
+        if (r.y > 0.05) {
+            vec2 h = c + r.xz * ((g.interiorMax.y - 0.5 - vRel.y) / r.y);
+            float soft = mat == MAT_PAINT ? 0.06 : 0.45;
+            lampsHere = vec3(1.0, 0.98, 0.94) * smoothstep(0.14 + soft, 0.14 - soft * 0.5, abs(abs(h.x) - 2.2)) * smoothstep(4.4 + soft, 4.4 - soft, abs(h.y - 0.4)) * 2.6 / max(g.ambientSky.w, 0.2);
+        }
+    }
     if (tube > g.tunnelInfo.y) amb *= 0.86 + 0.14 * cos((tube - g.tunnelInfo.y) * 0.6283 - 2.5); // pools of light under the lamps, every 10 m
     if (cabin) amb = mix(amb, (g.ambientSky.rgb * 0.6 + g.ambientGround.rgb * 0.4) * ao, 0.45) * 1.7 + g.sunColor.rgb * g.sunDir.w * max(L.y, 0.0) * 0.05 * ao + vec3(0.017, 0.018, 0.021) * night; // daylight bounces around in there; the dials' glow at night
     if (cabin) amb = mix(amb, vec3(dot(amb, vec3(0.30, 0.59, 0.11))), 0.45); // and loses the blue of the sky on the way
@@ -531,6 +547,7 @@ void main() {
     vec3 refl = skyColor(R, false) * spec * (fres * 0.35 + 0.02) * ao; // skin and cloth aren't mirrors
 #else
     vec3 refl = spec > 0.0 && (mat != MAT_PAINT || cabin) ? (fine || spec > 0.15 ? skyColor(R, false) : mix(g.fogColor.rgb, g.skyZenith.rgb, clamp(R.y * 1.6, 0.0, 1.0))) * (spec * 0.6 + fres * spec) : vec3(0.0); // tar and plaster on a phone: two colours of sky are plenty
+    if (room && mat == MAT_SIDEWALK && n.y > 0.5) refl += lampsHere * (0.035 + fres * 0.5);
     bool burnt = (uint(max(vInst.w, 0.0) + 0.5) & 16u) != 0u;
     if (mat == MAT_PAINT && burnt) { refl *= 0.15; specular *= 0.1; }
     else if (mat == MAT_PAINT) {
@@ -540,6 +557,7 @@ void main() {
         float line = smoothstep(-0.04, 0.10, R.y);
         // a darker band where buildings and trees stand against the sky
         vec3 env = mix(ground, skyColor(vec3(R.x, max(R.y, 0.03), R.z), false) * mix(0.55, 1.0, smoothstep(0.05, 0.45, R.y)), line);
+        if (room) env = mix(vec3(0.05), vec3(0.30, 0.28, 0.25), smoothstep(-0.2, 0.4, R.y)) / max(g.ambientSky.w, 0.2) + lampsHere * 1.6;
         refl = env * coat * mix(0.4, 1.0, ao) * (1.0 - worn);
         if (ndl > 0.0) specular += (1.0 - worn) * g.sunColor.rgb * pow(max(dot(n, H), 0.0), 900.0) * 18.0 * sh * g.sunDir.w * ndl;
     }

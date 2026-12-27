@@ -38,6 +38,10 @@ void Game::saveProgress() {
     json rs = json::object();
     for (auto& e : raceEvents) if (e.place > 0) rs[e.name] = {{"place", e.place}, {"best", e.best}};
     j["races"] = rs;
+    json mc = json::array();
+    for (auto& c : myCars) mc.push_back({{"model", c.model}, {"paint", col(c.look.paint)}, {"livery", c.look.livery}, {"wheel", c.look.wheel}, {"engine", c.look.mods.engine}, {"turbo", c.look.mods.turbo}, {"brakes", c.look.mods.brakes},
+                                        {"tyres", c.look.mods.tyres}, {"springs", c.look.mods.springs}, {"rim", c.look.mods.rim}, {"tint", c.look.mods.tint}, {"pos", col(c.pos)}, {"yaw", c.yaw}, {"wrecked", c.wrecked}, {"bought", c.bought}, {"last", current && current->kept == c.id}});
+    j["cars"] = mc;
     // written aside first, so a crash or a dead battery half-way can't destroy the old save
     std::string path = userDataPath("save.json"), tmp = userDataPath("save.tmp");
     {
@@ -98,6 +102,20 @@ void Game::loadProgress() {
         if (j.contains("races") && j["races"].is_object())
             for (auto& e : raceEvents)
                 if (j["races"].contains(e.name)) { e.place = std::clamp(j["races"][e.name].value("place", 0), 0, 9); e.best = std::max(0.f, j["races"][e.name].value("best", 0.f)); }
+        if (j.contains("cars") && j["cars"].is_array())
+            for (auto& o : j["cars"]) {
+                MyCar c; c.model = o.value("model", ""); const VehicleDef* d = vehicleLib.get(c.model);
+                if (!d || d->id != c.model || myCars.size() >= 12) continue;
+                auto small = [&](const char* k, int most) { return (uint8_t)std::clamp(o.value(k, 0), 0, most); };
+                c.id = ++lastCarId; c.look.paint = glm::clamp(readCol(o.value("paint", json()), vec3(0.8f)), vec3(0), vec3(1)); c.look.livery = o.value("livery", 0u) & 2047u; c.look.wheel = (int8_t)std::clamp(o.value("wheel", 0), 0, 4);
+                c.look.mods = {small("engine", 3), small("turbo", 2), small("brakes", 3), small("tyres", 3), small("springs", 2), small("rim", 7), small("tint", 3)};
+                c.pos = readCol(o.value("pos", json()), vec3(0)); c.yaw = o.value("yaw", 0.f); c.wrecked = o.value("wrecked", false); c.bought = o.value("bought", false);
+                myCars.push_back(c);
+                if (o.value("last", false) && !c.wrecked && starter && !current) { // the one last driven waits outside in place of the loaner
+                    vec3 at = starter->position() - vec3(0, starter->def.clearance + starter->bodyBottomOffset(), 0); float yaw = std::atan2(starter->forward().x, starter->forward().z);
+                    eraseVehicle(starter); starter = nullptr; bringCar(myCars.back(), at, yaw);
+                }
+            }
         if (j.contains("contacts"))
             for (auto& c : contacts)
                 if (j["contacts"].contains(c.name)) {
@@ -116,6 +134,8 @@ void Game::newGame() {
     clearWanted(nullptr);
     if (current) exitVehicle();
     money = 2500; playerHealth = 100; playerArmor = 0; missionsPassed = missionsFailed = 0;
+    for (auto& e : vehicles) e.v->kept = 0;
+    myCars.clear(); garage = {};
     arsenal = Arsenal{};
     arsenal.give(W_PISTOL, 48);
     arsenal.select(W_PISTOL);

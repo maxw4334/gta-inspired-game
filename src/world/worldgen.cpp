@@ -535,6 +535,45 @@ void furnish(BuildCtx& b, const Interior& in, LandmarkType t, Landmark& lm) {
             if (p.y > cz + 4.f) b.g.w.parking.push_back({vec3(p.x, y, p.y), PI * 0.5f * sx, District::Midtown});
         }
         break;
+    case LandmarkType::Garage: {
+        const float x0 = in.ia.x, x1 = in.iz.x, z0 = in.ia.y, z1 = in.iz.y, zc = (z0 + z1) * 0.5f + 0.4f;
+        const vec3 steel = rgb(0x5a6068), red = rgb(0xb3231f), dark = rgb(0x24272b);
+        // the bay: a painted floor with a line round it
+        box(vec3(cx, y + 0.004f, zc), vec3(2.5f, 0.004f, 4.2f), rgb(0x4d5356), im, false);
+        for (float s : {-1.f, 1.f}) { box(vec3(cx + s * 2.55f, y + 0.007f, zc), vec3(0.06f, 0.005f, 4.26f), rgb(0xe8b818), im, false); box(vec3(cx, y + 0.007f, zc + s * 4.2f), vec3(2.6f, 0.005f, 0.06f), rgb(0xe8b818), im, false); }
+        // strip lights over it
+        for (float s : {-1.f, 1.f}) for (float zz : {zc - 2.4f, zc + 2.4f}) { box(vec3(cx + s * 2.2f, in.ceilY - 0.42f, zz), vec3(0.16f, 0.05f, 1.9f), dark, ip, false); box(vec3(cx + s * 2.2f, in.ceilY - 0.485f, zz), vec3(0.12f, 0.015f, 1.85f), rgb(0xf6f9ff), MatParams(MAT_EMISSIVE, 2), false);
+            for (float q : {-1.5f, 1.5f}) box(vec3(cx + s * 2.2f, in.ceilY - 0.2f, zz + q), vec3(0.01f, 0.2f, 0.01f), dark, ip, false); }
+        // back wall: a dark band, pegboard with tools, roller cabinets and a bench
+        box(vec3(cx, y + 0.6f, z0 + 0.02f), vec3((x1 - x0) * 0.5f, 0.6f, 0.02f), rgb(0x2f5d62), im, false);
+        box(vec3(cx + 1.2f, y + 2.0f, z0 + 0.05f), vec3(2.6f, 0.62f, 0.03f), rgb(0xb89a70), im, false);
+        Rng r(hash2i((int)(cx * 3), (int)(z0 * 3), 77));
+        for (int i = 0; i < 17; i++) { const float x = cx - 1.2f + i * 0.30f, len = r.range(0.10f, 0.26f); const vec3 col = i % 4 == 0 ? red : i % 4 == 1 ? rgb(0xc8ccd0) : i % 4 == 2 ? rgb(0x2a62a8) : dark;
+            box(vec3(x, y + 2.05f, z0 + 0.10f), vec3(0.022f, len, 0.015f), col, ip, false); box(vec3(x, y + 2.05f + len, z0 + 0.10f), vec3(0.055f, 0.035f, 0.02f), rgb(0xc8ccd0), ip, false); }
+        for (int i = 0; i < 3; i++) { const vec3 at(cx - 0.6f + i * 1.25f, y, z0 + 0.36f);
+            box(at + vec3(0, 0.52f, 0), vec3(0.58f, 0.46f, 0.30f), i == 1 ? steel : red, ip); box(at + vec3(0, 1.0f, 0), vec3(0.60f, 0.025f, 0.32f), dark, ip, false);
+            for (int k = 0; k < 5; k++) box(at + vec3(0, 0.18f + k * 0.17f, 0.31f), vec3(0.50f, 0.012f, 0.012f), rgb(0xc8ccd0), ip, false);
+            for (float s : {-0.45f, 0.45f}) box(at + vec3(s, 0.03f, 0.1f), vec3(0.04f, 0.03f, 0.04f), dark, im, false); }
+        box(vec3(cx - 0.6f, y + 1.13f, z0 + 0.36f), vec3(0.20f, 0.10f, 0.13f), rgb(0x2a62a8), ip, false); // vice
+        // right-hand wall: shelves of paint and racks of tyres
+        for (int row = 0; row < 4; row++) { const float yy = y + 0.45f + row * 0.55f; box(vec3(x1 - 0.26f, yy, z0 + 2.6f), vec3(0.24f, 0.02f, 1.5f), steel, ip, false);
+            for (int i = 0; i < 9; i++) if (r.chance(0.9f)) { const vec3 at(x1 - 0.28f, yy + 0.02f, z0 + 1.25f + i * 0.34f); m.addCylinder(at, 0.11f, 0.24f, 10, rgb(0xd0d3d6), ip); m.addCylinder(at + vec3(0, 0.05f, 0), 0.113f, 0.14f, 10, pick(r, PAL_NEON) * 0.8f + 0.05f, im, -1.f, false); } }
+        addCollisionBox(b.c, vec3(x1 - 0.26f, y + 1.1f, z0 + 2.6f), vec3(0.26f, 1.1f, 1.5f));
+        for (int row = 0; row < 3; row++) { const float yy = y + 0.38f + row * 0.80f;
+            for (float s : {-0.16f, 0.16f}) box(vec3(x1 - 0.38f + s, yy - 0.30f, zc + 1.6f), vec3(0.02f, 0.02f, 1.75f), steel, ip, false);
+            for (int i = 0; i < 9; i++) { const float zz = zc + 0.02f + i * 0.39f; m.addTube(vec3(x1 - 0.38f, yy + 0.02f, zz - 0.12f), vec3(x1 - 0.38f, yy + 0.02f, zz + 0.12f), 0.33f, 0.33f, 18, rgb(0x1b1b1c), im); m.addTube(vec3(x1 - 0.38f, yy + 0.02f, zz - 0.125f), vec3(x1 - 0.38f, yy + 0.02f, zz + 0.125f), 0.20f, 0.20f, 14, row == 1 ? rgb(0x2a2c30) : rgb(0xb4b8bd), ip); } }
+        addCollisionBox(b.c, vec3(x1 - 0.38f, y + 1.2f, zc + 1.6f), vec3(0.36f, 1.2f, 1.8f));
+        // left-hand wall: rolls of vinyl on pegs, a stack of tyres, drums
+        box(vec3(x0 + 0.05f, y + 1.9f, zc + 1.4f), vec3(0.04f, 1.15f, 2.0f), rgb(0xe4e4e0), im, false);
+        for (int i = 0; i < 12; i++) { const float yy = y + 0.95f + i * 0.17f; m.addTube(vec3(x0 + 0.20f, yy, zc - 0.4f), vec3(x0 + 0.20f, yy, zc + 3.2f), 0.065f, 0.065f, 10, i % 5 == 4 ? vec3(0.05f) : pick(r, PAL_NEON) * 0.85f + 0.05f, ip); }
+        for (int i = 0; i < 4; i++) { m.addCylinder(vec3(x0 + 0.9f, y + i * 0.24f, z1 - 1.1f), 0.34f, 0.225f, 18, rgb(0x1b1b1c), im); }
+        addCollisionBox(b.c, vec3(x0 + 0.9f, y + 0.48f, z1 - 1.1f), vec3(0.3f, 0.48f, 0.3f));
+        for (int i = 0; i < 2; i++) { m.addCylinder(vec3(x1 - 0.9f - i * 0.75f, y, z1 - 0.8f), 0.30f, 0.88f, 16, i ? rgb(0x2a62a8) : red, ip); addCollisionBox(b.c, vec3(x1 - 0.9f - i * 0.75f, y + 0.44f, z1 - 0.8f), vec3(0.26f, 0.44f, 0.26f)); }
+        // the rolled-up door, over the way in
+        m.addTube(vec3(in.doorL, y + 4.12f, z1 - 0.32f), vec3(in.doorR, y + 4.12f, z1 - 0.32f), 0.26f, 0.26f, 14, rgb(0xa8acb0), ip);
+        for (float s : {in.doorL - 0.06f, in.doorR + 0.06f}) box(vec3(s, y + 1.95f, z1 - 0.06f), vec3(0.06f, 1.95f, 0.07f), rgb(0xe8b818), ip, false);
+        break;
+    }
     case LandmarkType::Store: case LandmarkType::Pharmacy: {
         bool store = t == LandmarkType::Store;
         counterCol = store ? rgb(0xc83a2a) : rgb(0xe8f0ec);
@@ -607,6 +646,15 @@ void furnish(BuildCtx& b, const Interior& in, LandmarkType t, Landmark& lm) {
         break;
     }
     default: break;
+    }
+    if (t == LandmarkType::Garage) { // the desk is out of the way, in the back corner
+        box(vec3(in.ia.x + 1.9f, y + 0.55f, cz), vec3(1.5f, 0.55f, 0.40f), rgb(0x3a4148), ip);
+        box(vec3(in.ia.x + 1.9f, y + 1.12f, cz), vec3(1.55f, 0.03f, 0.45f), rgb(0x9a7a50), ip, false);
+        lm.enterable = true;
+        lm.counter = vec3(in.ia.x + 1.9f, y, cz + 1.3f); lm.clerk = vec3(in.ia.x + 1.9f, y, cz - 1.0f);
+        lm.inMn = in.ia; lm.inMx = in.iz; lm.floorY = y; lm.ceilY = in.ceilY;
+        lm.spots = {vec3(cx, y, (in.ia.y + in.iz.y) * 0.5f + 0.4f)};
+        return;
     }
     // counter + clerk spot
     box(vec3(cx, y + 0.55f, cz), vec3(cw, 0.55f, 0.45f), counterCol, ip);
@@ -990,22 +1038,24 @@ void buildLandmark(BuildCtx& b, vec2 mn, vec2 mx, LandmarkType t, vec2& outMn, v
     // Sit against the +z (street) edge of the block so the entrance opens onto the sidewalk and road.
     bool small = t > LandmarkType::Bar && isShop(t);
     vec2 h = glm::min((mx - mn) * 0.5f, small ? vec2(t == LandmarkType::Barber || t == LandmarkType::Tattoo ? 6.5f : t == LandmarkType::Sneakers || t == LandmarkType::Hats ? 7.5f : 9.f, 10) : vec2(20, 16));
+    if (t == LandmarkType::Garage) h = glm::min(h, vec2(10.5f, 9.5f)); // two bays and room to walk round a car
     vec2 c((mn.x + mx.x) * 0.5f, std::max((mn.y + mx.y) * 0.5f, mx.y - h.y - 3.f));
     vec2 a = c - h, z = c + h;
     outMn = a; outMx = z;
     bool walkIn = t == LandmarkType::GunShop || t == LandmarkType::Clothes || t == LandmarkType::Hospital ||
-                  isShop(t) || t == LandmarkType::CarDealer;
+                  isShop(t) || t == LandmarkType::CarDealer || t == LandmarkType::Garage;
     float top;
     Interior interior{};
     if (walkIn) {
         if (hgt < 6.5f) hgt = 6.5f;
-        float doorW = t == LandmarkType::CarDealer ? 6.5f : 2.6f;
+        const bool drive = t == LandmarkType::CarDealer || t == LandmarkType::Garage;
+        float doorW = t == LandmarkType::Garage ? 7.2f : drive ? 6.5f : 2.6f;
         if (small) hgt = 5.2f;
         float ceil = small ? 3.6f : t == LandmarkType::Hospital ? 5.f : std::min(hgt - 0.3f, 5.f);
         vec3 inCol = t == LandmarkType::Hospital ? rgb(0xeef2f2) : (t == LandmarkType::Bar ? rgb(0x8a6a4a) : (t == LandmarkType::GunShop ? rgb(0xc8c0b0) : t == LandmarkType::Tattoo ? rgb(0x6a5a72) : t == LandmarkType::Burger ? rgb(0xf6dca0) : t == LandmarkType::Hats ? rgb(0xf0d0a4) : rgb(0xf2ece4)));
-        vec3 floorCol = t == LandmarkType::Bar ? rgb(0x6a4a30) : (t == LandmarkType::GunShop ? rgb(0x7a7a78) : t == LandmarkType::Barber ? rgb(0x9a9c9e) : t == LandmarkType::Tattoo ? rgb(0x4a4248) : t == LandmarkType::Hats ? rgb(0xb08a60) : rgb(0xd8d4cc));
+        vec3 floorCol = t == LandmarkType::Garage ? rgb(0x8d8f8e) : t == LandmarkType::Bar ? rgb(0x6a4a30) : (t == LandmarkType::GunShop ? rgb(0x7a7a78) : t == LandmarkType::Barber ? rgb(0x9a9c9e) : t == LandmarkType::Tattoo ? rgb(0x4a4248) : t == LandmarkType::Hats ? rgb(0xb08a60) : rgb(0xd8d4cc));
         interior = hollowShell(b, a, z, b.y + 0.15f, hgt, col, t == LandmarkType::Hospital ? 1 : 0, (uint8_t)b.r.next(), doorW,
-                               t == LandmarkType::CarDealer ? 3.6f : 2.8f, ceil, inCol, floorCol,
+                               t == LandmarkType::Garage ? 3.9f : drive ? 3.6f : 2.8f, ceil, inCol, floorCol,
                                t == LandmarkType::CarDealer ? 20.f : (t == LandmarkType::Hospital ? 18.f : 14.f));
         top = b.y + 0.15f + hgt;
     } else {
@@ -1026,6 +1076,12 @@ void buildLandmark(BuildCtx& b, vec2 mn, vec2 mx, LandmarkType t, vec2& outMn, v
     } else {
     // big emissive sign bars on all four faces near the top
     b.c.main.addBox(vec3(c.x, top - 1.2f, a.y - 0.15f), vec3(h.x * 0.6f, 0.6f, 0.12f), sign, MatParams(MAT_NEON, 0, 0, 7));
+    if (t == LandmarkType::Garage) { // its name in lights
+        Wall wl = wallOf(a, z, b.y + 0.15f, 0); const char* name = "FRESH COAT AUTO"; const float cap = 0.95f;
+        wl.box(b.c.front, wl.len * 0.5f, 5.75f, 0.14f, wl.len * 0.44f, 0.85f, 0.12f, rgb(0x16191c));
+        wl.box(b.c.main, wl.len * 0.5f, 4.98f, 0.22f, wl.len * 0.44f, 0.03f, 0.03f, sign, MatParams(MAT_NEON, 0, 0, 7));
+        letters(b.c.main, wl, name, wl.len * 0.5f, 5.75f - cap * 0.5f, 0.275f, cap, sign, MatParams(MAT_NEON, 0, 0, 7));
+    } else
     b.c.main.addBox(vec3(c.x, top - 1.2f, z.y + 0.15f), vec3(h.x * 0.6f, 0.6f, 0.12f), sign, MatParams(MAT_NEON, 0, 0, 7));
     b.c.main.addBox(vec3(a.x - 0.15f, top - 1.2f, c.y), vec3(0.12f, 0.6f, h.y * 0.6f), sign, MatParams(MAT_NEON, 0, 0, 7));
     b.c.main.addBox(vec3(z.x + 0.15f, top - 1.2f, c.y), vec3(0.12f, 0.6f, h.y * 0.6f), sign, MatParams(MAT_NEON, 0, 0, 7));
@@ -1040,8 +1096,8 @@ void buildLandmark(BuildCtx& b, vec2 mn, vec2 mx, LandmarkType t, vec2& outMn, v
     if (walkIn) {
         furnish(b, interior, t, lm);
         // awning over the entrance
-        b.c.detail.addBox(vec3(c.x, b.y + 0.15f + (t == LandmarkType::CarDealer ? 4.0f : 3.2f), z.y + 1.0f),
-                          vec3(t == LandmarkType::CarDealer ? 4.f : 2.f, 0.08f, 1.0f), sign * 0.7f + col * 0.3f, MatParams());
+        b.c.detail.addBox(vec3(c.x, b.y + 0.15f + (t == LandmarkType::CarDealer || t == LandmarkType::Garage ? 4.25f : 3.2f), z.y + 1.0f),
+                          vec3(t == LandmarkType::CarDealer || t == LandmarkType::Garage ? 4.f : 2.f, 0.08f, 1.0f), sign * 0.7f + col * 0.3f, MatParams());
     }
     b.g.w.landmarks.push_back(lm);
 }

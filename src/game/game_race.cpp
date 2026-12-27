@@ -134,7 +134,7 @@ void Game::startRace(int ei) {
     // rivals in cars about as quick as the player's
     std::vector<const VehicleDef*> pool;
     for (auto& d : vehicleLib.defs) if (d.weight > 0 && d.id != "taxi" && d.id != "police" && d.id != "swat") pool.push_back(&d);
-    const float mine = pace(current->def);
+    const float mine = pace(current->stock()); // parts are the player's edge
     std::sort(pool.begin(), pool.end(), [&](auto* a, auto* b) { return std::fabs(pace(*a) - mine) < std::fabs(pace(*b) - mine); });
     size_t fit = 1; while (fit < pool.size() && fit < 4 && pace(*pool[fit]) < mine * 1.05f && pace(*pool[fit]) > mine * 0.90f) fit++;
     if (fit == 1) for (size_t i = 1; i < pool.size(); i++) if (pace(*pool[i]) < mine) { std::swap(pool[1], pool[i]); fit = 2; break; } // nothing else is close: the next one down

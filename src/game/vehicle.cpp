@@ -193,7 +193,7 @@ static void torqueCurve(int kind, LinearCurve& c) {
 // What the engine gives near the top of its revs, in watts: the drag is set against this.
 static float topPower(const VehicleDef& d) { return d.torque * lerpf(TORQUE[d.engine][4], TORQUE[d.engine][5], 0.25f) * d.maxRpm * 0.85f / 9.55f; }
 
-Vehicle::Vehicle(Physics& p, const VehicleDef& d, vec3 pos, float yaw, vec3 col) : def(d), paint(col), phys(p) {
+Vehicle::Vehicle(Physics& p, const VehicleDef& d, vec3 pos, float yaw, vec3 col) : maker(&d), own(d), paint(col), phys(p) {
     float Hb = d.size.y - d.clearance;
     bodyHalfH = Hb * 0.5f;
     // Collision hull: full-width lower body, narrower cabin on top. A car can rest on its wheels or its roof but
@@ -223,10 +223,48 @@ Vehicle::Vehicle(Physics& p, const VehicleDef& d, vec3 pos, float yaw, vec3 col)
     bcs.mAngularDamping = 0.15f;
     body = phys.bodies().CreateAndAddBody(bcs, EActivation::DontActivate);
 
+    buildDrive();
+    curPos = prevPos = start;
+    curRot = prevRot = q;
+    for (auto& m : wheelLocal) m = mat4(1.f);
+    postPhysics();
+    prevPos = curPos; prevRot = curRot;
+}
+
+VehicleDef Vehicle::tuned(const VehicleDef& stock, const CarMods& m) {
+    static const float ENGINE[] = {1.f, 1.10f, 1.20f, 1.32f}, TURBO[] = {1.f, 1.08f, 1.16f}, BRAKES[] = {1.f, 1.06f, 1.12f, 1.18f};
+    static const float TYRES[] = {1.f, 1.06f, 1.12f, 0.95f}, WET[] = {1.f, 0.97f, 0.80f, 1.03f}, DIRT[] = {1.f, 0.96f, 0.84f, 1.22f};
+    static const float DROP[] = {0, 0.025f, 0.050f}, STIFF[] = {1.f, 1.14f, 1.30f}, ROLL[] = {1.f, 1.3f, 1.6f}, CORNER[] = {1.f, 1.015f, 1.03f};
+    VehicleDef d = stock;
+    const float k = ENGINE[m.engine] * TURBO[m.turbo];
+    d.torque *= k; d.topSpeed *= std::cbrt(k); // the same air to push aside
+    d.brakes *= BRAKES[m.brakes];
+    d.grip *= TYRES[m.tyres] * CORNER[m.springs]; d.wetGrip = WET[m.tyres]; d.dirtGrip = DIRT[m.tyres];
+    d.drop = std::min(DROP[m.springs], d.clearance * 0.3f); d.suspFreq *= STIFF[m.springs]; d.antiRoll *= ROLL[m.springs];
+    return d;
+}
+
+void Vehicle::fit(const CarMods& m) {
+    const bool figures = m.engine != mods.engine || m.turbo != mods.turbo || m.brakes != mods.brakes || m.tyres != mods.tyres || m.springs != mods.springs;
+    mods = m; mods.clamp();
+    if (!figures) return;
+    own = tuned(*maker, mods);
+    dropDrive(); buildDrive();
+    gearNow = 1; shiftWait = shiftTime = 0; revsShown = 900;
+    phys.bodies().ActivateBody(body);
+}
+
+void Vehicle::dropDrive() {
+    phys.system()->RemoveStepListener(constraint);
+    phys.system()->RemoveConstraint(constraint);
+}
+
+void Vehicle::buildDrive() {
+    const VehicleDef& d = def;
     VehicleConstraintSettings vs;
     vs.mMaxPitchRollAngle = JPH_PI; // no limit: a car that goes over lands on its roof instead of hanging at 80 degrees
     float attachY = -bodyHalfH + d.wheelRadius + 0.1f;
-    float restLen = d.clearance + 0.1f;                                   // wheel position when standing still
+    float restLen = d.clearance + 0.1f - d.drop;                                   // wheel position when standing still
     float sag = 9.81f / std::pow(2.f * PI * d.suspFreq, 2.f);             // how far the car's weight squeezes the springs
     float fz = d.wheelbase * 0.5f, hx = d.track * 0.5f;
     vec3 wp[4] = {{hx, attachY, fz}, {-hx, attachY, fz}, {hx, attachY, -fz}, {-hx, attachY, -fz}};
@@ -312,12 +350,6 @@ Vehicle::Vehicle(Physics& p, const VehicleDef& d, vec3 pos, float yaw, vec3 col)
             if (i >= 2 && !handbrakeOn && !braking && longSlip < 0.12f) keep = std::max(keep, 0.85f); // tail only goes once the wheels spin up
             outLat = latFriction * suspImpulse * wheelK * bite * std::max(left, keep);
         });
-
-    curPos = prevPos = start;
-    curRot = prevRot = q;
-    for (auto& m : wheelLocal) m = mat4(1.f);
-    postPhysics();
-    prevPos = curPos; prevRot = curRot;
 }
 
 int Vehicle::bendBudget = 0;
@@ -326,8 +358,7 @@ CarDamage& Vehicle::damage() { if (!dmg) dmg = std::make_unique<CarDamage>(def);
 void Vehicle::repair() { dmg.reset(); health = HEALTH; flatTyres = false; burnTimer = -1.f; }
 
 Vehicle::~Vehicle() {
-    phys.system()->RemoveStepListener(constraint);
-    phys.system()->RemoveConstraint(constraint);
+    dropDrive();
     phys.bodies().RemoveBody(body);
     phys.bodies().DestroyBody(body);
 }
@@ -664,6 +695,9 @@ vec3 Vehicle::doorHandle(int k, float a) const {
     return vec3(bodyMatrix(a) * doorSwing(def, k & 1, doorAt[k & 1]) * vec4(p, 1));
 }
 
+// Rim colours, linear; the first leaves them as made.
+static const vec3 RIMS[CarMods::RIM_COLOURS] = {vec3(0), vec3(0.010f), vec3(0.62f), vec3(0.42f, 0.27f, 0.07f), vec3(0.20f, 0.10f, 0.05f), vec3(0.42f, 0.015f, 0.012f), vec3(0.02f, 0.08f, 0.42f), vec3(0.07f, 0.075f, 0.085f)};
+
 void Vehicle::render(Renderer& r, const VehicleLibrary& lib, dvec3 cam, float alpha, bool headlights, float time, bool inside) const {
     vec3 p = interpPosition(alpha);
     quat q = interpRotation(alpha);
@@ -674,8 +708,8 @@ void Vehicle::render(Renderer& r, const VehicleLibrary& lib, dvec3 cam, float al
     paintI.color = vec4(glm::pow(paint, vec3(2.2f)), 1);
     paintI.params.w = (inside ? 8.f : 0.f) + (wrecked ? 16.f : 0.f) + 1024.f + (float)(livery * 2048u);     // 1024: part of a vehicle; seen from the driver's seat: don't fade what is close to the eye
     if (dmg && dist < 120.f) dmg->update(r, bendBudget);
-    bool own = dmg && dmg->ready();
-    GpuMesh *farP = own ? dmg->mesh(3) : def.farPaint, *farT = own ? dmg->mesh(4) : def.farTrim;
+    bool bent_ = dmg && dmg->ready();
+    GpuMesh *farP = bent_ ? dmg->mesh(3) : def.farPaint, *farT = bent_ ? dmg->mesh(4) : def.farTrim;
     // with a door open, the body and the two doors are drawn as separate stretches of the same meshes
     bool apart = full && (doorAt[0] > 0 || doorAt[1] > 0);
     auto pieces = [&](int slot, const GpuMesh* m, int layer, InstanceData inst, bool trans) {
@@ -699,8 +733,8 @@ void Vehicle::render(Renderer& r, const VehicleLibrary& lib, dvec3 cam, float al
             if (trans) r.drawTrans(&v, ii); else r.draw(&v, ii, false);
         }
     };
-    if (apart) pieces(0, own ? dmg->mesh(0) : def.paintMesh, 0, paintI, false);
-    else r.draw(full ? own ? dmg->mesh(0) : def.paintMesh : farP, paintI, false);
+    if (apart) pieces(0, bent_ ? dmg->mesh(0) : def.paintMesh, 0, paintI, false);
+    else r.draw(full ? bent_ ? dmg->mesh(0) : def.paintMesh : farP, paintI, false);
     r.drawShadow(farP, paintI); // the simple model is plenty for a shadow
     r.drawShadow(farT, paintI);
     InstanceData trimI = makeInstance(bodyM, cam);
@@ -709,10 +743,10 @@ void Vehicle::render(Renderer& r, const VehicleLibrary& lib, dvec3 cam, float al
     int w = (appliedReverse && occupied ? 1 : 0) + (blink && (signal > 0 || hazard) ? 2 : 0) + (blink && (signal < 0 || hazard) ? 4 : 0) + (inside ? 8 : 0);
     trimI.params = wrecked ? vec4(0) : vec4(braking && occupied ? 1.f : headlights ? 0.3f : 0.03f, 0, headlights ? 1.f : 0.f, (float)(w | 1024));
     if (wrecked) trimI.color = vec4(vec3(0.12f), 1);
-    if (apart) pieces(1, own ? dmg->mesh(1) : def.trimMesh, 1, trimI, false);
-    else r.draw(full ? own ? dmg->mesh(1) : def.trimMesh : farT, trimI, false);
+    if (apart) pieces(1, bent_ ? dmg->mesh(1) : def.trimMesh, 1, trimI, false);
+    else r.draw(full ? bent_ ? dmg->mesh(1) : def.trimMesh : farT, trimI, false);
     if (full) { // the cabin: a plain one from the pavement across the road, the real one up close or once it is bent
-        bool bent = own && dmg->mesh(5), close = inside || dist < r.quality.carDetail * 0.26f;
+        bool bent = bent_ && dmg->mesh(5), close = inside || dist < r.quality.carDetail * 0.26f;
         InstanceData ci = trimI; ci.params = vec4(0, 0, 0, inside ? 1032.f : 1024.f);
         GpuMesh* cab = bent ? dmg->mesh(5) : close ? def.fineMesh : def.cabinMesh;
         if (apart) pieces(2, cab, bent || close ? 3 : 2, ci, false); else r.draw(cab, ci, false);
@@ -731,8 +765,10 @@ void Vehicle::render(Renderer& r, const VehicleLibrary& lib, dvec3 cam, float al
             }
         }
     }
-    if (apart) { if (!wrecked) pieces(3, own ? dmg->mesh(2) : def.glassMesh, -1, makeInstance(bodyM, cam), true); }
-    else if (full && !wrecked) r.drawTrans(own ? dmg->mesh(2) : def.glassMesh, makeInstance(bodyM, cam)); // a burnt-out car has lost its windows
+    InstanceData glassI = makeInstance(bodyM, cam);
+    if (mods.tint) { static const float DARK[] = {1.f, 1.5f, 2.1f, 2.9f}; glassI.color = vec4(vec3(1.f / DARK[mods.tint]), inside ? 1.f + (DARK[mods.tint] - 1.f) * 0.3f : DARK[mods.tint]); }
+    if (apart) { if (!wrecked) pieces(3, bent_ ? dmg->mesh(2) : def.glassMesh, -1, glassI, true); }
+    else if (full && !wrecked) r.drawTrans(bent_ ? dmg->mesh(2) : def.glassMesh, glassI); // a burnt-out car has lost its windows
     if (load >= 0 && !wrecked && dist < r.quality.carDetail * 1.6f) {
         InstanceData li = makeInstance(bodyM * glm::translate(mat4(1.f), vec3(0, (def.size.y - def.clearance) * 0.5f - 0.012f, (def.cabinF + def.cabinR) * 0.5f - 0.1f)), cam);
         li.params.w = 1024.f; r.draw(lib.roofLoad[load], li, false); r.drawShadow(lib.roofLoad[load], li);
@@ -744,6 +780,7 @@ void Vehicle::render(Renderer& r, const VehicleLibrary& lib, dvec3 cam, float al
         wm = wm * glm::scale(mat4(1.f), vec3(def.wheelRadius, def.wheelWidth, def.wheelRadius));
         InstanceData wi = makeInstance(wm, cam);
         if (wrecked) wi.color = vec4(vec3(0.2f), 1);
+        else if (mods.rim) { wi.color = vec4(RIMS[mods.rim], 1); wi.params.w = 32.f; } // painted rims: see mesh.vert
         r.draw(lib.wheelMesh[ws][full ? 0 : 1], wi, false);
         r.drawShadow(lib.wheelMesh[ws][1], wi);
     }

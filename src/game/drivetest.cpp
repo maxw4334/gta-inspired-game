@@ -14,6 +14,7 @@ struct Rig {
     Rig(Physics& p, const VehicleDef& d) : phys(p), start(0, PAD_Y, -1800.f) {
         v = std::make_unique<Vehicle>(p, d, start, 0.f, vec3(1));
         v->occupied = true; v->playerDriving = true;
+        if (const char* m = getenv("BK_MODS")) { int k[5] = {}; sscanf(m, "%d,%d,%d,%d,%d", k, k + 1, k + 2, k + 3, k + 4); CarMods c; c.engine = (uint8_t)k[0]; c.turbo = (uint8_t)k[1]; c.brakes = (uint8_t)k[2]; c.tyres = (uint8_t)k[3]; c.springs = (uint8_t)k[4]; v->fit(c); } // garage parts
         if (const char* b = getenv("BK_RACE_BRAKES")) v->raceBrakes = (float)atof(b); // 0.56 in a race
         run(1.0f, {0, 0, 0, true});
     }
