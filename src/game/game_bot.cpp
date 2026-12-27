@@ -126,6 +126,7 @@ void Game::updateBot(float dt) {
             botBlocked += dt;
             if (botBlocked > 0.8f) { a.move = vec2(std::fmod(botBlocked, 6.f) < 3.4f ? -1.f : 1.f, 0.3f); a.aim = a.fire = false; return; }
         } else botBlocked = 0;
+        if (foe && fd < 1.3f && !mission.car) { a.move = vec2(0, -1); return; } // nose to nose: back off a step
         if (glm::length(shootAt - pp) < 30.f) { if (mission.type != MissionType::Robbery) return; }
     }
     if (dist > stopAt) {

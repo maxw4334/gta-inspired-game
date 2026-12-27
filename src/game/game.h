@@ -423,7 +423,7 @@ private:
     int menuIndex = 0, menuPage = 0; // page 0: main, 1: graphics, 2: save, 3: load
     bool isSetting(int i) const { return menuPage == 1 ? i < GRAPHICS_ITEMS - 2 : (menuPage == 0 && i >= 4 && i <= 8); } // has values to step through
     float menuStep() const { return menuPage == 1 ? 51.f : 64.f; } // between rows, at 1080 lines
-    float menuTop() const { return menuPage == 1 ? 0.215f : 0.235f; }
+    float menuTop() const { return menuPage == 1 ? 0.215f : menuPage >= 2 ? 0.3f : 0.235f; }
     int pageItems() const { return menuPage == 1 ? GRAPHICS_ITEMS : menuPage == 2 ? SAVE_SLOTS : menuPage == 3 ? SAVE_SLOTS + 1 : PAUSE_ITEMS; }
     void openMenuPage(int page); // 0 goes back to the row it was opened from
     int money = 2500;

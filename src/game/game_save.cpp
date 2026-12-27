@@ -218,7 +218,7 @@ void Game::resetGame() {
     arsenal.give(W_PISTOL, 48);
     arsenal.select(W_PISTOL);
     for (auto& c : contacts) { c.done = 0; c.bigDone = false; }
-    player.outfit = Player{}.outfit;
+    player.outfit = player.ownLook;
     recentPlaces.clear();
     hour = 18.2f;
     player.teleport(world.data.spawnPos + vec3(0, 0.2f, 0), world.data.spawnYaw);

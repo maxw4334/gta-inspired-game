@@ -471,7 +471,8 @@ int PedSystem::raycast(vec3 from, vec3 dir, float maxDist, float& dist) const {
                 vec3 oc = from - c;
                 float b = glm::dot(oc, dir), disc = b * b - glm::dot(oc, oc) + 0.27f * 0.27f;
                 if (disc < 0) continue;
-                float t = -b - std::sqrt(disc);
+                float q = std::sqrt(disc), t = -b - q;
+                if (t <= 0 && q > b) t = 0.01f; // point-blank: it starts inside them
                 if (t > 0 && t < dist) { dist = t; best = (int)i; }
             }
             continue;
@@ -484,7 +485,8 @@ int PedSystem::raycast(vec3 from, vec3 dir, float maxDist, float& dist) const {
             float b = glm::dot(oc, dir), cc = glm::dot(oc, oc) - 0.33f * 0.33f;
             float disc = b * b - cc;
             if (disc < 0) continue;
-            float t = -b - std::sqrt(disc);
+            float q = std::sqrt(disc), t = -b - q;
+            if (t <= 0 && q > b) t = 0.01f;
             if (t > 0 && t < dist) { dist = t; best = (int)i; }
         }
     }

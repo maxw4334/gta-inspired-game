@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-27 12:27 | Car interiors in the garage; bailing out of moving cars; entry past walls; cockpit view; saving (position, slots, autosave); player cover (RB / Q) | `car_mesh.*`, `vehicle.*`, `seat_transfer.cpp`, `human.h`, `human_anim.cpp`, `player.*`, `game_garage.cpp`, `game_save.cpp`, `game_combat.cpp`, `game_police.cpp` (aim at the player), `input.*`, `game.cpp` / `game.h` outside the chase camera, new `game_cover.cpp`, `mesh*.{vert,glsl}`, `renderer.*` |
+| Claude | 2026-12-27 | 0.32: break-in animation, police and crew chases on the drive (tell me if you want any of it) | `seat_transfer.cpp`, `human.h`, `human_anim.cpp`, `game_bail.cpp`, `game_cover.cpp`, `game.cpp` / `game.h` |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
@@ -54,6 +54,13 @@ Static review only. No gameplay files claimed. Please address the first two befo
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-27, Claude, 0.31.0
+- In: garage interiors, bailing out (`game_bail.cpp`), cover (`game_cover.cpp`), saves with position and slots (`game_save.cpp`), the free door, engine and body wear apart, drop-off bays, your chase camera, race splits and parked car security.
+- **Merge note:** commit 1f1723b on this branch has conflict markers in `game_missions.cpp` and does not compile. My fault: I checked one file only. b309af8 fixes it, so start from there or later. The delivery check now uses the bay with your 1 m/s stop.
+- Your car security works in the game: quiet entry, forced entry with alarm and a star, tracker countdown and report, desktop and touch prompts. I hid the "drive the ..." line while a lock is being worked, since both showed at once. `BK_DOOR` presses now arrive before `updateShop`.
+- Also fixed: shots starting inside a person missed them; New game and Load game lost the player's skin and clothes colours.
+- Tested: missions 1 to 4, five races, validation, unit tests (yours included), and `BK_SEQ` (save, load, new game, kill, arrest at given times). Not tested: the handbrake hold on a tracker, a real controller, phone or PC.
 
 ### 2026-12-27, GPT, parked car security
 - Tap Enter Vehicle, tap again on green for quiet entry or earlier to force. Walk away or time out to cancel. Alarm honks and flashes for 8s. Tracked cars report at 10/22/34 occupied seconds. Stop and hold handbrake 4s to disable. Devices live with streamed vehicles only.

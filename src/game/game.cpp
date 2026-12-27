@@ -597,16 +597,27 @@ void Game::update(float dt) {
     if (const char* e = getenv("BK_MENU")) { paused = true; sscanf(e, "%d,%d", &menuPage, &menuIndex); if (menuPage > 1 && slotText[1].empty()) readSlots(); } // debug: open this menu page at this row
 
     updateBot(dt);
+    if (static const char* seq = getenv("BK_DOOR"); seq) { // debug: press the enter key at these times
+        float t0 = (float)gameTime - dt;
+        for (const char* q = seq; q && *q; q = strchr(q, ','), q = q ? q + 1 : q) if (float w = (float)atof(q); w > t0 && w <= (float)gameTime) input->a.enterExitPressed = true;
+    }
+    if (static const char* seq = getenv("BK_SEQ"); seq) { // debug: "2.0s1 4.0l1": at these times save (s), load (l) a slot, new game (n), kill (k), arrest (b)
+        float t0 = (float)gameTime - dt; static float clock = 0; clock += dt; (void)t0;
+        for (const char* q = seq; q && *q; q = strchr(q, ' '), q = q ? q + 1 : q) {
+            char what = 0; int slot = 0; float w = 0; sscanf(q, "%f%c%d", &w, &what, &slot);
+            if (!(w > clock - dt && w <= clock)) continue;
+            if (what == 's') saveProgress(slot); else if (what == 'l') loadGame(slot); else if (what == 'n') newGame();
+            else if (what == 'k') hurtPlayer(500.f, vec3(0, 1, 3), false); else if (what == 'b') bustedTimer = 4.f;
+            LOGI("seq %c%d at %.1f: %.1f %.1f %.1f in %s $%d hp %.0f", what, slot, w, player.position().x, player.position().y, player.position().z, current ? current->def.id.c_str() : "-", money, playerHealth);
+        }
+        if (std::fmod(clock, 1.f) < dt) LOGI("seq . at %.1f: %.1f %.1f %.1f in %s $%d hp %.0f tumble %d transfer %.1f", clock, player.position().x, player.position().y, player.position().z, current ? current->def.id.c_str() : "-", money, playerHealth, (int)tumble.down, transfer.remaining);
+    }
     frameDt = dt; updateGarageMenu(dt);
     updateShop(); // strips movement / combat input while the shop menu is open
     if (bustedTimer >= 0 || transfer.remaining > 0 || tumble.down) {
         Actions& m = input->a; m.coverPressed = false;
         m.move = vec2(0); m.sprint = false; m.jumpPressed = false; m.fire = false; m.aim = false; m.firePressed = false;
         m.enterExitPressed = false; m.throttle = m.brake = m.steer = 0;
-    }
-    if (static const char* seq = getenv("BK_DOOR"); seq) { // debug: press the enter key at these times
-        float t0 = (float)gameTime - dt;
-        for (const char* q = seq; q && *q; q = strchr(q, ','), q = q ? q + 1 : q) if (float w = (float)atof(q); w > t0 && w <= (float)gameTime) input->a.enterExitPressed = true;
     }
     if (static const char* c = getenv("BK_COVER"); c) { // debug: "press,aimFrom,aimTo,stickX,stickY,stickFrom,stickTo" in seconds
         static float v[7] = {1, 99, 99, 0, 0, 99, 99}; static bool got = false; if (!got) { got = true; sscanf(c, "%f,%f,%f,%f,%f,%f,%f", v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6); }
@@ -1250,7 +1261,7 @@ void Game::drawHud(const Lighting& L) {
             ui::rect(bx - 220 * s, by + 104 * s, 220 * s * rf, 8 * s, rf > 0.85f ? vec4(1, 0.3f, 0.3f, 0.9f) : vec4(1, 0.4f, 0.75f, 0.9f));
         } else if (counterNear(player.position()) >= 0 || shopOpen >= 0) {
             drawShopPrompt(W, H, s);
-        } else if (Vehicle* v = wastedTimer < 0 && bustedTimer < 0 && transfer.remaining <= 0 ? nearestEnterable(4.5f) : nullptr) {
+        } else if (Vehicle* v = wastedTimer < 0 && bustedTimer < 0 && transfer.remaining <= 0 && !traffic.security.attempt.active && !cover.on ? nearestEnterable(4.5f) : nullptr) {
             std::string msg = std::string("Press ") + buttonName("enter") + " to drive the " + v->def.name;
             if (input->lastDevice == InputDevice::Touch) msg = "Tap ENTER to drive the " + v->def.name;
             ui::rect(W * 0.5f - ui::textWidth(msg.c_str(), 22 * s) * 0.5f - 18 * s, H * 0.7f - 12 * s, ui::textWidth(msg.c_str(), 22 * s) + 36 * s, 46 * s, vec4(0, 0, 0, 0.5f));
@@ -1669,8 +1680,9 @@ void Game::drawPause() {
     for (int i = 0; i < n; i++) {
         float y = sc.y * menuTop() + i * menuStep() * s;
         bool sel = i == menuIndex;
-        if (sel) ui::rect(sc.x * 0.5f - 300 * s, y - 11 * s, 600 * s, (menuStep() - 4) * s, vec4(1, 0.3f, 0.6f, 0.35f));
         std::string t = pauseItemText(i);
+        float half = std::max(300.f * s, ui::textWidth(t.c_str(), 28 * s) * 0.5f + 24 * s);
+        if (sel) ui::rect(sc.x * 0.5f - half, y - 11 * s, half * 2, (menuStep() - 4) * s, vec4(1, 0.3f, 0.6f, 0.35f));
         if (isSetting(i)) // buttons for fingers and the mouse; the whole left / right half of the row works too
             for (float side : {-1.f, 1.f}) {
                 float bx = sc.x * 0.5f + side * 500 * s, by = y + 14 * s;

@@ -34,6 +34,8 @@ void Game::leaveCover() { if (cover.on) player.pose.crouch = 0; const float b = 
 
 void Game::listCover() { // debug: BK_COVERLIST names a few spots of each kind
     int low = 0, corner = 0;
+    int n = 0;
+    for (size_t i = 0; i < world.data.parking.size() && n < 40; i++) if (auto& k = world.data.parking[i]; glm::length(k.pos - player.position()) < 150.f) { n++; LOGI("parked %zu tier %d at %.1f %.1f yaw %.2f", i, (int)theft::level((unsigned)i, false), k.pos.x, k.pos.z, k.yaw); }
     for (auto& row : world.data.chunks) for (auto& ch : row) for (const CollisionBox& b : ch.boxes) {
         if (b.post) continue;
         const float top = b.center.y + b.half.y, w = std::max(b.half.x, b.half.z);

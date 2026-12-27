@@ -21,7 +21,7 @@ public:
     float yaw = 0;
     HumanPose pose;
     HumanPose poseAt(float a) const; // legs and lean matched to interpPosition(a): stepping them at 60 Hz under a body drawn faster drags the feet
-    Outfit outfit;
+    Outfit outfit, ownLook; // the second: what they start the story in
     bool enabled = true;
     vec3 velocity{0};
     bool grounded() const { return airTime < 0.1f; }

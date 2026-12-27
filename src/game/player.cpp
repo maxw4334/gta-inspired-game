@@ -22,6 +22,7 @@ void Player::init(Physics& p, vec3 pos, float yw) {
     yaw = prevYaw = yw;
     outfit = {rgb(0xc89c80), rgb(0xe8e2d0), rgb(0x2c3a55), rgb(0xf0f0f0), rgb(0x2a1e16)};
     outfit.top = TOP_TEE; outfit.beard = 0.35f; outfit.hairStyle = HAIR_SHORT;
+    ownLook = outfit;
     pose.seed = 0.5f;
 }
 
