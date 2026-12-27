@@ -16,8 +16,9 @@ const vec3 BLUE(0.15f, 0.85f, 1.f);
 const char* NAMES[] = {"Mako", "Ines", "Deuce", "Paloma", "Ghost", "Tariq", "Lola V", "Switch", "Renzo", "Nadia", "Boone", "Kit"};
 bool tracing() { static const bool t = getenv("BK_RACE_LOG") != nullptr; return t; }
 
-std::string clockText(float t) {
-    char b[24]; int m = (int)(t / 60.f); snprintf(b, sizeof b, "%d:%05.2f", m, t - m * 60.f);
+std::string clockText(double t) {
+    const int cs = race_timing::hundredths(t);
+    char b[24]; snprintf(b, sizeof b, "%d:%02d.%02d", cs / 6000, cs / 100 % 60, cs % 100);
     return b;
 }
 const char* ordinal(int n) { static const char* o[] = {"", "1ST", "2ND", "3RD", "4TH", "5TH", "6TH", "7TH", "8TH"}; return o[std::clamp(n, 0, 8)]; }
@@ -158,6 +159,7 @@ void Game::startRace(int ei) {
     for (int i = 0; i < (int)race.cars.size(); i++) {
         Racer& r = race.cars[i];
         const int slot = r.me ? rivals : i - 1; // the player starts from the back
+        r.grid = slot; r.splits.prepare(race.total);
         const float side = std::min(2.3f, ev.widths[0] * 0.6f);
         r.s = START_AT - 5.f - (float)(slot / 2) * 10.f - (slot % 2) * 5.f;
         placeRacer(r, r.s, slot % 2 ? side : -side);
@@ -195,10 +197,11 @@ void Game::endRace(const char* why) {
 }
 
 int Game::racePlace(const Racer& r) const {
+    if (r.finish >= 0) return r.order + 1;
     int p = 1;
     for (auto& o : race.cars) {
         if (&o == &r || (o.out && o.finish < 0)) continue;
-        if (r.finish >= 0 ? (o.finish >= 0 && o.finish < r.finish) : (o.finish >= 0 || o.s > r.s)) p++;
+        if (o.finish >= 0 || o.s > r.s || (o.s == r.s && o.grid < r.grid)) p++;
     }
     return p;
 }
@@ -279,6 +282,32 @@ void Game::raceDrive(Racer& r, float dt, VehicleInput& vi) {
     }
 }
 
+// Sample only after all vehicles have their new physics poses. A rendered
+// frame can contain zero or several steps, including two close finishers.
+void Game::stepRaceClock(float dt) {
+    const double start = double(race.ticks) * dt;
+    race.clock = float(double(++race.ticks) * dt);
+    bool crossed = false;
+    for (auto& r : race.cars) {
+        if (!r.car || r.out) continue;
+        // The frame update removes stale references after vehicle streaming.
+        if (std::none_of(vehicles.begin(), vehicles.end(), [&](auto& e) { return e.v.get() == r.car; })) continue;
+        if (r.car->wrecked || r.car->burnTimer >= 0) continue;
+        const float previous = r.s;
+        vec3 p = r.car->position();
+        float s = race.line.nearest(vec2(p.x, p.z), previous - 25.f, previous + 70.f, &r.off);
+        const float w = race.line.half[race.line.wrap((int)(s / race.line.step))];
+        if (r.off < w + 14.f) r.s = s;
+        if (r.finish >= 0) continue;
+        r.finish = r.splits.advance(previous - race.startS, r.s - race.startS, race.total, start, dt);
+        if (r.finish >= 0) {
+            crossed = true;
+            LOGI("RACE %s finishes in %s (%s, condition %.0f)", r.name.c_str(), clockText(r.finish).c_str(), r.car->def.id.c_str(), r.car->health / Vehicle::HEALTH * 100.f);
+        }
+    }
+    if (crossed) race_timing::classify(race.cars);
+}
+
 void Game::updateRaces(float dt) {
     raceQuiet -= dt;
     if (tracing() && raceQuiet > 0 && raceQuiet < dt) for (auto& e : vehicles) if (e.v->speed() < 1.f && e.ai) LOGI("RACE after: %s at %.0f,%.0f stands, enabled %d waiting %d blocked %.1f", e.v->def.id.c_str(), e.v->position().x, e.v->position().z, e.ai->enabled, e.ai->waiting, e.ai->blocked);
@@ -313,21 +342,9 @@ void Game::updateRaces(float dt) {
         if (race.timer <= 0) { race.stage = Race::Running; race.timer = 0; if (audioOk) audio.playUI(Sfx::Chime, 1.f, 1.6f); }
         return;
     }
-    race.clock += dt; race.timer += dt;
-    // how far everyone is
-    for (auto& r : race.cars) {
-        if (!r.car) continue;
-        vec3 p = r.car->position(); float off = 0;
-        float s = race.line.nearest(vec2(p.x, p.z), r.s - 25.f, r.s + 70.f, &off);
-        r.off = off;
-        const float w = race.line.half[race.line.wrap((int)(s / race.line.step))];
-        if (off < w + 14.f && glm::dot(vec2(r.car->forward().x, r.car->forward().z), race.line.dir(race.line.centre, s)) > -2.f) r.s = s;
-        if (r.finish < 0 && !r.out && r.s - race.startS >= race.total) {
-            r.finish = race.clock; for (auto& o : race.cars) r.order += &o != &r && o.finish >= 0;
-            LOGI("RACE %s finishes in %s (%s, condition %.0f)", r.name.c_str(), clockText(r.finish).c_str(), r.car->def.id.c_str(), r.car->health / Vehicle::HEALTH * 100.f);
-        }
-    }
-    if (tracing() && (int)(race.clock / 5.f) != (int)((race.clock - dt) / 5.f)) {
+    const float lastClock = race.timer;
+    race.timer = race.clock;
+    if (tracing() && (int)(race.clock / 5.f) != (int)(lastClock / 5.f)) {
         std::string t; char b[96];
         for (auto& r : race.cars) { snprintf(b, sizeof b, " %s:%.0f@%.0f%s", r.name.c_str(), r.s - race.startS, r.car ? r.car->speed() * 2.237f : 0.f, r.out ? "x" : ""); t += b; }
         LOGI("RACE t=%.0f%s", race.clock, t.c_str());
@@ -356,7 +373,7 @@ void Game::updateRaces(float dt) {
     }
     // left behind, lost or stood still
     if (current != me.car) { race.left += dt; if (race.left > 10.f) { endRace("You left the race"); return; } } else race.left = 0;
-    float won = -1; for (auto& r : race.cars) if (r.finish >= 0 && (won < 0 || r.finish < won)) won = r.finish;
+    double won = -1; for (auto& r : race.cars) if (r.finish >= 0 && (won < 0 || r.finish < won)) won = r.finish;
     if (won >= 0 && race.clock - won > 60.f) { endRace("Too far behind"); return; }
     vec3 mv = me.car->velocity(); vec2 way = race.line.dir(race.line.centre, me.s);
     race.wrong = glm::dot(vec2(mv.x, mv.z), way) < -4.f ? race.wrong + dt : 0.f;
@@ -482,8 +499,11 @@ void Game::drawRaceHud(float W, float H, float s) {
     const Racer* o = nullptr; const bool lead = place == 1;
     for (auto& r : race.cars) if (!r.me && !r.out && r.finish < 0 && (lead ? r.s < me.s && (!o || r.s > o->s) : r.s > me.s && (!o || r.s < o->s))) o = &r;
     if (o && race.stage == Race::Running && me.car) {
-        float v = std::max(8.f, lead && o->car ? o->car->speed() : me.car->speed());
-        snprintf(b, sizeof b, "%s  %c%.1f s", o->name.c_str(), lead ? '-' : '+', std::fabs(o->s - me.s) / v);
+        double gap = 0;
+        if (me.splits.gap(o->splits, gap))
+            snprintf(b, sizeof b, "%s  split %+.2f s", o->name.c_str(), gap);
+        else
+            snprintf(b, sizeof b, "%s  %.0f m", o->name.c_str(), std::fabs(o->s - me.s));
         ui::text(x, y + 136 * s, b, 20 * s, vec4(BLUE, 0.95f));
     }
     if (race.stage == Race::Running) {

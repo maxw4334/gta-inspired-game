@@ -1,5 +1,6 @@
 #pragma once
 #include "game/race_line.h"
+#include "game/race_timing.h"
 #include "render/renderer.h"
 #include "platform/input.h"
 #include "world/world.h"
@@ -331,13 +332,15 @@ private:
         std::string name; Vehicle* car = nullptr; bool me = false;
         float s = 0;               // metres driven along the course since its first point, laps included
         float off = 0;             // from the middle of the road
-        float finish = -1; int order = 0; bool out = false;
+        double finish = -1; int order = 0, grid = 0; bool out = false;
+        race_timing::Splits splits;
         float skill = 1, dodge = 0, stuck = 0, reverse = 0;
         std::vector<float> speeds;
     };
     struct Race {
         enum Stage { None, Countdown, Running, Over } stage = None;
         int event = -1, laps = 1; float timer = 0, clock = 0, total = 0, startS = 0, lost = 0, still = 0, left = 0, wrong = 0; int beeps = 0;
+        int ticks = 0;
         RaceLine line; std::vector<Racer> cars; // the player's comes first
         int place = 0;
     } race;
@@ -349,6 +352,7 @@ private:
     void startRace(int event);
     void endRace(const char* why);
     void updateRaces(float dt);
+    void stepRaceClock(float dt);
     void raceDrive(Racer& r, float dt, VehicleInput& vi);
     void placeRacer(Racer& r, float s, float side);
     Racer* racerOf(const Vehicle* v);

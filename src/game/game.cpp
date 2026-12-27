@@ -500,6 +500,7 @@ void Game::fixedStep(float dt) {
             if (w.contact && puff > 0.05f && aiRng.chance(dt * (8.f + 26.f * puff))) effects.tyreSmoke(w.point, v.velocity(), puff, v.offRoad);
         }
     }
+    if (race.stage == Race::Running || race.stage == Race::Over) stepRaceClock(dt);
 }
 
 void Game::update(float dt) {

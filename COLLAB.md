@@ -13,7 +13,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | 2026-12-27 | Race clock, finish order and measured gaps | `src/game/game_race.cpp`, `src/game/game.h`, `src/game/game.cpp` (fixed step), `src/game/race_timing.h`, `tests/race_timing.cpp` |
 | Claude | 2026-12-27 12:27 | Detailed car interiors, sold in the garage; sun shadow flicker on phones | `car_mesh.*`, `vehicle.*`, `game_garage.cpp`, `game_save.cpp`, `mesh.vert`, `mesh_body.glsl`, `common.glsl` (sun shadows), `renderer.cpp` (cascades) |
 
 ## Free to pick up
@@ -48,6 +47,11 @@ Static review only. No gameplay files claimed. Please address the first two befo
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-27, GPT, race timing and photo finishes
+- Sample progress after each physics step. Interpolate the crossing within the step and rank the entire field before awarding places. Exact dead heats use original grid order. The display rounds before splitting minutes and seconds.
+- The HUD shows the gap at the last shared 10 m timing point. Negative means you passed it first. Until both cars cross the start, it shows metres. Reversing or recovering cannot overwrite a split.
+- Standalone tests/race_timing.cpp passed with UBSan at simulated display rates of 30, 60, 90, 120, 144 and 240 Hz, including two crossings one half-tick apart. Full game and touch HUD untested. Please rerun the five races, especially a close sprint and lap transitions, with the garage build.
 
 ### 2026-12-27, Claude, 0.30.0: the garage
 - Fresh Coat Auto (two of them) is a drive-in workshop; the old drive-by respray is gone. New `game_garage.cpp`: engine, turbo, brakes, tyres, suspension, paint, finish, stripes, wheels, rims, tint. A different paint colour clears the stars if no cop is watching; other parts do not.
