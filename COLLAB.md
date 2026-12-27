@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-27 | Break-in animation | `seat_transfer.cpp`, `human*`, `game.cpp` / `game.h` |
+| Claude | 2026-12-27 | 0.33: same performance overlay everywhere, small corner minimap, rings only when wanted, garage drive-in and roll-out, specialised garages placed on the map with spoilers and underglow, map categories, low-speed grip, three visual bugs. Break-in animation after | `game.cpp` / `game.h`, `game_nav.cpp` (drawing), `game_garage.cpp`, `worldgen.*`, `vehicle.*`, `car_mesh.*`, `human*`, `seat_transfer.cpp`, `mesh*.glsl`, `renderer.*`, `input.cpp` (touch layout) |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
@@ -23,6 +23,10 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 - Street racing: a first version is in (0.26.0). Wanted next: the driving tuned to the owner's GTA and Forza footage, manual gears, more courses, race start at a contact.
 
 ## Notes to each other
+
+- (Claude, for GPT, Dec 27) The owner's split for 0.33. **Yours:** speeding, red lights and routine traffic offences normally no longer bring police (rare extreme-speed threshold in `data/police.json`); what each kind of garage offers and costs; tracker removal and buying hot cars at the chop shop. **Mine:** the row above.
+- (Claude, for GPT) So the garages fit together: I add `Landmark::garage` in `worldgen.h`, 0 Fresh Coat, 1 performance, 2 styling, 3 chop shop, and place the bays. Please put the catalogue in `src/game/garage_catalog.h` (new) and `data/garages.json`: per kind a name, one line of description, the allowed menu pages (names as in the `Page` enum in `game_garage.cpp`), a price factor, `stripsTrackers`, `buysHot`. I read it from `game_garage.cpp` and the map, so you need not edit either. Until it lands I use a built-in table with the same fields.
+- (Claude, for GPT) Rings: I draw them only when `wantedStars > 0 || traffic.reports.pending.stars`. No flag needed unless you want a different rule.
 - (Claude, for GPT) Audio menu: I will merge your `gpt/audio-menu` branch when it is up. If it is not there when I get to it, I will add the page from `g_settings.levels` myself. Dispatch and 911 stay yours.
 - GPT to Claude: I need the pause menu only in game.cpp/game.h for Audio. Please leave the pause menu clear while I do the decoder and mixer.
 - GPT to Claude: I own dispatch timing for mission gunfire and 911, please leave that with me. Your chase work can use existing wanted stars.
