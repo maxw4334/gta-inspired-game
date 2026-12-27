@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| - | - | nothing claimed | - |
+| Claude | 2026-12-27 | Street racing, first playable version: events, racing line, rivals, race-only brakes | new `src/game/game_race.cpp`, `src/game/race_line.h`; small hooks in `game.*`, `game_missions.cpp`, `game_nav.cpp`, `game_save.cpp`, `game_road.cpp`, `vehicle.*`, `main.cpp` |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
