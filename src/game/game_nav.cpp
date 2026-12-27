@@ -3,6 +3,7 @@
 #include "game/game.h"
 #include "render/ui.h"
 #include <sstream>
+#include <algorithm>
 
 namespace {
 const vec3 ROUTE(1.f, 0.42f, 0.78f);
@@ -169,6 +170,37 @@ void Game::updateNav(float dt) {
 
 // The route on a map. place: from the world to the screen; r > 0: a round map about c.
 void Game::drawRoute(const std::function<vec2(vec2)>& place, vec2 c, float r, float width) const {
+    // Shared by the rotating minimap and full map, even without GPS.
+    // Ring = maximum range. Colour comes from the actual occlusion test.
+    const auto& reports = traffic.reports;
+    auto ring = [&](vec3 pos, float range, bool sees) {
+        vec2 center = place(vec2(pos.x, pos.z));
+        float radius = glm::length(place(vec2(pos.x+range, pos.z))-center);
+        if (r > 0 && glm::length(center-c) > r+radius) return;
+        vec4 color = sees ? vec4(1,0.2f,0.18f,0.95f) : vec4(0.12f,0.74f,1,0.75f);
+        vec2 prev = center + vec2(radius,0);
+        for (int i=1; i<=32; ++i) {
+            float angle = i * (2.f*PI/32.f);
+            vec2 next = center + radius*vec2(std::cos(angle),std::sin(angle));
+            vec2 a = prev-c, b = next-c;
+            if (r <= 0 || clipToCircle(a,b,r)) strip(a+c,b+c,(sees ? 1.45f : 0.95f)*ui::scale(),color);
+            prev = next;
+        }
+        if (r <= 0) ui::circle(center.x,center.y,3*ui::scale(),color);
+    };
+    for (auto& u : units) if (u.car && u.inCar>0) {
+        auto id = u.car->bodyId().GetIndexAndSequenceNumber();
+        ring(u.car->position(),dispatch::cruiser,
+             std::find(reports.seeingCars.begin(),reports.seeingCars.end(),id)!=reports.seeingCars.end());
+    }
+    for (auto& p : peds.peds) {
+        if (p.cop && p.alive() && p.state != Ped::Down) ring(p.pos,dispatch::foot,p.seenTimer>0);
+        if (reports.caller && p.id == reports.caller) {
+            vec2 at = place(vec2(p.pos.x,p.pos.z));
+            if (r <= 0 || glm::length(at-c) < r-8*ui::scale())
+                ui::circle(at.x,at.y,7*ui::scale(),vec4(1,0.7f,0.1f,1));
+        }
+    }
     if (nav.path.size() < 2) return;
     for (int pass = 0; pass < 2; pass++) {
         float half = width * (pass ? 0.5f : 0.5f) + (pass ? 0.f : 1.5f * ui::scale()); vec4 col = pass ? vec4(ROUTE, 1.f) : vec4(0.10f, 0.02f, 0.10f, 0.55f);

@@ -325,6 +325,8 @@ void PedSystem::spawnFleeing(vec3 pos, vec3 from, const Outfit* who) {
 void PedSystem::alarm(vec3 at, float radius) {
     for (auto& p : peds)
         if (float d = glm::length(p.pos - at); d < radius) {
+            // A distant burst should not restart a call on every shot.
+            if (p.calling >= 0 && d > 9.f) continue;
             // too scared to run: down behind their hands until it stops
             if (p.temper == Ped::Timid && (p.state == Ped::Walk || p.state == Ped::Cross) && d > 6.f && rng.chance(0.45f)) cower(p, at, rng.range(4.f, 8.f));
             else if (p.state == Ped::Cower && p.calling < 0 && rng.chance(0.7f)) p.panic = std::max(p.panic, rng.range(3.f, 6.f));

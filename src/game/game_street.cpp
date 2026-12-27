@@ -299,26 +299,44 @@ void Game::updateStreet(float dt) {
 
     // ---- witnesses: once they are clear of it, one of them rings the police
     static const WitnessRules witnessRules = loadWitnessRules();
+    auto& reports = traffic.reports;
+    if (reports.caller) {
+        Ped* p = peds.find(reports.caller);
+        if (!out || wantedStars || reports.pending.stars || !p || !p->alive() || p->state == Ped::Down ||
+            p->hostile || p->gang || p->cop || (reports.progress > 0 && (p->calling < 0 || p->state != Ped::Cower))) {
+            reports.cancelCall();
+        } else if (p->calling < 0) {
+            peds.cower(*p, reports.incident, witnessRules.call + 1.5f);
+            p->calling = 0; p->pose.trait = 1; p->witness = false;
+            callCooldown = witnessRules.attempt;
+        }
+    }
     for (auto& p : peds.peds) {
         if (p.calling >= 0) {
-            if (p.state != Ped::Cower || wantedStars > 0) { p.calling = -1; if (p.pose.trait == 1) p.pose.trait = 0; continue; }
+            if (p.id != reports.caller || p.state != Ped::Cower || !p.alive() || wantedStars > 0) {
+                p.calling = -1;
+                if (p.pose.trait == 1) p.pose.trait = 0;
+                continue;
+            }
             p.calling += dt; p.panic = std::max(p.panic, 0.5f);
-            if (p.calling > witnessRules.call) {
-                p.calling = -1; p.panic = 0;
-                forceWanted(1, p.threat);
-                showToast("A witness called the police", 3.f);
+            reports.progress = p.calling / witnessRules.call;
+            if (p.calling >= witnessRules.call) {
+                p.calling = -1; p.panic = 0; p.pose.trait = 0;
+                reports.record(reports.incident, reports.stars, reports.heat);
+                reports.cancelCall();
                 callCooldown = witnessRules.report;
                 if (traceStreet()) LOGI("street %.1f: %u got through to the police", gameTime, p.id);
             }
             continue;
         }
         if (!p.witness || !p.alive() || p.cop || p.gang || p.hostile || p.state == Ped::Down) continue;
-        if (wantedStars > 0) { p.witness = false; continue; }
-        if (callCooldown > 0 || p.state != Ped::Flee || p.fledFor < witnessRules.flee || glm::length(p.pos - pp) < witnessRules.distance) continue;
+        if (wantedStars > 0 || reports.pending.stars || !out) { p.witness = false; continue; }
+        if (reports.caller || callCooldown > 0 || p.state != Ped::Flee || p.fledFor < witnessRules.flee || glm::length(p.pos - pp) < witnessRules.distance) continue;
         p.witness = false;
         if (!aiRng.chance(witnessRules.chance)) continue;
         vec3 threat = p.threat;
         peds.cower(p, threat, witnessRules.call + 1.5f);
+        reports.caller = p.id; reports.incident = threat; reports.stars = 1;
         p.calling = 0; p.pose.trait = 1;
         callCooldown = witnessRules.attempt;
         showToast("Someone is calling the police", 2.5f);

@@ -287,16 +287,36 @@ void Game::reportCrime(float heat, int minStars, vec3 at, bool copMustSee) {
     // an officer who can see it
     if (!witnessed)
         for (auto& p : peds.peds)
-            if (p.cop && p.alive() && glm::length(p.pos - at) < 70.f && lineOfSight(p.pos + vec3(0, 1.6f, 0), at + vec3(0, 1.2f, 0))) { witnessed = true; break; }
+            if (p.cop && p.alive() && p.state != Ped::Down && glm::length(p.pos - at) < dispatch::foot && lineOfSight(p.pos + vec3(0, 1.6f, 0), at + vec3(0, 1.2f, 0))) { witnessed = true; break; }
     if (!witnessed)
         for (auto& u : units)
-            if (u.car && u.inCar > 0 && glm::length(u.car->position() - at) < 80.f && lineOfSight(u.car->position() + vec3(0, 1.2f, 0), at + vec3(0, 1.2f, 0))) { witnessed = true; break; }
-    // or a bystander who calls it in
-    if (!witnessed && !copMustSee)
-        for (auto& p : peds.peds)
-            if (!p.cop && p.alive() && p.state != Ped::Down && glm::length(p.pos - at) < 38.f &&
-                lineOfSight(p.pos + vec3(0, 1.6f, 0), at + vec3(0, 1.2f, 0))) { witnessed = true; break; }
-    if (!witnessed && wantedStars == 0) return;
+            if (u.car && u.inCar > 0 && glm::length(u.car->position() - at) < dispatch::cruiser && lineOfSight(u.car->position() + vec3(0, 1.2f, 0), at + vec3(0, 1.2f, 0))) { witnessed = true; break; }
+    auto& reports = traffic.reports;
+    if (!wantedStars && !witnessed) {
+        if (copMustSee || reports.pending.stars) return;
+        // Nominate one real civilian. Street update starts the phone pose
+        // after the firing code has applied this frame's panic reactions.
+        if (!reports.caller) {
+            for (auto& p : peds.peds) {
+                if (p.cop || p.gang || p.hostile || p.actor || p.transfer.remaining > 0 || !p.alive() || p.state == Ped::Down ||
+                    glm::length(p.pos - at) >= dispatch::witness ||
+                    !lineOfSight(p.pos + vec3(0,1.6f,0), at + vec3(0,1.2f,0))) continue;
+                reports.caller = p.id;
+                reports.incident = at;
+                break;
+            }
+        }
+        if (reports.caller) {
+            reports.stars = std::max(reports.stars, minStars);
+            reports.heat = std::max(reports.heat, heat);
+        }
+        return;
+    }
+    // Direct attacks on officers still trigger an emergency response.
+    if (!wantedStars && witnessed && heat < 60.f && mission.active && mission.stage > 0) {
+        reports.record(at, minStars, heat);
+        return;
+    }
     int before = wantedStars;
     wantedHeat += heat;
     int stars = std::max(wantedStars, minStars);
@@ -694,23 +714,50 @@ void Game::updatePolice(float dt) {
     else if (peds.runOverKilled > 0) reportCrime(45.f * peds.runOverKilled, 1, pp);
     else if (peds.runOverByPlayer > 0) reportCrime(20.f * peds.runOverByPlayer, 1, pp);
 
+    auto& reports = traffic.reports;
+    if (wastedTimer >= 0 || bustedTimer >= 0 || wantedStars) {
+        reports.pending = {};
+        reports.cancelCall();
+    }
+    if (reports.pending.stars) {
+        bool nearJob = false;
+        if (mission.active && mission.stage > 0 && mission.place >= 0) {
+            vec3 center = placeCenter(mission.place);
+            if (mission.type == MissionType::Takedown) {
+                if (mission.stage == 1 && missionCarAlive()) center = mission.car->position();
+                else if (Ped* target = peds.find(mission.target)) center = target->pos;
+            }
+            nearJob = glm::length(pp - center) < 150.f;
+        }
+        reports.held = dispatch::hold(mission, nearJob);
+        if (reports.pending.ready(dt, reports.held)) {
+            forceWanted(reports.pending.stars, reports.scene);
+            wantedHeat = std::max(wantedHeat, reports.pending.heat);
+            reports.pending = {};
+            showToast("Police dispatched", 2.f);
+        }
+    }
+
     // ---- can any officer see the player?
     losTimer -= dt;
     if (losTimer <= 0) {
         losTimer = 0.2f;
         copsSeePlayer = false;
+        reports.seeingCars.clear();
         vec3 chest = pp + vec3(0, current ? 0.8f : 1.2f, 0);
         for (auto& c : peds.peds) {
             if (!c.cop || !c.alive()) continue;
             float d = glm::length(c.pos - pp);
-            bool sees = d < 65.f && c.state != Ped::Down && lineOfSight(c.pos + vec3(0, 1.6f - 0.6f * c.pose.crouch, 0), chest);
+            bool sees = d < dispatch::foot && c.state != Ped::Down && lineOfSight(c.pos + vec3(0, 1.6f - 0.6f * c.pose.crouch, 0), chest);
             c.seenTimer = sees ? c.seenTimer + 0.2f : 0.f;
             c.blind = sees ? 0.f : c.blind + 0.2f;
             if (sees) copsSeePlayer = true;
         }
         for (auto& u : units)
-            if (u.car && u.inCar > 0 && glm::length(u.car->position() - pp) < 85.f && lineOfSight(u.car->position() + vec3(0, 1.3f, 0), chest))
+            if (u.car && u.inCar > 0 && glm::length(u.car->position() - pp) < dispatch::cruiser && lineOfSight(u.car->position() + vec3(0, 1.3f, 0), chest)) {
                 copsSeePlayer = true;
+                reports.seeingCars.push_back(u.car->bodyId().GetIndexAndSequenceNumber());
+            }
     }
     updateHeli(dt);
     if (heli.active && heli.crash < 0 && heli.sees && wantedStars > 0) copsSeePlayer = true;
@@ -1031,7 +1078,17 @@ void Game::drawWantedHud(float x, float y, float s) {
         if (issuing) ui::rect(x - w, y + 34 * s, w * saturate(stop.still / stop_rules::ticketSeconds), 4 * s, tint);
         return;
     }
-    if (wantedStars <= 0 && bustedTimer < 0) return;
+    if (wantedStars <= 0 && bustedTimer < 0) {
+        auto& d = traffic.reports;
+        if (!d.pending.stars && !d.caller) return;
+        bool pending = d.pending.stars > 0;
+        const char* label = !pending ? "CALLING 911" : d.held ? "REPORT FILED" : "DISPATCHING";
+        float fraction = pending ? (d.held ? 1.f : 1.f - d.pending.delay/4.f) : d.progress;
+        ui::rect(x-184*s,y,184*s,34*s,vec4(0,0,0,0.8f));
+        ui::text(x-8*s,y+5*s,label,19*s,vec4(1,0.8f,0.35f,1),2);
+        ui::rect(x-184*s,y+30*s,184*s*saturate(fraction),4*s,vec4(1,0.7f,0.2f,1));
+        return;
+    }
     float r = 15 * s, gap = 34 * s;
     bool blink = !copsSeePlayer && wantedSpotted && wantedStars > 0;
     float a = blink ? 0.45f + 0.55f * (0.5f + 0.5f * std::sin((float)gameTime * 9.f)) : 1.f;
