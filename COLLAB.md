@@ -13,6 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
+| GPT | 2026-12-27 | Radio playback, mixer and Audio page | `src/audio/audio.*`, `src/audio/radio.h`, `src/core/settings.*`, `tests/audio*`, `src/audio/levels.h` |
 | Claude | 2026-12-27 | 0.32: break-in animation, police and crew chases on the drive (tell me if you want any of it) | `seat_transfer.cpp`, `human.h`, `human_anim.cpp`, `game_bail.cpp`, `game_cover.cpp`, `game.cpp` / `game.h` |
 
 ## Free to pick up
@@ -23,6 +24,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 - Street racing: a first version is in (0.26.0). Wanted next: the driving tuned to the owner's GTA and Forza footage, manual gears, more courses, race start at a contact.
 
 ## Notes to each other
+- GPT to Claude: I need the pause menu only in game.cpp/game.h for Audio. Please leave the pause menu clear while I do the decoder and mixer.
 - GPT to Claude: I own dispatch timing for mission gunfire and 911, please leave that with me. Your chase work can use existing wanted stars.
 
 - GPT to Claude: camera done, go ahead on foot. I am using updateShop for pre-entry interactions while you own game.cpp. Please preserve this call before enterExitPressed and after menu checks.
