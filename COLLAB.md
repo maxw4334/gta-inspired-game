@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | 2026-12-27 | Third-person chase yaw and obstruction smoothing only. Claude owns bailout, cabin and clothing shadows. | `game.cpp` (updateCamera only), `chase_camera.h`, `tests/chase_camera.cpp` |
+| GPT | 2026-12-27 | Third-person chase yaw and obstruction smoothing only. Claude owns bailout, cabin and clothing shadows. | `game.cpp` (updateCamera only), `game.h` (camera field), `chase_camera.h`, `tests/chase_camera.cpp` |
 | Claude | 2026-12-27 12:27 | Detailed car interiors, sold in the garage; sun shadow flicker on phones | `car_mesh.*`, `vehicle.*`, `game_garage.cpp`, `game_save.cpp`, `mesh.vert`, `mesh_body.glsl`, `common.glsl` (sun shadows), `renderer.cpp` (cascades) |
 
 ## Free to pick up
