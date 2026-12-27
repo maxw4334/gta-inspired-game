@@ -432,10 +432,14 @@ void Game::fixedStep(float dt) {
     }
     if (opts.lineup == 5 || opts.lineup == 7) renderLineup(true);
     static const bool knock = getenv("BK_KNOCK") != nullptr; // debug: everyone nearby is bowled over after a second
-    if (static bool done = false; knock && !done && gameTime > (*getenv("BK_KNOCK") == '2' ? 2.2 : 1.0)) { // 2: everyone nearby is shot, a little later
+    if (static bool set = false; knock && *getenv("BK_KNOCK") == '3' && !set && current && gameTime > 0.25) { // 3: three people stood in front of the car (send it off with BK_LAUNCH)
+        set = true; int n = 0; vec3 f = current->forward(), at = current->position() + f * (current->def.size.z * 0.5f + 5.f);
+        for (auto& p : peds.peds) if (n < 3 && !p.cop) { p.state = Ped::Cower; p.panic = 20; p.companion = 0; p.pos = at + vec3(f.z, 0, -f.x) * ((n - 1) * 0.75f); p.pos.y = player.position().y; p.threat = p.pos + f * 20.f; n++; }
+    }
+    if (static bool done = false; knock && *getenv("BK_KNOCK") != '3' && !done && gameTime > (*getenv("BK_KNOCK") == '2' ? 2.2 : 1.0)) { // 2: everyone nearby is shot, a little later
         done = true;
         for (size_t i = 0; i < peds.peds.size(); i++)
-            if (float away = glm::length(peds.peds[i].pos - player.position()); *getenv("BK_KNOCK") == '2') { if (away < 8.f) peds.damage((int)i, 500.f, glm::normalize(peds.peds[i].pos - player.position() + vec3(0, 0.2f, 0)) * 3.f); }
+            if (float away = glm::length(peds.peds[i].pos - player.position()); *getenv("BK_KNOCK") == '2') { if (away < 30.f) { vec3 d = glm::normalize(peds.peds[i].pos - player.position() + vec3(0, 0.05f, 0)); static const float H[] = {1.2f, 0.7f, 1.38f, 1.05f}; vec3 at = peds.peds[i].pos - d * 0.2f + vec3(d.z, 0, -d.x) * (i % 3 * 0.15f - 0.15f) + vec3(0, H[i % 4], 0); peds.damage((int)i, getenv("BK_KILL") ? 120.f : 34.f, d * 0.6f, &at); } }
             else if (away < 30.f) peds.damage((int)i, i % 4 == 0 ? 500.f : 40.f, glm::angleAxis((float)i, vec3(0, 1, 0)) * vec3(0, 2.f, 7.f));
     }
     double tp = nowMs();
@@ -443,6 +447,7 @@ void Game::fixedStep(float dt) {
     physics.step(dt);
     world.updateLamps(physics, playerTargetPos());
     world.clock += dt;
+    ragdolls.watcher = playerTargetPos();
     ragdolls.postStep(dt);
     g_prof.physics += (float)(nowMs() - tp); g_prof.physSteps++;
     updateCrashes(dt);
@@ -906,6 +911,10 @@ void Game::renderLineup(bool spawnOnly) {
             if (i == 7) { p.move = vec2(0, 2.f); p.accel = vec2(0, -8.f); }
             if (opts.lineupGap < 1.f && getenv("BK_WOUND")) { p = HumanPose{}; p.seed = i * 0.77f; p.time = (float)gameTime; p.wound = 1; p.woundAt = i % 4; if (i > 5) { p.weapon = W_PISTOL; p.aim = i == 8; } }
             if (i == 8) p.tired = 1;
+        }
+        if (opts.lineup == 9) { // getting up: off hands and knees, then from sitting, propped on either hand
+            static const float G[] = {1, 0.5f, 0, 1, 1, 0.5f, 0, 0, 0};
+            p.ground = G[i]; p.groundKind = i > 2; p.groundSide = i == 4 ? -1.f : 1.f; p.crouch = i == 7 ? 0.5f : i == 8 ? 0.f : 1.f;
         }
         if (opts.lineup == 3) {
             if (i < 4) { p.weapon = i + 1; p.aim = 1; }

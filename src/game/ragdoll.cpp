@@ -121,6 +121,7 @@ int Ragdolls::spawn(const BonePose& bp, vec3 pos, quat rq, float s, bool female,
         c.mPlaneHalfConeAngle = half; c.mNormalHalfConeAngle = half2;
         c.mTwistMinAngle = -twist; c.mTwistMaxAngle = twist;
         c.mMaxFrictionTorque = friction;
+        c.mSwingMotorSettings = c.mTwistMotorSettings = MotorSettings(2.4f, 0.8f, 0.f, 40.f); // muscle: a spring and a damper
         d->joints.push_back(c.Create(*bodies[parent], *bodies[child]));
     };
     auto hinge = [&](int parent, int child, Bone at, float lo, float hi, float friction) {
@@ -151,6 +152,7 @@ int Ragdolls::spawn(const BonePose& bp, vec3 pos, quat rq, float s, bool female,
     hinge(P_UARM_L, P_FARM_L, B_FARM_L, -2.45f, 0.02f, 1.f); hinge(P_UARM_R, P_FARM_R, B_FARM_R, -2.45f, 0.02f, 1.f);
     swing(P_PELVIS, P_THIGH_L, B_THIGH_L, vec3(0.20f, -0.80f, 0.55f), dn, 1.05f, 0.55f, 0.45f, 4.f);
     swing(P_PELVIS, P_THIGH_R, B_THIGH_R, vec3(-0.20f, -0.80f, 0.55f), dn, 1.05f, 0.55f, 0.45f, 4.f);
+    d->core = {d->joints[0], d->joints[1], d->joints[6], d->joints[7]};
     hinge(P_THIGH_L, P_SHIN_L, B_SHIN_L, -0.02f, 2.4f, 1.1f); hinge(P_THIGH_R, P_SHIN_R, B_SHIN_R, -0.02f, 2.4f, 1.1f);
     for (int i = 0; i < N; i++) bi.AddBody(d->body[i], EActivation::Activate);
     for (auto& j : d->joints) phys->system()->AddConstraint(j);
@@ -161,7 +163,7 @@ int Ragdolls::spawn(const BonePose& bp, vec3 pos, quat rq, float s, bool female,
 void Ragdolls::freeze(Doll& d) {
     if (d.frozen) return;
     for (auto& j : d.joints) phys->system()->RemoveConstraint(j);
-    d.joints.clear(); d.bends.clear(); d.slump = d.settle = 0;
+    d.joints.clear(); d.bends.clear(); d.core = {}; d.tensed = false; d.slump = d.settle = 0;
     BodyInterface& bi = phys->bodies();
     for (auto& b : d.body) { bi.RemoveBody(b); bi.DestroyBody(b); }
     d.prev = d.cur;
@@ -228,8 +230,35 @@ void Ragdolls::reflexes(Doll& d, float dt) {
     }
 }
 
+// Back, neck and hips pull toward what a body wants just then: curled up in the air, chin off the ground on landing, then
+// drawn up around the wound. Weaker by the second, and nothing at all once life has gone.
+void Ragdolls::tense(Doll& d, bool on) {
+    if (!on && !d.tensed) return;
+    const auto state = on ? EMotorState::Position : EMotorState::Off;
+    const float k = saturate(d.life / 0.8f) * (d.alive ? 1.f : 0.6f);
+    const bool thrown = glm::length(fromJ(phys->bodies().GetLinearVelocity(d.body[P_CHEST]))) > 6.5f, down = d.landed > 0.15f;
+    const float pain = down ? 0.12f * std::sin(d.age * 2.1f + d.id) : 0.f;
+    const float back = thrown ? 0.50f : down ? 0.38f + pain : 0.16f, neck = thrown ? 0.45f : 0.30f;
+    const float knee = d.slump > 0 ? 0.55f : thrown ? 1.0f : down ? 0.75f : 0.35f;
+    const float want[4] = {back, neck, -(knee + ((d.id & 1) && down ? 0.3f : 0.f)), -(knee * 0.8f)}, most[4] = {42.f, 11.f, 34.f, 34.f};
+    for (int i = 0; i < 4; i++) {
+        auto* c = static_cast<SwingTwistConstraint*>(d.core[i]);
+        if (!c) continue;
+        if (on != d.tensed) { c->SetSwingMotorState(state); c->SetTwistMotorState(state); }
+        if (!on) continue;
+        c->SetTargetOrientationBS(toJ(glm::angleAxis(want[i], vec3(1, 0, 0))));
+        c->GetSwingMotorSettings().SetTorqueLimit(most[i] * k); c->GetTwistMotorSettings().SetTorqueLimit(most[i] * 0.5f * k);
+    }
+    d.tensed = on;
+}
+
 void Ragdolls::postStep(float dt) {
     BodyInterface& bi = phys->bodies();
+    float close[3] = {1e9f, 1e9f, 1e9f};
+    for (auto& d : dolls) if (!d->frozen && d->life > 0) {
+        float x = glm::length(d->cur[0].p - watcher);
+        for (float& c : close) if (x < c) std::swap(x, c);
+    }
     for (auto& up : dolls) {
         Doll& d = *up;
         d.age += dt;
@@ -264,6 +293,7 @@ void Ragdolls::postStep(float dt) {
             }
             if (d.settle <= 0) for (auto* c : d.bends) static_cast<HingeConstraint*>(c)->SetMotorState(EMotorState::Off);
         }
+        tense(d, d.life > 0 && glm::length(d.cur[0].p - watcher) <= std::min(close[2], 60.f));
         if (d.life > 0) reflexes(d, dt);
         float fastest = 0;
         for (int i = 0; i < N; i++) {

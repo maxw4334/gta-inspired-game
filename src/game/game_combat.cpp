@@ -213,7 +213,7 @@ void Game::fireWeapon() {
             if (peds.peds[pi].fall < 0.2f && point.y - peds.peds[pi].pos.y > 1.45f * peds.peds[pi].scale) dmg *= peds.peds[pi].swat ? 1.5f : 3.f; // helmets
             else if (peds.peds[pi].gang) dmg *= 0.65f; // crews shrug off body shots: aim for the head
             bool cop = peds.peds[pi].cop;
-            peds.damage(pi, dmg, dir * street_motion::bullet(d.impulse));
+            peds.damage(pi, dmg, dir * street_motion::bullet(d.impulse), &point);
             bool killed = peds.peds[pi].state == Ped::Dead;
             if (cop) reportCrime(killed ? 140.f : 60.f, killed ? 3 : 2, ppos);
             else if (!peds.peds[pi].gang) { reportCrime(killed ? 45.f : 15.f, 1, ppos); peds.peds[pi].witness = true; }

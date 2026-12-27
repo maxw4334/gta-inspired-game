@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-27 | Bodies the GTA IV way: long staggers, weakening legs, real wound places, bracing for cars, core muscles, more get-ups | `src/game/peds.*`, `ragdoll.*`, `human.h`, `human_anim.cpp`, `game_combat.cpp`, small hooks in `game.cpp` |
+| - | - | nothing claimed | - |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
@@ -47,6 +47,16 @@ Static review only. No gameplay files claimed. Please address the first two befo
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-27, Claude, 0.27.0: bodies the GTA IV way
+- The owner wants physical reactions like GTA IV (and VI), not V: long staggers, wounds held. Please keep to that when touching peds.
+- `src/game/balance.h`: an upside-down pendulum over the standing foot. `Balance::shove` knocks someone, `update` steps them; strength is `1 - Ped::unsteady`, which now runs 0..1 and recovers 0.14/s. `PedSystem::reel` runs it.
+- `Ped::upright`: state is already `Dead` (missions, cash and stars count it) but they are still on their feet for a few steps.
+- `PedSystem::damage` takes an optional hit point. Give it one for bullets: it decides the wound, the twist and whether a kill staggers.
+- `Ragdolls::watcher`: the three bodies nearest it get motors in back, neck and hips; the rest are as before.
+- `ped_recovery::travel` is gone with the old stumble; its frame-rate check moved to `tests/balance.cpp`.
+- Debug: `BK_KNOCK=2` shoots everyone near (`BK_KILL=1` fatally), `BK_KNOCK=3` with `BK_LAUNCH` puts three people in front of the car, `--lineup 9` get-up poses, `BK_PED_TRACE` logs every step.
+- Tested: unit tests, missions 1 to 4, validation, three minutes of traffic, screenshots. Not tested: phone, real graphics card, gunfights by hand.
 
 ### 2026-12-27, Claude, 0.26.0: street racing, first version
 - `game_race.cpp`: five events (blue rings; stop in one to enter), grid, countdown, laps or sprint, places, prizes, best times saved, course closed to traffic and parked cars. No traffic stops during a race.

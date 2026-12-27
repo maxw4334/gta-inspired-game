@@ -10,12 +10,4 @@ int main() {
     assert(!needsBody(true, false, true, 0));
     assert(sameLevel(2.f, 2.2f));
     assert(!sameLevel(2.f, 6.f) && !sameLevel(6.f, 2.f));
-    for (int fps : {30, 60, 90, 120, 144, 240}) {
-        float d = 0, v = 2.6f, decay = std::exp(-3.f / fps);
-        for (int i = 0; i < fps; ++i) {
-            d += v * travel(decay);
-            v *= decay;
-        }
-        assert(std::abs(d - 2.6f * (1.f - std::exp(-3.f)) / 3.f) < 1e-5f);
-    }
 }

@@ -86,6 +86,12 @@ struct HumanPose {
     float hit = 0;        // flinch, decays
     vec2 shove{0};        // knocked off balance that way (body frame, like move), about 0..1, decays
     float wound = 0; uint8_t woundAt = 0; // 0..1 a hand pressed to where it hurts: 0 belly, 1 ribs, 2 shoulder, 3 thigh
+    float woundSide = 0;  // -1 right .. 1 left
+    float limp = 0;       // 0..1 sparing the leg on the woundSide
+    float hitTwist = 0;   // which way a hit turned the shoulders
+    float stride = 1;     // length of a step against the usual one (short and quick when staggering)
+    float ground = 0;     // 0..1 getting up: on hands and knees, or sat propped on one hand
+    uint8_t groundKind = 0; float groundSide = 1; // 0 hands and knees, 1 sat up; the side the hand is on (1 left)
     float lead = 0;       // the head and shoulders turn before the hips do
     float tired = 0;      // 0..1 out of breath
     float reload = -1;    // 0..1 while reloading

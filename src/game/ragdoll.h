@@ -21,6 +21,7 @@ public:
     void release(int h);
     void postStep(float dt);                     // after every physics step
     void clear();
+    vec3 watcher{0};                             // the three bodies nearest here get a working back, neck and hips; the rest go limp
     int active() const;
 
 private:
@@ -32,6 +33,8 @@ private:
         float len[4] = {}, worst = 0;            // debug trace
         std::array<JPH::BodyID, N> body;
         std::vector<JPH::Ref<JPH::Constraint>> joints;
+        std::array<JPH::Constraint*, 4> core{};  // back, neck, hips
+        bool tensed = false;
         std::vector<JPH::Constraint*> bends;     // knees and elbows, driven while the body gives way
         float slump = 0;                         // seconds left of giving way; after that it is only weight
         float settle = 0;                        // then the legs slide out
@@ -48,4 +51,5 @@ private:
     Doll* find(int h) const;
     void freeze(Doll& d);
     void reflexes(Doll& d, float dt);
+    void tense(Doll& d, bool on);
 };

@@ -4,6 +4,7 @@
 #include "game/player.h"
 #include "game/ped_social.h"
 #include "game/ragdoll.h"
+#include "game/balance.h"
 #include <memory>
 #include "world/worldgen.h"
 
@@ -34,7 +35,11 @@ struct Ped {
     uint32_t companion = 0;       // stable across vector growth and despawns
     ped_social::Routine social;
 
-    float unsteady = 0;           // how much balance has been spent lately; past a point no step will save them
+    Balance balance;              // the feet trying to stay under the body
+    float unsteady = 0;           // strength gone from the legs, 0..1; comes back slowly
+    float spin = 0;               // turned by a hit, rad/s
+    float hurt = 0, hurtIn = 0;   // how much a wound still matters; the moment before the hand goes to it
+    bool upright = false;         // state Dead, but still on their feet for a few steps
     vec3 wall{0}; float wallK = 0; // hands out against what they are thrown at
     float going = 0;              // walking pace right now: people take a step or two to get up to speed or stop
     float runOver = 0;            // cooldown between being driven over
@@ -86,7 +91,7 @@ public:
     int raycast(vec3 from, vec3 dir, float maxDist, float& dist) const;
     void stagger(Ped& p, vec3 v);
     void topple(Ped& p, vec3 v);
-    void damage(int idx, float amount, vec3 impulse);
+    void damage(int idx, float amount, vec3 impulse, const vec3* at = nullptr); // at: where a bullet went in
     // Blast damage falling off with distance.
     void explosion(vec3 at, float radius, float dmg);
     // Spawn a specific ped (e.g. a driver thrown out of a car) who runs away from `from`.
@@ -112,6 +117,7 @@ private:
     Physics* phys = nullptr;
     Ragdolls* rags = nullptr;
     void dropRag(Ped& p);
+    bool reel(Ped& p, float dt);                // one tick of staying up; false: they are going down
     Rng rng{4711};
     int maxPeds = 40;
     float spawnTimer = 0;
