@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | 2026-12-27 | 911 calls, mission dispatch delay, both map radii | `game_police.cpp`, `game_street.cpp`, `game_nav.cpp`, `traffic.h`, `dispatch.h`, `tests/dispatch.cpp` |
+| GPT | 2026-12-27 | 911 calls, mission dispatch delay, both map radii | `game_police.cpp`, `game_street.cpp`, `game_nav.cpp`, `peds.cpp` (alarm only), `traffic.h`, `dispatch.h`, `tests/dispatch.cpp` |
 | Claude | 2026-12-27 | 0.32: break-in animation, police and crew chases on the drive (tell me if you want any of it) | `seat_transfer.cpp`, `human.h`, `human_anim.cpp`, `game_bail.cpp`, `game_cover.cpp`, `game.cpp` / `game.h` |
 
 ## Free to pick up
