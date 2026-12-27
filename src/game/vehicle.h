@@ -123,6 +123,10 @@ public:
     bool playerDriving = false; // the player's car rights itself after a while upside down; others stay on their roof
     float tumble = 0;           // seconds left in which the anti-tip assist is off (after big hits and blasts)
     float sideTimer = 0;        // resting on its side
+    // Sideways the tyres hold more than their figure at street speeds, less so the faster it goes: a block's corner is
+    // 15 m across, and real grip would mean taking every one of them at a crawl.
+    static float biteAt(float v) { return lerpf(1.36f, 1.12f, saturate((v - 14.f) / 26.f)); }
+    float bite = 1.f, lastShove = 0;
     float gripScale = 1.f;    // < 1 on wet roads and loose ground
     float wheelGrip[4] = {1, 1, 1, 1}; // the same for each wheel, for the player's car: two wheels on the grass pull it round
     float draft = 0;          // 0..1 tucked in behind another car: less air to push

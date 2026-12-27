@@ -146,6 +146,8 @@ void Game::updateAudio(float dt) {
     }
     else if (stop.phase == 1 && stop.car && std::fmod(stop.timer, 7.f) < 2.2f) // a burst now and then: pull over
         s.sirens[0] = {(uint64_t)(uintptr_t)stop.car, stop.car->position(), stop.car->velocity(), true};
+    else if (event.kind == StreetEvent::Chase || (event.kind == StreetEvent::Stop && event.stage == 1)) // after somebody else
+        for (auto& u : units) if (u.car && u.car == event.other && !u.car->wrecked) s.sirens[0] = {(uint64_t)(uintptr_t)u.car, u.car->position(), u.car->velocity(), glm::length(u.car->position() - ear) < 45.f};
     s.heli = heli.active; s.heliPos = heli.pos;
     audio.setScene(s);
 

@@ -9,7 +9,7 @@
     { "id": "sports",  "name": "Vantage GT",      "style": "sports", "mass": 1250, "size": [1.95, 1.2, 4.45],
       "clearance": 0.20, "wheelRadius": 0.35, "wheelWidth": 0.30, "wheelbase": 2.6, "track": 1.66,
       "torque": 560, "maxRpm": 7800, "engine": "sports", "drive": "rwd", "maxSteer": 0.58, "suspFreq": 1.9, "grip": 1.5,
-      "comHeight": 0.4, "comForward": -0.12, "antiRoll": 5, "topSpeed": 78, "rearGrip": 1.05, "tailGrip": 0.74, "stability": 1.5,
+      "comHeight": 0.4, "comForward": -0.12, "antiRoll": 5, "topSpeed": 78, "rearGrip": 1.05, "tailGrip": 0.8, "stability": 1.5,
       "downforce": 0.32, "gears": [2.9, 2.05, 1.55, 1.24, 1.02, 0.85], "colors": ["#ff2a3a", "#ffcc00", "#00b8ff", "#f2f2f0", "#111214", "#ff6a00"], "weight": 1 },
     { "id": "muscle",  "name": "Thunderbolt",     "style": "muscle", "mass": 1600, "size": [1.95, 1.35, 4.9],
       "clearance": 0.26, "wheelRadius": 0.36, "wheelWidth": 0.30, "wheelbase": 2.85, "track": 1.62,

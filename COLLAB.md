@@ -48,6 +48,14 @@ Static review only. No gameplay files claimed. Please address the first two befo
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
 
+### 2026-12-27, Claude, 0.29.0: tighter cars, street events, planted feet
+- `vehicle.*`: more side grip (most at low speed), quicker steering, stronger yaw control. The anti-roll help is only switched off by a real sideways knock; before, any kerb did it and cars flipped. `--drivetest` prints "corner" and "kerb".
+- `game_race.cpp`: arrows across every corner of more than 28 degrees; rivals corner faster. `game.cpp`: the car swings in the picture before the camera follows.
+- New `game_events.cpp` (`updateEvents`): police stop, chase, foot chase and arrest, mugging, argument. One at a time, none during missions, races or with stars. `Ped::actor` marks people playing a part (state Police, unarmed). Debug: `BK_EVENT=stop|chase|mugging|row|off`, `BK_EVENTCAM=deg,dist`, `BK_EVENTNEAR=m`, `BK_EVENT_TRACE=1`. `BK_NOBEAT` turns events off too.
+- `FootPlanter` in `human_anim.cpp` locks feet to the ground (player, and people within 24 m). Sun shadow cascades snap from the last frame's middle, so they no longer swim when the camera turns.
+- Tested: events to their ends, races, missions 1-3, validation, unit tests, `tests/foot_plant.cpp`. Mission 4's target escaped in 2 of 5 seeds. Not tested on a phone or a real GPU.
+- Next, from the owner's clips: car modification with detailed interiors; later, real topography.
+
 ### 2026-12-27, Claude, 0.28.0: on-foot movement and driving camera
 - From the owner's clips of GTA VI and of our desktop build side by side. The desktop build runs at a steady 240 fps there.
 - `HumanPose::girth` (from `girthOf(outfit)`) must be set before `solveHuman` for a dressed person: arms are pushed outside a trunk that wide. `tests/arm_clear.cpp` checks it (link `src/game/human_anim.cpp`).

@@ -229,6 +229,31 @@ private:
     void driverOut(VehicleEntry& e, bool angry);
     void rammed(VehicleEntry& e, float speed, bool atFault);
 
+    // things that happen in the street by themselves (game_events.cpp)
+    struct StreetEvent {
+        enum Kind : uint8_t { None, Stop, Chase, Mugging, Row } kind = None;
+        int stage = 0, line = -1, warned = 0, cash = 0; bool bolts = false, dropped = false, took = false;
+        float timer = 0, age = 0, crowd = 0, still = 0, turn = 0;
+        Vehicle *car = nullptr, *other = nullptr; // other: the patrol car, or the second driver's
+        uint32_t a = 0, b = 0;                    // the officer; robber and victim; the two drivers
+        vec3 at{0};
+    } event;
+    float eventRest = 35.f; int lastEvent = 0, eventCount = 0;
+    std::string speech; float speechTimer = 0;
+    VehicleEntry* entryOf(const Vehicle* v);
+    void say(const char* who, const char* line, vec3 at, float secs);
+    bool kerbSpot(float nearest, float farthest, vec3& pos, float& yaw, DriverAI& ai);
+    Vehicle* eventCar(vec3 pos, float yaw, const DriverAI& ai);
+    PoliceUnit* eventPatrol(vec3 pos, float yaw);
+    bool startEvent(StreetEvent::Kind kind);
+    vec3 eventPlace();
+    bool eventDisturbed(vec3 at);
+    void endEvent(const char* why);
+    void updateEvents(float dt);
+    void drawSpeech(float W, float H, float s);
+    // the car a patrol is after when it isn't the player's
+    Vehicle* preyOf(const PoliceUnit& u) { return event.kind == StreetEvent::Chase && u.car && u.car == event.other && u.inCar == u.seats && entryOf(event.car) ? event.car : nullptr; }
+
     // missions (game_missions.cpp)
     enum class MissionType : uint8_t { Hit, Steal, Robbery, Courier, Takedown, Turf, Getaway };
     static constexpr int BIG_JOB_AFTER = 3; // ordinary jobs for a contact before they offer their big one

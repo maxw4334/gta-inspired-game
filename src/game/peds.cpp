@@ -297,6 +297,13 @@ uint32_t PedSystem::spawnGang(vec3 pos, float yaw, int weapon, uint32_t shirt, f
     return p.id;
 }
 
+uint32_t PedSystem::spawnActor(vec3 pos, float yaw) {
+    Ped p; p.pos = pos; p.yaw = yaw; p.goal = pos; p.actor = true; p.state = Ped::Police; p.weapon = 0; p.id = nextId++;
+    p.outfit = cast(rng); p.scale = rng.range(0.95f, 1.05f); p.pose.seed = rng.range(0, 10); p.temper = Ped::Brave;
+    peds.push_back(p);
+    return p.id;
+}
+
 Ped* PedSystem::find(uint32_t id) {
     for (auto& p : peds) if (p.id == id) return &p;
     return nullptr;

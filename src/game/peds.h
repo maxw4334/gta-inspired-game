@@ -64,6 +64,7 @@ struct Ped {
     bool aiming = false;
     float aimYaw = 0, fireTimer = 0, seenTimer = 0;
     int weapon = 1;
+    bool actor = false;           // playing a part in the street (game_events.cpp): state Police, unarmed
     int unit = -1;                // police unit (car) the officer belongs to
     // how they take trouble (game_street.cpp decides, PedSystem moves them)
     Temper temper = Runner;
@@ -101,6 +102,7 @@ public:
     uint32_t spawnCop(vec3 pos, float yaw, int weapon, int unit, bool swat = false);
     void resumeWalk(Ped& p);            // back onto the nearest sidewalk loop (an officer going back to the beat)
     uint32_t spawnGang(vec3 pos, float yaw, int weapon, uint32_t shirt, float health = 100.f);
+    uint32_t spawnActor(vec3 pos, float yaw);
     Ped* find(uint32_t id);
     void remove(uint32_t id);
     std::vector<CollisionBox> cars;     // parked / stopped vehicles near the player: people walk round them (set by the game)

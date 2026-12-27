@@ -497,7 +497,9 @@ void Game::policeDrive(PoliceUnit& u, float dt, VehicleInput& vi) {
     vec2 tgt(tgt3.x, tgt3.z);
     float dist = glm::length(tgt - p2);
     bool direct = chasing && dist < 55.f && copsSeePlayer;
-    if (u.pulling) { // close up behind the player, over to the kerb side
+    Vehicle* prey = preyOf(u);
+    if (prey) { vec3 q = prey->position() + prey->velocity() * 0.4f; tgt = vec2(q.x, q.z); dist = glm::length(tgt - p2); direct = dist < 40.f && lineOfSight(p + vec3(0, 1.2f, 0), prey->position() + vec3(0, 1.f, 0)); }
+    else if (u.pulling) { // close up behind the player, over to the kerb side
         tgt3 = playerTargetPos(); tgt = vec2(tgt3.x, tgt3.z); dist = glm::length(tgt - p2); direct = dist < 60.f;
         if (current && direct) { vec3 b = current->position() - current->forward() * std::min(9.5f, dist); tgt = vec2(b.x, b.z); }
     }
@@ -559,7 +561,8 @@ void Game::policeDrive(PoliceUnit& u, float dt, VehicleInput& vi) {
 
     // speed
     float want;
-    if (u.pulling) want = direct ? clampf((current ? current->speed() : 0.f) + (dist - 11.f) * 0.7f, 0.f, 30.f) : 24.f;
+    if (prey) want = direct ? prey->speed() + clampf((dist - 9.f) * 0.5f, -4.f, 9.f) : 25.f;
+    else if (u.pulling) want = direct ? clampf((current ? current->speed() : 0.f) + (dist - 11.f) * 0.7f, 0.f, 30.f) : 24.f;
     else if (!chasing) want = u.cruise;
     else if (direct) {
         if (current && current->speed() >= 4.f) want = current->speed() + 8.f + (dist > 20.f ? 10.f : 0.f); // run them down
@@ -868,7 +871,7 @@ void Game::updatePolice(float dt) {
             if (getBackIn) {
                 c->aiming = false; c->tactic = TacNone; c->crouch = 0;
                 c->goal = door;
-                c->copMove = wantedStars > 0 ? 1 : 2;
+                c->copMove = wantedStars > 0 || (event.kind == StreetEvent::Stop && event.stage == 1 && u.car == event.other) ? 1 : 2;
                 if (c->transfer.entering) {
                     peds.remove(u.cops[k]); u.cops[k] = 0; u.inCar++; alive--;
                 } else if (glm::length(c->pos - door) < 1.25f) animateSeat(*c, k, true, door);
@@ -983,6 +986,7 @@ void Game::renderSirens(Lighting& L) {
         bool on = false;
         for (auto& u : units) if (u.car == v && wantedStars > 0 && u.mode != PoliceUnit::Leave) on = true;
         on |= stop.phase > 0 && stop.car == v;
+        on |= event.other == v && (event.kind == StreetEvent::Stop || event.kind == StreetEvent::Chase);
         if (!on || v->wrecked) continue;
         vec3 bar = v->def.lightBar;
         int phase = (int)(t * 6.f) % 4; // R R B B pattern with a gap

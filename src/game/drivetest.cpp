@@ -203,6 +203,29 @@ void runDriveTest(Physics& phys, const VehicleLibrary& lib, const std::string& w
             for (; t < 3.f; t += DT) { r.step({0.3f, 0, 0, false}); lo = std::max(lo, std::fabs(r.pitchDeg())); if (std::fabs(r.v->velocity().y) > 0.15f) calm = t; }
             LOGI("DRIVE    2 m drop: pitch %.1f deg, calm after %.1fs", lo, calm);
         }
+        // A street corner: hard on the brakes from 100 km/h and more down to the entry speed, some brake kept on while turning in,
+        // then round a quarter turn. How much road does it use on the way out (metres past the point of turning in)?
+        for (float in : {14.f, 18.f, 22.f}) {
+            Rig r(phys, d); r.v->raceBrakes = 0.56f;
+            if (!r.reach(32.f, 40)) continue;
+            while (r.v->speed() > in) r.step({0, 1, 0, false});
+            vec3 p0 = r.v->position(), f0 = r.v->forward(); float t = 0, t15 = -1, turned = 0, slip = 0;
+            for (; t < 5.f && turned < 85.f; t += DT) {
+                r.step({t > 0.45f ? 0.35f : 0.f, t < 0.45f ? 0.4f : 0.f, 1, false});
+                turned = glm::degrees(std::acos(clampf(glm::dot(f0, r.v->forward()), -1.f, 1.f))); slip = std::max(slip, std::fabs(r.slipDeg()));
+                if (t15 < 0 && turned > 15.f) t15 = t;
+            }
+            LOGI("DRIVE    corner %2.0f mph: 15 deg after %.2fs, round in %.2fs, uses %.0f m, slide %.0f deg, out at %.0f mph", in * 2.237f, t15, t, glm::dot(r.v->position() - p0, f0), slip, r.v->speed() * 2.237f);
+        }
+        for (float in : {15.f, 22.f, 30.f}) { // clipping a kerb while turning: does it stay on its wheels?
+            Rig r(phys, d); if (!r.reach(in, 40)) continue;
+            vec3 at = r.v->position() + r.v->forward() * (in * 0.55f);
+            JPH::BodyCreationSettings k(new JPH::BoxShape(JPH::Vec3(9.f, 0.09f, 1.2f)), JPH::RVec3(at.x, PAD_Y + 0.09f, at.z), toJ(glm::angleAxis(0.75f, vec3(0, 1, 0))), JPH::EMotionType::Static, Layers::NON_MOVING);
+            JPH::BodyID kerb = phys.bodies().CreateAndAddBody(k, JPH::EActivation::DontActivate);
+            float lean = 0, knock = 0; for (float t = 0; t < 2.5f; t += DT) { r.step({0.2f, 0, t < 1.f ? 1.f : 0.f, false}); knock = std::max(knock, r.v->lastImpact); lean = std::max(lean, glm::degrees(std::acos(clampf((r.v->rotation() * vec3(0, 1, 0)).y, -1.f, 1.f)))); }
+            phys.bodies().RemoveBody(kerb); phys.bodies().DestroyBody(kerb);
+            LOGI("DRIVE    kerb %2.0f mph: leans %.0f deg, knock %.0f g%s", in * 2.237f, lean, knock, lean > 60.f ? "  ROLLED" : "");
+        }
         if (getenv("BK_RACE_TEST")) raceTests(phys, d);
     }
     phys.bodies().RemoveBody(padId); phys.bodies().DestroyBody(padId);

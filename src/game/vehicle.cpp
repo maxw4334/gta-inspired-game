@@ -308,9 +308,9 @@ Vehicle::Vehicle(Physics& p, const VehicleDef& d, vec3 pos, float yaw, vec3 col)
             outLong = longFriction * suspImpulse * (braking ? lerpf(1.f, wheelK, 0.6f) : wheelK); // the pedal still works in the rain
             float used = std::fabs(constraint->GetWheel(i)->GetLongitudinalLambda()) / std::max(outLong, 1e-3f);
             float left = std::sqrt(std::max(0.f, 1.f - used * used));
-            float keep = i < 2 ? 0.8f : (handbrakeOn ? 0.30f : braking ? 0.88f : def.tailGrip);
+            float keep = i < 2 ? 0.88f : (handbrakeOn ? 0.30f : braking ? 0.88f : def.tailGrip);
             if (i >= 2 && !handbrakeOn && !braking && longSlip < 0.12f) keep = std::max(keep, 0.85f); // tail only goes once the wheels spin up
-            outLat = latFriction * suspImpulse * wheelK * std::max(left, keep);
+            outLat = latFriction * suspImpulse * wheelK * bite * std::max(left, keep);
         });
 
     curPos = prevPos = start;
@@ -347,7 +347,7 @@ void Vehicle::setInput(const VehicleInput& in, float dt) {
     float target = clampf(in.steer, -1, 1);
     float k = saturate((speed() - 8.f) / 30.f);
     float heavy = std::pow(clampf(1400.f / def.mass, 0.4f, 1.1f), 0.35f); // big ones answer more slowly
-    float rate = heavy * (std::fabs(target) < std::fabs(steerSmoothed) || target * steerSmoothed < 0 ? lerpf(9.f, 7.f, k) : lerpf(6.5f, 3.0f, k));
+    float rate = heavy * (std::fabs(target) < std::fabs(steerSmoothed) || target * steerSmoothed < 0 ? lerpf(10.f, 8.f, k) : lerpf(8.f, 4.4f, k));
     steerSmoothed += clampf(target - steerSmoothed, -rate * dt, rate * dt);
 }
 
@@ -395,7 +395,7 @@ void Vehicle::shiftGears(float forwardIn, float dt) {
 // The most the front wheels turn at this speed: what the tyres can use and no more. Past that a car just ploughs on.
 float Vehicle::steerLimit() const {
     float v = std::max(std::fabs(forwardSpeed()), 1.f);
-    float useful = std::atan(def.wheelbase * def.grip * gripScale * 9.81f / (v * v)) + lerpf(0.105f, 0.060f, saturate((v - 14.f) / 24.f)); // a little past the peak in town, hardly at speed
+    float useful = std::atan(def.wheelbase * def.grip * biteAt(v) * gripScale * 9.81f / (v * v)) + lerpf(0.105f, 0.060f, saturate((v - 14.f) / 24.f)); // a little past the peak in town, hardly at speed
     return std::min(def.maxSteer, useful);
 }
 
@@ -438,6 +438,7 @@ void Vehicle::prePhysics(float dt) {
     else if (drift > 0 && input.throttle > 0.4f && std::fabs(slide) > 0.12f) drift = std::max(0.f, drift - dt * 0.35f);
     else drift = std::max(0.f, drift - dt * 1.6f);
 
+    bite = biteAt(spd);
     float limit = steerLimit();
     if (input.handbrake) limit = std::max(limit, std::min(def.maxSteer, 0.42f));
     float angle = steerSmoothed * limit; // + = right
@@ -478,20 +479,20 @@ void Vehicle::prePhysics(float dt) {
     if (occupied && grounded >= 3 && spd > 3.f) {
         float w = bi.GetAngularVelocity(body).GetY();       // + = turning left
         float Iyaw = def.mass * (def.size.z * def.size.z + def.size.x * def.size.x) / 12.f;
-        float cap = def.grip * gripScale * 9.81f / std::max(spd, 4.f);
+        float cap = def.grip * bite * gripScale * 9.81f / std::max(spd, 4.f);
         float want = clampf(-fwdSpeed * std::tan(steerSmoothed * limit) / def.wheelbase, -cap, cap);
-        float acc = (want - w) * lerpf(def.stability * lerpf(1.6f, 3.f, saturate((spd - 12.f) / 25.f)), 0.35f, drift);
+        float acc = (want - w) * lerpf(def.stability * lerpf(3.2f, 4.f, saturate((spd - 12.f) / 25.f)), 0.35f, drift);
         if (input.handbrake) acc = (-steerSmoothed * 2.1f * saturate((spd - 3.f) / 7.f) - w) * 2.2f; // swings round at a steady rate
         float hold = input.handbrake ? 1.35f : lerpf(0.14f, 0.7f, drift); // slide angle allowed before the tail is held
         float over = std::max(0.f, std::fabs(slide) - hold) * (slide > 0 ? 1.f : -1.f);
         acc += clampf(-over * 16.f, -7.f, 7.f);             // nose is left of the travel direction (slide > 0): turn it right
-        bi.AddTorque(body, toJ(vec3(0, Iyaw * clampf(acc, -8.f, 8.f), 0)));
+        bi.AddTorque(body, toJ(vec3(0, Iyaw * clampf(acc, -10.f, 10.f), 0)));
     }
 
     // Anti-tip: resist body roll while any wheel touches the ground (the moment a car starts to go over is
     // exactly when wheels lift, so this must not wait for three on the ground). Capped, and switched off for a
     // moment after big crashes and blasts so those can still roll a car.
-    if (lastImpact > 6.f) tumble = std::max(tumble, 1.5f);
+    if (lastShove > 38.f) tumble = std::max(tumble, 1.5f);
     tumble = std::max(0.f, tumble - dt);
     vec3 upDir = curRot * vec3(0, 1, 0);
     if (grounded >= 1 && tumble <= 0 && !wrecked && upDir.y > 0.35f && bi.IsActive(body)) {
@@ -556,15 +557,16 @@ void Vehicle::postPhysics() {
     curRot = fromJ(q);
     vec3 v = velocity();
     lastImpact = glm::length(v - lastVel) * 60.f / 9.81f; // in g
+    lastShove = glm::length(vec2(v.x - lastVel.x, v.z - lastVel.z)) * 60.f / 9.81f; // along the ground: a kerb throws a car up, a crash throws it aside
     blowNext = std::max(blowNext, lastImpact);
     { // the body rocks on its springs: nose down under the brakes and back again at the stop, leaning out of corners
         vec3 acc = glm::conjugate(curRot) * ((v - lastVel) * 60.f);
         float soft = clampf(std::pow(1.35f / def.suspFreq, 2.f), 0.4f, 1.25f) * (wrecked ? 0.f : 1.f);
-        vec2 want = vec2(-clampf(acc.z, -13.f, 9.f) * 0.0024f, clampf(acc.x, -11.f, 11.f) * 0.0026f) * soft; // pitch (+ nose down), roll
+        vec2 want = vec2(-clampf(acc.z, -13.f, 9.f) * 0.0024f, clampf(acc.x, -19.f, 19.f) * 0.0040f) * soft; // pitch (+ nose down), roll
         const float w = 2.f * PI * 1.25f, z = 0.30f, h = 1.f / 60.f;
         swayPrev = sway;
         swayRate += ((want - sway) * w * w - swayRate * 2.f * z * w) * h;
-        sway = glm::clamp(sway + swayRate * h, vec2(-0.055f), vec2(0.055f));
+        sway = glm::clamp(sway + swayRate * h, vec2(-0.055f, -0.075f), vec2(0.055f, 0.075f));
     }
     lastVel = v;
     mat4 bodyInv = glm::inverse(glm::translate(mat4(1.f), curPos) * glm::mat4_cast(curRot));

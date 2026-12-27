@@ -340,7 +340,8 @@ void Game::fixedStep(float dt) {
     for (auto& e : vehicles) {
         vec3 f = e.v->forward();
         vec2 f2(f.x, f.z);
-        bool driven = (e.ai && e.ai->enabled) || (e.police && e.v->occupied) || (e.v.get() == current && road.still < 7.f);
+        const bool staged = (event.kind == StreetEvent::Stop && event.stage == 0) && (e.v.get() == event.car || e.v.get() == event.other); // at the kerb for a while: others go round
+        bool driven = !staged && ((e.ai && e.ai->enabled) || (e.police && e.v->occupied) || (e.v.get() == current && road.still < 7.f));
         trafficBodies.push_back({e.v->position(), e.v->velocity(), e.v->def.size.z * 0.5f, e.v.get(), glm::length(f2) > 0.1f ? glm::normalize(f2) : vec2(0), e.v->def.size.x * 0.5f,
                                  !driven && e.v->speed() < 0.4f, e.v->signal, e.v.get() == current});
     }
@@ -356,6 +357,7 @@ void Game::fixedStep(float dt) {
         for (auto& u : units)
             if (u.car && u.inCar == u.seats && u.mode == PoliceUnit::Chase) traffic.sirens.push_back({u.car->position(), u.car->velocity(), 1.f, u.car});
     if (stop.phase == 1 && stop.car) traffic.sirens.push_back({stop.car->position(), stop.car->velocity(), 1.f, stop.car});
+    for (auto& u : units) if (preyOf(u)) traffic.sirens.push_back({u.car->position(), u.car->velocity(), 1.f, u.car});
     for (auto& e : vehicles) {
         Vehicle* v = e.v.get();
         if (v != current) {
@@ -364,7 +366,7 @@ void Game::fixedStep(float dt) {
                 for (auto& pu : units) if (pu.car == v) u = &pu;
                 VehicleInput vi{0, 0, 0, true};
                 if (u && u->inCar == u->seats && u->mode != PoliceUnit::OnFoot && (v->rotation() * vec3(0, 1, 0)).y > 0.5f) {
-                    if (u->patrol && u->mode == PoliceUnit::Leave && !u->pulling) { // on patrol: drives like everyone else
+                    if (u->patrol && u->mode == PoliceUnit::Leave && !u->pulling && !preyOf(*u)) { // on patrol: drives like everyone else
                         if (u->lane.edge < 0) traffic.join(*v, u->lane);
                         traffic.drive(u->lane, *v, trafficBodies, dt, aiRng, vi.throttle, vi.brake, vi.steer);
                         vi.handbrake = false;
@@ -667,6 +669,7 @@ void Game::update(float dt) {
     }
     updateRoad(dt);
     updateStreet(dt);
+    updateEvents(dt);
     updatePolice(dt);
     updateMissions(dt);
     updateRaces(dt);
@@ -793,6 +796,7 @@ void Game::updateCamera(float dt) {
             // in a slide, look between where the nose points and where the car is actually going
             float target = carYaw;
             if (fwd > 3.f) target += clampf(wrapAngle(std::atan2(vel.x, vel.z) - carYaw), -0.9f, 0.9f) * 0.55f * saturate((spd - 4.f) / 6.f);
+            target += clampf(current->yawRate() * 0.05f, -0.08f, 0.08f) * saturate((spd - 5.f) / 8.f); // barely ahead of it: the car is seen to swing round before the picture does
             // eases in after the player lets go of the look stick; tighter at speed so fast corners stay in view
             float follow = lerpf(1.9f, 3.4f, saturate(spd / 35.f)) * saturate((lookIdle - 1.0f) * 1.5f);
             camYaw += wrapAngle(target - camYaw) * expDecay(follow, dt);
@@ -877,6 +881,12 @@ void Game::updateCamera(float dt) {
         d = glm::length(d) > 1.f ? glm::normalize(d) : vec3(0, 0, 1);
         want = pp - d * 9.f + vec3(0, 2.5f, 0);
         f = glm::normalize(heli.pos - want);
+    }
+    static const char* watchEvent = getenv("BK_EVENTCAM"); // debug: look at what is going on in the street, from this many degrees round and this far
+    if (watchEvent && event.kind != StreetEvent::None) {
+        float deg = 0, far_ = 7.f; sscanf(watchEvent, "%f,%f", &deg, &far_);
+        vec3 c = eventPlace() + vec3(0, 0.7f, 0); if (Ped* p = peds.find(event.a)) c = p->pos + vec3(0, 1.f, 0);
+        const float ang = deg * PI / 180.f; want = c + vec3(std::sin(ang) * far_, far_ * 0.3f, std::cos(ang) * far_); f = glm::normalize(c - want);
     }
     static const bool watchFall = getenv("BK_KNOCK") && *getenv("BK_KNOCK") != '2'; // debug: follow the first person bowled over
     if (watchFall) {
@@ -1196,6 +1206,7 @@ void Game::drawHud(const Lighting& L) {
             if (touchHud) ui::text(W * 0.5f, 30 * s + 2 * r + 70 * s, districtName(lastDistrict), 30 * s, vec4(1, 0.85f, 0.4f, al), 1);
             else ui::text(W - 40 * s, H - (current ? 230 : 90) * s, districtName(lastDistrict), 30 * s, vec4(1, 0.85f, 0.4f, al), 2);
         }
+        drawSpeech(W, H, s);
         if (toastTimer > 0) {
             float toastY = touchHud ? 30 * s + 2 * r + 24 * s : H * 0.20f; // below the top-centre minimap on touch
             ui::text(W * 0.5f, toastY, toast.c_str(), 30 * s, vec4(1, 1, 1, saturate(toastTimer)), 1);
@@ -1260,6 +1271,7 @@ void Game::drawMinimap(float cx, float cy, float r, float alphaV) {
         const vec4 cyan(0.15f, 0.85f, 1.f, 1.f);
         if (racing()) { for (auto& c : race.cars) if (!c.me && !c.out && c.car) dot(c.car->position(), 6 * ui::scale(), cyan, true); }
         else if (!mission.active) for (auto& e : raceEvents) dot(e.pos, 6 * ui::scale(), cyan, false);
+        if (event.kind != StreetEvent::None && !racing()) { vec3 q = eventPlace(); if (glm::length(q - pp) < 170.f) dot(q, 6 * ui::scale(), event.kind == StreetEvent::Mugging ? red : vec4(0.92f, 0.92f, 0.95f, 1.f), false); }
         if (racing()) {}
         else if (!mission.active) { for (auto& c : contacts) dot(c.pos, 7 * ui::scale(), c.bigReady() ? vec4(1.f, 0.4f, 0.7f, 1.f) : gold, true); }
         else {

@@ -163,7 +163,7 @@ void Game::startRace(int ei) {
         placeRacer(r, r.s, slot % 2 ? side : -side);
         r.car->raceBrakes = RACE_BRAKES;
         const VehicleDef& d = r.car->def;
-        const float side_ = d.grip * 9.81f * 0.86f * r.skill * r.skill, slow = d.grip * d.brakes * RACE_BRAKES * 9.81f * 0.80f * r.skill;
+        const float side_ = d.grip * 9.81f * 1.02f * r.skill * r.skill, slow = d.grip * d.brakes * RACE_BRAKES * 9.81f * 0.80f * r.skill;
         r.speeds = race.line.speeds(side_, slow, d.topSpeed, [&](float v) { return pullAt(d, v); });
     }
     raceNear = -1; raceHold = 0;
@@ -400,8 +400,31 @@ void Game::renderRaces() {
         }
         return;
     }
-    // a pair of lights either side of the road at every gate ahead, and at the line
     const RaceLine& L = race.line; const float s = race.cars[0].s, end = race.startS + race.total;
+    // a row of arrows across the far side of every corner ahead: seen from well back, so there is time to brake for it
+    const int kn = (int)L.knots.size();
+    for (int k = 0; k < kn && k < (int)L.knotAt.size() && race.cars[0].car; k++) {
+        if (!L.loop && (k == 0 || k == kn - 1)) continue;
+        float ahead = L.knotAt[k] - s;
+        if (L.loop) { ahead = std::fmod(ahead, L.length); if (ahead < -12.f) ahead += L.length; }
+        if (ahead < -4.f || ahead > 260.f || s + ahead > end) continue;
+        const vec2 at = L.knots[k], in = glm::normalize(at - L.knots[(k + kn - 1) % kn]), out = glm::normalize(L.knots[(k + 1) % kn] - at), rt(-in.y, in.x);
+        if (glm::dot(in, out) > 0.88f) continue; // under 28 degrees: no more than a kink
+        const float side = glm::dot(out, rt) > 0 ? 1.f : -1.f, w = L.half[L.wrap((int)((L.knotAt[k] + 18.f) / L.step))];
+        const vec2 mid = at + in * (w + 3.f);
+        RayHit h = physics.castRay(vec3(at.x, race.cars[0].car->position().y + 14.f, at.y), vec3(0, -1, 0), 60.f, true);
+        const float y = (h.hit && std::fabs(h.point.y - race.cars[0].car->position().y) < 13.f ? h.point.y : race.cars[0].car->position().y);
+        const float big = 1.25f + saturate((ahead - 25.f) / 150.f) * 1.35f; // larger the farther off, or they are lost in the street
+        const mat4 board = glm::translate(mat4(1.f), vec3(mid.x, y + 1.6f + big * 1.15f, mid.y)) * glm::rotate(mat4(1.f), std::atan2(in.x, in.y), vec3(0, 1, 0)) * glm::scale(mat4(1.f), vec3(big)); // +z on, -x right
+        for (int i = 0; i < 6; i++) {
+            const float x = (i - 2.5f) * 2.5f, wave = 0.5f + 0.5f * std::sin((float)gameTime * 7.f - i * 1.1f); // runs the way to go
+            for (float half : {-1.f, 1.f}) {
+                mat4 m = board * glm::translate(mat4(1.f), vec3(-side * x, half * 0.52f, 0)) * glm::rotate(mat4(1.f), -side * half * 0.85f, vec3(0, 0, 1)) * glm::scale(mat4(1.f), vec3(0.42f, 1.70f, 0.10f));
+                InstanceData q = makeInstance(m, cam.pos); q.color = vec4(1.f, 0.30f, 0.03f, 1); q.params.x = 1.3f + 1.6f * wave; renderer->draw(cube, q, false);
+            }
+        }
+    }
+    // a pair of lights either side of the road at every gate ahead, and at the line
     float y0 = race.cars[0].car ? race.cars[0].car->position().y : 0.f;
     int shown = 0;
     for (float g = race.startS + std::ceil(std::max(0.f, s - race.startS + 3.f) / GATE) * GATE; shown < 3; g += GATE, shown++) {
