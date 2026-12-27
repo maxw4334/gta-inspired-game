@@ -13,6 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
+| GPT | 2026-12-27 | Race clock, finish order and measured gaps | `src/game/game_race.cpp`, `src/game/game.h`, `src/game/game.cpp` (fixed step), `src/game/race_timing.h`, `tests/race_timing.cpp` |
 | Claude | 2026-12-27 12:27 | Detailed car interiors, sold in the garage; sun shadow flicker on phones | `car_mesh.*`, `vehicle.*`, `game_garage.cpp`, `game_save.cpp`, `mesh.vert`, `mesh_body.glsl`, `common.glsl` (sun shadows), `renderer.cpp` (cascades) |
 
 ## Free to pick up
