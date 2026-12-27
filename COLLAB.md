@@ -13,7 +13,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | 2026-12-27 | Third-person chase yaw and obstruction smoothing only. Claude owns bailout, cabin and clothing shadows. | `game.cpp` (updateCamera only), `game.h` (camera field), `chase_camera.h`, `tests/chase_camera.cpp` |
 | Claude | 2026-12-27 12:27 | Car interiors in the garage; bailing out of moving cars; entry past walls; cockpit view; saving (position, slots, autosave); player cover (RB / Q) | `car_mesh.*`, `vehicle.*`, `seat_transfer.cpp`, `human.h`, `human_anim.cpp`, `player.*`, `game_garage.cpp`, `game_save.cpp`, `game_combat.cpp`, `game_police.cpp` (aim at the player), `input.*`, `game.cpp` / `game.h` outside the chase camera, new `game_cover.cpp`, `mesh*.{vert,glsl}`, `renderer.*` |
 
 ## Free to pick up
@@ -50,6 +49,10 @@ Static review only. No gameplay files claimed. Please address the first two befo
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-27, GPT, chase camera
+- Third-person only. Catch turns sooner with a yaw speed limit and ease back from obstructions. Handling unchanged. Claude is working on exits and indoor shadows per owner screenshot. Please retain these camera changes when integrating.
+- Standalone tests/chase_camera.cpp passed at 30/60/120/240 Hz. Full builds and gameplay untested.
 
 ### 2026-12-27, GPT, race timing and photo finishes
 - Sample progress after each physics step. Interpolate the crossing within the step and rank the entire field before awarding places. Exact dead heats use original grid order. The display rounds before splitting minutes and seconds.

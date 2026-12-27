@@ -1,5 +1,6 @@
 #include <cstring>
 #include "game/game.h"
+#include "game/chase_camera.h"
 #include "game/car_damage.h"
 #include "game/sky.h"
 #include "render/ui.h"
@@ -773,6 +774,7 @@ void Game::updateCamera(float dt) {
     const Actions& a = input->a;
     rearView = current && a.lookBehind && transfer.remaining <= 0 && wastedTimer < 0 && bustedTimer < 0;
     float rearYaw = 0, rearPitch = 0;
+    if (!current || current != camCar || firstPerson || rearView || garage.open) chaseCompression = 0;
     bool lookInput = glm::length(a.lookDelta) > 0.0001f || glm::length(a.lookStick) > 0.05f;
     if (!rearView) {
         camYaw -= a.lookDelta.x + a.lookStick.x * input->stickLookSpeed * dt;
@@ -803,7 +805,13 @@ void Game::updateCamera(float dt) {
             target += clampf(current->yawRate() * 0.05f, -0.08f, 0.08f) * saturate((spd - 5.f) / 8.f); // barely ahead of it: the car is seen to swing round before the picture does
             // eases in after the player lets go of the look stick; tighter at speed so fast corners stay in view
             float follow = lerpf(1.9f, 3.4f, saturate(spd / 35.f)) * saturate((lookIdle - 1.0f) * 1.5f);
-            camYaw += wrapAngle(target - camYaw) * expDecay(follow, dt);
+            float error = wrapAngle(target - camYaw);
+            if (firstPerson) camYaw += error * expDecay(follow, dt);
+            else {
+                // Catch a corner sooner without amplifying tiny corrections on straights.
+                follow *= 1.f + 0.28f * smoothstepf(0.12f, 0.65f, std::fabs(error));
+                camYaw += chase::yawStep(error, follow, dt);
+            }
             float slope = std::asin(clampf(f.y, -0.5f, 0.5f)); // follow the road up and down ramps
             camPitch += (lerpf(lerpf(-0.085f, -0.19f, away), lerpf(-0.065f, -0.13f, away), saturate(spd / 45.f)) + slope * 0.6f - camPitch) * expDecay(1.8f, dt);
         }
@@ -852,9 +860,12 @@ void Game::updateCamera(float dt) {
     vec3 f(std::sin(viewYaw) * std::cos(viewPitch), std::sin(viewPitch), std::cos(viewYaw) * std::cos(viewPitch));
     vec3 right = glm::normalize(glm::cross(f, vec3(0, 1, 0)));
     if (!current) pivot += right * lerpf(0.35f, 0.62f, aimBlend); // over-the-shoulder
-    vec3 want = pivot - f * dist;
+    vec3 want;
     RayHit h = physics.castRay(pivot, -f, dist + 0.3f, true);
-    if (h.hit) want = pivot - f * std::max(0.4f, h.fraction * (dist + 0.3f) - 0.3f);
+    float clearDist = h.hit ? std::max(0.4f, h.fraction * (dist + 0.3f) - 0.3f) : dist;
+    if (current && !rearView && !firstPerson && !garage.open)
+        clearDist = chase::boom(dist, clearDist, chaseCompression, dt);
+    want = pivot - f * clearDist;
     float ground = world.data.heightAt(want.x, want.z);
     if (want.y < ground + 0.3f) want.y = ground + 0.3f;
     if (want.y < WATER_LEVEL + 0.4f && world.data.tunnel.along({want.x, want.z}) < 0) want.y = WATER_LEVEL + 0.4f;
