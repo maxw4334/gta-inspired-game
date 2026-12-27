@@ -49,7 +49,7 @@ struct GameStartOptions {
     int testWeapon = -1;                        // --weapon n: give everything, hold weapon n, aim and fire after 2 s (testing)                     // --crowd: spawn pedestrians close by (testing)
 };
 
-constexpr int PAUSE_ITEMS = 9, GRAPHICS_ITEMS = 13;
+constexpr int PAUSE_ITEMS = 9, GRAPHICS_ITEMS = 14;
 // Quality settings from the saved graphics options (mobile picks lighter defaults for "auto").
 QualitySettings qualityFromSettings(bool mobile);
 
@@ -360,7 +360,7 @@ private:
     void drawPerfGraph(float x, float y, float w, float h);
     int menuIndex = 0, menuPage = 0; // page 0: main, 1: graphics
     bool isSetting(int i) const { return menuPage == 1 ? i < GRAPHICS_ITEMS - 2 : (i >= 2 && i <= 6); } // has values to step through
-    float menuStep() const { return menuPage == 1 ? 54.f : 64.f; } // between rows, at 1080 lines
+    float menuStep() const { return menuPage == 1 ? 51.f : 64.f; } // between rows, at 1080 lines
     float menuTop() const { return menuPage == 1 ? 0.215f : 0.27f; }
     int pageItems() const { return menuPage == 1 ? GRAPHICS_ITEMS : PAUSE_ITEMS; }
     int money = 2500;

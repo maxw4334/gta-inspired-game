@@ -609,7 +609,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
             bool resumePhysics = ped_recovery::needsBody(p.rag != 0, bool(p.rise), p.state == Ped::Dead, p.timer);
             p.timer += dt;
             if (resumePhysics) { // goes limp from whatever they were doing
-                BonePose bp;
+                BonePose bp; p.pose.girth = girthOf(p.outfit);
                 solveHuman(skeleton(p.outfit.female), p.pose, bp);
                 blendRecovery(p, bp);
                 p.rise.reset();
@@ -945,7 +945,7 @@ void PedSystem::render(Renderer& r, GpuMesh* cube, dvec3 cam, float alpha) const
             p.transfer.draw(r, p.outfit, cam, p.scale);
             continue;
         }
-        HumanPose pose = p.pose;
+        HumanPose pose = p.pose; pose.girth = girthOf(p.outfit);
         if (p.social.phone && ped_social::calm(p)) pose.trait = 1;
         pose.weapon = p.aiming || p.state == Ped::Police || (p.upright && (p.cop || p.gang || p.hostile)) ? p.weapon : 0;
         BonePose bp;

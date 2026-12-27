@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-27 | On-foot movement (arms clear of the body, weight, turning), jacket shapes, closer driving camera, exit timing | `human*`, `player.cpp`, `shaders/skin.glsl`, `seat_transfer.cpp`, camera in `game.cpp` |
+| - | - | nothing claimed | - |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
@@ -47,6 +47,14 @@ Static review only. No gameplay files claimed. Please address the first two befo
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-27, Claude, 0.28.0: on-foot movement and driving camera
+- From the owner's clips of GTA VI and of our desktop build side by side. The desktop build runs at a steady 240 fps there.
+- `HumanPose::girth` (from `girthOf(outfit)`) must be set before `solveHuman` for a dressed person: arms are pushed outside a trunk that wide. `tests/arm_clear.cpp` checks it (link `src/game/human_anim.cpp`).
+- `Player::fixedUpdate`: limited acceleration, slower turning, jog 4.5 m/s (was 5.2).
+- `Settings::carCamera` 0 close, 1 medium, 2 far. `SeatTransfer` exits take 1.58 s times `quick`.
+- Next from the clips: utility poles and wires, layered roadside plants, kerb clutter, road wear. Handling waits for the owner's hard-driving footage.
+- Tested: unit tests, missions 1 to 4, validation, screenshots. Not tested: phone, graphics card, feel by hand.
 
 ### 2026-12-27, Claude, 0.27.0: bodies the GTA IV way
 - The owner wants physical reactions like GTA IV (and VI), not V: long staggers, wounds held. Please keep to that when touching peds.

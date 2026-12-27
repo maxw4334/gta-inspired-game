@@ -13,6 +13,7 @@ struct Settings {
     int shadows = -1;       // 0 off, 1 low, 2 medium, 3 high, 4 ultra
     int viewDistance = -1;  // 0 near, 1 medium, 2 far, 3 max
     int streets = -1;       // 0 light, 1 full: how detailed the trees are and how many cars are parked
+    int carCamera = 0;      // 0 close, 1 medium, 2 far
     int fovOffset = 0;      // degrees added to the camera's field of view
     bool bloom = true, vignette = true;
     int hdr = -1;           // -1: on when the computer's own HDR is on (phones: off), 0 off, 1 on

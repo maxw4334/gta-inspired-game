@@ -605,7 +605,7 @@ void Game::update(float dt) {
             }
             if (entering) enterVehicle(v); else exitVehicle();
             boardTime = 0;
-            if (animate && !entering && !current) { transfer = SeatTransfer::make(*v, 0, player.position(), facing, false); player.teleport(transfer.threshold, player.yaw); player.velocity = vec3(0); exitCar = v; }
+            if (animate && !entering && !current) { transfer = SeatTransfer::make(*v, 0, player.position(), facing, false, wantedStars > 0 ? 0.62f : 1.f); player.teleport(transfer.threshold, player.yaw); player.velocity = vec3(0); exitCar = v; }
         }
     }
     if (a.cameraPressed) firstPerson = !firstPerson;
@@ -779,6 +779,7 @@ void Game::updateCamera(float dt) {
         quat q = current->interpRotation(alpha);
         vec3 f = q * vec3(0, 0, 1);
         float carYaw = std::atan2(f.x, f.z);
+        const float away = g_settings.carCamera * 0.5f;
         float spd = current->speed();
         vec3 vel = current->velocity();
         // how hard the car is speeding up or braking, smoothed: the camera hangs back, then catches up
@@ -792,13 +793,14 @@ void Game::updateCamera(float dt) {
             float target = carYaw;
             if (fwd > 3.f) target += clampf(wrapAngle(std::atan2(vel.x, vel.z) - carYaw), -0.9f, 0.9f) * 0.55f * saturate((spd - 4.f) / 6.f);
             // eases in after the player lets go of the look stick; tighter at speed so fast corners stay in view
-            float follow = lerpf(2.4f, 4.2f, saturate(spd / 35.f)) * saturate((lookIdle - 1.0f) * 1.5f);
+            float follow = lerpf(1.9f, 3.4f, saturate(spd / 35.f)) * saturate((lookIdle - 1.0f) * 1.5f);
             camYaw += wrapAngle(target - camYaw) * expDecay(follow, dt);
             float slope = std::asin(clampf(f.y, -0.5f, 0.5f)); // follow the road up and down ramps
-            camPitch += (lerpf(-0.19f, -0.13f, saturate(spd / 45.f)) + slope * 0.6f - camPitch) * expDecay(1.8f, dt);
+            camPitch += (lerpf(lerpf(-0.085f, -0.19f, away), lerpf(-0.065f, -0.13f, away), saturate(spd / 45.f)) + slope * 0.6f - camPitch) * expDecay(1.8f, dt);
         }
-        pivot = p + vec3(0, current->def.size.y * 0.5f + 0.72f, 0);
-        dist = camDist + current->def.size.z * 0.5f - 2.3f + saturate(spd / 50.f) * 0.9f + camSurge * 0.095f;
+        const float len = current->def.size.z; // close: the car fills a quarter of the picture at rest and a fifth at 60 mph, seen from just over its roof
+        pivot = p + vec3(0, current->def.size.y * 0.5f + lerpf(0.22f, 0.72f, away), 0);
+        dist = lerpf(len + 1.6f, len * 1.75f + 0.5f, away) + saturate(spd / 50.f) * 0.9f + camSurge * lerpf(0.07f, 0.095f, away);
         fovBoost += (saturate((spd - 10.f) / 45.f) * 0.24f - fovBoost) * expDecay(2.f, dt);
         // a little shudder from rough ground and from real speed
         float buzz = (current->offRoad ? saturate(spd / 18.f) * 0.022f : 0.f) + saturate((spd - 38.f) / 25.f) * 0.008f;
@@ -903,6 +905,7 @@ void Game::renderLineup(bool spawnOnly) {
         HumanPose p; p.seed = i * 0.77f; p.time = (float)gameTime;
         Outfit o = opts.lineup == 1 || (opts.lineup >= 4 && opts.lineup < 13) ? randomPerson(r) : player.outfit;
         if (opts.lineup == 2) { static const float V[] = {0, 1.3f, 1.3f, 1.3f, 3.f, 5.2f, 5.2f, 7.6f, 7.6f}; p.move = vec2(0, V[i]); p.phase = i * 1.1f; }
+        if (getenv("BK_WEAR") && (opts.lineup == 2 || opts.lineup >= 13)) { o.top = TOP_JACKET; o.shirt = vec3(1.f, 0.25f, 0.6f); o.shirt2 = vec3(0.1f); o.looks.loose = (float)atof(getenv("BK_WEAR")); if (getenv("BK_ARM")) p.weapon = atoi(getenv("BK_ARM")); } // debug: a jacket that wide
         if (opts.lineup >= 13) { p.move = vec2(0, opts.lineup * 0.1f); p.phase = i * 2 * PI / 8.f; } // N/10 m/s, one whole stride
         if (opts.lineup == 4) { p.move = vec2(0, 1.35f); p.phase = (float)gameTime * 2 * PI * 1.35f / strideLength(1.35f) + i; }
         if (opts.lineup == 8) { // hand on the hip, pockets, knocked four ways, stopping, winded
@@ -1468,7 +1471,8 @@ std::string Game::pauseItemText(int i) const {
             snprintf(buf, sizeof(buf), "HDR peak brightness: %d nits", g_settings.hdrPeak); return buf;
         case 9: snprintf(buf, sizeof(buf), "HDR white level: %d nits", g_settings.hdrPaper); return buf;
         case 10: return std::string("Trees and parked cars: ") + (g_settings.streets == 0 ? "Light" : "Full");
-        case 11: return "Reset to defaults";
+        case 11: { static const char* N[] = {"Close", "Medium", "Far"}; return std::string("Driving camera: ") + N[std::clamp(g_settings.carCamera, 0, 2)]; }
+        case 12: return "Reset to defaults";
         default: return "Back";
         }
     }
@@ -1508,7 +1512,8 @@ void Game::pauseActivate(int i, int dir) {
         }
         case 9: g_settings.hdrPaper = std::clamp(g_settings.hdrPaper + dir * 20, 100, 400); break;
         case 10: g_settings.streets = g_settings.streets == 0 ? -1 : 0; break;
-        case 11: { // back to this device's defaults
+        case 11: g_settings.carCamera = cycle(std::clamp(g_settings.carCamera, 0, 2), 3, dir); break;
+        case 12: { // back to this device's defaults
             if (dir <= 0) return;
             Settings d;
             g_settings.antiAliasing = d.antiAliasing; g_settings.renderScale = d.renderScale; g_settings.shadows = d.shadows;

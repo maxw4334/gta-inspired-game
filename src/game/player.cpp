@@ -55,7 +55,7 @@ void Player::fixedUpdate(float dt, vec2 move, bool sprint, bool jump, bool straf
     if (!enabled) return;
     prevPos = curPos; prevYaw = yaw; prevPose = pose;
     float mag = std::min(1.f, glm::length(move));
-    float speed = mag < 0.5f ? mag * 2.f * 2.2f : lerpf(2.2f, 5.2f, (mag - 0.5f) * 2.f);
+    float speed = mag < 0.5f ? mag * 2.f * 2.2f : lerpf(2.2f, 4.5f, (mag - 0.5f) * 2.f);
     if (sprint && mag > 0.3f && !strafe) speed = 7.6f;
     if (strafe) speed = std::min(speed, 2.6f);
     character->UpdateGroundVelocity();
@@ -67,12 +67,12 @@ void Player::fixedUpdate(float dt, vec2 move, bool sprint, bool jump, bool straf
         if (!strafe) {
             // The faster he goes the wider he turns: at a run he goes where he faces, slowing down to come about.
             float off = wrapAngle(std::atan2(d.x, d.y) - yaw), pace = saturate((glm::length(vec2(velocity.x, velocity.z)) - 2.f) / 5.f);
-            float most = lerpf(16.f, 5.8f, pace) * dt;
+            float most = lerpf(8.5f, 4.8f, pace) * dt;
             yaw += clampf(off * expDecay(12.f, dt), -most, most);
-            if (grounded && pace > 0) {
-                float left = wrapAngle(std::atan2(d.x, d.y) - yaw), k = saturate(pace * 2.f);
+            if (grounded) {
+                float left = wrapAngle(std::atan2(d.x, d.y) - yaw), k = saturate(0.55f + pace * 2.f); // steps round rather than sliding sideways
                 vec2 way = glm::mix(d, vec2(std::sin(yaw), std::cos(yaw)), k);
-                desired = vec3(way.x, 0, way.y) * speed * (1.f - 0.62f * k * saturate((std::fabs(left) - 0.5f) / 1.6f));
+                desired = vec3(way.x, 0, way.y) * speed * (1.f - lerpf(0.85f, 0.62f, pace) * k * saturate((std::fabs(left) - 0.5f) / 1.6f));
             }
         }
     }
@@ -80,8 +80,11 @@ void Player::fixedUpdate(float dt, vec2 move, bool sprint, bool jump, bool straf
     yaw = wrapAngle(yaw);
     vec3 cur = fromJ(character->GetLinearVelocity());
     vec3 horiz = vec3(cur.x, 0, cur.z);
-    float accel = grounded ? 14.f : 3.f;
-    horiz += (desired - horiz) * saturate(accel * dt);
+    // a body has weight: it takes a couple of steps to get going and to pull up
+    vec3 push = (desired - horiz) * saturate((grounded ? 14.f : 3.f) * dt);
+    const float most = (glm::dot(desired, desired) > glm::dot(horiz, horiz) ? 12.f : 15.f) * dt;
+    if (float l = glm::length(push); l > most) push *= most / l;
+    horiz += push;
     if (grounded) {
         verticalVel = std::min(0.f, cur.y);
         if (jump && jumpCooldown <= 0) { verticalVel = 5.2f; jumpCooldown = 0.4f; }
@@ -103,7 +106,7 @@ void Player::fixedUpdate(float dt, vec2 move, bool sprint, bool jump, bool straf
     (void)hspeed;
     airTime = grounded ? 0.f : airTime + dt;
     pose.airborne += ((airTime > 0.08f ? 1.f : 0.f) - pose.airborne) * saturate(10 * dt); // ignore a step off a kerb
-    pose.time += dt;
+    pose.time += dt; pose.girth = girthOf(outfit);
     // from the ground covered, not the speed asked for: legs stop when a wall does the stopping
     vec3 went = (curPos - prevPos) / dt;
     pose.advance(dt, glm::length(vec2(went.x, went.z)) < 12.f ? went : velocity, yaw);

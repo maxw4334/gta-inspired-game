@@ -341,6 +341,7 @@ void topShape(vec3 p, bool fem, int geo, Field& f) {
     float off = OFF[geo] - (fem ? 0.002f : 0.f);
     // cloth hangs from the chest instead of following the waist in
     float hang = smoothstepf(1.24f, 1.02f, p.y) * (fem ? 0.020f : 0.021f);
+    if (geo == TG_JACKET) hang *= 0.35f; // cut to the waist, not a bell
     float crease = 0.0030f * std::sin(p.y * 62.f + 9.f * p.x + 3.f * std::sin(p.x * 31.f + p.z * 17.f)) * smoothstepf(1.24f, 1.05f, p.y);
     float d = torso(p, fem, off + hang) + crease * (geo == TG_TANK ? 0.4f : 1.f);
     f.add(d, 0.01f, TORSO);
@@ -852,6 +853,7 @@ void drawHumanPosed(Renderer& r, const mat4& root, const BonePose& bp, const Hum
 
 void drawHuman(Renderer& r, const mat4& root, const HumanPose& pose, const Outfit& o, dvec3 cam) {
     BonePose bp;
-    solveHuman(skeleton(o.female), pose, bp);
+    HumanPose q = pose; q.girth = girthOf(o);
+    solveHuman(skeleton(o.female), q, bp);
     drawHumanPosed(r, root, bp, pose, o, cam);
 }

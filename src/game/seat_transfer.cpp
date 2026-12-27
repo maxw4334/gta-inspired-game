@@ -4,7 +4,7 @@
 
 namespace {
 constexpr float REACH = 0.32f, SIT = 0.56f, PULL = 0.24f;      // getting in: hand to handle, into the seat, door shut
-constexpr float PUSH = 0.20f, STAND = 0.52f, AWAY = 0.16f;     // getting out
+constexpr float PUSH = 0.32f, STAND = 0.82f, AWAY = 0.44f;     // getting out: door open, up and out, a hand to shut it
 float part(float t, float a, float b) { return street_motion::fold((t - a) / std::max(b - a, 1e-3f)); }
 }
 
@@ -41,7 +41,7 @@ SeatTransfer SeatTransfer::make(const Vehicle& car, int place, vec3 from, float 
 bool SeatTransfer::doorWanted() const {
     float t = (duration - remaining) - walk;
     if (entering) return t > 0.10f * quick - 0.02f && t < (REACH + wait + SIT * 0.94f) * quick;
-    return t >= hold && t < hold + (PUSH + STAND + 0.04f) * quick;
+    return t >= hold && t < hold + (PUSH + STAND + 0.16f) * quick;
 }
 
 void SeatTransfer::solve(BonePose& out, mat4& root, HumanPose& up, bool female) const {
@@ -75,7 +75,12 @@ void SeatTransfer::solve(BonePose& out, mat4& root, HumanPose& up, bool female) 
         in = 1.f - saturate((a - PUSH) / STAND);
         facing = yaw + sx * 0.95f * std::sin(saturate(1.f - in) * PI) * 0.8f;
         hand = side ? 1 : 0;
-        reachK = t < hold ? 0.f : part(a, -0.05f, 0.08f) * (1 - part(a, PUSH + 0.10f, PUSH + 0.30f));
+        reachK = t < hold ? 0.f : part(a, -0.05f, 0.14f) * (1 - part(a, PUSH + 0.10f, PUSH + 0.34f));
+        if (a > PUSH + STAND * 0.7f) { // turns back to the door and pushes it to
+            const float s0 = PUSH + STAND;
+            hand = side ? 0 : 1; reachK = part(a, s0 - 0.18f, s0 + 0.08f) * (1 - part(a, s0 + 0.24f, s0 + AWAY));
+            facing += wrapAngle(yaw - sx * 0.35f - facing) * reachK;
+        }
     }
     // the hips go down first, then across the sill; the head ducks under the roof
     float pose = street_motion::fold(in * 1.22f), across = street_motion::fold((in - 0.14f) / 0.80f), bend = std::sin(saturate(in * 1.05f) * PI);

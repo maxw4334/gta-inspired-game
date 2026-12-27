@@ -87,6 +87,7 @@ struct HumanPose {
     vec2 shove{0};        // knocked off balance that way (body frame, like move), about 0..1, decays
     float wound = 0; uint8_t woundAt = 0; // 0..1 a hand pressed to where it hurts: 0 belly, 1 ribs, 2 shoulder, 3 thigh
     float woundSide = 0;  // -1 right .. 1 left
+    float girth = 0;      // how far clothes and build stand out from the plain body: the arms keep outside it (girthOf)
     float limp = 0;       // 0..1 sparing the leg on the woundSide
     float hitTwist = 0;   // which way a hit turned the shoulders
     float stride = 1;     // length of a step against the usual one (short and quick when staggering)
@@ -119,6 +120,7 @@ float muzzleLength(int weapon);
 float strideLength(float speed);
 float dutyFactor(float speed);
 
+float girthOf(const Outfit& o);
 // Someone off the street.
 Outfit randomPerson(Rng& r);
 float alike(const Outfit& a, const Outfit& b); // how much two people look alike, 0 .. about 1
