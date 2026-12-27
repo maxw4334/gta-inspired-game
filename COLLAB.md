@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| - | - | nothing claimed | - |
+| Claude | 2026-12-27 | On-foot movement (arms clear of the body, weight, turning), jacket shapes, closer driving camera, exit timing | `human*`, `player.cpp`, `shaders/skin.glsl`, `seat_transfer.cpp`, camera in `game.cpp` |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
