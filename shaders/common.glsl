@@ -245,31 +245,32 @@ vec3 applyFog(vec3 col, vec3 rel, vec3 viewDir) {
     return mix(col, rainCol, clamp(veil, 0.0, 0.92));
 }
 
-float sampleShadow(vec3 rel, vec3 n, bool plain) { // plain: two looks in place of four
-    float dist = length(rel);
-    if (dist > g.params.z) return 1.0;
-    int c = dist < g.params.y ? 0 : 1;
-    vec3 p = rel + n * (c == 0 ? 0.04 : 0.18);
-    vec4 sp = g.shadowMat[c] * vec4(p, 1.0);
-    vec3 uvz = sp.xyz / sp.w;
+// One look into the near (0) or far (1) half of the big shadow map. plain: two taps in place of four.
+float shadowLook(int c, vec3 rel, vec3 n, bool plain) {
+    vec3 uvz = (g.shadowMat[c] * vec4(rel + n * (c == 0 ? 0.04 : 0.18), 1.0)).xyz;
     if (uvz.x <= 0.0 || uvz.x >= 1.0 || uvz.y <= 0.0 || uvz.y >= 1.0 || uvz.z >= 1.0) return 1.0;
     // Atlas: cascade c occupies the c-th half horizontally.
     vec2 uv = vec2((uvz.x + float(c)) * 0.5, uvz.y);
     float t = g.params.x;
-    float s = 0.0;
-    if (plain) s = 0.5 * (texture(shadowMap, vec3(uv + vec2(-t, -0.4 * t) * 0.75, uvz.z)) + texture(shadowMap, vec3(uv + vec2(t, 0.4 * t) * 0.75, uvz.z)));
-    else {
-        s += texture(shadowMap, vec3(uv + vec2(-t, -t) * 0.75, uvz.z));
-        s += texture(shadowMap, vec3(uv + vec2( t, -t) * 0.75, uvz.z));
-        s += texture(shadowMap, vec3(uv + vec2(-t,  t) * 0.75, uvz.z));
-        s += texture(shadowMap, vec3(uv + vec2( t,  t) * 0.75, uvz.z));
-        s *= 0.25;
-    }
-    float fade = smoothstep(g.params.z * 0.8, g.params.z, dist);
-    return mix(s, 1.0, fade);
+    if (plain) return 0.5 * (texture(shadowMap, vec3(uv + vec2(-t, -0.4 * t) * 0.75, uvz.z)) + texture(shadowMap, vec3(uv + vec2(t, 0.4 * t) * 0.75, uvz.z)));
+    float s = texture(shadowMap, vec3(uv + vec2(-t, -t) * 0.75, uvz.z));
+    s += texture(shadowMap, vec3(uv + vec2( t, -t) * 0.75, uvz.z));
+    s += texture(shadowMap, vec3(uv + vec2(-t,  t) * 0.75, uvz.z));
+    s += texture(shadowMap, vec3(uv + vec2( t,  t) * 0.75, uvz.z));
+    return s * 0.25;
 }
 
-float sampleShadow(vec3 rel, vec3 n) { return sampleShadow(rel, n, g.weatherInfo2.y < 0.5 && dot(rel, rel) > g.params.y * g.params.y); } // phones: far off, two will do
+// The sharp shadows melt into the coarse ones over the last stretch: a hard line between them would sweep over the street as the camera moves.
+float sampleShadow(vec3 rel, vec3 n, bool plain) {
+    float dist = length(rel);
+    if (dist > g.params.z) return 1.0;
+    float far_ = smoothstep(g.params.y * 0.7, g.params.y, dist), s = 0.0;
+    if (far_ < 1.0) s += (1.0 - far_) * shadowLook(0, rel, n, plain);
+    if (far_ > 0.0) s += far_ * shadowLook(1, rel, n, plain || g.weatherInfo2.y < 0.5); // phones: far off, two taps will do
+    return mix(s, 1.0, smoothstep(g.params.z * 0.8, g.params.z, dist));
+}
+
+float sampleShadow(vec3 rel, vec3 n) { return sampleShadow(rel, n, false); }
 
 float terrainHeightAt(vec2 worldXZ) {
     vec2 uv = (worldXZ - g.worldInfo.xx) / g.worldInfo.y;

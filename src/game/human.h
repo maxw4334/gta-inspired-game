@@ -93,6 +93,8 @@ struct HumanPose {
     float stride = 1;     // length of a step against the usual one (short and quick when staggering)
     float ground = 0;     // 0..1 getting up: on hands and knees, or sat propped on one hand
     uint8_t groundKind = 0; float groundSide = 1; // 0 hands and knees, 1 sat up; the side the hand is on (1 left)
+    vec3 plant[2]{};      // how far the left / right foot is held from where the gait has it: x, z along the ground, y lifted (FootPlanter)
+    float plantYaw[2]{}, sink = 0; // and turned; how far the hips come down so that both reach
     float lead = 0;       // the head and shoulders turn before the hips do
     float tired = 0;      // 0..1 out of breath
     float reload = -1;    // 0..1 while reloading
@@ -111,6 +113,20 @@ struct HumanPose {
 
     // Moves the gait and the smoothed state on. vel is world space.
     void advance(float dt, vec3 vel, float yaw);
+};
+
+// Feet that stay where they were put. The gait places them relative to the body, which holds in a straight line at a steady
+// pace; setting off, pulling up and turning they would be carried round with it. This keeps each foot at its spot on the ground
+// until it is lifted, and has somebody standing take a step when the feet are no longer under them.
+struct FootPlanter {
+    // After advance(), with the body at pos facing yaw: works out the pose's plant, plantYaw and sink.
+    void step(const Skeleton& sk, HumanPose& p, vec3 pos, float yaw, float dt, float scale = 1.f);
+    void reset(HumanPose& p);
+private:
+    bool on[2] = {false, false}, moving = false, live = false;
+    vec2 spot[2]{}, off[2]{}; float spotYaw[2]{}, offYaw[2]{}; // on the ground, in the world; and how far that is from the gait's
+    float lift[2] = {-1, -1}; vec2 off0[2]{}; float yaw0[2]{}, rest = 0; // a step on the spot: progress, where from
+    vec3 last{0};
 };
 
 void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& out);

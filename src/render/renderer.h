@@ -178,7 +178,7 @@ private:
     Image hdr, hdrMsaa, depth, shadowMap, localMap, heightTex, nightTex, mapTex, weatherTex, noiseTex, cloudTex, bloomTex[2];
     float liveScale = 1.f, scaleTimer = 0; double scaleGpu = 0, scaleFrame = 0; int scaleFrames = 0;
     VkQueryPool queries = VK_NULL_HANDLE; bool queryUsed[FRAMES_IN_FLIGHT]{};
-    struct Cascade { mat4 vp{1.f}; dvec3 cam{0}; bool valid = false; } cascades[2]; // as last drawn
+    struct Cascade { mat4 vp{1.f}; dvec3 cam{0}, mid{0}; bool valid = false; } cascades[2]; // as last drawn
     uint64_t frameNo = 0;
     void readTimers();
     void updateScale();

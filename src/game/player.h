@@ -26,7 +26,7 @@ public:
     JPH::BodyID innerBody() const { return character ? character->GetInnerBodyID() : JPH::BodyID(); }
 
 private:
-    HumanPose prevPose;
+    HumanPose prevPose; FootPlanter feet;
     Physics* phys = nullptr;
     JPH::Ref<JPH::CharacterVirtual> character;
     vec3 prevPos{0}, curPos{0};

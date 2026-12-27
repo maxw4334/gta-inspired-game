@@ -417,6 +417,7 @@ void Game::fixedStep(float dt) {
         bool sprint = a.sprint;
         if (static const bool about = getenv("BK_UTURN") != nullptr; about) { // debug: sprint one way for two seconds, then back
             static float t = 0; t += dt; mv = vec2(0, t < 2.f ? 1 : -1); sprint = true;
+            if (*getenv("BK_UTURN") == '2') sprint = false, mv.y = std::max(mv.y, 0.f); // or jog, and stop dead
             if (t > 1.9f && t < 3.2f && (int)(t * 60) % 4 == 0) LOGI("uturn t=%.2f yaw=%.0f speed=%.1f x=%.2f z=%.2f", t - 2.f, player.yaw * 57.3f, glm::length(vec2(player.velocity.x, player.velocity.z)), player.position().x, player.position().z);
         }
         if (wastedTimer >= 0) mv = vec2(0);

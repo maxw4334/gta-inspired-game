@@ -93,6 +93,82 @@ void HumanPose::advance(float dt, vec3 vel, float yaw) {
     tired = clampf(tired + (speed > 5.8f ? 0.11f : speed > 3.f ? 0.f : -0.10f) * dt, 0.f, 1.f);
 }
 
+void FootPlanter::reset(HumanPose& p) {
+    *this = FootPlanter();
+    for (int i = 0; i < 2; i++) { p.plant[i] = vec3(0); p.plantYaw[i] = 0; }
+    p.sink = 0;
+}
+
+void FootPlanter::step(const Skeleton& sk, HumanPose& p, vec3 pos, float yaw, float dt, float scale) {
+    if (p.airborne > 0.3f || p.dive > 0 || p.ground > 0 || p.seat > 0 || (live && glm::length(pos - last) > 1.f)) { reset(p); last = pos; return; }
+    const float TAU = 2.f * PI;
+    const bool go = p.speed > (moving ? 0.22f : 0.35f);
+    if (!go && p.speed < 0.06f) { // standing, the gait waits where it will set off: with the foot that has furthest to go, the other one pushing
+        const int first = glm::length(off[0]) + 0.3f * std::fabs(offYaw[0]) > glm::length(off[1]) + 0.3f * std::fabs(offYaw[1]) ? 0 : 1;
+        float u = dutyFactor(0.35f) + 0.02f - (first ? 0.f : 0.5f), now = p.phase / TAU; // solveHuman: the left foot runs half a stride ahead
+        if (std::fabs(now - u - std::round(now - u)) > 0.01f) p.phase = (u + std::ceil(now - u)) * TAU;
+    }
+    moving = go;
+    HumanPose q = p; q.sink = 0;
+    for (int i = 0; i < 2; i++) { q.plant[i] = vec3(0); q.plantYaw[i] = 0; }
+    BonePose b; solveHuman(sk, q, b);
+    const vec2 fw(std::sin(yaw), std::cos(yaw)), lf(fw.y, -fw.x), here(pos.x, pos.z);
+    const float v = glm::length(p.move), duty = dutyFactor(v); const vec2 dir = v > 0.05f ? p.move / v : vec2(0, 1);
+    vec2 base[2]; float facing[2]; bool down[2];
+    for (int i = 0; i < 2; i++) {
+        const Xf& f = b.b[i ? B_FOOT_R : B_FOOT_L];
+        vec3 x = f.q * vec3(1, 0, 0), z = f.q * vec3(0, 0, 1);
+        facing[i] = std::atan2(-x.z, x.x);
+        // the ankle travels as the foot rolls over its heel and ball; what stays put is the sole
+        const float pitch = std::asin(clampf(-z.y, -1.f, 1.f)), c = std::cos(pitch), s = std::sin(pitch);
+        const vec2 piv = pitch > 0 ? vec2(0.13f, sk.ankleH - 0.004f) : vec2(-0.06f, sk.ankleH);
+        const vec2 l = vec2(f.p.x, f.p.z) - dir * (piv.y * s - piv.x * c + piv.x);
+        base[i] = here + (lf * l.x + fw * l.y) * scale;
+        float u = p.phase / TAU + (i ? 0.f : 0.5f); u -= std::floor(u);
+        down[i] = !go || u < duty;
+    }
+    rest = go ? 0.f : rest + dt;
+    for (int i = 0; i < 2; i++) {
+        if (go) lift[i] = -1;
+        if (lift[i] >= 0) { // stepping on the spot
+            lift[i] = std::min(1.f, lift[i] + dt / (0.27f - 0.11f * saturate(std::max(std::fabs(offYaw[0]), std::fabs(offYaw[1])) * 2.5f - 1.f)));
+            const float k = 1.f - smoothstepf(0.12f, 0.92f, lift[i]);
+            off[i] = off0[i] * k; offYaw[i] = yaw0[i] * k; on[i] = false;
+            if (lift[i] >= 1.f) lift[i] = -1;
+            continue;
+        }
+        if (!down[i]) { // in the air it finds its way back to the gait before it lands
+            on[i] = false;
+            const float k = std::exp(-11.f * dt); off[i] *= k; offYaw[i] *= k;
+            continue;
+        }
+        if (!on[i]) { on[i] = true; spot[i] = base[i] + off[i]; spotYaw[i] = yaw + facing[i] + offYaw[i]; }
+        off[i] = spot[i] - base[i]; offYaw[i] = wrapAngle(spotYaw[i] - yaw - facing[i]);
+        const float most = 0.34f * scale, l = glm::length(off[i]); // a leg only reaches so far: past that the foot is dragged along
+        if (l > most) { off[i] *= most / l; spot[i] = base[i] + off[i]; }
+        if (std::fabs(offYaw[i]) > 0.95f) { offYaw[i] = clampf(offYaw[i], -0.95f, 0.95f); spotYaw[i] = yaw + facing[i] + offYaw[i]; }
+    }
+    if (!go && lift[0] < 0 && lift[1] < 0) { // feet too far from where they belong: one is picked up and put down
+        auto need = [&](int i) { return glm::length(off[i]) / (0.075f * scale) + std::fabs(offYaw[i]) / 0.42f; };
+        const int i = need(0) > need(1) ? 0 : 1;
+        if (need(i) > 1.f && rest > 0.05f) { lift[i] = 0; off0[i] = off[i]; yaw0[i] = offYaw[i]; }
+    }
+    float want = 0;
+    const float reach = (sk.thigh + sk.shin) * 0.9965f;
+    for (int i = 0; i < 2; i++) {
+        const vec2 o = off[i] / scale;
+        p.plant[i] = vec3(glm::dot(o, lf), lift[i] >= 0 ? (0.03f + 0.16f * std::min(0.3f, glm::length(off0[i]))) * std::sin(PI * lift[i]) : 0.f, glm::dot(o, fw));
+        p.plantYaw[i] = offYaw[i];
+        if (!on[i]) continue;
+        const vec3 hip = b.b[i ? B_THIGH_R : B_THIGH_L].p, an = b.b[i ? B_FOOT_R : B_FOOT_L].p + p.plant[i];
+        const float d2 = (an.x - hip.x) * (an.x - hip.x) + (an.z - hip.z) * (an.z - hip.z);
+        want = std::max(want, hip.y - an.y - std::sqrt(std::max(0.05f, reach * reach - d2)));
+    }
+    want = std::min(want, go ? 0.05f : 0.10f);
+    p.sink += (want - p.sink) * expDecay(want > p.sink ? 40.f : 9.f, dt);
+    live = true; last = pos;
+}
+
 // Rotation whose -y runs along `down` and whose +z leans toward `front`.
 static quat limbRot(vec3 down, vec3 front) {
     vec3 y = -down;
@@ -187,7 +263,8 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
 
     // ---- pelvis
     float bob = m * (walk * 0.010f - run * 0.022f) * std::cos(2 * mid);
-    float drop = 0.004f + m * lerpf(0.018f, 0.072f, run) + idle * 0.006f;
+    // walking, the knee gives under the weight: the hips glide along instead of vaulting over a stiff leg
+    float drop = 0.004f + m * (lerpf(0.018f, 0.072f, run) + 0.034f * smoothstepf(0.7f, 2.f, v) * (1 - run)) + idle * 0.006f;
     float shift = weight * 0.050f - std::cos(mid) * 0.027f * m * walk * sway;
     vec3 pel(shift, sk.pelvisY - drop + bob - cr * 0.43f - p.land * 0.15f, -cr * 0.05f);
     // Never higher than the leg on the ground can reach (a foot in the air is let off by how far it is from landing).
@@ -218,6 +295,7 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
     pel.y -= 0.07f * off + 0.045f * brake;
     const float sore = p.limp > 0 ? p.limp * m * std::max(0.f, std::cos(mid) * (p.woundSide > 0 ? -1.f : 1.f)) : 0.f; // weight on the bad leg
     pel.y -= 0.045f * sore;
+    pel.y -= p.sink;
     if (p.seat > 0) pel = vec3(0, sk.pelvisY - sk.hipY, 0);
     for (auto& f : foot) {
         if (f.down) continue;
@@ -315,6 +393,7 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
         if (aim > 0) stand = mixv(stand, i ? vec3(-0.15f, h, -0.10f) : vec3(0.13f, h, 0.14f), aim * (1 - cr));
         vec3 ankle = mixv(stand, gait, m);
         float fp = lerpf(standPitch, pitch, m);
+        if (const float held = (1 - air) * (1 - p.dive) * (1 - gnd) * (p.seat > 0 ? 0.f : 1.f); held > 0) { ankle += p.plant[i] * held; footYaw += p.plantYaw[i] * held; }
         if (air > 0) {
             vec3 tuck = pel + (i ? vec3(-0.10f, -0.56f, 0.20f) : vec3(0.10f, -0.76f, -0.16f));
             ankle = mixv(ankle, tuck, air); fp = lerpf(fp, i ? 0.35f : 0.75f, air);

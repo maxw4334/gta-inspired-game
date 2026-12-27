@@ -33,7 +33,8 @@ HumanPose Player::poseAt(float a) const {
     if (p.phase >= q.phase && p.phase - q.phase < 1.5f) p.phase = lerpf(q.phase, p.phase, a);
     p.move = glm::mix(q.move, p.move, a); p.accel = glm::mix(q.accel, p.accel, a);
     p.bank = lerpf(q.bank, p.bank, a); p.airborne = lerpf(q.airborne, p.airborne, a); p.land = lerpf(q.land, p.land, a);
-    p.time = lerpf(q.time, p.time, a);
+    p.time = lerpf(q.time, p.time, a); p.sink = lerpf(q.sink, p.sink, a);
+    for (int i = 0; i < 2; i++) { p.plant[i] = glm::mix(q.plant[i], p.plant[i], a); p.plantYaw[i] = lerpf(q.plantYaw[i], p.plantYaw[i], a); }
     return p;
 }
 
@@ -42,7 +43,7 @@ float Player::interpYaw(float a) const { return prevYaw + wrapAngle(yaw - prevYa
 void Player::teleport(vec3 pos, float yw) {
     character->SetPosition(toJR(pos));
     character->SetLinearVelocity(Vec3::sZero());
-    curPos = prevPos = pos; yaw = prevYaw = yw; verticalVel = 0;
+    curPos = prevPos = pos; yaw = prevYaw = yw; verticalVel = 0; feet.reset(pose);
 }
 
 void Player::setEnabled(bool on) {
@@ -110,6 +111,7 @@ void Player::fixedUpdate(float dt, vec2 move, bool sprint, bool jump, bool straf
     // from the ground covered, not the speed asked for: legs stop when a wall does the stopping
     vec3 went = (curPos - prevPos) / dt;
     pose.advance(dt, glm::length(vec2(went.x, went.z)) < 12.f ? went : velocity, yaw);
+    feet.step(skeleton(outfit.female), pose, curPos, yaw, dt);
     // fell out of the world (e.g. into deep water): put back on land is handled by the game
 }
 

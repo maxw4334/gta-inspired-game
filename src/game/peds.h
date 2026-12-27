@@ -18,7 +18,7 @@ struct Ped {
     enum Temper : uint8_t { Runner, Timid, Brave, Armed };
     vec3 pos{0}, vel{0};
     float yaw = 0, scale = 1, speed = 1.3f;
-    HumanPose pose;
+    HumanPose pose; FootPlanter feet; // the latter only for those near enough to see
     Outfit outfit;
     State state = Walk;
     int loop = -1, corner = 0, dir = 1;

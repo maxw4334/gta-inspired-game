@@ -653,13 +653,17 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
     bool redraw[2];
     vec3 cascadeRel[2]; // middle of each cascade, relative to the camera
     float radii[2] = {quality.cascade0, quality.shadowDistance};
+    vec3 shadowAhead = cam.forward;
+    if (static const char* e = getenv("BK_SHADOWTURN"); e) shadowAhead = glm::angleAxis((float)atof(e) * PI / 180.f, vec3(0, 1, 0)) * shadowAhead; // debug: the shadows of a camera turned this far, seen from this one: the picture should not change
     for (int c = 0; c < 2; c++) {
         float r = radii[c];
-        dvec3 centerW = cam.pos + dvec3(cam.forward * (r * 0.55f));
+        dvec3 centerW = cam.pos + dvec3(shadowAhead * (r * 0.55f));
         float texel = 2.f * r / quality.shadowSize;
-        double cx = glm::dot(centerW, dvec3(lRight)), cy = glm::dot(centerW, dvec3(lUp2)), cz = glm::dot(centerW, dvec3(Ld));
-        cx = std::floor(cx / texel) * texel; cy = std::floor(cy / texel) * texel;
-        dvec3 snapped = dvec3(lRight) * cx + dvec3(lUp2) * cy + dvec3(Ld) * cz;
+        // Whole texels from where the picture was last. Counted from the corner of the map instead, a kilometre and more away,
+        // the slightest turn of the sun would slide the whole grid along and set every edge boiling.
+        dvec3 step = centerW - cascades[c].mid;
+        double cx = std::round(glm::dot(step, dvec3(lRight)) / texel) * texel, cy = std::round(glm::dot(step, dvec3(lUp2)) / texel) * texel;
+        dvec3 snapped = cascades[c].mid + dvec3(lRight) * cx + dvec3(lUp2) * cy + dvec3(Ld) * glm::dot(step, dvec3(Ld));
         vec3 rel = vec3(snapped - cam.pos);
         float depthRange = 600.f;
         mat4 lv = glm::lookAt(rel + Ld * depthRange * 0.5f, rel, lUp2);
@@ -667,7 +671,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         redraw[c] = (!moon || moonUp) && quality.shadowDistance > 0.f;
         redraw[c] = redraw[c] && (c == 0 || quality.farShadowEvery <= 1 || !cascades[c].valid || frameNo % quality.farShadowEvery == 0);
         cascadeRel[c] = rel;
-        if (redraw[c]) { cascades[c].vp = lp * lv; cascades[c].cam = cam.pos; cascades[c].valid = true; }
+        if (redraw[c]) { cascades[c].vp = lp * lv; cascades[c].cam = cam.pos; cascades[c].mid = snapped; cascades[c].valid = true; }
         mat4 bias(1.f);
         bias[0][0] = 0.5f; bias[1][1] = 0.5f; bias[3][0] = 0.5f; bias[3][1] = 0.5f;
         // a cascade kept from an earlier frame was drawn relative to where the camera was then

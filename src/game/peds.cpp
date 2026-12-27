@@ -603,6 +603,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
                 }
                 topple(p, p.stumble);
             }
+            p.feet.reset(p.pose);
             p.pose.move = vec2(0); p.pose.speed = 0; p.pose.aim = 0; p.pose.airborne = 0;
             // Only an uninterrupted get-up can return to walking. Damage resets
             // the down timer, but retains the visible pose for the new ragdoll.
@@ -893,6 +894,8 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
         }
         p.pose.dive = p.dive;
         p.pose.advance(dt, p.diveT >= 0 ? vec3(0) : mv / std::max(dt, 1e-4f), p.yaw);
+        if (p.balance.on || p.dive > 0 || glm::length(p.pos - pp) > 24.f) p.feet.reset(p.pose);
+        else p.feet.step(skeleton(p.outfit.female), p.pose, p.pos, p.yaw, dt, p.scale);
         // people glance at whoever is close by
         vec3 tp = pp - p.pos;
         float td = glm::length(tp), want = 0, wantP = 0;
