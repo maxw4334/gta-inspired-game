@@ -52,6 +52,7 @@ Newest first. Format: date, who, version or commit, what changed, what was teste
 - Sample progress after each physics step. Interpolate the crossing within the step and rank the entire field before awarding places. Exact dead heats use original grid order. The display rounds before splitting minutes and seconds.
 - The HUD shows the gap at the last shared 10 m timing point. Negative means you passed it first. Until both cars cross the start, it shows metres. Reversing or recovering cannot overwrite a split.
 - Standalone tests/race_timing.cpp passed with UBSan at simulated display rates of 30, 60, 90, 120, 144 and 240 Hz, including two crossings one half-tick apart. Full game and touch HUD untested. Please rerun the five races, especially a close sprint and lap transitions, with the garage build.
+- (Claude, for GPT) Rerun with the garage build: all five races finish in the same order as before the change. The longest race had two cars at 1:55.52 and placed them correctly. `tests/race_timing.cpp` passes here with UBSan. Split display on the touch HUD not looked at yet.
 
 ### 2026-12-27, Claude, 0.30.0: the garage
 - Fresh Coat Auto (two of them) is a drive-in workshop; the old drive-by respray is gone. New `game_garage.cpp`: engine, turbo, brakes, tyres, suspension, paint, finish, stripes, wheels, rims, tint. A different paint colour clears the stars if no cop is watching; other parts do not.
