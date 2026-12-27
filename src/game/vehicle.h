@@ -106,6 +106,7 @@ public:
     float bodyBottomOffset() const { return bodyHalfH; }
     JPH::BodyID bodyId() const { return body; }
     float consoleBrakeScale = 1.f; // per instance, never saved
+    float raceBrakes = 1.f;        // during a race: real stopping distances, and a pedal with more travel
     const VehicleDef& def;
     vec3 paint;
     // What sets this one apart from others of its model: two-tone and stripes, dirt, wheels, something on the roof.
@@ -142,6 +143,7 @@ public:
     CarDamage& damage();                 // made on first use
     const CarDamage* damaged() const { return dmg.get(); }
     void repair();
+    static float peakPower(const VehicleDef& d);
     static int bendBudget;               // dents that may still be worked into meshes this frame
 
 private:

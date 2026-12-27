@@ -157,6 +157,7 @@ bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& o
         LOGI("road check: %d bad lanes of %zu", bad, world.data.edges.size() * 2);
     }
     initMissions();
+    initRaces();
     saveEnabled = !opts.noSave;
     loadProgress();
     if (opts.openShop && counterNear(player.position()) >= 0) openShop(counterNear(player.position()));
@@ -193,7 +194,7 @@ void Game::streamVehicles() {
     int budget = vehicles.size() < 3 ? 60 : 6;
     std::vector<std::pair<float, size_t>> open;
     for (size_t s = 0; s < world.data.parking.size(); s++)
-        if (!slots[s].spawned) { float d = glm::length(world.data.parking[s].pos - pp); if (d < spawnR) open.push_back({d, s}); }
+        if (!slots[s].spawned && !(racing() && raceRoad(vec2(world.data.parking[s].pos.x, world.data.parking[s].pos.z), 1.5f))) { float d = glm::length(world.data.parking[s].pos - pp); if (d < spawnR) open.push_back({d, s}); }
     std::sort(open.begin(), open.end());
     for (auto [dist, s] : open) {
         if (budget <= 0) break;
@@ -221,9 +222,10 @@ void Game::streamVehicles() {
 void Game::spawnTraffic(vec3 pp) {
     int n = 0;
     for (auto& e : vehicles) if (e.ai && e.ai->enabled) n++;
-    if (n >= traffic.maxCars) return;
+    if (n >= (racing() ? traffic.maxCars / 2 : traffic.maxCars)) return;
     vec3 pos; float yaw; DriverAI ai;
     if (!traffic.pickSpawn(pp, vec3(cam.pos), cam.forward, 80.f, 200.f, aiRng, pos, yaw, ai)) return;
+    if (racing() && raceRoad(vec2(pos.x, pos.z), 3.f)) return; // closed for the race
     for (auto& e : vehicles) if (glm::length(e.v->position() - pos) < 14.f) return;
     RayHit g = physics.castRay(pos + vec3(0, 3.5f, 0), vec3(0, -1, 0), 10, true); // low enough to start under a tunnel roof
     if (g.hit) pos.y = g.point.y;
@@ -326,6 +328,10 @@ void Game::fixedStep(float dt) {
         VehicleInput vi{a.throttle, a.brake, a.steer, a.handbrake};
         if (opts.autoDrive) { vi.throttle = 0.75f; vi.steer = gameTime > opts.autoSteerAt ? opts.autoSteer : 0.f; vi.brake = 0; vi.handbrake = opts.autoSlide > 0 && gameTime > opts.autoSteerAt && gameTime < opts.autoSteerAt + opts.autoSlide; }
         if (opts.bot && botDriving) { if (botBrake) vi = {0, 1.f, 0, false}; else policeDrive(botUnit, dt, vi); }
+        if (racing() && !race.cars.empty()) {
+            if (race.stage == Race::Countdown) vi = {0, 0, a.steer, true};
+            else if (opts.bot) raceDrive(race.cars[0], dt, vi);
+        }
         if (transfer.remaining > 0) vi = {0, 0, 0, true};
         current->setInput(vi, dt);
     }
@@ -369,6 +375,13 @@ void Game::fixedStep(float dt) {
                 }
                 v->setInput(vi, dt);
                 v->occupied = u && u->inCar > 0;
+                v->prePhysics(dt);
+                continue;
+            }
+            if (Racer* r = racing() ? racerOf(v) : nullptr) {
+                VehicleInput vi{0, 0, 0, true};
+                if (race.stage != Race::Countdown && !r->out) raceDrive(*r, dt, vi);
+                v->setInput(vi, dt);
                 v->prePhysics(dt);
                 continue;
             }
@@ -591,7 +604,7 @@ void Game::update(float dt) {
         }
     }
     if (a.cameraPressed) firstPerson = !firstPerson;
-    if (a.resetVehiclePressed && current) current->resetUpright();
+    if (a.resetVehiclePressed && current) { if (race.stage == Race::Running) placeRacer(race.cars[0], race.cars[0].s, 0.f); else current->resetUpright(); }
 
     accumulator += dt;
     int steps = 0;
@@ -650,6 +663,7 @@ void Game::update(float dt) {
     updateStreet(dt);
     updatePolice(dt);
     updateMissions(dt);
+    updateRaces(dt);
 
     if ((int)(gameTime / 5.0) != (int)((gameTime - dt) / 5.0)) {
         int ai = 0, off = 0; float sp = 0;
@@ -1029,6 +1043,7 @@ void Game::render() {
     renderSirens(L);
     renderHeli(L);
     renderMissionMarkers();
+    renderRaces();
     if (!opts.lineup && transfer.remaining > 0 && wastedTimer < 0 && bustedTimer < 0) {
         if (current) transfer.seat = vec3(current->bodyMatrix(alpha) * vec4(current->def.seat, 1));
         transfer.hasHandle = exitCar != nullptr;
@@ -1175,6 +1190,7 @@ void Game::drawHud(const Lighting& L) {
     }
     if (!showMap) drawCombatHud(W, H, s);
     if (!showMap) drawMissionHud(W, H, s);
+    if (!showMap) drawRaceHud(W, H, s);
     if (!showMap) drawShop(W, H, s);
     input->drawTouchOverlay(W, H);
     if (paused) drawPause();
@@ -1228,7 +1244,11 @@ void Game::drawMinimap(float cx, float cy, float r, float alphaV) {
             ui::circle(cx + sp.x, cy + sp.y, size, col);
         };
         vec4 gold(1.f, 0.8f, 0.1f, 1.f), red(0.95f, 0.15f, 0.12f, 1.f);
-        if (!mission.active) { for (auto& c : contacts) dot(c.pos, 7 * ui::scale(), c.bigReady() ? vec4(1.f, 0.4f, 0.7f, 1.f) : gold, true); }
+        const vec4 cyan(0.15f, 0.85f, 1.f, 1.f);
+        if (racing()) { for (auto& c : race.cars) if (!c.me && !c.out && c.car) dot(c.car->position(), 6 * ui::scale(), cyan, true); }
+        else if (!mission.active) for (auto& e : raceEvents) dot(e.pos, 6 * ui::scale(), cyan, false);
+        if (racing()) {}
+        else if (!mission.active) { for (auto& c : contacts) dot(c.pos, 7 * ui::scale(), c.bigReady() ? vec4(1.f, 0.4f, 0.7f, 1.f) : gold, true); }
         else {
             if (mission.markerOn) dot(mission.marker, 8 * ui::scale(), gold, true);
             else if (mission.stage == 0) dot(world.data.landmarks[mission.place].pos, 8 * ui::scale(), gold, true);
@@ -1335,6 +1355,7 @@ void Game::drawFullMap() {
         ui::text(m.x, m.y - 5 * s, landmarkIcon(l.type), 11 * s, vec4(l.color, 1), 1, false);
     }
     vec3 pp = current ? current->position() : player.position();
+    if (!mission.active) for (auto& e : raceEvents) mark(e.pos, 6 * s, vec4(0.15f, 0.85f, 1.f, 1.f));
     if (!mission.active) for (auto& c : contacts) mark(c.pos, 6 * s, c.bigReady() ? vec4(1.f, 0.4f, 0.7f, 1.f) : vec4(1.f, 0.8f, 0.1f, 1.f));
     else if (vec2 to; !nav.picked && navTarget(to)) mark(vec3(to.x, 0, to.y), 8 * s, vec4(1.f, 0.8f, 0.1f, 1.f));
     if (nav.picked) mark(vec3(nav.dest.x, 0, nav.dest.y), 9 * s, vec4(1.f, 0.42f, 0.78f, 1.f));
@@ -1357,7 +1378,7 @@ void Game::drawFullMap() {
     const float LEG = 27.f;
     float lx = x0 + size + 20 * s, ly = y0 + 20 * s;
     if (lx + 260 * s > sc.x) { lx = x0 + 20 * s; }
-    ui::rect(lx - 10 * s, ly - 10 * s, 400 * s, LEG * s * (kinds.size() + 1) + 10 * s, vec4(0, 0, 0, 0.6f));
+    ui::rect(lx - 10 * s, ly - 10 * s, 400 * s, LEG * s * (kinds.size() + 2) + 10 * s, vec4(0, 0, 0, 0.6f));
     ui::text(lx, ly, "PORT SOLACE", 18 * s, vec4(1, 0.4f, 0.7f, 1));
     int i = 1;
     for (auto [li, count] : kinds) {
@@ -1366,6 +1387,7 @@ void Game::drawFullMap() {
         ui::text(lx, ly + i * LEG * s, t.c_str(), 14 * s, vec4(l.color * 0.5f + 0.5f, 1));
         i++;
     }
+    ui::text(lx, ly + i * LEG * s, "@  Street race", 14 * s, vec4(0.55f, 0.92f, 1.f, 1));
 }
 
 static const int FPS_LIMITS[] = {0, 30, 60, 120, 144, 165, 240};

@@ -50,7 +50,7 @@ void Game::ranLight(int node, float speed) {
 
 // An officer in a patrol car who saw it wants a word.
 void Game::trafficOffence(const char* why, int fine) {
-    if (stop.phase || wantedStars > 0 || mission.active || !current || stop.rest > 0 || bustedTimer >= 0 || wastedTimer >= 0) return;
+    if (stop.phase || racing() || wantedStars > 0 || mission.active || !current || stop.rest > 0 || bustedTimer >= 0 || wastedTimer >= 0) return;
     for (auto& e : vehicles) if (e.v.get() == current && e.police) return;
     vec3 pp = current->position();
     for (auto& u : units) {

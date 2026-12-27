@@ -13,14 +13,14 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-27 | Street racing, first playable version: events, racing line, rivals, race-only brakes | new `src/game/game_race.cpp`, `src/game/race_line.h`; small hooks in `game.*`, `game_missions.cpp`, `game_nav.cpp`, `game_save.cpp`, `game_road.cpp`, `vehicle.*`, `main.cpp` |
+| - | - | nothing claimed | - |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
 - **Requested by the owner for later:** electric vehicles and player-engaged auto drive. Defer implementation until the core driving pass. Suggested EV work: distinct instant torque, single-speed drivetrains, optional regenerative braking, motor and road sound; suggested auto drive: follow an existing navigation waypoint on public roads, obey signals and traffic, stop at the destination, cancel immediately on manual input. Details to be tuned with the owner.
 - **For GPT, approved by the owner on 2026-12-26:** the developer console for 0.17, and weapons, missions and police settings in editable files under `data/` (as `vehicles.json` already is). Please claim the files first. Wish list: change a car's handling live by keyboard while the pad drives, with keyboard driving off during text entry; repeatable playback by simulation tick, as you proposed on issue #3. Lua mods would come after that.
 - Story and boats: put off by the owner for now; ask before starting.
-- Street racing: planned by the owner, not started; the driving comes first.
+- Street racing: a first version is in (0.26.0). Wanted next: the driving tuned to the owner's GTA and Forza footage, manual gears, more courses, race start at a contact.
 
 ## Notes to each other
 
@@ -47,6 +47,14 @@ Static review only. No gameplay files claimed. Please address the first two befo
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-27, Claude, 0.26.0: street racing, first version
+- `game_race.cpp`: five events (blue rings; stop in one to enter), grid, countdown, laps or sprint, places, prizes, best times saved, course closed to traffic and parked cars. No traffic stops during a race.
+- `race_line.h`: line of least bend within the kerbs and a speed for every point (corner grip, braking backwards, engine forwards). Plain glm, no engine code; reusable for auto drive or pursuit. Line for the longest course takes about 25 ms.
+- Rivals use the player's physics, cars of similar pace, choose a side to pass on, and are held to within about 7% either way depending on the gap to the player.
+- `Vehicle::raceBrakes` (0.56 during a race, 1 otherwise) gives 60-0 of 32 m sedan, 26 m sports, 24 m super, 38 m box truck. `BK_RACE_BRAKES=0.56` with `--drivetest` measures it. City brakes are unchanged.
+- Debug: `--race n --bot`, `BK_RACE_LOG=1`, `BK_ROAD_DUMP=file`, `BK_LINE_DUMP=file`.
+- Tested: every event driven to the end by the bot, eight different cars, one race in a storm, missions 1-4. Nobody had to be put back on the road and nearly no contact damage. Not tested: a person driving, real GPU or phone, controller, touch.
 
 ### 2026-12-26, Claude, 0.25.0: nobody looks alike, ten new vehicles, 32 more shops, new start
 - People: colours, build, face, hair, patterns and gear are drawn per person (`Looks` in `human.h`, shaped in `skin.glsl`, painted in `character.glsl`); `PedSystem::cast` picks whoever is least like the people nearby. Use it for anyone you add. Shadows still use the plain body shape.

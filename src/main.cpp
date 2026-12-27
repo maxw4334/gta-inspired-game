@@ -54,6 +54,7 @@ static Options parseArgs(int argc, char** argv) {
         else if (a == "--save") forceSave = true; // use the saved game even in a test run
         else if (a == "--fast") o.fast = true;   // step the game without drawing (all but the last frames before --shot)
         else if (a == "--mission") o.start.testMission = std::atoi(next().c_str());
+        else if (a == "--race") { o.start.testRace = std::atoi(next().c_str()); o.start.inCar = true; }
         else if (a == "--vehicle") o.start.vehicleId = next();
         else if (a == "--soundtest") o.soundTest = next(); // render the sound mix to WAV files in a folder
         else if (a == "--weathertest") o.weatherTest = atoi(next().c_str()); // simulate this many game days and print how often each weather comes
@@ -86,7 +87,7 @@ static Options parseArgs(int argc, char** argv) {
         else if (a == "--crowd") o.start.crowdTest = true;
         else if (a == "--simtime") o.start.simSeconds = (float)std::atof(next().c_str());
     }
-    o.start.noSave = !o.shotPath.empty() || o.fast || o.start.bot || o.start.god || o.start.testMission >= 0 || o.start.testWeapon >= 0 ||
+    o.start.noSave = !o.shotPath.empty() || o.fast || o.start.bot || o.start.god || o.start.testMission >= 0 || o.start.testRace >= 0 || o.start.testWeapon >= 0 ||
                      o.start.startWanted > 0 || o.start.openShop || o.start.autoDrive || o.start.autoRun;
     if (forceSave) o.start.noSave = false;
     return o;

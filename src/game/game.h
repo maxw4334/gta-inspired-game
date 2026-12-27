@@ -1,4 +1,5 @@
 #pragma once
+#include "game/race_line.h"
 #include "render/renderer.h"
 #include "platform/input.h"
 #include "world/world.h"
@@ -28,6 +29,7 @@ struct GameStartOptions {
     int lineup = 0; float lineupGap = 0.9f, lineupTurn = 0; vec3 lineupCam{5.5f, 1.3f, 0}; uint64_t seedPeople = 5;
     bool openPause = false;
     bool noSave = false;     // debug switches in use: leave the saved game alone
+    int testRace = -1;       // debug: --race n, start this race at once
     int testMission = -1;    // debug: start a mission of this type at once, next to its place
     float camDist = 0, camHeight = 0;
     bool camFixed = false; vec3 camPos{0}; // --campos x,y,z: fixed debug camera (uses --yaw/--pitch), spawn unaffected
@@ -259,7 +261,7 @@ private:
     int missionsPassed = 0, missionsFailed = 0;
     float bannerTimer = -1, briefTimer = -1, contactCooldown = 0;
     bool bannerPassed = false;
-    std::string bannerSub;
+    std::string bannerSub, bannerTitle; // title: empty for a mission
     void initMissions();
     void updateMissions(float dt);
     void startMission(int contact, int forceType = -1);
@@ -277,6 +279,39 @@ private:
     void updateCrew(float dt, vec3 pp);
     void renderMissionMarkers();
     void drawMissionHud(float W, float H, float s);
+
+    // street races (game_race.cpp)
+    struct RaceEvent { std::string name; std::vector<vec2> via; bool loop; int laps, prize; vec3 pos{0}; float best = 0; int place = 0; std::vector<vec2> knots; std::vector<float> widths; };
+    struct Racer {
+        std::string name; Vehicle* car = nullptr; bool me = false;
+        float s = 0;               // metres driven along the course since its first point, laps included
+        float off = 0;             // from the middle of the road
+        float finish = -1; int order = 0; bool out = false;
+        float skill = 1, dodge = 0, stuck = 0, reverse = 0;
+        std::vector<float> speeds;
+    };
+    struct Race {
+        enum Stage { None, Countdown, Running, Over } stage = None;
+        int event = -1, laps = 1; float timer = 0, clock = 0, total = 0, startS = 0, lost = 0, still = 0, left = 0, wrong = 0; int beeps = 0;
+        RaceLine line; std::vector<Racer> cars; // the player's comes first
+        int place = 0;
+    } race;
+    std::vector<RaceEvent> raceEvents;
+    int raceNear = -1; float raceHold = 0, raceQuiet = 0;
+    bool racing() const { return race.stage != Race::None; }
+    bool raceRoad(vec2 p, float margin) const;   // on the closed course
+    void initRaces();
+    void startRace(int event);
+    void endRace(const char* why);
+    void updateRaces(float dt);
+    void raceDrive(Racer& r, float dt, VehicleInput& vi);
+    void placeRacer(Racer& r, float s, float side);
+    Racer* racerOf(const Vehicle* v);
+    int racePlace(const Racer& r) const;
+    void renderRaces();
+    void drawRaceHud(float W, float H, float s);
+    void raceNav();
+    void findTurns();                   // of nav.path
 
     // progress (game_save.cpp)
     bool saveEnabled = true;            // off for test runs started with debug switches

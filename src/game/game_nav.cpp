@@ -82,6 +82,10 @@ void Game::planRoute(vec2 from, vec2 to) {
     if (best.empty()) return;
     nav.path.push_back(q);
     for (vec2 v : best) if (glm::length(v - nav.path.back()) > 0.5f) nav.path.push_back(v);
+    findTurns();
+}
+
+void Game::findTurns() {
     // turns: where the way bends at a junction; a bend in a road with no other way to go is not one
     nav.turns.assign(nav.path.size(), 0);
     for (size_t i = 1; i + 1 < nav.path.size(); i++) {
@@ -137,6 +141,7 @@ void Game::updateNav(float dt) {
         if (sscanf(seq, "%f,%f,%f%n", &t, &x, &z, &used) == 3 && gameTime > t) { LOGI("NAV pick %.0f,%.0f", x, z); setDestination({x, z}); seq += used; if (*seq == ';') seq++; }
     }
     vec3 p3 = current ? current->position() : player.position(); vec2 p(p3.x, p3.z), to;
+    if (racing()) { raceNav(); return; }
     if (!navTarget(to)) { nav.path.clear(); return; }
     if (nav.picked && glm::length(to - p) < 22.f) { nav.picked = false; nav.path.clear(); nav.fresh(); showToast("You have arrived", 2.5f); return; }
     nav.timer -= dt;
@@ -182,7 +187,7 @@ void Game::drawTurnPanel(float x, float y, float w) const {
     if (!current || nav.at + 1 >= nav.path.size()) return;
     float s = ui::scale(), d = 0; int turn = 0; vec2 from = nav.here;
     for (size_t i = nav.at + 1; i < nav.path.size(); i++) { d += glm::length(nav.path[i] - from); from = nav.path[i]; if (nav.turns[i]) { turn = nav.turns[i]; break; } }
-    const char* say = turn == 0 ? "Arrive" : std::abs(turn) == 1 ? (turn > 0 ? "Keep right" : "Keep left") : std::abs(turn) == 2 ? (turn > 0 ? "Turn right" : "Turn left") : "Turn around";
+    const char* say = turn == 0 ? racing() ? "Finish" : "Arrive" : std::abs(turn) == 1 ? (turn > 0 ? "Keep right" : "Keep left") : std::abs(turn) == 2 ? (turn > 0 ? "Turn right" : "Turn left") : "Turn around";
     if (turn && d > 420.f) { say = "Straight on"; turn = 0; }
     if (wrongWay()) { say = "Turn around"; turn = 3; }
     float h = 62 * s, box = h;

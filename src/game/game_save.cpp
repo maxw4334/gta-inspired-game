@@ -35,6 +35,9 @@ void Game::saveProgress() {
     json cs = json::object();
     for (auto& c : contacts) cs[c.name] = {{"done", c.done}, {"bigDone", c.bigDone}};
     j["contacts"] = cs;
+    json rs = json::object();
+    for (auto& e : raceEvents) if (e.place > 0) rs[e.name] = {{"place", e.place}, {"best", e.best}};
+    j["races"] = rs;
     // written aside first, so a crash or a dead battery half-way can't destroy the old save
     std::string path = userDataPath("save.json"), tmp = userDataPath("save.tmp");
     {
@@ -92,6 +95,9 @@ void Game::loadProgress() {
             p.hat = (uint8_t)std::clamp(o.value("hat", 0), 0, (int)HAT_PHONES); p.hatColor = readCol(o.value("hatColor", json()), p.hatColor);
             p.shades = o.value("shades", false); k.glasses = o.value("glasses", false); k.ink = o.value("ink", false);
         }
+        if (j.contains("races") && j["races"].is_object())
+            for (auto& e : raceEvents)
+                if (j["races"].contains(e.name)) { e.place = std::clamp(j["races"][e.name].value("place", 0), 0, 9); e.best = std::max(0.f, j["races"][e.name].value("best", 0.f)); }
         if (j.contains("contacts"))
             for (auto& c : contacts)
                 if (j["contacts"].contains(c.name)) {
@@ -104,6 +110,8 @@ void Game::loadProgress() {
 }
 
 void Game::newGame() {
+    endRace("New game"); bannerTimer = -1;
+    for (auto& e : raceEvents) { e.place = 0; e.best = 0; }
     if (mission.active) { releaseCrew(); mission = Mission{}; }
     clearWanted(nullptr);
     if (current) exitVehicle();

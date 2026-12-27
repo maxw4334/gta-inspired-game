@@ -14,6 +14,7 @@ struct Rig {
     Rig(Physics& p, const VehicleDef& d) : phys(p), start(0, PAD_Y, -1800.f) {
         v = std::make_unique<Vehicle>(p, d, start, 0.f, vec3(1));
         v->occupied = true; v->playerDriving = true;
+        if (const char* b = getenv("BK_RACE_BRAKES")) v->raceBrakes = (float)atof(b); // 0.56 in a race
         run(1.0f, {0, 0, 0, true});
     }
     void step(const VehicleInput& in) { v->setInput(in, DT); v->prePhysics(DT); phys.step(DT); v->postPhysics(); }

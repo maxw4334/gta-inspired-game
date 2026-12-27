@@ -10,7 +10,7 @@ void Game::updateBot(float dt) {
     a = Actions{};
     if (opts.god) { playerHealth = 100; playerArmor = 100; }
     if (!mission.active) {
-        if (missionsPassed + missionsFailed > 0 && bannerTimer < 1.f) wantsQuit = true;
+        if (missionsPassed + missionsFailed > 0 && bannerTimer < 1.f && !racing() && raceQuiet < 0) wantsQuit = true;
         return;
     }
     if (current && current->health < 900.f && opts.god) current->health = 1400.f;

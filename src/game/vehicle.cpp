@@ -303,7 +303,7 @@ Vehicle::Vehicle(Physics& p, const VehicleDef& d, vec3 pos, float yaw, vec3 col)
     constraint->SetCombineFriction([](uint, float&, float&, const Body&, const SubShapeID&) {}); // tyre figures are the grip on the road
     static_cast<WheeledVehicleController*>(constraint->GetController())->SetTireMaxImpulseCallback(
         [this](uint i, float& outLong, float& outLat, float suspImpulse, float longFriction, float latFriction, float longSlip, float, float) {
-            if (braking && !(handbrakeOn && i >= 2)) longFriction = def.grip * def.brakes * pedal * consoleBrakeScale; // anti-lock: stopping force follows the pedal, whatever the wheel is doing
+            if (braking && !(handbrakeOn && i >= 2)) longFriction = def.grip * def.brakes * pedal * consoleBrakeScale * raceBrakes; // anti-lock: stopping force follows the pedal, whatever the wheel is doing
             float wheelK = gripScale * wheelGrip[i];
             outLong = longFriction * suspImpulse * (braking ? lerpf(1.f, wheelK, 0.6f) : wheelK); // the pedal still works in the rain
             float used = std::fabs(constraint->GetWheel(i)->GetLongitudinalLambda()) / std::max(outLong, 1e-3f);
@@ -321,6 +321,7 @@ Vehicle::Vehicle(Physics& p, const VehicleDef& d, vec3 pos, float yaw, vec3 col)
 }
 
 int Vehicle::bendBudget = 0;
+float Vehicle::peakPower(const VehicleDef& d) { return topPower(d); }
 CarDamage& Vehicle::damage() { if (!dmg) dmg = std::make_unique<CarDamage>(def); return *dmg; }
 void Vehicle::repair() { dmg.reset(); health = HEALTH; flatTyres = false; burnTimer = -1.f; }
 
@@ -416,7 +417,7 @@ void Vehicle::prePhysics(float dt) {
         if (fwdSpeed < -1.f) brakeIn = input.throttle; else forwardIn = input.throttle;
     }
     if (input.brake > 0.02f) {
-        float pedal = playerDriving ? std::pow(input.brake, 0.55f) : input.brake; // half the trigger is already a firm stop
+        float pedal = playerDriving ? std::pow(input.brake, raceBrakes < 1.f ? 0.8f : 0.55f) : input.brake; // half the trigger is already a firm stop
         if (fwdSpeed > 1.f) { brakeIn = std::max(brakeIn, pedal); stopHold = 0.28f; }
         else if (playerDriving && stopHold > 0) { stopHold -= dt; brakeIn = 1.f; } // come to rest first, then reverse
         else forwardIn = -input.brake;

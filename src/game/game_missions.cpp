@@ -254,7 +254,7 @@ void Game::endMission(bool passed, const std::string& why) {
         if (nextStep()) return;
     }
     releaseCrew();
-    bannerPassed = passed;
+    bannerPassed = passed; bannerTitle.clear();
     bannerTimer = 5.f;
     Contact& ct = contacts[mission.contact];
     if (passed) {
@@ -429,7 +429,7 @@ void Game::updateMissions(float dt) {
         return;
     }
     if (!mission.active) {
-        if (contacts.empty() || current || wantedStars > 0 || contactCooldown > 0 || wastedTimer >= 0 || bustedTimer >= 0) return;
+        if (contacts.empty() || racing() || current || wantedStars > 0 || contactCooldown > 0 || wastedTimer >= 0 || bustedTimer >= 0) return;
         for (size_t i = 0; i < contacts.size(); i++)
             if (glm::length(vec2(contacts[i].pos.x - pp.x, contacts[i].pos.z - pp.z)) < 1.8f && std::fabs(contacts[i].pos.y - pp.y) < 2.f) {
                 startMission((int)i);
@@ -690,7 +690,7 @@ void Game::drawMissionHud(float W, float H, float s) {
     if (bannerTimer > 0) {
         float k = saturate(bannerTimer / 0.6f) * saturate((5.f - bannerTimer) / 0.4f);
         vec4 col = bannerPassed ? vec4(1.f, 0.82f, 0.2f, k) : vec4(0.9f, 0.2f, 0.15f, k);
-        ui::text(W * 0.5f, H * 0.3f, bannerPassed ? "MISSION PASSED" : "MISSION FAILED", 64 * s, col, 1);
+        ui::text(W * 0.5f, H * 0.3f, bannerTitle.empty() ? (bannerPassed ? "MISSION PASSED" : "MISSION FAILED") : bannerTitle.c_str(), 64 * s, col, 1);
         ui::text(W * 0.5f, H * 0.3f + 80 * s, bannerSub.c_str(), 30 * s, vec4(1, 1, 1, k), 1);
     }
     if (!mission.active) return;
