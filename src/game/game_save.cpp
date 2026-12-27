@@ -1,8 +1,10 @@
 // Progress: money, weapons, outfit, time of day and which jobs are done, kept in save.json next to the settings.
-// Saved after every job and purchase, when the game loses focus and on quitting.
+// Also where the player is and what they are driving. Saved by itself once a minute when nothing is going on, after every job
+// and purchase, when the game loses focus and on quitting; and in three slots of the player's own from the pause menu.
 #include "game/game.h"
 #include <nlohmann/json.hpp>
 #include <cstdio>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -16,8 +18,28 @@ static vec3 readCol(const json& j, vec3 d) {
     return vec3(j[0].get<float>(), j[1].get<float>(), j[2].get<float>());
 }
 
-void Game::saveProgress() {
-    if (!saveEnabled) return;
+static std::string slotFile(int slot, const char* ext) { return userDataPath((slot ? "save" + std::to_string(slot) + ext : std::string("save") + ext).c_str()); }
+
+static json carJson(const std::string& model, const CarLook& k) {
+    return {{"model", model}, {"paint", col(k.paint)}, {"livery", k.livery}, {"wheel", k.wheel}, {"engine", k.mods.engine}, {"turbo", k.mods.turbo}, {"brakes", k.mods.brakes},
+            {"tyres", k.mods.tyres}, {"springs", k.mods.springs}, {"rim", k.mods.rim}, {"tint", k.mods.tint},
+            {"cabin", {k.cabin.seats, k.cabin.hide, k.cabin.colour, k.cabin.insert, k.cabin.stitch, k.cabin.trim}}};
+}
+static CarLook readLook(const json& o) {
+    CarLook k;
+    auto small = [&](const char* key, int most) { return (uint8_t)std::clamp(o.value(key, 0), 0, most); };
+    k.paint = glm::clamp(readCol(o.value("paint", json()), vec3(0.8f)), vec3(0), vec3(1)); k.livery = o.value("livery", 0u) & 2047u; k.wheel = (int8_t)std::clamp(o.value("wheel", 0), 0, 4);
+    k.mods = {small("engine", 3), small("turbo", 2), small("brakes", 3), small("tyres", 3), small("springs", 2), small("rim", 7), small("tint", 3)};
+    if (o.contains("cabin") && o["cabin"].is_array() && o["cabin"].size() == 6) {
+        uint8_t* q[6] = {&k.cabin.seats, &k.cabin.hide, &k.cabin.colour, &k.cabin.insert, &k.cabin.stitch, &k.cabin.trim};
+        for (int i = 0; i < 6; i++) if (o["cabin"][i].is_number_integer()) *q[i] = (uint8_t)std::clamp(o["cabin"][i].get<int>(), 0, 255);
+        k.cabin.clamp();
+    }
+    return k;
+}
+
+bool Game::saveProgress(int slot) {
+    if (!saveEnabled) return false;
     json j;
     j["version"] = 1;
     j["money"] = money;
@@ -39,38 +61,64 @@ void Game::saveProgress() {
     for (auto& e : raceEvents) if (e.place > 0) rs[e.name] = {{"place", e.place}, {"best", e.best}};
     j["races"] = rs;
     json mc = json::array();
-    for (auto& c : myCars) mc.push_back({{"model", c.model}, {"paint", col(c.look.paint)}, {"livery", c.look.livery}, {"wheel", c.look.wheel}, {"engine", c.look.mods.engine}, {"turbo", c.look.mods.turbo}, {"brakes", c.look.mods.brakes},
-                                        {"tyres", c.look.mods.tyres}, {"springs", c.look.mods.springs}, {"rim", c.look.mods.rim}, {"tint", c.look.mods.tint}, {"cabin", {c.look.cabin.seats, c.look.cabin.hide, c.look.cabin.colour, c.look.cabin.insert, c.look.cabin.stitch, c.look.cabin.trim}}, {"pos", col(c.pos)}, {"yaw", c.yaw}, {"wrecked", c.wrecked}, {"bought", c.bought}, {"last", current && current->kept == c.id}});
+    if (current && current->kept) noteCar(*current);
+    for (auto& c : myCars) {
+        json o = carJson(c.model, c.look);
+        o["pos"] = col(c.pos); o["yaw"] = c.yaw; o["wrecked"] = c.wrecked; o["bought"] = c.bought; o["last"] = current && current->kept == c.id;
+        mc.push_back(o);
+    }
     j["cars"] = mc;
+    // where they are, unless that is no place to come back to
+    const vec3 at = current ? current->position() : player.position();
+    if (wastedTimer < 0 && bustedTimer < 0 && !tumble.down && !(at.y < -2.f && world.data.tunnel.along({at.x, at.z}, 0.8f) < 0)) {
+        const vec3 f = current ? current->forward() : vec3(std::sin(player.yaw), 0, std::cos(player.yaw));
+        json h = {{"pos", col(at)}, {"yaw", std::atan2(f.x, f.z)}, {"driving", current != nullptr}};
+        Vehicle* car = current; float bd = 30.f; // or the car they came in, left close by
+        if (!car) for (auto& e : vehicles) if (float d = glm::length(e.v->position() - at); e.v->driven && !e.police && d < bd) { bd = d; car = e.v.get(); }
+        if (car && !car->wrecked && !car->kept) {
+            h["car"] = carJson(car->stock().id, lookOf(*car)); h["car"]["health"] = car->health;
+            h["car"]["pos"] = col(car->position()); h["car"]["yaw"] = std::atan2(car->forward().x, car->forward().z);
+        }
+        here = h.dump();
+    }
+    if (!here.empty()) j["here"] = json::parse(here);
+    j["health"] = wastedTimer >= 0 ? 100.f : playerHealth;
+    j["savedAt"] = (int64_t)std::time(nullptr);
+    j["place"] = districtName(world.data.districtAt(at.x, at.z));
     // written aside first, so a crash or a dead battery half-way can't destroy the old save
-    std::string path = userDataPath("save.json"), tmp = userDataPath("save.tmp");
+    std::string path = slotFile(slot, ".json"), tmp = slotFile(slot, ".tmp");
     {
         std::ofstream f(tmp, std::ios::trunc);
-        if (!f) return;
+        if (!f) return false;
         f << j.dump(2);
         f.flush();
-        if (!f) return;
+        if (!f) return false;
     }
     std::error_code ec;
     std::filesystem::rename(tmp, path, ec);
-    if (ec) LOGE("Could not write save.json: %s", ec.message().c_str());
+    if (ec) { LOGE("Could not write %s: %s", path.c_str(), ec.message().c_str()); return false; }
+    if (slot == 0) { autosaveTimer = 0; savedMark = 2.f; }
+    return true;
 }
 
-void Game::loadProgress() {
-    if (!saveEnabled) return;
-    std::ifstream f(userDataPath("save.json"));
-    if (!f) return;
+bool Game::loadProgress(int slot) {
+    if (!saveEnabled) return false;
+    std::ifstream f(slotFile(slot, ".json"));
+    if (!f) return false;
     std::stringstream ss; ss << f.rdbuf();
     json j = json::parse(ss.str(), nullptr, false);
     if (j.is_discarded() || !j.is_object()) {
-        LOGE("save.json is damaged; starting fresh (kept as save.bad)");
+        LOGE("Save %d is damaged; starting fresh (kept as .bad)", slot);
         f.close();
         std::error_code ec;
-        std::filesystem::rename(userDataPath("save.json"), userDataPath("save.bad"), ec);
-        return;
+        std::filesystem::rename(slotFile(slot, ".json"), slotFile(slot, ".bad"), ec);
+        return false;
     }
+    const bool stay = slot == 0 && (opts.hasPos || opts.inCar); // a test run that says where to start
+    const bool goBack = !stay && j.contains("here") && j["here"].is_object();
     try {
         money = std::max(0, j.value("money", money));
+        playerHealth = clampf(j.value("health", 100.f), 10.f, 100.f);
         playerArmor = clampf(j.value("armor", 0.f), 0.f, 100.f);
         hour = clampf(j.value("hour", hour), 0.f, 23.99f);
         missionsPassed = std::max(0, j.value("missionsPassed", 0));
@@ -106,17 +154,10 @@ void Game::loadProgress() {
             for (auto& o : j["cars"]) {
                 MyCar c; c.model = o.value("model", ""); const VehicleDef* d = vehicleLib.get(c.model);
                 if (!d || d->id != c.model || myCars.size() >= 12) continue;
-                auto small = [&](const char* k, int most) { return (uint8_t)std::clamp(o.value(k, 0), 0, most); };
-                c.id = ++lastCarId; c.look.paint = glm::clamp(readCol(o.value("paint", json()), vec3(0.8f)), vec3(0), vec3(1)); c.look.livery = o.value("livery", 0u) & 2047u; c.look.wheel = (int8_t)std::clamp(o.value("wheel", 0), 0, 4);
-                c.look.mods = {small("engine", 3), small("turbo", 2), small("brakes", 3), small("tyres", 3), small("springs", 2), small("rim", 7), small("tint", 3)};
-                if (o.contains("cabin") && o["cabin"].is_array() && o["cabin"].size() == 6) {
-                    uint8_t* q[6] = {&c.look.cabin.seats, &c.look.cabin.hide, &c.look.cabin.colour, &c.look.cabin.insert, &c.look.cabin.stitch, &c.look.cabin.trim};
-                    for (int k = 0; k < 6; k++) if (o["cabin"][k].is_number_integer()) *q[k] = (uint8_t)std::clamp(o["cabin"][k].get<int>(), 0, 255);
-                    c.look.cabin.clamp();
-                }
+                c.id = ++lastCarId; c.look = readLook(o);
                 c.pos = readCol(o.value("pos", json()), vec3(0)); c.yaw = o.value("yaw", 0.f); c.wrecked = o.value("wrecked", false); c.bought = o.value("bought", false);
                 myCars.push_back(c);
-                if (o.value("last", false) && !c.wrecked && starter && !current) { // the one last driven waits outside in place of the loaner
+                if (!goBack && o.value("last", false) && !c.wrecked && starter && !current) { // the one last driven waits outside in place of the loaner
                     vec3 at = starter->position() - vec3(0, starter->def.clearance + starter->bodyBottomOffset(), 0); float yaw = std::atan2(starter->forward().x, starter->forward().z);
                     eraseVehicle(starter); starter = nullptr; bringCar(myCars.back(), at, yaw);
                 }
@@ -127,17 +168,49 @@ void Game::loadProgress() {
                     c.done = std::max(0, j["contacts"][c.name].value("done", 0));
                     c.bigDone = j["contacts"][c.name].value("bigDone", false);
                 }
-    } catch (const json::exception& e) { LOGE("save.json: %s", e.what()); }
+        if (goBack) {
+            const json& h = j["here"];
+            vec3 at = readCol(h.value("pos", json()), vec3(0)); const float yaw = h.value("yaw", 0.f); const bool driving = h.value("driving", false);
+            auto ground = [&](vec3 p, float up) { RayHit g = physics.castRay(p + vec3(0, up, 0), vec3(0, -1, 0), 80.f, true); return g.hit ? g.point.y : -1e9f; };
+            auto clear = [&](vec3 p) { // whatever has been put there meanwhile
+                for (size_t k = 0; k < vehicles.size();) { Vehicle* v = vehicles[k].v.get(); const size_t was = vehicles.size();
+                    if (v != current && !v->kept && glm::length(v->position() - p) < 5.5f) { if (v == starter) starter = nullptr; eraseVehicle(v); }
+                    if (vehicles.size() == was) k++; }
+            };
+            const bool sane = std::isfinite(at.x + at.y + at.z + yaw) && std::fabs(at.x) < WORLD_HALF && std::fabs(at.z) < WORLD_HALF && ground(at, 0.5f) > -30.f;
+            if (sane) {
+                Vehicle* car = nullptr;
+                if (h.contains("car")) {
+                    const json& o = h["car"]; const VehicleDef* d = vehicleLib.get(o.value("model", "")); vec3 cp = readCol(o.value("pos", json()), at);
+                    if (d && d->id == o.value("model", "") && std::isfinite(cp.x + cp.y + cp.z) && glm::length(cp - at) < 60.f) {
+                        MyCar c; c.model = d->id; c.look = readLook(o); clear(cp); cp.y = std::max(ground(cp, 0.5f), -30.f);
+                        car = bringCar(c, cp, o.value("yaw", 0.f)); if (car) { car->kept = 0; car->driven = true; car->health = clampf(o.value("health", Vehicle::HEALTH), Vehicle::HEALTH * 0.3f, Vehicle::HEALTH); }
+                    }
+                } else if (driving)
+                    for (size_t k = 0; k < myCars.size() && !car; k++) if (j["cars"][k].value("last", false) && !myCars[k].wrecked) { clear(at); car = bringCar(myCars[k], vec3(at.x, std::max(ground(at, 0.5f), -30.f), at.z), yaw); }
+                if (driving && car) { boardTime = 0; enterVehicle(car); }
+                else {
+                    if (driving) { vec3 road = world.nearestRoadPoint(at); at = road; } // the car is gone: beside the road, not in the middle of nowhere
+                    player.teleport(vec3(at.x, std::max(ground(at, 0.6f), -30.f) + 0.05f, at.z), yaw);
+                }
+                camYaw = yaw;
+                here = h.dump();
+            }
+        }
+    } catch (const json::exception& e) { LOGE("Save %d: %s", slot, e.what()); }
     LOGI("Progress loaded: $%d, %d jobs done", money, missionsPassed);
     showToast("Welcome back to Port Solace", 4.f);
+    return true;
 }
 
-void Game::newGame() {
+void Game::resetGame() {
     endRace("New game"); bannerTimer = -1;
     for (auto& e : raceEvents) { e.place = 0; e.best = 0; }
     if (mission.active) { releaseCrew(); mission = Mission{}; }
     clearWanted(nullptr);
     if (current) exitVehicle();
+    transfer.remaining = 0; endTumble(); if (playerRag > 0) ragdolls.release(playerRag); playerRag = 0; wastedTimer = bustedTimer = -1; here.clear();
+    showMap = false; shopOpen = -1;
     money = 2500; playerHealth = 100; playerArmor = 0; missionsPassed = missionsFailed = 0;
     for (auto& e : vehicles) e.v->kept = 0;
     myCars.clear(); garage = {};
@@ -150,6 +223,47 @@ void Game::newGame() {
     hour = 18.2f;
     player.teleport(world.data.spawnPos + vec3(0, 0.2f, 0), world.data.spawnYaw);
     camYaw = world.data.spawnYaw;
+}
+
+void Game::newGame() {
+    resetGame();
     saveProgress();
     showToast("Welcome to Port Solace", 4.f);
+}
+
+void Game::loadGame(int slot) {
+    if (!std::ifstream(slotFile(slot, ".json"))) return;
+    resetGame();
+    if (!loadProgress(slot)) showToast("That save could not be read", 4.f);
+    else if (slot) saveProgress(); // carry on from here
+}
+
+std::string Game::whySaveNot() const {
+    if (wantedStars > 0) return "Not while the police are after you";
+    if (mission.active) return "Finish the job first";
+    if (racing()) return "Finish the race first";
+    if (wastedTimer >= 0 || bustedTimer >= 0 || tumble.down || tumble.leaving) return "Not right now";
+    return saveEnabled ? "" : "Saving is off in this test run";
+}
+
+void Game::updateAutosave(float dt) {
+    savedMark -= dt; autosaveTimer += dt;
+    if (autosaveTimer > 60.f && whySaveNot().empty() && !stop.phase && transfer.remaining <= 0 && violence <= 0) saveProgress();
+}
+
+void Game::readSlots() {
+    for (int i = 0; i < SAVE_SLOTS; i++) {
+        const std::string name = i ? "Slot " + std::to_string(i) : "Autosave";
+        slotUsed[i] = false; slotText[i] = name + ": empty";
+        std::ifstream f(slotFile(i, ".json"));
+        if (!f) continue;
+        std::stringstream ss; ss << f.rdbuf();
+        json j = json::parse(ss.str(), nullptr, false);
+        if (j.is_discarded() || !j.is_object()) { slotText[i] = name + ": damaged"; continue; }
+        try {
+            slotUsed[i] = true;
+            char when[40] = ""; if (std::time_t t = (std::time_t)j.value("savedAt", (int64_t)0); t > 0) if (std::tm* l = std::localtime(&t)) std::strftime(when, sizeof when, ", %d %b %H:%M", l);
+            slotText[i] = name + ": " + j.value("place", std::string("Port Solace")) + ", $" + std::to_string(j.value("money", 0)) + ", " + std::to_string(j.value("missionsPassed", 0)) + " jobs" + when;
+        } catch (const json::exception&) { slotUsed[i] = false; slotText[i] = name + ": damaged"; }
+    }
 }

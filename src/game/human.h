@@ -130,6 +130,11 @@ private:
 };
 
 void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& out);
+// Getting up from where a limp body came to rest. riseFrom() turns the bones it lay in (world) into the space of pos and
+// yaw, both of which it works out, and picks the way up; riseBlend() goes from there to the pose. fall: 1 lying .. 0 up.
+void riseFrom(BonePose& lying, vec3 pelvis, vec3 head, float groundY, float scale, float defaultSide, HumanPose& pose, vec3& pos, float& yaw);
+void riseBlend(const BonePose& lying, float fall, BonePose& bp);
+void risePose(HumanPose& pose, float fall);
 // Where the gun's muzzle is in world space for this pose.
 vec3 humanMuzzle(const mat4& root, const Skeleton& sk, const HumanPose& p);
 float muzzleLength(int weapon);
@@ -158,11 +163,13 @@ struct SeatTransfer {
     vec3 seat{0}, threshold{0}, handle{0}, path[5]{}; // path: round the car to the door
     int points = 0, side = 0, place = 0;     // side: 0 left, 1 right. place: seat, 0 driver
     float yaw = 0, startYaw = 0, drop = 0.3f, remaining = 0, duration = 0.5f, walk = 0, quick = 1, wait = 0, hold = 0; // hold: stays in the seat this long first
-    bool entering = false, hasHandle = false;
+    vec3 slideBy{0}; float slide = 0;        // in by the other door: from that seat over to the driver's, and how long it takes
+    bool entering = false, hasHandle = false, dive = false; // dive: out head first, from a car on the move
     static SeatTransfer make(const Vehicle& car, int place, vec3 from, float facing, bool entering, float quick = 1.f, float wait = 0.f);
     void tick(float dt) { remaining = remaining > dt ? remaining - dt : 0.f; }
     bool doorWanted() const;
     void solve(BonePose& out, mat4& root, HumanPose& up, bool female) const;
     vec3 eyes(bool female) const;
     void draw(Renderer& r, const Outfit& outfit, dvec3 cam, float scale = 1.f, bool noHead = false) const;
+    void slideOver(vec3 toDriver, float seconds) { slideBy = toDriver; slide = seconds; duration += seconds; remaining += seconds; if (!entering) hold += seconds; }
 };

@@ -12,6 +12,8 @@ public:
     void fixedUpdate(float dt, vec2 moveDir, bool sprint, bool jump, bool strafe = false, float faceYaw = 0);
     void postPhysics();
     void teleport(vec3 pos, float yaw);
+    void launch(vec3 vel);             // already moving: out of a rolling car
+    void follow(vec3 pos, float yaw, vec3 vel); // while disabled: where the body has got to
     void setEnabled(bool on);          // disabled while driving (body removed from the world)
     vec3 position() const { return curPos; }
     vec3 interpPosition(float a) const { return glm::mix(prevPos, curPos, a); }

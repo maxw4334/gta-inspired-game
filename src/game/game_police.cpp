@@ -898,7 +898,7 @@ void Game::updatePolice(float dt) {
                 c->copMove = d > 1.1f ? (sees && !current && d < 30.f ? 3 : 1) : 0;
                 if (d < 6.f && !sees) c->copMove = 2;
                 // a running player gets tackled
-                if (!current && wantedStars <= 2 && sees && pspd > 2.5f && d < 2.9f && c->tackleCooldown <= 0 && bustedTimer < 0 && wastedTimer < 0) {
+                if (!current && !tumble.down && wantedStars <= 2 && sees && pspd > 2.5f && d < 2.9f && c->tackleCooldown <= 0 && bustedTimer < 0 && wastedTimer < 0) {
                     vec3 aim = pp + vec3(player.velocity.x, 0, player.velocity.z) * 0.2f - c->pos; aim.y = 0;
                     if (glm::length(aim) > 0.05f) {
                         aim = glm::normalize(aim);
@@ -958,7 +958,7 @@ void Game::updatePolice(float dt) {
         for (auto& c : peds.peds) {
             if (!c.cop || c.state != Ped::Police) continue;
             float d = glm::length(vec2(c.pos.x - pp.x, c.pos.z - pp.z));
-            if (!current && d < 1.5f && glm::length(vec2(player.velocity.x, player.velocity.z)) < 2.5f) grabbed = true;
+            if (!current && !tumble.down && d < 1.5f && glm::length(vec2(player.velocity.x, player.velocity.z)) < 2.5f) grabbed = true;
             if (current && d < 3.2f && current->speed() < 1.f) grabbed = true;
         }
         bustTimer = grabbed ? bustTimer + dt : std::max(0.f, bustTimer - dt * 2.f);

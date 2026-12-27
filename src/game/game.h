@@ -50,10 +50,11 @@ struct GameStartOptions {
     int testWeapon = -1;                        // --weapon n: give everything, hold weapon n, aim and fire after 2 s (testing)                     // --crowd: spawn pedestrians close by (testing)
 };
 
-constexpr int PAUSE_ITEMS = 9, GRAPHICS_ITEMS = 14;
+constexpr int PAUSE_ITEMS = 11, SAVE_SLOTS = 4, GRAPHICS_ITEMS = 14;
 // Quality settings from the saved graphics options (mobile picks lighter defaults for "auto").
 QualitySettings qualityFromSettings(bool mobile);
 
+CarLook lookOf(const Vehicle& v); // paint, parts and cabin as they are now
 class Game {
 public:
     bool mobileDevice = false; // lighter graphics defaults (set before init)
@@ -76,7 +77,7 @@ private:
     Audio audio;
     Weather weather;
     Ragdolls ragdolls;
-    int playerRag = 0;        // the player's body while wasted
+    int playerRag = 0;        // the player's body while wasted or tumbling
     vec3 playerKick{0};       // what knocked them down
     PedSystem peds;
     TrafficSystem traffic;
@@ -107,7 +108,7 @@ private:
     void hitLamps(float dt);      // cars about to run into street lamps
     void crashEvents(Vehicle& v, const std::vector<struct DamageEvent>& ev);
     void renderDebris();
-    void hurtPlayer(float dmg, vec3 kick = vec3(0));
+    void hurtPlayer(float dmg, vec3 kick = vec3(0), bool armoured = true);
     void respawnAtHospital();
     Vehicle* vehicleForBody(JPH::BodyID id);
     void drawCombatHud(float W, float H, float s);
@@ -365,8 +366,17 @@ private:
 
     // progress (game_save.cpp)
     bool saveEnabled = true;            // off for test runs started with debug switches
-    void loadProgress();
-    void saveProgress();
+    // Slot 0 is the autosave, 1..3 are the player's own (game_save.cpp)
+    bool loadProgress(int slot = 0);
+    bool saveProgress(int slot = 0);
+    void loadGame(int slot);
+    void resetGame();
+    void updateAutosave(float dt);
+    std::string whySaveNot() const;     // empty: now is a good time
+    void readSlots();
+    std::string slotText[4]; bool slotUsed[4]{};
+    float autosaveTimer = 0, savedMark = 0;
+    std::string here; // the last good place to come back to, as saved
     void newGame();
     int newGameConfirm = 0;
 
@@ -409,11 +419,12 @@ private:
     std::string pauseItemText(int i) const;
     void pauseActivate(int i, int dir);
     void drawPerfGraph(float x, float y, float w, float h);
-    int menuIndex = 0, menuPage = 0; // page 0: main, 1: graphics
-    bool isSetting(int i) const { return menuPage == 1 ? i < GRAPHICS_ITEMS - 2 : (i >= 2 && i <= 6); } // has values to step through
+    int menuIndex = 0, menuPage = 0; // page 0: main, 1: graphics, 2: save, 3: load
+    bool isSetting(int i) const { return menuPage == 1 ? i < GRAPHICS_ITEMS - 2 : (menuPage == 0 && i >= 4 && i <= 8); } // has values to step through
     float menuStep() const { return menuPage == 1 ? 51.f : 64.f; } // between rows, at 1080 lines
-    float menuTop() const { return menuPage == 1 ? 0.215f : 0.27f; }
-    int pageItems() const { return menuPage == 1 ? GRAPHICS_ITEMS : PAUSE_ITEMS; }
+    float menuTop() const { return menuPage == 1 ? 0.215f : 0.235f; }
+    int pageItems() const { return menuPage == 1 ? GRAPHICS_ITEMS : menuPage == 2 ? SAVE_SLOTS : menuPage == 3 ? SAVE_SLOTS + 1 : PAUSE_ITEMS; }
+    void openMenuPage(int page); // 0 goes back to the row it was opened from
     int money = 2500;
     float fps = 0, fpsTimer = 0; int fpsFrames = 0;
     District lastDistrict = District::Ocean; float districtTimer = 0;
@@ -434,7 +445,19 @@ private:
     Vehicle* nearestEnterable(float maxDist);
     float boardTime = 0.5f;          // how long getting in takes this time
     void enterVehicle(Vehicle* v);
-    void exitVehicle();
+    void exitVehicle(int side = -2);     // -2: whichever has room, -1: over the end of the car
+    int doorSide(const Vehicle& v);      // 0 the driver's, 1 the other if that one is against something, -1 neither
+    // Knocked down, or out of a car on the move (game_bail.cpp)
+    struct Tumble {
+        bool leaving = false;            // door open, about to jump
+        bool down = false;               // limp, or on the way up again
+        std::shared_ptr<BonePose> lying; // while getting up
+        float t = 0, fall = 0, low = 0, toll = 0, owed = 0, speed = 0; bool landed = false;
+    } tumble;
+    void bailOut(int side);
+    void startTumble(const BonePose& bp, vec3 at, quat q, vec3 vel, float toll);
+    void updateTumble(float dt);
+    void endTumble();
     void updateCamera(float dt);
     void renderCrews();
     void updateAudio(float dt);

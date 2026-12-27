@@ -4,16 +4,7 @@
 #include "game/footnav.h"
 #include <algorithm>
 
-static void blendRecovery(const Ped& p, BonePose& bp) {
-    if (p.rise) {
-        float k = smoothstepf(1.f, 0.60f, p.fall);
-        for (int i = 0; i < BONE_COUNT; i++) {
-            quat a = p.rise->b[i].q;
-            if (glm::dot(a, bp.b[i].q) < 0) a = -a;
-            bp.b[i] = {glm::mix(p.rise->b[i].p, bp.b[i].p, k), glm::slerp(a, bp.b[i].q, k)};
-        }
-    }
-}
+static void blendRecovery(const Ped& p, BonePose& bp) { if (p.rise) riseBlend(*p.rise, p.fall, bp); }
 
 // How fast the hurt can still go.
 static float sore(const Ped& p) { return (1.f - 0.45f * p.pose.limp) * (1.f - 0.25f * p.hurt) * (1.f - 0.4f * p.unsteady); }
@@ -639,19 +630,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
                     // up again: keep the pose they were lying in and blend out of it
                     auto from = std::make_shared<BonePose>();
                     rags->pose(p.rag, 1.f, *from);
-                    vec3 along = p.body[2] - p.body[0];
-                    // the nearest way up from how they lie: over onto hands and knees, or sitting up, off whichever hand is underneath
-                    bool faceDown = (from->b[B_CHEST].q * vec3(0, 0, 1)).y < -0.25f;
-                    float leftUp = (from->b[B_CHEST].q * vec3(1, 0, 0)).y;
-                    p.pose.groundKind = faceDown ? 0 : 1;
-                    p.pose.groundSide = std::fabs(leftUp) > 0.25f ? (leftUp > 0 ? -1.f : 1.f) : (p.id & 1 ? 1.f : -1.f);
-                    if (!faceDown) along = -along;
-                    p.yaw = std::atan2(along.x, along.z);
-                    p.pos.y = groundAt(p);
-                    // into the space they are about to be drawn in
-                    Xf root{p.pos / p.scale, glm::angleAxis(p.yaw, vec3(0, 1, 0))}, inv = inverse(root);
-                    for (auto& b : from->b) b = inv * b;
-                    from->gun = inv * from->gun;
+                    riseFrom(*from, p.body[0], p.body[2], groundAt(p), p.scale, p.id & 1 ? 1.f : -1.f, p.pose, p.pos, p.yaw);
                     p.rise = from;
                     dropRag(p);
                     p.pose.hasYaw = false;
@@ -660,8 +639,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
                 p.vel = vec3(0);
                 p.pos.y += (groundAt(p) - p.pos.y) * saturate(dt * 12.f);
                 p.fall -= dt / (p.cop || p.gang ? 1.6f : p.health < 50.f ? 2.6f : 2.1f);
-                p.pose.ground = smoothstepf(0.30f, 0.62f, p.fall);
-                p.pose.crouch = smoothstepf(0.0f, 0.42f, p.fall) * (p.pose.groundKind ? 1.f : 0.9f);
+                risePose(p.pose, p.fall);
                 if (p.fall <= 0) {
                     p.fall = 0; p.rise.reset(); p.pose.crouch = 0; p.pose.ground = 0; p.going = 0; p.unsteady = std::max(p.unsteady, 0.35f);
                     if (p.cop || p.gang || p.hostile) p.state = Ped::Police; else startFlee(p, p.threat);

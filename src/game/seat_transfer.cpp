@@ -85,10 +85,16 @@ void SeatTransfer::solve(BonePose& out, mat4& root, HumanPose& up, bool female) 
     // the hips go down first, then across the sill; the head ducks under the roof
     float pose = street_motion::fold(in * 1.22f), across = street_motion::fold((in - 0.14f) / 0.80f), bend = std::sin(saturate(in * 1.05f) * PI);
     up.crouch = bend * 0.42f;
+    const float leap = dive && !entering ? street_motion::fold((1.f - in) / 0.50f) : 0.f; // shoulders first, forward and away from the car
+    if (leap > 0) { up.dive = leap * 0.85f; up.crouch *= 1 - leap; facing = lerpf(facing, yaw + sx * 0.85f, leap); }
     HumanPose sit{}; sit.seat = 1; sit.seatDrop = drop; sit.time = t; sit.driving = entering && place == 0 && in > 0.9f && reachK <= 0;
+    vec3 seat = this->seat; // or on the way across from the other one
+    if (slide > 0) { float k = street_motion::fold(entering ? 1.f - remaining / slide : 1.f - t / slide); seat += slideBy * k + vec3(0, 0.05f * std::sin(k * PI), 0); }
     vec3 origin = glm::mix(feet, seat, across);
     origin.y = lerpf(feet.y, seat.y, street_motion::fold(in * 1.15f)) + bend * 0.02f;
+    origin.y += leap * 0.30f;
     root = glm::rotate(glm::translate(mat4(1.f), origin), facing, vec3(0, 1, 0));
+    if (leap > 0) root = glm::rotate(root, leap * 1.05f, vec3(1, 0, 0));
     if (reachK > 0 && hasHandle) {
         vec3 l = vec3(glm::inverse(root) * vec4(handle, 1));
         up.reach[hand] = sit.reach[hand] = l; up.reachK[hand] = sit.reachK[hand] = reachK;
@@ -105,7 +111,7 @@ void SeatTransfer::solve(BonePose& out, mat4& root, HumanPose& up, bool female) 
     vec3 hip = out.b[B_PELVIS].p;
     for (int i = 0; i < BONE_COUNT; ++i)
         if (i != B_PELVIS && !(i >= B_THIGH_L && i <= B_TOE_L) && !(i >= B_THIGH_R && i <= B_TOE_R)) {
-            float k = 1.f - reachK * 0.6f; quat d = glm::slerp(quat(1, 0, 0, 0), duck, k);
+            float k = (1.f - reachK * 0.6f) * (1 - leap); quat d = glm::slerp(quat(1, 0, 0, 0), duck, k);
             out.b[i].p = hip + d * (out.b[i].p - hip); out.b[i].q = d * out.b[i].q;
         }
 }

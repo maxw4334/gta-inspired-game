@@ -46,6 +46,9 @@ void Player::teleport(vec3 pos, float yw) {
     curPos = prevPos = pos; yaw = prevYaw = yw; verticalVel = 0; feet.reset(pose);
 }
 
+void Player::launch(vec3 v) { velocity = v; character->SetLinearVelocity(toJ(v)); }
+void Player::follow(vec3 pos, float yw, vec3 v) { curPos = prevPos = pos; yaw = prevYaw = yw; velocity = v; }
+
 void Player::setEnabled(bool on) {
     enabled = on;
     // Park the character far away while in a vehicle so its inner body does not collide.

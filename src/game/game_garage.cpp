@@ -79,7 +79,9 @@ void put(int page, int i, CarLook& c) {
     case INSERTS: c.cabin.insert = (uint8_t)i; break; case STITCHING: c.cabin.stitch = (uint8_t)i; break; case TRIMS: c.cabin.trim = (uint8_t)i; break;
     }
 }
+} // namespace
 CarLook lookOf(const Vehicle& v) { return {v.paint, v.livery, (int8_t)(v.wheelChoice >= 0 ? v.wheelChoice : v.def.wheelStyle), v.mods, v.cabin}; }
+namespace {
 // Only what can be seen; the rest is fitted when it is paid for.
 void show(Vehicle& v, const CarLook& c) { v.paint = c.paint; v.livery = c.livery; v.wheelChoice = c.wheel; v.mods.rim = c.mods.rim; v.mods.tint = c.mods.tint; v.cabin = c.cabin; }
 // Out of ten.
@@ -140,7 +142,7 @@ void Game::garageRows() {
         const bool hurt = v.health < Vehicle::HEALTH - 25.f || v.damaged() || v.flatTyres;
         if (hurt) g.rows.push_back({"Repair", "it has to be put right before anything else", 60 + (int)(clampf(1.f - v.health / Vehicle::HEALTH, 0.f, 1.f) * 90.f) * 10, DO_REPAIR});
         else {
-            for (int p = ENGINE; p <= INTERIOR; p++) {
+            for (int p : {PAINT, FINISH, STRIPES, STRIPE_COLOUR, WHEELS, RIMS, TINT, INTERIOR, ENGINE, TURBO, BRAKES, TYRES, SPRINGS}) { // a respray is what people in a hurry come for
                 if (p == INTERIOR) { g.rows.push_back({TITLE[p], "seats, upholstery, stitching, trim", 0, p}); continue; }
                 if (p == STRIPE_COLOUR && !(v.livery & 7u)) continue;
                 const int on = fitted(p, g.now);

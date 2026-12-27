@@ -214,6 +214,36 @@ static quat turnTo(vec3 a, vec3 b) {
     return w < 1e-4f ? quat(1, 0, 0, 0) : glm::normalize(quat(w, c));
 }
 
+void riseFrom(BonePose& from, vec3 pelvis, vec3 head, float groundY, float scale, float side, HumanPose& pose, vec3& pos, float& yaw) {
+    vec3 along = head - pelvis;
+    // the nearest way up from how they lie: over onto hands and knees, or sitting up, off whichever hand is underneath
+    bool faceDown = (from.b[B_CHEST].q * vec3(0, 0, 1)).y < -0.25f;
+    float leftUp = (from.b[B_CHEST].q * vec3(1, 0, 0)).y;
+    pose.groundKind = faceDown ? 0 : 1;
+    pose.groundSide = std::fabs(leftUp) > 0.25f ? (leftUp > 0 ? -1.f : 1.f) : side;
+    if (!faceDown) along = -along;
+    yaw = std::atan2(along.x, along.z);
+    pos.y = groundY;
+    // into the space they are about to be drawn in
+    Xf root{pos / scale, glm::angleAxis(yaw, vec3(0, 1, 0))}, inv = inverse(root);
+    for (auto& b : from.b) b = inv * b;
+    from.gun = inv * from.gun;
+}
+
+void riseBlend(const BonePose& from, float fall, BonePose& bp) {
+    float k = smoothstepf(1.f, 0.60f, fall);
+    for (int i = 0; i < BONE_COUNT; i++) {
+        quat a = from.b[i].q;
+        if (glm::dot(a, bp.b[i].q) < 0) a = -a;
+        bp.b[i] = {glm::mix(from.b[i].p, bp.b[i].p, k), glm::slerp(a, bp.b[i].q, k)};
+    }
+}
+
+void risePose(HumanPose& pose, float fall) {
+    pose.ground = smoothstepf(0.30f, 0.62f, fall);
+    pose.crouch = smoothstepf(0.0f, 0.42f, fall) * (pose.groundKind ? 1.f : 0.9f);
+}
+
 void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
     const float TAU = 2.f * PI;
     float v = glm::length(p.move);

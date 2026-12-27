@@ -36,6 +36,7 @@ struct VehicleDef {
     int wheelStyle = 0;
     vec3 seat{0.38f, 0, 0};   // the driver's hips, in body space
     float seatDrop = 0.3f;    // hips above the cabin floor
+    vec3 eye{0};              // the driver's eyes for the view from the seat, in body space
     vec3 lightBar{0};         // middle of the police light bar, in body space
     float cabinF = 0.8f, cabinR = -1.f, deckLow = -0.4f; // the cabin's ends, and a little above the bottom edge of the body
     // kept in memory so that a crashed car can have its own bent copy
@@ -124,7 +125,9 @@ public:
     bool shifting() const { return shiftTime > 0.04f; }
     void resetUpright();
     void place(vec3 pos, float yaw); // put it somewhere else, standing still
-    vec3 doorPosition() const;  // where the driver gets in/out (left side)
+    bool driven = false;        // the player has had it
+    vec3 doorPosition(int side = 0) const; // where people get in and out: 0 the driver's side, 1 the other
+    void flingDoor(int side) { flung[side & 1] = 0.9f; } // thrown open on the move; the wind shuts it again
     std::string debugWheels() const; // per-wheel contact / suspension info for diagnostics
     float bodyBottomOffset() const { return bodyHalfH; }
     JPH::BodyID bodyId() const { return body; }
@@ -184,7 +187,7 @@ public:
 
 private:
     bool flying = false;
-    float doorAt[2]{}, doorWant[2]{};
+    float doorAt[2]{}, doorWant[2]{}, flung[2]{};
     struct DoorViews { GpuMesh m[4][5]; };
     mutable std::unique_ptr<DoorViews> doors; // stretches of the body meshes, drawn apart while a door is open
     Physics& phys;

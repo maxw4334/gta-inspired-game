@@ -104,7 +104,7 @@ bool VehicleLibrary::load(Renderer& r) {
     for (auto& d : defs) {
         d.nearSource = std::make_shared<CarMeshes>(); d.farSource = std::make_shared<CarMeshes>();
         CarMeshes &full = *d.nearSource, &cheap = *d.farSource;
-        buildCar(d, full, cheap, d.seat, d.seatDrop, d.lightBar);
+        buildCar(d, full, cheap, d.seat, d.seatDrop, d.lightBar, d.eye);
         d.paintMesh = r.createMesh(full.paint); d.trimMesh = r.createMesh(full.trim); d.glassMesh = r.createMesh(full.glass);
         d.cabinMesh = r.createMesh(full.cabin); d.fineMesh = r.createMesh(full.fine); d.steerMesh = r.createMesh(full.steering); d.needleMesh = r.createMesh(full.needle); fineTris += full.fine.idx.size() / 3;
         d.farPaint = r.createMesh(cheap.paint); d.farTrim = r.createMesh(cheap.trim);
@@ -653,7 +653,7 @@ void Vehicle::place(vec3 pos, float yaw) {
     curPos = prevPos = at; curRot = prevRot = q; lastVel = vec3(0); lastImpact = blowNext = 0; sway = swayPrev = swayRate = vec2(0);
 }
 
-vec3 Vehicle::doorPosition() const { return curPos + curRot * vec3(def.size.x * 0.5f + 0.9f, -bodyHalfH, 0.2f); }
+vec3 Vehicle::doorPosition(int side) const { return curPos + curRot * vec3((side ? -1.f : 1.f) * (def.size.x * 0.5f + 0.9f), -bodyHalfH, 0.2f); }
 
 InstanceData makeInstance(const mat4& m, dvec3 cam) {
     InstanceData d;
@@ -682,7 +682,8 @@ bool Vehicle::swingDoors(float dt) {
     for (int k = 0; k < 2; k++) {
         float want = wrecked || std::fabs(forwardSpeed()) > 4.f ? 0.f : doorWant[k];
         if (want == 0.f) doorWant[k] = 0.f;
-        float was = doorAt[k], v = want > was ? 3.4f * (1.15f - was) : 3.0f; // pushed open and slowing at the stop, pulled shut
+        if (flung[k] > 0) { flung[k] -= dt; want = wrecked ? 0.f : 0.85f; }
+        float was = doorAt[k], v = want > was ? (flung[k] > 0 ? 6.f : 3.4f) * (1.15f - was) : 3.0f; // pushed open and slowing at the stop, pulled shut
         doorAt[k] = want > was ? std::min(want, was + v * dt) : std::max(want, was - v * dt);
         if (was > 0 && doorAt[k] <= 0) shut = true;
     }

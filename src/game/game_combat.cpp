@@ -21,9 +21,9 @@ vec3 Game::muzzlePos() const {
     return humanMuzzle(root, skeleton(player.outfit.female), pose);
 }
 
-void Game::hurtPlayer(float dmg, vec3 kick) {
+void Game::hurtPlayer(float dmg, vec3 kick, bool armoured) {
     if (wastedTimer >= 0 || dmg <= 0 || opts.god) return;
-    float absorbed = std::min(playerArmor, dmg * 0.7f);
+    float absorbed = armoured ? std::min(playerArmor, dmg * 0.7f) : 0.f;
     playerArmor -= absorbed;
     playerHealth -= dmg - absorbed;
     hurtFlash = std::min(1.f, hurtFlash + dmg / 40.f);
@@ -44,8 +44,10 @@ void Game::respawnAtHospital() {
     { float best = 1e9f; for (auto& l : world.data.landmarks) if (float d = glm::length(l.pos - player.position()); l.type == LandmarkType::Hospital && d < best) { best = d; at = l.pos + vec3(0, 0.2f, 2.f); } } // the nearest
     RayHit h = physics.castRay(at + vec3(0, 30, 0), vec3(0, -1, 0), 60, true);
     if (h.hit) at.y = h.point.y + 0.05f;
+    endTumble();
     if (playerRag > 0) ragdolls.release(playerRag);
     playerRag = 0;
+    player.setEnabled(true);
     player.teleport(at, 0);
     playerHealth = 100; playerArmor = 0; arsenal.sidearm();
     int bill = std::min(money, 250);
@@ -299,7 +301,7 @@ void Game::updateCombat(float dt) {
     }
 
     arsenal.update(dt);
-    if (!current && wastedTimer < 0) {
+    if (!current && wastedTimer < 0 && !tumble.down) {
         if (a.weaponNext || a.weaponPrev)
             if (!arsenal.cycle(a.weaponNext ? 1 : -1)) showToast("No ammo for your guns: the gun shop sells it", 3.f);
         if (a.weaponSlot >= 0) arsenal.select(a.weaponSlot);
@@ -397,6 +399,10 @@ void Game::updateCombat(float dt) {
             if (std::fabs(local.x) < lim.x && std::fabs(local.y) < lim.y && std::fabs(local.z) < lim.z) {
                 hurtPlayer((spd - 6.f) * 5.f, vel * 0.75f + vec3(0, 2.f, 0));
                 playerHitCooldown = 1.f;
+                if (spd > 7.f && wastedTimer < 0 && !tumble.down) { // off their feet
+                    BonePose bp; solveHuman(skeleton(player.outfit.female), player.pose, bp);
+                    startTumble(bp, player.position() + vec3(0, 0.02f, 0), glm::angleAxis(player.yaw, vec3(0, 1, 0)), vel * 0.7f + vec3(0, 1.5f, 0), 0);
+                }
                 break;
             }
         }

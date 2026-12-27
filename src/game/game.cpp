@@ -264,11 +264,11 @@ void Game::enterVehicle(Vehicle* v) {
             // carjacking: the driver bails out and runs
             if (e.ai->enabled) {
                 e.confront = 0;
-                peds.spawnFleeing(v->doorPosition() + v->rotation() * vec3(-0.8f, 0, 0), player.position(), e.seats > 0 ? &e.crew[0] : nullptr);
+                peds.spawnFleeing(v->doorPosition(boardTime > 0 ? transfer.side : 0) + v->rotation() * vec3(boardTime > 0 && transfer.side ? 0.8f : -0.8f, 0, 0), player.position(), e.seats > 0 ? &e.crew[0] : nullptr);
                 Ped& driver = peds.peds.back();
                 driver.witness = true; oustedId = driver.id;
                 if (getenv("BK_STREET_TRACE")) LOGI("street %.2f: carjack %s at %.1f %.1f, player %.1f %.1f", gameTime, v->def.id.c_str(), v->position().x, v->position().z, player.position().x, player.position().z);
-                if (boardTime > 0) { driver.transfer = SeatTransfer::make(*v, 0, driver.pos, driver.yaw, false, 0.75f);
+                if (boardTime > 0) { driver.transfer = SeatTransfer::make(*v, transfer.side, driver.pos, driver.yaw, false, 0.75f);
                     driver.transfer.hold = transfer.walk + 0.16f; driver.transfer.remaining = driver.transfer.duration += driver.transfer.hold; // once the door is open
                     driver.transfer.threshold -= v->forward() * 0.95f; // out toward the back, past whoever is pulling them out
                     driver.pos = vec3(driver.transfer.threshold.x, driver.pos.y, driver.transfer.threshold.z); }
@@ -289,7 +289,7 @@ void Game::enterVehicle(Vehicle* v) {
     }
     if (!v->occupied && !v->wrecked)
         for (auto& e : vehicles) if (e.v.get() == v && e.slot >= 0 && !e.stolen) { e.stolen = true; reportCrime(8.f, 1, v->position(), true); } // breaking into a parked car in front of an officer
-    current = v;
+    current = v; v->driven = true;
     v->occupied = true;
     v->playerDriving = true; v->gentle = false;
     player.setEnabled(false);
@@ -300,10 +300,16 @@ void Game::enterVehicle(Vehicle* v) {
     showToast(v->def.name, 2.f);
 }
 
-void Game::exitVehicle() {
+void Game::exitVehicle(int side) {
     if (!current) return;
-    vec3 door = current->doorPosition();
-    RayHit h = physics.castRay(door + vec3(0, 3, 0), vec3(0, -1, 0), 10, true);
+    if (side < -1) side = doorSide(*current);
+    vec3 door = current->doorPosition(std::max(side, 0));
+    if (side < 0) { // boxed in on both sides: over the back, or the front
+        const float l = current->def.size.z * 0.5f + 0.6f;
+        const bool behind = !physics.castRay(current->position(), -current->forward(), l + 0.3f, true).hit;
+        door = current->position() + current->forward() * (behind ? -l : l);
+    }
+    RayHit h = physics.castRay(door + vec3(0, 1.6f, 0), vec3(0, -1, 0), 10, true);
     if (h.hit) door.y = h.point.y + 0.05f;
     else door.y = std::max(door.y, world.data.heightAt(door.x, door.z) + 0.05f);
     float yaw = std::atan2(current->forward().x, current->forward().z);
@@ -333,7 +339,8 @@ void Game::fixedStep(float dt) {
             if (race.stage == Race::Countdown) vi = {0, 0, a.steer, true};
             else if (opts.bot) raceDrive(race.cars[0], dt, vi);
         }
-        if (transfer.remaining > 0) vi = {0, 0, 0, true};
+        if (tumble.leaving) vi = {0, 0, a.steer * 0.5f, false}; // nobody is on the brake
+        else if (transfer.remaining > 0) vi = {0, 0, 0, true};
         current->setInput(vi, dt);
     }
     // what AI drivers must avoid: every vehicle, the player and pedestrians on foot
@@ -527,7 +534,7 @@ void Game::update(float dt) {
     if (a.pausePressed && shopOpen >= 0) { shopOpen = -1; input->a.pausePressed = false; }
     if (a.pausePressed) {
         if (showMap) showMap = false;
-        else if (paused && menuPage != 0) { menuPage = 0; menuIndex = 1; } // back out of a sub-page first
+        else if (paused && menuPage != 0) openMenuPage(0); // back out of a sub-page first
         else { paused = !paused; menuIndex = 0; menuPage = 0; }
     }
     if (a.mapPressed && !paused) {
@@ -540,7 +547,7 @@ void Game::update(float dt) {
     if (audioOk) audio.pause(paused);
     if (paused) {
         const int N = pageItems();
-        if (a.back && menuPage != 0) { menuPage = 0; menuIndex = 1; return; }
+        if (a.back && menuPage != 0) { openMenuPage(0); return; }
         if (a.menuUp || a.menuDown || a.pausePressed) newGameConfirm = 0;
         if (a.menuUp) menuIndex = (menuIndex + N - 1) % N;
         if (a.menuDown) menuIndex = (menuIndex + 1) % N;
@@ -564,29 +571,31 @@ void Game::update(float dt) {
     if (a.timeSkip) hour += dt * 0.5f;
     hour = std::fmod(hour + dt * HOURS_PER_SECOND, 24.f);
     gameTime += dt;
-    if (wastedTimer >= 0 || bustedTimer >= 0 || transfer.entering != bool(current)) transfer.remaining = 0;
+    if (wastedTimer >= 0 || bustedTimer >= 0 || (transfer.entering != bool(current) && !tumble.leaving)) transfer.remaining = 0;
     if (transfer.remaining > 0) {
         transfer.tick(dt);
         if (transfer.entering) {
             exitCar = current; // still rolling: keep up with the door
-            vec3 door = SeatTransfer::make(*current, 0, transfer.path[0], transfer.startYaw, true).threshold; door.y = transfer.threshold.y;
+            vec3 door = SeatTransfer::make(*current, transfer.side, transfer.path[0], transfer.startYaw, true).threshold; door.y = transfer.threshold.y;
             vec3 moved = door - transfer.threshold;
             if (Ped* d = oustedId ? peds.find(oustedId) : nullptr; d && d->transfer.remaining > 0) { d->transfer.seat += moved; d->transfer.threshold += moved; d->pos += moved; d->transfer.yaw = std::atan2(current->forward().x, current->forward().z); }
             transfer.path[transfer.points - 1] = transfer.threshold = door;
         }
         bool there = false; for (auto& e : vehicles) there |= e.v.get() == exitCar;
-        if (there) exitCar->openDoor(transfer.side, transfer.remaining > 0 && transfer.doorWanted());
-        else exitCar = nullptr;
+        if (there && !tumble.leaving) exitCar->openDoor(transfer.side, transfer.remaining > 0 && transfer.doorWanted());
+        else if (!there) exitCar = nullptr;
     }
+    updateTumble(dt);
+    updateAutosave(dt);
     for (auto& e : vehicles)
         if (e.v->swingDoors(dt) && audioOk) audio.play(Sfx::DoorClose, e.v->position() + vec3(0, 0.2f, 0));
-    if (opts.openPause && gameTime > 2.0) { opts.openPause = false; paused = true; menuIndex = 7; }
-    if (const char* e = getenv("BK_MENU")) { paused = true; sscanf(e, "%d,%d", &menuPage, &menuIndex); } // debug: open this menu page at this row
+    if (opts.openPause && gameTime > 2.0) { opts.openPause = false; paused = true; menuIndex = 9; }
+    if (const char* e = getenv("BK_MENU")) { paused = true; sscanf(e, "%d,%d", &menuPage, &menuIndex); if (menuPage > 1 && slotText[1].empty()) readSlots(); } // debug: open this menu page at this row
 
     updateBot(dt);
     frameDt = dt; updateGarageMenu(dt);
     updateShop(); // strips movement / combat input while the shop menu is open
-    if (bustedTimer >= 0 || transfer.remaining > 0) {
+    if (bustedTimer >= 0 || transfer.remaining > 0 || tumble.down) {
         Actions& m = input->a;
         m.move = vec2(0); m.sprint = false; m.jumpPressed = false; m.fire = false; m.aim = false; m.firePressed = false;
         m.enterExitPressed = false; m.throttle = m.brake = m.steer = 0;
@@ -604,18 +613,23 @@ void Game::update(float dt) {
             bool entering = !current;
             vec3 from = player.position();
             float facing = player.yaw;
-            bool animate = !opts.bot && v->speed() < 3.f && (v->rotation() * vec3(0, 1, 0)).y > 0.7f;
+            const int side = doorSide(*v);
+            const bool upright = (v->rotation() * vec3(0, 1, 0)).y > 0.7f;
+            bool animate = !opts.bot && v->speed() < 3.f && upright && side >= 0;
+            if (!entering && !opts.bot && upright && side >= 0 && v->speed() >= 3.f) { bailOut(side); goto left; }
             bool driver = false;
             for (auto& e : vehicles) if (e.v.get() == v && e.ai && e.ai->enabled) driver = true;
             if (animate && entering) {
-                transfer = SeatTransfer::make(*v, 0, from, facing, true, 1.f, driver ? 0.62f : 0.f);
+                transfer = SeatTransfer::make(*v, side, from, facing, true, 1.f, driver ? 0.62f : 0.f);
+                if (side == 1) transfer.slideOver(v->rotation() * vec3(v->def.seat.x * 2.f, 0, 0), 0.45f);
                 boardTime = transfer.duration;
             }
-            if (entering) enterVehicle(v); else exitVehicle();
+            if (entering) enterVehicle(v); else exitVehicle(side);
             boardTime = 0;
-            if (animate && !entering && !current) { transfer = SeatTransfer::make(*v, 0, player.position(), facing, false, wantedStars > 0 ? 0.62f : 1.f); player.teleport(transfer.threshold, player.yaw); player.velocity = vec3(0); exitCar = v; }
+            if (animate && !entering && !current) { transfer = SeatTransfer::make(*v, side, player.position(), facing, false, wantedStars > 0 ? 0.62f : 1.f); if (side == 1) transfer.slideOver(v->rotation() * vec3(v->def.seat.x * 2.f, 0, 0), 0.40f); player.teleport(transfer.threshold, player.yaw); player.velocity = vec3(0); exitCar = v; }
         }
     }
+    left:;
     if (a.cameraPressed) firstPerson = !firstPerson;
     if (a.resetVehiclePressed && current) { if (race.stage == Race::Running) placeRacer(race.cars[0], race.cars[0].s, 0.f); else current->resetUpright(); }
 
@@ -829,7 +843,7 @@ void Game::updateCamera(float dt) {
             rearPitch = -0.17f - 0.6f * std::asin(clampf(f.y, -0.5f, 0.5f));
         }
         if (firstPerson && !rearView) {
-            vec3 seat = vec3(current->bodyMatrix(alpha) * vec4(current->def.seat + vec3(0, 0.66f, 0.05f), 1)); // the driver's eyes
+            vec3 seat = vec3(current->bodyMatrix(alpha) * vec4(current->def.eye, 1)); // the driver's eyes
             if (static const bool hold = getenv("BK_HOLD") != nullptr; hold) camYaw = carYaw + opts.yaw, camPitch = opts.pitch; // debug: keep looking where --yaw and --pitch say
             else if (lookIdle > 0.4f) { camYaw += wrapAngle(carYaw - camYaw) * expDecay(6.f, dt); camPitch += (-0.05f - camPitch) * expDecay(4.f, dt); }
             if (transfer.remaining > 0) seat = glm::mix(transfer.eyes(player.outfit.female), seat, smoothstepf(0.18f, 0.f, transfer.remaining));
@@ -842,10 +856,11 @@ void Game::updateCamera(float dt) {
     } else {
         vec3 p = player.interpPosition(alpha);
         if (BonePose bp; playerRag > 0 && ragdolls.pose(playerRag, alpha, bp)) p = bp.b[B_PELVIS].p - vec3(0, 0.75f, 0);
+        else if (tumble.lying) p.y += tumble.low * smoothstepf(0.f, 1.f, tumble.fall);
         pivot = p + vec3(0, 1.55f + 0.08f * aimBlend, 0);
         dist = lerpf(camDist, 2.5f, aimBlend);
         fovBoost += (0.f - fovBoost) * expDecay(2.f, dt);
-        if (firstPerson && wastedTimer < 0) {
+        if (firstPerson && wastedTimer < 0 && !tumble.down) {
             vec3 eye = p + vec3(0, 1.68f, 0) + vec3(std::sin(player.yaw), 0, std::cos(player.yaw)) * 0.12f;
             if (transfer.remaining > 0) eye = glm::mix(transfer.eyes(player.outfit.female), eye, smoothstepf(0.22f, 0.f, transfer.remaining));
             cam.pos = dvec3(eye);
@@ -1088,11 +1103,15 @@ void Game::render() {
     renderMissionMarkers();
     renderRaces();
     if (!opts.lineup && transfer.remaining > 0 && wastedTimer < 0 && bustedTimer < 0) {
-        if (current) transfer.seat = vec3(current->bodyMatrix(alpha) * vec4(current->def.seat, 1));
+        if (current) transfer.seat = vec3(current->bodyMatrix(alpha) * vec4(current->def.seat * vec3(transfer.side ? -1.f : 1.f, 1, 1), 1));
+        if (current && tumble.leaving) { // the car carries them along
+            SeatTransfer now = SeatTransfer::make(*current, transfer.side, current->doorPosition(transfer.side), 0, false);
+            transfer.threshold = now.threshold + current->interpPosition(alpha) - current->position(); transfer.yaw = now.yaw;
+        }
         transfer.hasHandle = exitCar != nullptr;
         if (exitCar) transfer.handle = exitCar->doorHandle(transfer.side, alpha);
         transfer.draw(*renderer, player.outfit, cam.pos, 1.f, firstPerson);
-    } else if (!opts.lineup && !current && (!firstPerson || wastedTimer >= 0)) {
+    } else if (!opts.lineup && !current && (!firstPerson || wastedTimer >= 0 || tumble.down)) {
         vec3 p = player.interpPosition(alpha);
         mat4 root = glm::translate(mat4(1.f), p) * glm::rotate(mat4(1.f), player.interpYaw(alpha), vec3(0, 1, 0));
         if (bustedTimer >= 0 && bustTackled) root = glm::translate(mat4(1.f), p + vec3(0, 0.14f, 0)) * glm::rotate(mat4(1.f), player.yaw, vec3(0, 1, 0)) * glm::rotate(mat4(1.f), PI * 0.5f * saturate((4.f - bustedTimer) * 4.f), vec3(1, 0, 0));
@@ -1101,6 +1120,9 @@ void Game::render() {
             HumanPose limp = player.pose;
             limp.weapon = 0; limp.time = -1.f;
             drawHumanPosed(*renderer, mat4(1.f), bp, limp, player.outfit, cam.pos);
+        } else if (tumble.lying) {
+            HumanPose up = player.pose; solveHuman(skeleton(player.outfit.female), up, bp); riseBlend(*tumble.lying, tumble.fall, bp);
+            drawHumanPosed(*renderer, glm::rotate(glm::translate(mat4(1.f), player.position()), player.yaw, vec3(0, 1, 0)), bp, up, player.outfit, cam.pos);
         } else drawHuman(*renderer, root, player.poseAt(alpha), player.outfit, cam.pos);
     }
     drawLightning();
@@ -1185,7 +1207,7 @@ void Game::drawHud(const Lighting& L) {
         if (!garage.open) ui::text(tx, ty + 52 * s, buf, 34 * s, vec4(0.45f, 1.f, 0.55f, 1), 2);
         if (!garage.open) ui::text(tx, ty + 96 * s, weather.describe(), 18 * s, vec4(0.8f, 0.88f, 1.f, 0.85f), 2);
         drawWantedHud(tx, ty + 124 * s, s);
-        if (g_settings.perfOverlay > 0) {
+        if (g_settings.perfOverlay > 0 && shopOpen < 0 && !garage.open) {
             snprintf(buf, sizeof(buf), "%.0f FPS  %d draws  %.1fM tris", fps, renderer->drawCalls, renderer->trianglesDrawn / 1e6);
             ui::text(20 * s, 20 * s, buf, 16 * s, vec4(1, 1, 0.6f, 0.85f));
             const FrameProfile& gp = gpuShown;
@@ -1228,10 +1250,11 @@ void Game::drawHud(const Lighting& L) {
             if (touchHud) ui::text(W * 0.5f, 30 * s + 2 * r + 70 * s, districtName(lastDistrict), 30 * s, vec4(1, 0.85f, 0.4f, al), 1);
             else ui::text(W - 40 * s, H - (current ? 230 : 90) * s, districtName(lastDistrict), 30 * s, vec4(1, 0.85f, 0.4f, al), 2);
         }
+        if (savedMark > 0 && !garage.open) ui::text(touchHud ? W * 0.5f : W - 40 * s, H - 40 * s, "Saved", 18 * s, vec4(0.8f, 0.9f, 1.f, 0.8f * saturate(savedMark)), touchHud ? 1 : 2);
         drawSpeech(W, H, s);
         if (toastTimer > 0) {
             float toastY = touchHud ? 30 * s + 2 * r + 24 * s : H * 0.20f; // below the top-centre minimap on touch
-            ui::text(garage.open ? W * 0.68f : W * 0.5f, toastY, toast.c_str(), 30 * s, vec4(1, 1, 1, saturate(toastTimer)), 1);
+            ui::text(garage.open || shopOpen >= 0 ? W * 0.68f : W * 0.5f, toastY, toast.c_str(), 30 * s, vec4(1, 1, 1, saturate(toastTimer)), 1);
         }
     }
     if (!showMap && !garage.open) drawCombatHud(W, H, s);
@@ -1512,15 +1535,23 @@ std::string Game::pauseItemText(int i) const {
         default: return "Back";
         }
     }
+    if (menuPage >= 2) {
+        const int slot = menuPage == 2 ? i + 1 : i;
+        if (slot >= SAVE_SLOTS) return "Back";
+        if (newGameConfirm && i == menuIndex) return menuPage == 2 ? "Save over this one? Press again" : "Load? What is not saved is lost. Press again";
+        return slotText[slot];
+    }
     switch (i) {
     case 0: return "Resume";
-    case 1: return "Graphics settings";
-    case 2: return std::string("Performance overlay: ") + overlay[g_settings.perfOverlay];
-    case 3: return std::string("V-Sync: ") + (g_settings.vsync ? "On" : "Off");
-    case 4: return std::string("Frame pacing: ") + (!renderer->context()->presentWaitSupported ? "Not supported" : (g_settings.pacing ? "On" : "Off"));
-    case 5: if (g_settings.fpsLimit) snprintf(buf, sizeof(buf), "FPS limit: %d", g_settings.fpsLimit); else snprintf(buf, sizeof(buf), "FPS limit: Off"); return buf;
-    case 6: { static const char* wm[] = {"Dynamic", "Clear", "Rain", "Storm"}; return std::string("Weather: ") + wm[(int)weather.mode()]; }
-    case 7: return newGameConfirm ? "Erase saved progress? Press again" : "New game";
+    case 1: return "Save game";
+    case 2: return "Load game";
+    case 3: return "Graphics settings";
+    case 4: return std::string("Performance overlay: ") + overlay[g_settings.perfOverlay];
+    case 5: return std::string("V-Sync: ") + (g_settings.vsync ? "On" : "Off");
+    case 6: return std::string("Frame pacing: ") + (!renderer->context()->presentWaitSupported ? "Not supported" : (g_settings.pacing ? "On" : "Off"));
+    case 7: if (g_settings.fpsLimit) snprintf(buf, sizeof(buf), "FPS limit: %d", g_settings.fpsLimit); else snprintf(buf, sizeof(buf), "FPS limit: Off"); return buf;
+    case 8: { static const char* wm[] = {"Dynamic", "Clear", "Rain", "Storm"}; return std::string("Weather: ") + wm[(int)weather.mode()]; }
+    case 9: return newGameConfirm ? "Erase saved progress? Press again" : "New game";
     default: return "Quit";
     }
 }
@@ -1557,31 +1588,51 @@ void Game::pauseActivate(int i, int dir) {
             g_settings.streets = d.streets; g_settings.hdr = d.hdr; g_settings.hdrPeak = d.hdrPeak; g_settings.hdrPaper = d.hdrPaper;
             break;
         }
-        default: if (dir > 0) { menuPage = 0; menuIndex = 1; } return;
+        default: if (dir > 0) openMenuPage(0); return;
         }
         renderer->applyQuality(qualityFromSettings(mobileDevice));
         g_settings.save();
         return;
     }
+    if (menuPage >= 2) {
+        if (dir <= 0) { newGameConfirm = 0; return; }
+        const int slot = menuPage == 2 ? i + 1 : i;
+        if (slot >= SAVE_SLOTS) { openMenuPage(0); return; }
+        if (menuPage == 2) {
+            if (!whySaveNot().empty()) return;
+            if (slotUsed[slot] && !newGameConfirm) { newGameConfirm = 1; return; }
+            newGameConfirm = 0;
+            const bool ok = saveProgress(slot);
+            if (!ok) { slotText[slot] = "Could not write the save"; return; }
+            openMenuPage(0); paused = false; showToast("Game saved", 2.5f);
+        } else {
+            if (!slotUsed[slot]) return;
+            if (!newGameConfirm) { newGameConfirm = 1; return; }
+            newGameConfirm = 0; openMenuPage(0); paused = false; loadGame(slot);
+        }
+        return;
+    }
     switch (i) {
     case 0: if (dir > 0) paused = false; return;
-    case 1: if (dir > 0) { menuPage = 1; menuIndex = 0; } return;
-    case 2: g_settings.perfOverlay = (g_settings.perfOverlay + 3 + dir) % 3; break;
-    case 3: g_settings.vsync = !g_settings.vsync; break;
-    case 4: g_settings.pacing = !g_settings.pacing; break;
-    case 5: {
+    case 1: if (dir > 0) openMenuPage(2); return;
+    case 2: if (dir > 0) openMenuPage(3); return;
+    case 3: if (dir > 0) openMenuPage(1); return;
+    case 4: g_settings.perfOverlay = (g_settings.perfOverlay + 3 + dir) % 3; break;
+    case 5: g_settings.vsync = !g_settings.vsync; break;
+    case 6: g_settings.pacing = !g_settings.pacing; break;
+    case 7: {
         int n = (int)(sizeof(FPS_LIMITS) / sizeof(int)), k = 0;
         for (int j = 0; j < n; j++) if (FPS_LIMITS[j] == g_settings.fpsLimit) k = j;
         g_settings.fpsLimit = FPS_LIMITS[(k + n + dir) % n];
         break;
     }
-    case 6: {
+    case 8: {
         int n = (int)WeatherMode::Count;
         vec3 pp = current ? current->position() : player.position();
         weather.setMode((WeatherMode)(((int)weather.mode() + n + dir) % n), vec2(pp.x, pp.z));
         return; // a testing switch, not saved
     }
-    case 7:
+    case 9:
         if (dir <= 0) { newGameConfirm = 0; return; }
         if (!newGameConfirm) { newGameConfirm = 1; return; }
         newGameConfirm = 0; newGame(); paused = false; return;
@@ -1590,11 +1641,18 @@ void Game::pauseActivate(int i, int dir) {
     g_settings.save();
 }
 
+void Game::openMenuPage(int page) {
+    newGameConfirm = 0;
+    menuIndex = page ? 0 : menuPage == 2 ? 1 : menuPage == 3 ? 2 : 3;
+    menuPage = page;
+    if (page >= 2) readSlots();
+}
+
 void Game::drawPause() {
     vec2 sc = ui::screen();
     float s = ui::scale();
     ui::rect(0, 0, sc.x, sc.y, vec4(0.02f, 0.0f, 0.05f, 0.65f));
-    ui::text(sc.x * 0.5f, sc.y * 0.14f, menuPage == 1 ? "GRAPHICS" : "PAUSED", 64 * s, vec4(1, 0.35f, 0.65f, 1), 1);
+    ui::text(sc.x * 0.5f, sc.y * 0.14f, menuPage == 1 ? "GRAPHICS" : menuPage == 2 ? "SAVE GAME" : menuPage == 3 ? "LOAD GAME" : "PAUSED", 64 * s, vec4(1, 0.35f, 0.65f, 1), 1);
     int n = pageItems();
     for (int i = 0; i < n; i++) {
         float y = sc.y * menuTop() + i * menuStep() * s;
@@ -1612,8 +1670,11 @@ void Game::drawPause() {
     }
     const char* hint = menuPage == 1 && menuIndex >= 7 && menuIndex <= 9 ? (renderer->context()->hdrOffered ? "HDR makes lamps, neon and the sun brighter than white. Peak: what your screen can reach. White level: menus and daylight."
                                                                              : "HDR needs a screen that offers it. On Windows, switch on HDR in the display settings first.")
+                     : menuPage == 2 ? (whySaveNot().empty() ? "Where you are, the car, your money and gear, garage and jobs done." : "")
+                     : menuPage == 3 ? "The game also saves by itself every minute, after jobs and when you leave."
                      : menuPage == 1 ? "The buttons (or left/right) change a setting. It applies at once and is saved."
                                      : "The buttons (or left/right) change a setting. Settings are saved automatically.";
+    if (menuPage == 2) if (std::string no = whySaveNot(); !no.empty()) ui::text(sc.x * 0.5f, sc.y * 0.72f, no.c_str(), 26 * s, vec4(1, 0.75f, 0.4f, 1), 1);
     ui::text(sc.x * 0.5f, sc.y * 0.9f, hint, 18 * s, vec4(0.7f, 0.7f, 0.8f, 0.8f), 1);
 }
 

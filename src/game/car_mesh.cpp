@@ -91,6 +91,17 @@ public:
     }
     vec3 seat() const { return seatPos; }
     vec3 lightBar() const { return barPos; }
+    // Where to look out from: low and far enough forward that the edge of the roof stays out of the middle of the view.
+    vec3 eye() const {
+        vec3 e = seatPos + vec3(0, 0.66f, 0.05f), top(0, 0, -1e9f);
+        for (float q = 0; q < 0.95f; q += 0.01f) if (vec3 p = houseP(q, 0.94f); p.x <= seatPos.x) top = p; // above the driver
+        if (top.z < -1e8f) return e;
+        for (float k = 0; k <= 1.f; k += 0.05f) {
+            e = seatPos + vec3(0, 0.66f - 0.08f * k, 0.05f + 0.17f * k);
+            if (std::atan2(top.y - 0.02f - e.y, std::max(top.z - e.z, 0.01f)) > 0.45f) break;
+        }
+        return e;
+    }
     float drop() const { return seatPos.y - (Y(s.sill) + 0.05f); }
 
 private:
@@ -1011,8 +1022,8 @@ private:
 };
 } // namespace
 
-void buildCar(const VehicleDef& d, CarMeshes& near_, CarMeshes& far_, vec3& seat, float& seatDrop, vec3& lightBar) {
-    CarBuilder a(d, near_, 0); a.build(); seat = a.seat(); seatDrop = a.drop(); lightBar = a.lightBar();
+void buildCar(const VehicleDef& d, CarMeshes& near_, CarMeshes& far_, vec3& seat, float& seatDrop, vec3& lightBar, vec3& eye) {
+    CarBuilder a(d, near_, 0); a.build(); seat = a.seat(); seatDrop = a.drop(); lightBar = a.lightBar(); eye = a.eye();
     CarBuilder b(d, far_, 1); b.build();
 }
 
