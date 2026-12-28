@@ -3,19 +3,20 @@
 // chosen so the same place and type don't come round twice in a row. Enemies are armed crews that use the same
 // cover-and-peek combat as the police; hold-ups bring the police down on you afterwards.
 #include "game/game.h"
+#include "game/injury_ai.h"
 #include <map>
 #include "render/ui.h"
 #include "game/footnav.h"
 #include <algorithm>
 
 namespace {
-struct Name { const char* first; Sex sex; };
+struct Name { const char* first; Sex gender; };
 const Name FIRST[] = {{"Tony", Sex::Man}, {"Rafael", Sex::Man}, {"Dmitri", Sex::Man}, {"Lorenzo", Sex::Man}, {"Jax", Sex::Man}, {"Benny", Sex::Man}, {"Marco", Sex::Man}, {"Silas", Sex::Man},
                       {"Carmen", Sex::Woman}, {"Reyna", Sex::Woman}, {"Vic", Sex::Man}, {"Dante", Sex::Man}};
 const char* LAST[] = {"Delgado", "Volkov", "Santos", "Kane", "Moreau", "Price", "Okafor", "Brandt", "Riviera", "Lutz"};
 // Who turns up has to be the person in the briefing.
 Sex sexOf(const std::string& target) {
-    for (auto& n : FIRST) if (target.rfind(std::string(n.first) + " ", 0) == 0) return n.sex;
+    for (auto& n : FIRST) if (target.rfind(std::string(n.first) + " ", 0) == 0) return n.gender;
     return Sex::Any;
 }
 struct Crew { const char* name; uint32_t shirt; };
@@ -376,6 +377,10 @@ void Game::updateCrew(float dt, vec3 pp) {
             if (there) { mission.left->openDoor(0, true); c->transfer.handle = mission.left->doorHandle(0, alpha); c->transfer.hasHandle = true; } else c->transfer = {};
             continue;
         }
+        auto wounds = injury_ai::read(*c);
+        injury_ai::Movement<Ped> movement{*c, wounds};
+        if (injury_ai::disengage(*c, wounds, pp, id == mission.target)) continue;
+        if (wounds.gunArm) c->pose.reload = -1;
         if (c->pose.reload >= 0) { c->pose.reload += dt / 2.2f; if (c->pose.reload >= 1.f) { c->pose.reload = -1; c->rounds = c->weapon == W_SMG ? 24 : 10; } }
         float d = glm::length(c->pos - pp);
         if (los) {

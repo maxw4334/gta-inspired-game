@@ -1,6 +1,7 @@
 #pragma once
 #include "game/dispatch.h"
 #include "game/car_security.h"
+#include "game/auto_drive.h"
 // AI drivers for traffic cars: follow lanes along the road graph (drive on the right), pick a new road at each
 // intersection, keep their distance to whatever is ahead, stop for lights and stop signs and give way as they should.
 // How they take what the player does on the road is in game_road.cpp.
@@ -54,6 +55,10 @@ struct TrafficLane { vec2 a, b; float y0, y1; };
 class TrafficSystem {
 public:
     theft::Security security;
+    autoDriveState autoDrive;
+    DriverAI gpsDriver;
+    void pilot(Vehicle&, const std::vector<TrafficBody>&, float, Rng&, const std::vector<vec2>&,
+               size_t, int, float&, float&, float&, bool&);
     dispatch::State<vec3> reports;
     void init(const WorldData* w, bool lowEnd) { world = w; maxCars = lowEnd ? 16 : 30; }
     int turnSignal(const DriverAI& ai, vec2 at) const; // 1 left, -1 right, 0 straight on
@@ -64,7 +69,7 @@ public:
     // Choose a spawn spot: an edge + direction on a lane between rMin..rMax from p and out of view. Returns false if none.
     bool pickSpawn(vec3 p, vec3 camPos, vec3 camFwd, float rMin, float rMax, Rng& rng, vec3& pos, float& yaw, DriverAI& ai) const;
     // One fixed step of driving; writes throttle/brake/steer.
-    void drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBody>& bodies, float dt, Rng& rng, float& throttle, float& brake, float& steer);
+    void drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBody>& bodies, float dt, Rng& rng, float& throttle, float& brake, float& steer, const std::vector<vec2>* path = nullptr, size_t at = 0);
     // Take up the lane closest to where the car is, going the way it points.
     void join(const Vehicle& v, DriverAI& ai) const;
     int maxCars = 20;

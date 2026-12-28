@@ -34,11 +34,11 @@ inline Catalog defaults() {
     return {{
         {"Fresh Coat Auto","Repairs, resprays and everyday upgrades",
          {"ROOT","PAINT","FINISH","STRIPES","STRIPE_COLOUR","WHEELS","RIMS","TINT","INTERIOR","SEATS","HIDE","SEAT_COLOUR","INSERTS","STITCHING","TRIMS","ENGINE","TURBO","BRAKES","TYRES","SPRINGS"},1.f,false,false,0,0},
-        {"Apex Motorworks","Engine, turbo, brakes, tyres and suspension",
-         {"ROOT","ENGINE","TURBO","BRAKES","TYRES","SPRINGS","WHEELS","SPOILERS"},0.85f,false,false,0,0},
+        {"Apex Motorworks","Performance upgrades and untracked sports or exotic cars",
+         {"ROOT","ENGINE","TURBO","BRAKES","TYRES","SPRINGS","WHEELS","SPOILERS"},0.85f,false,true,0,0.18f},
         {"Afterglow Customs","Paint, interiors, spoilers and underglow",
          {"ROOT","PAINT","FINISH","STRIPES","STRIPE_COLOUR","WHEELS","RIMS","TINT","SPOILERS","UNDERGLOW","INTERIOR","SEATS","HIDE","SEAT_COLOUR","INSERTS","STITCHING","TRIMS"},0.9f,false,false,0,0},
-        {"Low Tide Salvage","Tracker removal and cash for stolen cars",
+        {"Low Tide Salvage","Tracker removal and cash for untracked everyday cars",
          {"ROOT","PAINT","TINT"},1.15f,true,true,150,0.12f}
     }};
 }

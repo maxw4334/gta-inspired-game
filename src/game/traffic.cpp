@@ -134,7 +134,7 @@ void TrafficSystem::join(const Vehicle& v, DriverAI& ai) const {
 }
 
 void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBody>& bodies, float dt, Rng& rng,
-                          float& throttle, float& brake, float& steer) {
+                          float& throttle, float& brake, float& steer, const std::vector<vec2>* path, size_t at) {
     throttle = 0; brake = 0; steer = 0;
     if (!ai.enabled || ai.edge < 0) { brake = 1; return; }
     vec3 p = v.position();
@@ -144,7 +144,24 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
     for (int guard = 0; guard < 3; guard++) {
         if (ai.nextEdge < 0) {
             const bool late = ai.temper == DriverAI::Hurried && lanes(ai.edge) == 2 && rng.chance(0.45f); // remembers the turn when it is nearly too late
-            ai.nextEdge = chooseNext(ai.edge, ai.to, late ? -1 : ai.lane, rng);
+            if (!path) ai.nextEdge = chooseNext(ai.edge, ai.to, late ? -1 : ai.lane, rng);
+            else {
+                // GPS vertices are junctions, except the start and end projected onto the road.
+                const vec2 node = world->nodes[ai.to].pos;
+                vec2 aim = path->back() - node;
+                for (size_t i = at ? at - 1 : 0; i + 1 < path->size() && i <= at + 3; ++i)
+                    if (glm::length((*path)[i] - node) < 1.f) { aim = (*path)[i+1] - node; break; }
+                float best = -2.f;
+                for (int edge : world->nodeEdges[ai.to]) {
+                    const auto& e = world->edges[edge];
+                    vec2 way = world->nodes[e.a == ai.to ? e.b : e.a].pos - node;
+                    if (glm::length(way) < 0.1f || edge == ai.edge) continue;
+                    float score = glm::dot(glm::normalize(way), aim);
+                    if (ai.nextEdge < 0 || score > best) { best = score; ai.nextEdge = edge; }
+                }
+                // On the final edge this only supplies lane geometry beyond the stop.
+                if (ai.nextEdge < 0) ai.nextEdge = ai.edge;
+            }
             const RoadEdge& ne = world->edges[ai.nextEdge];
             ai.nextTo = ne.a == ai.to ? ne.b : ne.a;
             int t = turnSide(ai);
@@ -428,4 +445,45 @@ int TrafficSystem::turnSignal(const DriverAI& ai, vec2 at) const {
     if (ai.pass > 0) return 1; // pulling out round something
     if (ai.to < 0 || glm::length(world->nodes[ai.to].pos - at) > 48.f) return 0;
     return turnSide(ai);
+}
+
+
+void TrafficSystem::pilot(Vehicle& v, const std::vector<TrafficBody>& bodies, float dt, Rng& rng,
+                          const std::vector<vec2>& path, size_t at, int stars,
+                          float& throttle, float& brake, float& steer, bool& handbrake) {
+    auto& a = autoDrive;
+    if (!a.takeControl(stars, steer, brake, handbrake)) return;
+    if (path.size() < 2 || at >= path.size()-1) { a.stop("No GPS route"); return; }
+    const vec3 pos = v.position();
+    vec2 p(pos.x, pos.z);
+    vec2 segment = path[at+1] - path[at];
+    float len = glm::length(segment);
+    if (len < 0.01f) { a.stop("Invalid route"); return; }
+    vec2 direction = segment / len;
+    float along = glm::dot(p - path[at], direction);
+    float off = glm::length(p - path[at] - direction * clampf(along, 0.f, len));
+    if (off > 23.f) { a.stop("Off route"); return; }
+    if (a.joining) {
+        if (glm::dot(direction, vec2(v.forward().x,v.forward().z)) < -0.4f) { a.stop("Turn around"); return; }
+        join(v, gpsDriver);
+        a.joining = false;
+    }
+    if (gpsDriver.edge < 0 || !gpsDriver.enabled || gpsDriver.backing > 0) { a.stop("Road blocked"); return; }
+    gpsDriver.cruise = a.cruise();
+    drive(gpsDriver, v, bodies, dt, rng, throttle, brake, steer, &path, at);
+    a.steering += clampf(steer - a.steering, -4.f*dt, 4.f*dt);
+    steer = a.steering;
+    float remaining = len - along;
+    for (size_t i = at+1; i+1 < path.size() && remaining < 180.f; ++i)
+        remaining += glm::length(path[i+1] - path[i]);
+    float excess = v.speed() - a.approach(remaining);
+    if (excess > 0 || remaining <= 3.5f) {
+        throttle = 0;
+        brake = std::max(brake, clampf(0.32f + excess * 0.3f, 0.f, 1.f));
+    }
+    if (remaining <= 3.5f && v.speed() < 0.65f) {
+        brake = 0; handbrake = true; a.stop("Arrived");
+    } else if (brake > 0.9f && v.speed() < 0.5f && throttle == 0) {
+        brake = 0; handbrake = true; // hold at a signal without selecting reverse
+    }
 }

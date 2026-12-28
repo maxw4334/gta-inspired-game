@@ -1,5 +1,4 @@
-// Fresh Coat Auto: drive in, look at a part, see what it does to the car, buy it. A car that has had money spent on it is
-// the player's from then on: it stays where it was left, comes back with the save, and the desk will fetch it.
+// Fresh Coat Auto. Registration saves a personal vehicle. Modifications alone do not transfer ownership.
 #include "game/game.h"
 #include "game/car_damage.h"
 #include "game/garage_catalog.h"
@@ -13,7 +12,7 @@ enum Page { ROOT, ENGINE, TURBO, BRAKES, TYRES, SPRINGS, PAINT, FINISH, STRIPES,
 bool isMenu(int p) { return p == ROOT || p == INTERIOR; } // leads on to other pages
 bool inCabin(int p) { return p >= INTERIOR; }
 const char* PAGE_ID[PAGES] = {"ROOT", "ENGINE", "TURBO", "BRAKES", "TYRES", "SPRINGS", "PAINT", "FINISH", "STRIPES", "STRIPE_COLOUR", "WHEELS", "RIMS", "TINT", "SPOILERS", "UNDERGLOW", "INTERIOR", "SEATS", "HIDE", "SEAT_COLOUR", "INSERTS", "STITCHING", "TRIMS"}; // as in data/garages.json
-enum { DO_REPAIR = 100, DO_SELL, DO_LEAVE, DO_STRIP, DO_HOT };
+enum { DO_REPAIR = 100, DO_SELL, DO_LEAVE, DO_STRIP, DO_HOT, DO_REGISTER };
 struct Part { const char* name; const char* note; int price; };
 struct Shade { const char* name; uint32_t col; };
 const char* TITLE[PAGES] = {"", "Engine", "Turbo", "Brakes", "Tyres", "Suspension", "Paint", "Finish", "Stripes", "Stripe colour", "Wheels", "Rim colour", "Window tint", "Spoiler", "Underglow", "Interior", "Seats", "Upholstery", "Seat colour", "Insert colour", "Stitching", "Trim"};
@@ -147,15 +146,37 @@ int Game::partPrice(int page, int i) const {
     return shop.price((int)std::lround(base * k / 10.f) * 10);
 }
 
+theft::vehicleCardData theft::Security::card(uint32_t id, int price, float condition, bool kept, bool eligible, const std::string& model) const {
+    vehicleCardData out;
+    auto device = tracker(id);
+    out.access = kept ? "Personal" : locked(id) ? "Ignition locked" : eligible ? "Stolen" : "Restricted";
+    out.security = price >= 14000 ? "Keyless" : "Keyed";
+    out.tracker = device == Tracker::Advanced ? "Advanced" : device == Tracker::Standard ? "Standard" : "None";
+    if (!eligible || kept || locked(id) || price <= 0) return out;
+    out.registrationCost = std::max(250, price / 10);
+    if (device == Tracker::None) {
+        out.buyer = model == "sports" || model == "super" ? 1 : 3;
+        out.sellValue = garage_catalog::get(out.buyer).hotPrice(price, condition);
+    }
+    return out;
+}
+
 void Game::garageRows() {
     auto& g = garage; g.rows.clear();
     Vehicle& v = *g.car; const auto& shop = garage_catalog::get(world.data.landmarks[g.lm].garage);
     if (g.page == ROOT) {
         if (shop.stripsTrackers && traffic.security.tracked(v.bodyId().GetIndexAndSequenceNumber())) g.rows.push_back({"Pull the tracker", "the police stop hearing from this car", shop.trackerPrice, DO_STRIP});
-        if (shop.buysHot && !v.kept) g.rows.push_back({"Sell it, no questions", "cash for a car without papers", shop.hotPrice(carPrice(v.stock().id), v.condition()), DO_HOT});
+        const auto id = v.bodyId().GetIndexAndSequenceNumber();
+        bool eligible = false;
+        for (auto& e : vehicles) if (e.v.get() == &v) eligible = !e.police && !e.mission && !v.wrecked && v.stock().colors.size() != 1;
+        auto card = traffic.security.card(id, carPrice(v.stock().id), v.condition(), v.kept, eligible, v.stock().id);
+        if (card.interested(world.data.landmarks[g.lm].garage))
+            g.rows.push_back({"Sell it, no questions", "cash for a car without papers", card.sellValue, DO_HOT});
+        if (card.registrationCost && !shop.stripsTrackers)
+            g.rows.push_back({"Register car", "clear tracker and save as personal", card.registrationCost, DO_REGISTER});
         const bool hurt = v.health < Vehicle::HEALTH - 25.f || v.damaged() || v.flatTyres;
         if (hurt) g.rows.push_back({"Repair", "it has to be put right before anything else", shop.price(60 + (int)(clampf(1.f - v.health / Vehicle::HEALTH, 0.f, 1.f) * 90.f) * 10), DO_REPAIR});
-        else {
+        else if (!traffic.security.tracked(id) && !traffic.security.locked(id)) {
             for (int p : {PAINT, FINISH, STRIPES, STRIPE_COLOUR, WHEELS, RIMS, SPOILERS, UNDERGLOW, TINT, INTERIOR, ENGINE, TURBO, BRAKES, TYRES, SPRINGS}) { // a respray is what people in a hurry come for
                 if (!shop.allows(PAGE_ID[p]) || (p == SPOILERS && v.def.spoilerHalf <= 0)) continue;
                 if (p == INTERIOR) { g.rows.push_back({TITLE[p], "seats, upholstery, stitching, trim", 0, p}); continue; }
@@ -232,6 +253,14 @@ void Game::garagePick() {
             if (traffic.security.strip(v.bodyId().GetIndexAndSequenceNumber())) { pay(row.price); showToast("Tracker's out. Nobody is listening now", 2.5f); if (audioOk) audio.play(Sfx::Rack, v.position(), 0.9f); LOGI("garage: tracker out"); }
             g.sel = 0; garageRows(); return;
         }
+        if (row.act == DO_REGISTER) {
+            if (v.kept || myCars.size() >= 12) { showToast("No free garage slot", 2.f); return; }
+            if (!pay(row.price)) return;
+            traffic.security.strip(v.bodyId().GetIndexAndSequenceNumber());
+            noteCar(v);
+            g.sel = 0; garageRows(); saveProgress();
+            showToast("Registered and saved", 2.f); return;
+        }
         if (row.act == DO_HOT) {
             if (!g.sure) { g.sure = true; showToast("Sell it for $" + std::to_string(row.price) + "? Press again", 2.5f); return; }
             money += row.price; if (audioOk) audio.playUI(Sfx::Cash);
@@ -252,7 +281,7 @@ void Game::garagePick() {
         g.root = g.sel; g.page = row.act; g.sel = g.page == INTERIOR ? 0 : std::max(0, fitted(g.page, g.now)); garageRows(); return;
     }
     if (row.act == fitted(g.page, g.now)) return;
-    if (!v.kept && myCars.size() >= 12) { showToast("You own twelve cars already. Sell one first", 3.f); return; }
+    if (traffic.security.tracked(v.bodyId().GetIndexAndSequenceNumber())) return;
     if (!pay(row.price)) return;
     const vec3 was = g.now.paint;
     put(g.page, row.act, g.now); g.look = g.now;
@@ -263,8 +292,8 @@ void Game::garagePick() {
     }
     if (g.page == SPOILERS && audioOk) audio.play(Sfx::Rack, v.position(), 0.7f);
     if (g.page == PAINT && wantedStars > 0 && glm::length(g.now.paint - was) > 0.05f) { clearWanted(nullptr); showToast("New colour, stars gone", 3.f); LOGI("garage: stars cleared"); }
-    else if (!v.kept) showToast("This car is yours now", 2.5f);
-    noteCar(v); saveProgress(); garageRows();
+    if (v.kept) noteCar(v);
+    saveProgress(); garageRows();
 }
 
 void Game::updateGarage(float dt) {
@@ -288,7 +317,7 @@ void Game::updateGarage(float dt) {
             script = nullptr;
         }
     }
-    if (garage.open || rollOut.car) return;
+    if (garage.open || rollOut.car || traffic.security.attempt.active) return;
     garageCooldown -= dt;
     if (!current) { garageCooldown = std::min(garageCooldown, 0.f); return; }
     const int in = interiorAt(current->position());

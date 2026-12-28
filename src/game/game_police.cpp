@@ -6,6 +6,7 @@
 // player at 1-2 stars. Breaking line of sight with every officer for long enough loses the cops, as does a
 // Fresh Coat they didn't see you enter.
 #include "game/game.h"
+#include "game/injury_ai.h"
 #include "game/stop_rules.h"
 #include "game/police_search.h"
 #include "render/ui.h"
@@ -665,6 +666,8 @@ void Game::policeDrive(PoliceUnit& u, float dt, VehicleInput& vi) {
 }
 
 void Game::copShoot(Ped& c, float dist, float dt) {
+    auto wounds = injury_ai::read(c);
+    if (wounds.gunArm || wounds.down) { c.pose.reload = -1; c.aiming = false; return; }
     c.fireTimer -= dt;
     if (c.fireTimer > 0 || c.pose.aim < 0.7f) return;
     if (c.gang) {
@@ -683,10 +686,11 @@ void Game::copShoot(Ped& c, float dist, float dt) {
     // accuracy settles in over the first few seconds an officer has eyes on the player
     float settle = clampf(c.seenTimer / 4.f, 0.25f, 1.f);
     float chance = clampf(0.5f - dist * 0.012f, 0.08f, 0.5f) * (pspd > 4.f ? 0.55f : 1.f) * (wantedStars >= 4 ? 1.2f : 1.f) * settle * (c.gang ? 0.55f : 1.f);
-    bool hit = aiRng.chance(chance);
+    float drift = std::clamp(wounds.sway * (1.f + dist * 0.15f), 0.f, 3.f);
+    bool hit = aiRng.chance(chance / (1.f + drift));
     vec3 point = target;
     if (hit && !current && shotBlocked(muzzle, target)) hit = false; // into whatever they are behind
-    else if (!hit) point += vec3(aiRng.range(-1.5f, 1.5f), aiRng.range(-0.8f, 1.2f), aiRng.range(-1.5f, 1.5f));
+    else if (!hit) point += vec3(aiRng.range(-1.5f, 1.5f), aiRng.range(-0.8f, 1.2f), aiRng.range(-1.5f, 1.5f)) * (1.f + drift);
     vec3 dir = glm::normalize(point - muzzle);
     if (hit) {
         if (current) {
@@ -919,6 +923,9 @@ void Game::updatePolice(float dt) {
                 continue;
             }
             if (u.pulling) continue; // at a traffic stop: game_road.cpp has them
+            auto wounds = injury_ai::read(*c);
+            injury_ai::Movement<Ped> movement{*c, wounds};
+            if (injury_ai::disengage(*c, wounds, pp, false)) continue;
             if (u.block && u.car) {
                 // hold the line behind the car; fire at the player's car as it comes in
                 vec3 fwd(u.blockDir.x, 0, u.blockDir.y), rt(-fwd.z, 0, fwd.x);

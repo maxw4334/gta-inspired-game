@@ -3,6 +3,7 @@
 #include "game/game.h"
 #include "render/ui.h"
 #include <sstream>
+int carPrice(const std::string&);
 #include <algorithm>
 
 namespace {
@@ -48,6 +49,7 @@ void Game::setDestination(vec2 at) {
     float best = 45.f;
     for (auto& l : world.data.landmarks) { float d = glm::length(vec2(l.pos.x, l.pos.z) - at); if (d < best) { best = d; nav.dest = vec2(l.pos.x, l.pos.z); name = "Going to " + l.name; } }
     if (best >= 45.f) nav.dest = at;
+    if (!traffic.autoDrive.active) traffic.autoDrive.reason.clear();
     nav.picked = true; nav.timer = 0; nav.fresh();
     showToast(name, 2.5f);
 }
@@ -63,6 +65,7 @@ void Game::planRoute(vec2 from, vec2 to) {
         }
         return e;
     };
+    if (traffic.autoDrive.active) traffic.autoDrive.joining = true;
     nav.path.clear(); nav.turns.clear(); nav.at = 0;
     vec2 q(0), g(0); int e = nearest(from, q), ge = nearest(to, g);
     if (e < 0) return;
@@ -114,7 +117,13 @@ void Game::updateNav(float dt) {
         input->consoleCommand.clear();
         std::string cmd, extra;
         line >> cmd;
-        if (cmd == "traffic" && !(line >> extra)) {
+        if (cmd == "drive") {
+            int tier = -1;
+            if (!(line >> tier) || tier < 0 || tier > 3 || (line >> extra)) showToast("drive 1, 2 or 3 / drive 0 to cancel");
+            else if (!tier) traffic.autoDrive.stop("Cancelled");
+            else if (!current || !nav.picked || wantedStars || racing()) showToast("Set a GPS destination while driving without heat");
+            else { traffic.autoDrive.start(tier); showToast("Auto Drive " + std::to_string(tier)); }
+        } else if (cmd == "traffic" && !(line >> extra)) {
             int drivers = 0, stopped = 0, indicating = 0;
             for (const auto& e : vehicles) {
                 if (!e.ai || !e.ai->enabled || !e.v || e.v.get() == current) continue;
@@ -144,7 +153,7 @@ void Game::updateNav(float dt) {
     vec3 p3 = current ? current->position() : player.position(); vec2 p(p3.x, p3.z), to;
     if (racing()) { raceNav(); return; }
     if (!navTarget(to)) { nav.path.clear(); return; }
-    if (nav.picked && glm::length(to - p) < 22.f) { nav.picked = false; nav.path.clear(); nav.fresh(); showToast("You have arrived", 2.5f); return; }
+    if (nav.picked && !traffic.autoDrive.active && (glm::length(to - p) < 22.f || traffic.autoDrive.reason == "Arrived")) { traffic.autoDrive.reason.clear(); nav.picked = false; nav.path.clear(); nav.fresh(); showToast("You have arrived", 2.5f); return; }
     nav.timer -= dt;
     // along the route: which leg are we on, and how far off it
     float off = 1e30f; size_t leg = nav.at;
@@ -245,21 +254,23 @@ struct Sort { const char* name; std::vector<LT> types; int workshops; }; // work
 const Sort SORTS[] = {
     {"Everything", {}, 0},
     {"Garages", {LT::Garage}, 15},
-    {"Cars", {LT::CarDealer, LT::Garage}, 8},
+    {"Cars", {LT::CarDealer, LT::Garage}, 10},
     {"Guns", {LT::GunShop}, 0},
     {"Health", {LT::Hospital, LT::Pharmacy}, 0},
     {"Gas", {LT::GasStation}, 0},
+    {"Hardware / Electronics", {LT::Store}, 0},
     {"Food and drink", {LT::Store, LT::Burger, LT::Diner, LT::Bar}, 0},
     {"Clothes and style", {LT::Clothes, LT::Sneakers, LT::Hats, LT::Barber, LT::Tattoo}, 0},
     {"Police and fire", {LT::Police, LT::Fire}, 0},
     {"Places", {LT::Safehouse, LT::Nightclub, LT::Motel, LT::Bank, LT::Construction, LT::Docks, LT::Mansion, LT::Airstrip}, 0}};
 constexpr int SORT_N = (int)std::size(SORTS);
-}
-bool Game::onMap(const Landmark& l) const {
-    const Sort& c = SORTS[nav.sort];
-    if (!nav.sort) return true;
+bool matchesSort(int index, const Landmark& l) {
+    const Sort& c = SORTS[index];
+    if (!index) return true;
     return std::find(c.types.begin(), c.types.end(), l.type) != c.types.end() && (l.type != LT::Garage || (c.workshops >> l.garage & 1));
 }
+}
+bool Game::onMap(const Landmark& l) const { return matchesSort(nav.sort, l); }
 // Where the big map and the list beside it are, and the places of the chosen sort, nearest first.
 Game::MapPage Game::mapPage() const {
     MapPage m; const vec2 sc = ui::screen(); const float s = ui::scale();
@@ -279,7 +290,8 @@ void Game::drawMapList(const MapPage& m) const {
     ui::text(m.lx + 4 * s, m.ly + 12 * s, "PORT SOLACE", 20 * s, pink);
     const float y0 = m.ly + 44 * s;
     for (int i = 0; i < SORT_N; i++) {
-        int n = 0; for (auto& l : world.data.landmarks) { const Sort& c = SORTS[i]; n += !i || (std::find(c.types.begin(), c.types.end(), l.type) != c.types.end() && (l.type != LT::Garage || (c.workshops >> l.garage & 1))); }
+        int n = i == nav.sort && i ? int(m.near_.size()) : 0;
+        if (!i || i != nav.sort) for (auto& l : world.data.landmarks) n += matchesSort(i, l);
         const float y = y0 + i * m.row; const bool on = i == nav.sort;
         if (on) ui::rect(m.lx - 4 * s, y, m.lw - 2 * s, m.row - 3 * s, vec4(1, 0.4f, 0.7f, 0.32f));
         ui::text(m.lx + 6 * s, y + 7 * s, SORTS[i].name, 17 * s, on ? white : soft);
@@ -293,6 +305,15 @@ void Game::drawMapList(const MapPage& m) const {
         ui::circle(m.lx + 12 * s, y + 9 * s, 6 * s, vec4(l.color, 1));
         const std::string far_ = howFar(m.near_[i].first); const float room = m.lw - 54 * s - ui::textWidth(far_.c_str(), 14 * s);
         std::string name = l.name; if (ui::textWidth(name.c_str(), 15 * s) > room * 1.15f) name = name.substr(0, name.find(',')); // the map shows where
+        if (l.type == LT::Store && SORTS[nav.sort].types.size() == 1) name += " - Electronics";
+        if (l.type == LT::Garage && current && (l.garage == 1 || l.garage == 3)) {
+            bool eligible = false;
+            for (auto& e : vehicles) if (e.v.get() == current)
+                eligible = !e.mission && !e.police && !current->wrecked && current->stock().colors.size() != 1 && !(mission.active && mission.car == current);
+            const auto& model = current->stock().id;
+            auto card = traffic.security.card(current->bodyId().GetIndexAndSequenceNumber(), carPrice(model), current->condition(), current->kept, eligible, model);
+            name += card.interested(l.garage) ? " - Interested" : " - Not interested";
+        }
         const float size = 15 * s * std::min(1.f, room / std::max(ui::textWidth(name.c_str(), 15 * s), 1.f));
         ui::text(m.lx + 28 * s, y + 2 * s + (15 * s - size) * 0.5f, name.c_str(), size, white);
         ui::text(m.lx + m.lw - 14 * s, y + 2 * s, far_.c_str(), 14 * s, soft, 2);

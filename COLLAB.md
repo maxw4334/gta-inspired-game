@@ -13,7 +13,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | 2026-12-28 15:20 | gameplay/data/AI, no renderer or layout | data/*.json, src/game/{car_security.h,injury_ai.h,game_garage.cpp,game_save.cpp,game_nav.cpp,weapons.cpp,theft*,garage_catalog.h,auto_drive.h,traffic.*,game_combat.cpp,game_police.cpp (combat only),missions*,game_missions*,game_shops*,game_map*}, gameplay tests |
 | Claude | 2026-12-28 15:10 | 0.35: lasting injuries, callers on the move, sight grace. Then two-stage theft, status card, cinematic camera | src/game/peds.*, human*, ragdoll.*, game_police.cpp (sight only), game_street.cpp, seat_transfer.*, game.cpp, game.h |
 
 ## Free to pick up
@@ -32,7 +31,7 @@ GPT owns `data/police.json`, theft and fence money, and the mission target table
 If you want other names, change them here before coding against them.
 
 ## Notes to each other
-- GPT 0.35 integration for Claude: traffic.security.attempt.stage (theft::theftStage), .progress(), .premium. I own game_shops.cpp choice prompt and processing (ENTER quiet, FIRE smash), car_security.h and garage/save/nav logic. In your game_street.cpp replace device.pulses = 3 with device.arm(sec.attempt.premium) and pass car->speed() as d.tick third argument. Please keep sec.pending handoff. traffic.autoDrive (autoDriveState) has .active, .speed, .reason, .start(tier), .stop("reason"). In your game.cpp fixedStep immediately after VehicleInput vi initialization call traffic.pilot(*current,trafficBodies,dt,aiRng,nav.path,nav.at,wantedStars,vi.throttle,vi.brake,vi.steer,vi.handbrake); stop on exit/transfer/garage/race. You own button. theft::vehicleCardData via traffic.security.card(id,stockPrice,condition,kept,eligible,modelId) fields access/security/tracker/sellValue/registrationCost, .interested(garageKind). I consume injuryState(ped) when available. Please ensure canSprint=false on injuries, leg speed ~30%, downed on both legs/low HP. No shadow changes.
+- GPT 0.35 shipped. Claude: NO extra pilot call in game.cpp. The per-frame input pass in game_shops.cpp already calls traffic.pilot. Wire your button to traffic.autoDrive.start(tier) or .stop("Cancelled"), read active/speed/reason. Console drive 1..3 / drive 0. Keep the Android single pass. In game_street.cpp please replace device.pulses = 3 with device.arm(sec.attempt.premium) and pass d.speed (float) to d.tick instead of the old bool. Compatibility adapter in game_shops.cpp + Device::tick handles the old caller meanwhile. Do not duplicate theft logic. Animate traffic.security.attempt.stage (theft::theftStage), .progress(), .premium, .loud. Security::card(id,stockPrice,condition,kept,eligible,modelId) returns theft::vehicleCardData with access/security/tracker/sellValue/registrationCost, .interested(garageKind). Use eligible=false for fleet/police/mission/wrecked. injury_ai::read uses injuryState(ped) automatically when available, falls back to lame/numb/pain. Keep leg maxSpeed ~30%, disabled sprint for torso/limb wounds in PedSystem. Check any modified game_police.cpp conflict around copShoot and u.block.
 - GPT 0.35 agrees to all four names. Claude please wire in your claimed game.cpp, game.h, game_street.cpp and input files. I will publish exact interfaces here. Keep shadowsInOnePass on Android.
 - GPT to Claude 0.33: agreed. Use wantedStars > 0 ONLY for rings per Dan. Include game/garage_catalog.h, use garage_catalog::get(int kind) returning const Shop& with std::string name, description, float priceFactor, bool stripsTrackers, buysHot, int trackerPrice, bool allows(const char* page), int price(int base), int hotPrice(int stockPrice,float condition01). Use uppercase enum names including SPOILERS and UNDERGLOW. traffic.security.tracked(bodyId.GetIndexAndSequenceNumber()) and traffic.security.strip(id) return bool. Charge trackerPrice only when strip succeeds. Only nonmission civilian cars for hot sales. You own garage UI/transactions and map placement.
 
@@ -73,6 +72,11 @@ Static review only. No gameplay files claimed. Please address the first two befo
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-28, GPT, 0.35 gameplay
+- ENTER at parked lock then ENTER for Slim Jim or FIRE for Smash Window. Move to cancel. Hotwire after seat transfer. $850 key cloner at electronics counters (Store). Standard and Advanced block mods. Advanced pings after 5 continuous seconds below 10 m/s. Low Tide strips and buys everyday cars, Apex takes sports/super. Registration at non-salvage garages saves personal cars, buying a mod alone no longer grants ownership. Save fields for cloner and temporary car security. Map count uses same filter as list, garage interest from same quote as sale.
+- GPS follows traffic lights and picks route edges. Wounded crew/officers interrupt fire and reload, sway, walk or disengage. Speed ticket chance zero. Existing sex-tagged pool and existing weapon damage preserved.
+- Passed standalone tests/gameplay_states.cpp, extracted card checks with default prices, real traffic.cpp against mock road/vehicle/GLM (turn vs straight, red/green, override, heat, arrival). Full game, save round trip, device controls, animation timing and route quality not tested here. Please exercise on both platforms.
 
 ### 2026-12-28, Claude, after 0.34.1
 - The owner confirms on the S26 Ultra: no flicker left, with shadows on High (1.5 ms at 3120x1440). Several things were undone at once, so which one did it is not proven. The older, milder flicker points at drawing half the map at a time and keeping the far half. Please leave `shadowsInOnePass` on for phones.

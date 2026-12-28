@@ -34,7 +34,7 @@
   {
     "kind": 1,
     "name": "Apex Motorworks",
-    "description": "Engine, turbo, brakes, tyres and suspension",
+    "description": "Performance upgrades and untracked sports or exotic cars",
     "pages": [
       "ROOT",
       "ENGINE",
@@ -47,9 +47,9 @@
     ],
     "priceFactor": 0.85,
     "stripsTrackers": false,
-    "buysHot": false,
+    "buysHot": true,
     "trackerPrice": 0,
-    "hotRate": 0.0
+    "hotRate": 0.18
   },
   {
     "kind": 2,
@@ -83,7 +83,7 @@
   {
     "kind": 3,
     "name": "Low Tide Salvage",
-    "description": "Tracker removal and cash for stolen cars",
+    "description": "Tracker removal and cash for untracked everyday cars",
     "pages": [
       "ROOT",
       "PAINT",

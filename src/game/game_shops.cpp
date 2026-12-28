@@ -4,7 +4,7 @@
 #include <algorithm>
 
 namespace {
-enum ShopKind { K_WEAPON, K_AMMO, K_ARMOR, K_HEAL, K_DRINK, K_OUTFIT, K_CAR, K_HAIR, K_BEARD, K_DYE, K_SHOES, K_HAT, K_GLASSES, K_INK, K_FETCH, K_LEAVE };
+enum ShopKind { K_WEAPON, K_AMMO, K_ARMOR, K_HEAL, K_DRINK, K_OUTFIT, K_CAR, K_HAIR, K_BEARD, K_DYE, K_SHOES, K_HAT, K_GLASSES, K_INK, K_FETCH, K_CLONER, K_LEAVE };
 
 struct OutfitDef { const char* name; int price; uint32_t shirt, pants, shoes, shirt2; uint8_t top, bottom, shoe; uint8_t pattern = PAT_NONE; float loose = 0; };
 const OutfitDef OUTFITS[] = {
@@ -136,6 +136,8 @@ void Game::buildShopItems() {
             if (const VehicleDef* d = vehicleLib.get(CARS[i].id)) shopItems.push_back({d->name, "delivered to the curb", CARS[i].price, K_CAR, i});
         break;
     case LandmarkType::Store:
+        if (!traffic.security.keyCloner)
+            shopItems.push_back({"Key Cloner", "Hardware / Electronics - skips keyless ignition", 850, K_CLONER, 0});
         shopItems.push_back({"Sola Cola", "+10 health", 3, K_DRINK, 10});
         shopItems.push_back({"Plantain chips", "+15 health", 4, K_DRINK, 15});
         shopItems.push_back({"Hot sandwich", "+35 health", 9, K_DRINK, 35});
@@ -188,6 +190,7 @@ void Game::shopBuy(int i) {
     money -= it.price;
     const Landmark& l = world.data.landmarks[shopOpen];
     switch (it.kind) {
+    case K_CLONER: traffic.security.keyCloner = true; break;
     case K_WEAPON: {
         const WeaponDef& d = WEAPONS[it.arg];
         arsenal.give(it.arg, it.arg == W_GRENADE ? d.ammoPack : d.mag * 3);
@@ -240,29 +243,61 @@ bool Game::updateShop() {
     auto& sec = traffic.security;
     auto& lock = sec.attempt;
     sec.pending = false;
-    if (lock.active || a.enterExitPressed) {
+    using Stage = theft::theftStage;
+    const auto id = current ? current->bodyId().GetIndexAndSequenceNumber() : 0u;
+    if (current) {
+        for (auto& d : sec.devices) if (d.id == id) {
+            if (d.pulses == 3) d.arm(carPrice(current->def.id) >= 14000);
+            d.speed = lock.active || transfer.remaining > 0 ? 10.f : current->speed();
+        }
+        if (!lock.active && sec.locked(id)) {
+            lock.begin(id, theft::Level::Locked, carPrice(current->def.id) >= 14000);
+            lock.stage = Stage::Hotwire;
+        }
+    }
+    if (lock.active && lock.stage == Stage::Hotwire) {
+        if (!current || lock.id != id || wastedTimer >= 0 || bustedTimer >= 0) lock.cancel();
+        else {
+            if (!sec.locked(id)) sec.ignitionLocks.push_back(id);
+            bool seated = transfer.remaining <= 0;
+            if (seated && (a.enterExitPressed || a.throttle > 0.1f || std::abs(a.steer) > 0.12f || glm::length(a.move) > 0.15f)) {
+                lock.cancel(); a.enterExitPressed = true;
+            } else if (!showMap) lock.cabin(frameDt, seated, sec.keyCloner);
+            if (lock.stage == Stage::Done) sec.unlock(id);
+            else { a.throttle = a.brake = a.steer = 0; a.handbrake = true; }
+        }
+    } else if (lock.active || a.enterExitPressed) {
         bool can = !current && !opts.bot && shopOpen < 0 && !showMap && !garage.open &&
                    wastedTimer < 0 && bustedTimer < 0 && transfer.remaining <= 0 && counterNear(player.position()) < 0;
         Vehicle* target = can ? nearestEnterable(4.5f) : nullptr;
         if (lock.active) {
             bool same = target && target->bodyId().GetIndexAndSequenceNumber() == lock.id;
-            auto result = lock.step(frameDt, a.enterExitPressed, same);
-            sec.pending = result == theft::Attempt::Quiet || result == theft::Attempt::Forced;
-            sec.quiet = result == theft::Attempt::Quiet;
+            sec.pending = lock.door(frameDt, a.enterExitPressed, a.firePressed,
+                same && glm::length(a.move) < 0.15f && !a.jumpPressed && !a.aim);
+            sec.quiet = !lock.loud;
             a.enterExitPressed = sec.pending;
-            if (result == theft::Attempt::Cancel && same) showToast("Still locked", 1.f);
+            a.firePressed = a.fire = false;
         } else if (target && !target->kept && !target->occupied && !target->wrecked) {
             for (auto& e : vehicles) if (e.v.get() == target) {
                 bool job = mission.active && mission.type == MissionType::Steal && mission.stage == 1 && mission.car == target;
-                if (!job && (e.slot < 0 || e.police || e.mission || e.ai || e.stolen)) break;
-                auto tier = job ? theft::Level::Tracker : theft::level(e.slot, carPrice(target->def.id) >= 14000);
+                uint32_t car = target->bodyId().GetIndexAndSequenceNumber();
+                if (sec.locked(car) || sec.tracked(car) || (!job && (e.slot < 0 || e.police || e.mission || e.ai || e.stolen))) break;
+                bool premium = carPrice(target->def.id) >= 14000;
+                auto tier = job ? theft::Level::Tracker : theft::level(e.slot, premium);
                 if (tier != theft::Level::Open) {
-                    lock = {true, target->bodyId().GetIndexAndSequenceNumber(), tier, 0};
+                    lock.begin(car, tier, premium);
                     a.enterExitPressed = false;
                 }
                 break;
             }
         }
+    }
+    if (traffic.autoDrive.active) {
+        if (!current || !nav.picked || racing() || rollOut.car || garage.open || transfer.remaining > 0 || a.enterExitPressed || lock.active || wastedTimer >= 0 || bustedTimer >= 0)
+            traffic.autoDrive.stop("Unavailable");
+        else traffic.pilot(*current, trafficBodies, frameDt, aiRng, nav.path, nav.at, wantedStars,
+                           a.throttle, a.brake, a.steer, a.handbrake);
+        if (!traffic.autoDrive.active) showToast("Auto Drive - " + traffic.autoDrive.reason, 1.5f);
     }
     if (shopOpen < 0) return false;
     if (current || wastedTimer >= 0 || counterNear(player.position()) != shopOpen) { shopOpen = -1; return false; }
@@ -327,21 +362,25 @@ void Game::drawShop(float W, float H, float s) {
         float bar = 0;
         if (lock.active) {
             std::string key = input->lastDevice == InputDevice::Touch ? "ENTER" : buttonName("enter");
-            label = lock.ready() ? key + " NOW  -  Quiet entry" :
-                (lock.tier == theft::Level::Locked ? "Locked" : "Alarm armed") + std::string("  -  Wait for green or force with ") + key;
-            bar = lock.ready() ? (lock.end()-lock.elapsed)/(lock.end()-lock.start()) : lock.elapsed/lock.start();
+            using Stage = theft::theftStage;
+            if (lock.stage == Stage::Door) label = key + " Slim Jim (quiet)   /   FIRE Smash Window (loud)";
+            else if (lock.stage == Stage::Hotwire) label = lock.premium && sec.keyCloner ? "Key Cloner" : "Hotwire";
+            else label = lock.loud ? "Smash Window" : "Slim Jim";
+            bar = lock.progress();
         } else if (current) {
             for (auto& d : sec.devices) if (d.id == current->bodyId().GetIndexAndSequenceNumber()) {
                 if (d.pulses) {
-                    label = "Tracker " + std::to_string((int)std::ceil(d.next)) + "s  -  Stop + hold handbrake 4s";
-                    bar = d.progress / 4.f;
+                    if (d.tracker() == theft::Tracker::Advanced) {
+                        label = "Advanced tracker - keep above 22 mph to avoid police ping";
+                        bar = d.progress / 5.f;
+                    } else label = "Standard tracker - register or visit Low Tide";
                 } else if (d.alarm > 0) label = "Car alarm";
             }
         }
         if (label.empty()) return;
         float x = W * 0.5f, y = H * 0.59f, half = ui::textWidth(label.c_str(), 22*s)*0.5f + 16*s;
         ui::rect(x-half,y-10*s,2*half,46*s,vec4(0,0,0,0.8f));
-        vec4 color = lock.active && lock.ready() ? vec4(0.3f,1,0.5f,1) : vec4(1,0.78f,0.3f,1);
+        vec4 color = lock.active && !lock.loud ? vec4(0.3f,1,0.5f,1) : vec4(1,0.78f,0.3f,1);
         ui::text(x,y,label.c_str(),22*s,color,1);
         if (bar>0) ui::rect(x-half,y+30*s,2*half*bar,5*s,color);
         return;
@@ -352,6 +391,7 @@ void Game::drawShop(float W, float H, float s) {
     ui::rect(x0 - 20 * s, top - 20 * s, w + 40 * s, 130 * s + N * 64 * s + 70 * s, vec4(0.02f, 0.02f, 0.05f, 0.78f));
     ui::rect(x0 - 20 * s, top - 20 * s, w + 40 * s, 6 * s, vec4(l.color, 1));
     std::string title = l.name.substr(0, l.name.find(',')); // without the district
+    if (l.type == LandmarkType::Store) title += " / Electronics";
     float ts = 36 * s; ts *= std::min(1.f, (w - 170 * s) / ui::textWidth(title.c_str(), ts));
     ui::text(x0, top, title.c_str(), ts, vec4(1, 1, 1, 1));
     char buf[64];

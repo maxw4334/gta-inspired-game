@@ -43,6 +43,7 @@ bool Game::saveProgress(int slot) {
     json j;
     j["version"] = 1;
     j["money"] = money;
+    j["keyCloner"] = traffic.security.keyCloner;
     j["armor"] = playerArmor;
     j["hour"] = hour;
     j["missionsPassed"] = missionsPassed;
@@ -76,7 +77,10 @@ bool Game::saveProgress(int slot) {
         Vehicle* car = current; float bd = 30.f; // or the car they came in, left close by
         if (!car) for (auto& e : vehicles) if (float d = glm::length(e.v->position() - at); e.v->driven && !e.police && d < bd) { bd = d; car = e.v.get(); }
         if (car && !car->wrecked && !car->kept) {
+            const auto vehicleId = car->bodyId().GetIndexAndSequenceNumber();
             h["car"] = carJson(car->stock().id, lookOf(*car)); h["car"]["health"] = car->health;
+            h["car"]["tracker"] = int(traffic.security.tracker(vehicleId));
+            h["car"]["ignitionLocked"] = traffic.security.locked(vehicleId);
             h["car"]["pos"] = col(car->position()); h["car"]["yaw"] = std::atan2(car->forward().x, car->forward().z);
         }
         here = h.dump();
@@ -118,6 +122,8 @@ bool Game::loadProgress(int slot) {
     const bool goBack = !stay && j.contains("here") && j["here"].is_object();
     try {
         money = std::max(0, j.value("money", money));
+        traffic.autoDrive = {}; traffic.security = {};
+        traffic.security.keyCloner = j.value("keyCloner", false);
         playerHealth = clampf(j.value("health", 100.f), 10.f, 100.f);
         playerArmor = clampf(j.value("armor", 0.f), 0.f, 100.f);
         hour = clampf(j.value("hour", hour), 0.f, 23.99f);
@@ -184,7 +190,18 @@ bool Game::loadProgress(int slot) {
                     const json& o = h["car"]; const VehicleDef* d = vehicleLib.get(o.value("model", "")); vec3 cp = readCol(o.value("pos", json()), at);
                     if (d && d->id == o.value("model", "") && std::isfinite(cp.x + cp.y + cp.z) && glm::length(cp - at) < 60.f) {
                         MyCar c; c.model = d->id; c.look = readLook(o); clear(cp); cp.y = std::max(ground(cp, 0.5f), -30.f);
-                        car = bringCar(c, cp, o.value("yaw", 0.f)); if (car) { car->kept = 0; car->driven = true; car->health = clampf(o.value("health", Vehicle::HEALTH), Vehicle::HEALTH * 0.3f, Vehicle::HEALTH); }
+                        car = bringCar(c, cp, o.value("yaw", 0.f));
+                        if (car) {
+                            const auto vehicleId = car->bodyId().GetIndexAndSequenceNumber();
+                            int tracker = o.value("tracker", 0);
+                            if (tracker == 1 || tracker == 2) {
+                                theft::Device device{vehicleId};
+                                device.arm(tracker == 2);
+                                traffic.security.devices.push_back(device);
+                            }
+                            if (o.value("ignitionLocked", false)) traffic.security.ignitionLocks.push_back(vehicleId);
+                        }
+                        if (car) { car->kept = 0; car->driven = true; car->health = clampf(o.value("health", Vehicle::HEALTH), Vehicle::HEALTH * 0.3f, Vehicle::HEALTH); }
                     }
                 } else if (driving)
                     for (size_t k = 0; k < myCars.size() && !car; k++) if (j["cars"][k].value("last", false) && !myCars[k].wrecked) { clear(at); car = bringCar(myCars[k], vec3(at.x, std::max(ground(at, 0.5f), -30.f), at.z), yaw); }
@@ -212,6 +229,7 @@ void Game::resetGame() {
     letGo(); grapple = {}; retry.ready = false;
     transfer.remaining = 0; endTumble(); if (playerRag > 0) ragdolls.release(playerRag); playerRag = 0; wastedTimer = bustedTimer = -1; here.clear();
     showMap = false; shopOpen = -1;
+    traffic.security = {}; traffic.autoDrive = {};
     money = 2500; playerHealth = 100; playerArmor = 0; missionsPassed = missionsFailed = 0;
     for (auto& e : vehicles) e.v->kept = 0;
     myCars.clear(); garage = {};
