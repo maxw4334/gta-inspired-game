@@ -799,7 +799,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
             vec3 to = p.goal - p.pos; to.y = 0;
             float d = glm::length(to);
             float spd = p.copMove == 1 ? 5.4f : (p.copMove == 2 ? 1.5f : (p.copMove == 3 ? 7.1f : 0.f));
-            spd = hurtPace(p, spd);
+            spd = hurtPace(p, spd * 0.89f);
             if (p.diveT >= 0) {
                 // tackle: a flat lunge, a slide along the ground, then back up
                 p.diveT += dt;
@@ -859,11 +859,11 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
             p.pos.y += (g - p.pos.y) * saturate(dt * 15.f);
             if (p.diveT < 0) p.vel = (p.pos - prev) / std::max(dt, 1e-4f);
             p.pose.crouch += (p.crouch - p.pose.crouch) * saturate(dt * 9.f);
-            p.pose.aim += ((p.aiming && p.numb[1] <= 0 && p.breath <= 0.6f ? 1.f : 0.f) - p.pose.aim) * saturate(dt * 8.f);
+            p.pose.aim += ((p.aiming && p.numb[1] <= 0 && p.breath <= 0.6f ? 1.f : 0.f) - p.pose.aim) * expDecay(6.f, dt);
             p.pose.weapon = p.weapon;
             p.pose.twoHanded = p.weapon == 2 || p.weapon == 4;
             { vec3 t = pp - p.pos; p.pose.aimPitch = clampf(std::atan2(t.y, std::max(glm::length(vec2(t.x, t.z)), 0.5f)), -0.7f, 0.7f); }
-            if (p.aiming) p.yaw += wrapAngle(p.aimYaw - p.yaw) * expDecay(12.f, dt);
+            if (p.aiming) p.yaw += wrapAngle(p.aimYaw - p.yaw) * expDecay(8.f, dt);
         } else if (p.state == Ped::Flee) {
             p.panic -= dt; p.fledFor += dt;
             p.probe -= dt;
@@ -878,8 +878,8 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
                     }
                 }
             }
-            float full = glm::length(vec2(p.vel.x, p.vel.z)), top = hurtPace(p, full); // up to speed over a second or so
-            p.going += clampf(top - p.going, -11.f * dt, 6.5f * dt);
+            float full = glm::length(vec2(p.vel.x, p.vel.z)), top = hurtPace(p, full * 0.9f); // up to speed over a second or so
+            p.going += clampf(top - p.going, -9.f * dt, 5.3f * dt);
             if (const bool legs = std::max(p.lame[0], p.lame[1]) > 0.15f; legs || p.pain > 0.2f) { // can't keep it up: stop, hold it, go on
                 p.dragged += dt;
                 if (p.halt > 0) { p.halt -= dt; if (p.halt <= 0) p.haltIn = legs ? rng.range(2.2f, 4.2f) : rng.range(4.f, 7.f); }
@@ -913,7 +913,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
             float d = glm::length(to);
             if (d < 0.35f) { buddy = nullptr; p.companion = 0; nextTarget(p); }
             else {
-                float pace = p.speed;
+                float pace = p.speed * 0.91f;
                 if ((buddy || p.social.phoneUser) && ped_social::calm(p) && steady(p)) {
                     auto clear = [&](const Ped& w) {
                         vec2 start = cornerPos(world->sidewalks[w.loop], w.corner - w.dir, w.laneOff);
@@ -925,7 +925,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
                     chatting = p.social.tick(dt, buddy != nullptr, clear(p) && (!buddy || clear(*buddy)));
                     if (buddy) {
                         vec2 delta(buddy->pos.x - p.pos.x, buddy->pos.z - p.pos.z);
-                        pace = ped_social::pace(p.speed, glm::dot(delta, to / d));
+                        pace = ped_social::pace(p.speed * 0.91f, glm::dot(delta, to / d));
                         if (chatting && p.going < 0.2f)
                             p.yaw += wrapAngle(std::atan2(delta.x, delta.y) - p.yaw) * expDecay(5.f, dt);
                     }
@@ -954,7 +954,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
                         if (closing > 0.2f && std::fabs(lat) < edge + 3.f) { pace = 0; break; }
                     }
                 pace = hurtPace(p, pace); if (p.pain > 0.2f) pace = std::min(pace, 1.f);
-                p.going += clampf(pace - p.going, -6.f * dt, 3.4f * dt);
+                p.going += clampf(pace - p.going, -5.f * dt, 2.7f * dt);
                 if (glm::dot(p.stumble, p.stumble) > 0.2f || p.wallK > 0.3f) p.going = 0;
                 vec2 step = to / d * std::min(d, p.going * dt);
                 p.pos.x += step.x; p.pos.z += step.y;

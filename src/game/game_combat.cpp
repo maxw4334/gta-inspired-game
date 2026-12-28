@@ -326,7 +326,7 @@ void Game::updateCombat(float dt) {
     }
     static const bool reloads = getenv("BK_RELOAD") != nullptr; if (reloads && gameTime > 2.5 && gameTime - dt <= 2.5) { arsenal.clip[arsenal.current] = 1; arsenal.startReload(); } // debug
     bool aiming = aimingNow();
-    aimBlend += ((aiming ? 1.f : 0.f) - aimBlend) * expDecay(heldShot ? 22.f : aiming ? 13.f : 8.f, dt);
+    aimBlend += ((aiming ? 1.f : 0.f) - aimBlend) * expDecay(heldShot ? 15.f : aiming ? 8.5f : 6.f, dt);
     player.pose.aim = (arsenal.current == W_FIST || arsenal.current == W_GRENADE) ? 0.f : aimBlend;
     player.pose.aimPitch = camPitch - arsenal.recoil.pitch.offset; // the muzzle's own jump is in the pose
     player.pose.weapon = swim.active ? (int)W_FIST : arsenal.current;

@@ -65,10 +65,10 @@ void Player::fixedUpdate(float dt, vec2 move, bool sprint, bool jump, bool straf
     if (!enabled) return;
     prevPos = curPos; prevYaw = yaw; prevPose = pose;
     float mag = std::min(1.f, glm::length(move));
-    float speed = mag < 0.5f ? mag * 2.f * 2.2f : lerpf(2.2f, 4.5f, (mag - 0.5f) * 2.f);
-    if (sprint && mag > 0.3f && !strafe) speed = 7.6f;
-    if (pose.limp > 0) speed = std::min(speed, lerpf(7.6f, 4.6f, pose.limp)); // badly hurt, there is no running it off
-    if (strafe) speed = std::min(speed, 2.6f);
+    float speed = mag < 0.5f ? mag * 2.f * 1.8f : lerpf(1.8f, 3.85f, (mag - 0.5f) * 2.f);
+    if (sprint && mag > 0.3f && !strafe) speed = 6.75f;
+    if (pose.limp > 0) speed = std::min(speed, lerpf(6.75f, 4.1f, pose.limp)); // badly hurt, there is no running it off
+    if (strafe) speed = std::min(speed, 2.1f);
     character->UpdateGroundVelocity();
     bool grounded = character->GetGroundState() == CharacterBase::EGroundState::OnGround;
     vec3 desired(0);
@@ -78,8 +78,8 @@ void Player::fixedUpdate(float dt, vec2 move, bool sprint, bool jump, bool straf
         if (!strafe) {
             // The faster he goes the wider he turns: at a run he goes where he faces, slowing down to come about.
             float off = wrapAngle(std::atan2(d.x, d.y) - yaw), pace = saturate((glm::length(vec2(velocity.x, velocity.z)) - 2.f) / 5.f);
-            float most = lerpf(15.f, 10.f, pace) * dt; // the thumb is obeyed at once; the body makes it look heavy, not the controls
-            yaw += clampf(off * expDecay(16.f, dt), -most, most);
+            float most = lerpf(11.f, 7.8f, pace) * dt; // the thumb is obeyed at once; the body makes it look heavy, not the controls
+            yaw += clampf(off * expDecay(11.f, dt), -most, most);
             if (grounded) {
                 float left = wrapAngle(std::atan2(d.x, d.y) - yaw), k = saturate(0.35f + pace * 0.75f); // steps round rather than sliding sideways
                 vec2 way = glm::mix(d, vec2(std::sin(yaw), std::cos(yaw)), k);
@@ -87,15 +87,15 @@ void Player::fixedUpdate(float dt, vec2 move, bool sprint, bool jump, bool straf
             }
         }
     }
-    if (strafe) yaw += wrapAngle(faceYaw - yaw) * expDecay(25.f, dt);
+    if (strafe) yaw += clampf(wrapAngle(faceYaw - yaw) * expDecay(14.f, dt), -10.f * dt, 10.f * dt);
     yaw = wrapAngle(yaw);
     vec3 cur = fromJ(character->GetLinearVelocity());
     vec3 horiz = vec3(cur.x, 0, cur.z);
     // a body has weight: it takes a couple of steps to get going and to pull up
     // Off the stick he runs it out: the harder part of the braking first, then the last step or two at walking pace.
     const bool stopping = glm::dot(desired, desired) < 0.04f; const float going = glm::length(horiz);
-    vec3 push = (desired - horiz) * saturate((!grounded ? 3.f : stopping ? 8.5f : 15.f) * dt);
-    const float most = (glm::dot(desired, desired) > glm::dot(horiz, horiz) ? 17.f : stopping ? lerpf(5.0f, 11.f, saturate((going - 0.8f) / 4.f)) : 20.f) * dt;
+    vec3 push = (desired - horiz) * saturate((!grounded ? 3.f : stopping ? 7.5f : 11.f) * dt);
+    const float most = (glm::dot(desired, desired) > glm::dot(horiz, horiz) ? 12.f : stopping ? lerpf(5.0f, 11.f, saturate((going - 0.8f) / 4.f)) : 16.f) * dt;
     if (float l = glm::length(push); l > most) push *= most / l;
     horiz += push;
     if (grounded) {

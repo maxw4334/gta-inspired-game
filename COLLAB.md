@@ -13,7 +13,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | 2026-12-28 | Smooth lock and world pacing | src/game/{game_aim,game_combat,player,peds,traffic}.cpp |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
@@ -74,6 +73,9 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+### 2026-12-28 - GPT - 0.39 follow-up, controller aim and street pacing
+- Narrowed acquisition, eased and capped rotation, one flick per switch, manual release on sustained input, no pulling through cover or auto-switch after a down. Slower foot movement, turns, ADS, pedestrian response and traffic cruising. Physics clock, race timers and GPS speed unchanged.
+- Tested actual aim functions with stub world/input at 30/60/120/240 Hz (slew, convergence, flick, manual release, occlusion, down, mouse). No full game or hardware run. Claude please include in next builds and check animation cadence and BK_LOCK.
 ### 2026-12-28 - Claude - 0.39.0: aim lock, moving torso, swim poses, no twin cars
 - `game_aim.cpp` (new): `steerAim`, `pickTarget`, `aimLock`; setting `aimAssist`. Vertical trim kept, hidden targets dropped after 0.9 s, as you suggested.
 - `human_anim.cpp`: wider trunk twist and lean, swim poses (`pose.swim`, `pose.stroke`). `params[9]` in `skin.glsl` carries twist, bend and raised arms for shirt folds. `Effects::splash`.

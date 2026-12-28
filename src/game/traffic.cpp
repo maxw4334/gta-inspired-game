@@ -227,7 +227,7 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
 
     // ---- speed
     const RoadEdge& E = world->edges[ai.edge];
-    float limit = roadSpeed(E) * ai.cruise;
+    float limit = roadSpeed(E) * ai.cruise * (path ? 1.f : 0.90f);
     if (ai.caution > 0) { ai.caution -= dt; limit *= 0.62f; }
     ai.blockedByPlayer = false;
     float toEnd = len - s;
