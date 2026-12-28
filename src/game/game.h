@@ -50,7 +50,7 @@ struct GameStartOptions {
     int testWeapon = -1;                        // --weapon n: give everything, hold weapon n, aim and fire after 2 s (testing)                     // --crowd: spawn pedestrians close by (testing)
 };
 
-constexpr int PAUSE_ITEMS = 12, SAVE_SLOTS = 4, GRAPHICS_ITEMS = 14;
+constexpr int PAUSE_ITEMS = 13, SAVE_SLOTS = 4, GRAPHICS_ITEMS = 14;
 // Quality settings from the saved graphics options (mobile picks lighter defaults for "auto").
 QualitySettings qualityFromSettings(bool mobile);
 
@@ -99,6 +99,10 @@ private:
     struct Grenade { vec3 pos, vel; float fuse, spin; };
     std::vector<Grenade> grenades;
     bool aimingNow() const;
+    struct AimLock { uint32_t id = 0; float age = 0, held = 0, gone = 0, hidden = 0; vec2 nudge{0}; bool flicked = false; } aimLock; // game_aim.cpp
+    bool isThreat(const Ped& p) const;
+    uint32_t pickTarget(float side);
+    bool steerAim(float dt); // true: the view is being held on somebody
     void updateCombat(float dt);
     void fireWeapon();
     vec3 muzzlePos() const;
@@ -462,8 +466,8 @@ private:
     void drawPerfGraph(float x, float y, float w, float h);
     void drawPerfOverlay(float x, float y);
     int menuIndex = 0, menuPage = 0; // page 0: main, 1: graphics, 2: save, 3: load, 4: audio, 5: a job gone wrong
-    bool isSetting(int i) const { return menuPage == 4 ? i < 4 : menuPage == 1 ? i < GRAPHICS_ITEMS - 2 : (menuPage == 0 && i >= 5 && i <= 9); } // has values to step through
-    float menuStep() const { return menuPage == 1 ? 51.f : menuPage == 0 ? 57.f : menuPage == 4 ? 92.f : 64.f; } // between rows, at 1080 lines
+    bool isSetting(int i) const { return menuPage == 4 ? i < 4 : menuPage == 1 ? i < GRAPHICS_ITEMS - 2 : (menuPage == 0 && i >= 5 && i <= 10); } // has values to step through
+    float menuStep() const { return menuPage == 1 ? 51.f : menuPage == 0 ? 53.f : menuPage == 4 ? 92.f : 64.f; } // between rows, at 1080 lines
     float menuTop() const { return menuPage == 1 ? 0.215f : menuPage >= 2 ? 0.3f : 0.235f; }
     int pageItems() const { return menuPage == 5 ? 3 : menuPage == 4 ? 5 : menuPage == 1 ? GRAPHICS_ITEMS : menuPage == 2 ? SAVE_SLOTS : menuPage == 3 ? SAVE_SLOTS + 1 : PAUSE_ITEMS; }
     void openMenuPage(int page); // 0 goes back to the row it was opened from

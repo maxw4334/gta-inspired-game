@@ -1,5 +1,5 @@
 // Skinned people: SkinInstance in src/render/renderer.h.
-struct Skin { vec4 bones[96]; vec4 palette[8]; vec4 params[9]; };
+struct Skin { vec4 bones[96]; vec4 palette[8]; vec4 params[10]; };
 layout(set = 0, binding = 6, std430) readonly buffer Skins { Skin skins[]; };
 
 void skinMatrix(uint id, uvec4 j, vec4 w, out vec4 r0, out vec4 r1, out vec4 r2) {
@@ -19,6 +19,7 @@ void skinMatrix(uint id, uvec4 j, vec4 w, out vec4 r0, out vec4 r1, out vec4 r2)
 // params[2]: width of the head, jaw, chin, length of the nose; [3]: width of the nose, gap between the eyes, brow, lips (all -1..1)
 // params[4]: hair on top, at the sides, length, looseness of the shirt; [5]: length of the shirt, width of the legs, age, freckles
 // params[7]: xy how far loose cloth and hair trail behind, z how far they are thrown up (body frame, metres)
+// params[9]: how the trunk is held, for the folds it makes: twist, bend to the side, left and right arm raised (radians)
 vec3 shapeBody(uint id, vec3 p, vec3 n, uint mat, uint style) {
     vec4 a = skins[id].params[2], b = skins[id].params[3], c = skins[id].params[4], d = skins[id].params[5];
     vec2 trail = skins[id].params[7].xy; float lift = skins[id].params[7].z;

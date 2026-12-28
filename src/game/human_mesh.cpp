@@ -805,6 +805,11 @@ void drawHumanPosed(Renderer& r, const mat4& root, const BonePose& bp, const Hum
     const vec3 hang = pose.seat > 0 ? vec3(0) : pose.loose; // loose things hang back, and swing with the step
     s.params[7] = vec4(hang.x, hang.z, clampf(hang.y, -0.02f, 0.035f), 0);
     s.params[8] = lin(k.streak.x < 0 ? o.hair : k.streak); s.params[8].w = (k.lipstick ? 1.f : 0.f) + (k.ink ? 2.f : 0.f);
+    { // how the trunk is held: the folds in a shirt come from it
+        const quat pq = bp.b[B_PELVIS].q * glm::conjugate(sk.bind[B_PELVIS].q), cq = bp.b[B_CHEST].q * glm::conjugate(sk.bind[B_CHEST].q); quat t = glm::conjugate(pq) * cq; if (t.w < 0) t = -t;
+        auto arm = [&](int u) { return std::acos(clampf(glm::dot(cq * vec3(0, -1, 0), bp.b[u].q * vec3(0, -1, 0)), -1.f, 1.f)); };
+        s.params[9] = vec4(2.f * std::atan2(t.y, t.w), 2.f * std::atan2(t.z, t.w), arm(B_UARM_L), arm(B_UARM_R));
+    }
     int id = r.addSkin(s, rel, 1.5f);
     if (id < 0) return;
     auto put = [&](Part* p) { if (p) r.drawSkin(p->mesh[lod], p->mesh[sl], id); };

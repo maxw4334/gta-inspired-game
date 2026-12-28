@@ -503,6 +503,28 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
         qCh = glm::slerp(qCh, fours ? rx(1.32f) : ry(gs * 0.25f) * rz(-gs * 0.22f) * rx(0.16f), gnd);
     }
 
+    // ---- the trunk is alive: shoulders against hips at every step, further than the recordings have it (loose clothes hide half of
+    // it), the hips left behind when he swings round with a gun up, and never quite still while he stands and aims
+    if (const float on = (1 - air) * (1 - p.dive) * (1 - gnd) * (1 - saturate(p.seat)) * (1 - p.cover) * (1 - p.swim); on > 0.01f) {
+        const quat own_ = glm::conjugate(qPel) * qCh; const float sgn = own_.w < 0 ? -2.f : 2.f;
+        float yawX = clampf(sgn * std::atan2(own_.y, std::fabs(own_.w)), -0.6f, 0.6f) * 0.60f * m * (1 - aim), rollX = clampf(sgn * std::atan2(own_.z, std::fabs(own_.w)), -0.4f, 0.4f) * 0.70f * m * (1 - aim);
+        float pitchX = m * run * 0.050f * std::cos(2 * mid + 0.6f) * (1 - 0.5f * aim);
+        if (aim > 0) {
+            const quat rec = p.mo.q[1] * p.mo.q[2]; const float rs = rec.w < 0 ? -2.f : 2.f; // what the walk under it does to the shoulders
+            yawX += aim * (p.mo.k * m * 0.65f * rs * std::atan2(rec.y, std::fabs(rec.w)) + p.lead * 0.22f + 0.028f * std::sin(t * 0.53f) + 0.012f * std::sin(t * 1.31f + 2.f) - (longGun ? 0.f : 0.16f));
+            rollX += aim * (p.mo.k * m * 0.75f * rs * std::atan2(rec.z, std::fabs(rec.w)) - p.lead * 0.16f - p.move.x * 0.030f + 0.018f * std::sin(t * 0.71f + 1.f));
+            pitchX += aim * (0.045f + 0.016f * std::sin(t * 1.7f) - 0.012f * p.move.y);
+            const float hold = aim * (1 - m); qPel = ry(-p.lead * 0.42f * aim - 0.10f * hold) * rz(0.045f * hold * std::sin(t * 0.37f)) * qPel;
+        }
+        qSp = qSp * ry(yawX * 0.40f * on) * rz(rollX * 0.45f * on) * rx(pitchX * 0.4f * on);
+        qCh = qCh * ry(yawX * on) * rz(rollX * on) * rx(pitchX * on);
+    }
+    if (p.swim > 0) { // treading water upright, or laid out along the surface, the shoulders rolling with the arms
+        const float lay = smoothstepf(0.35f, 1.1f, v), roll = 0.55f * std::sin(p.stroke) * lay, w = p.swim;
+        pel = mixv(pel, vec3(0, lerpf(0.90f + 0.03f * std::sin(p.stroke * 2.f), 1.17f, lay), lerpf(0.f, -0.30f, lay)), w);
+        qPel = glm::slerp(qPel, rx(lerpf(0.10f, 1.36f, lay)) * ry(roll * 0.5f), w); qSp = glm::slerp(qSp, rx(lerpf(0.08f, 1.33f, lay)) * ry(roll * 0.8f), w); qCh = glm::slerp(qCh, rx(lerpf(0.06f, 1.24f, lay)) * ry(roll), w);
+    }
+
     const float cv = p.seat > 0 ? 0.f : p.cover, cs = p.coverSide; const int ck = p.coverKind; // 2 is the ordinary crouch with a hand on the car
     if (cv > 0 && ck != 2) {
         const bool sat = ck == 0;
@@ -531,6 +553,7 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
         const quat look = ry(ly) * rx(-lp + slouch * 0.3f), nk = qCh * p.mo.q[3], hd = nk * p.mo.q[4], level = glm::slerp(hd, qLook, 0.35f + 0.3f * idle);
         qHead = glm::slerp(qHead, look * glm::conjugate(ry(ly * 0.35f) * rx(-lp * 0.35f)) * level, mkU); qNeck = glm::slerp(qNeck, glm::slerp(nk, qHead, 0.35f), mkU);
     }
+    if (p.swim > 0) { const float lay = smoothstepf(0.35f, 1.1f, v); qHead = glm::slerp(qHead, ry(ly * 0.6f) * rx(lerpf(-0.12f, 0.22f, lay)) * rz(0.12f * std::sin(p.stroke) * lay), p.swim); qNeck = glm::slerp(qNeck, glm::slerp(qCh, qHead, 0.5f), p.swim); }
     B[B_NECK] = {B[B_CHEST].p + qCh * rel(B_NECK, B_CHEST), qNeck};
     B[B_HEAD] = {B[B_NECK].p + qNeck * rel(B_HEAD, B_NECK), qHead};
 
@@ -554,12 +577,17 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
         vec3 ankle = mixv(stand, gait, m);
         float fp = lerpf(standPitch, pitch, m);
         ankle = mixv(ankle, moAnkle[i], mkL);
-        if (const float held = (1 - air) * (1 - p.dive) * (1 - gnd) * (p.seat > 0 ? 0.f : 1.f); held > 0) { ankle += p.plant[i] * held; footYaw += p.plantYaw[i] * held; }
+        if (const float held = (1 - air) * (1 - p.dive) * (1 - gnd) * (1 - p.swim) * (p.seat > 0 ? 0.f : 1.f); held > 0) { ankle += p.plant[i] * held; footYaw += p.plantYaw[i] * held; }
         if (air > 0) {
             vec3 tuck = pel + (i ? vec3(-0.10f, -0.56f, 0.20f) : vec3(0.10f, -0.76f, -0.16f));
             ankle = mixv(ankle, tuck, air); fp = lerpf(fp, i ? 0.35f : 0.75f, air);
         }
         if (p.dive > 0) { ankle = mixv(ankle, pel + vec3(s * 0.12f, i ? -0.84f : -0.80f, i ? -0.04f : -0.16f), p.dive); fp = lerpf(fp, 1.2f, p.dive); }
+        if (p.swim > 0) { // a flutter behind him, or slow circles underneath
+            const float lay = smoothstepf(0.35f, 1.1f, v), beat = p.stroke * 3.f + (i ? PI : 0.f), turn = p.stroke * 1.5f + (i ? PI : 0.f);
+            ankle = mixv(ankle, mixv(pel + vec3(s * (0.16f + 0.08f * std::sin(turn)), -0.72f + 0.10f * std::cos(turn), 0.10f + 0.16f * std::cos(turn)), pel + vec3(s * 0.09f, -0.06f + 0.13f * std::sin(beat), -0.80f), lay), p.swim);
+            fp = lerpf(fp, lerpf(0.7f, 2.5f, lay), p.swim);
+        }
         if (p.seat > 0) { // feet at the pedals, or flat on the floor
             ankle = vec3(s * (p.driving ? (i ? 0.09f : 0.13f) : 0.11f), -p.seatDrop + h + (p.driving && i ? 0.07f : 0.01f), p.driving ? (i ? 0.74f : 0.66f) : 0.60f);
             vec3 d = ankle - pel; float l = glm::length(d), mx = (sk.thigh + sk.shin) * 0.97f; if (l > mx) ankle = pel + d * (mx / l);
@@ -568,6 +596,7 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
         vec3 hip = pel + qPel * rel(L, B_PELVIS);
         vec3 pole = qPel * vec3(s * (0.07f + cr * 0.30f), 0, 1.f);
         if (mkL > 0) pole = mixv(pole, legQ[i][0] * vec3(0, 0, 1) + legQ[i][1] * vec3(0, 0, 1), mkL);
+        if (p.swim > 0) pole = mixv(pole, mixv(vec3(s * 0.4f, 0.1f, 1.f), vec3(s * 0.15f, -1.f, 0.05f), smoothstepf(0.35f, 1.1f, v)), p.swim);
         if (gnd > 0) { // knees on the ground under the hips, or one knee up and the other leg folded in front
             bool prop = s == gs;
             ankle = mixv(ankle, fours ? vec3(s * 0.13f, 0.09f, hip.z - sk.shin * 0.93f) : prop ? vec3(s * 0.05f, 0.09f, 0.42f) : vec3(s * 0.15f, h, 0.44f), gnd);
@@ -618,7 +647,7 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
         float s = i ? -1.f : 1.f;
         int A = i ? B_CLAV_R : B_CLAV_L;
         float lift = air * 0.12f + p.dive * 0.4f + p.handsUp * 0.25f;
-        lift += (longGun ? (i ? 0.10f : 0.07f) : 0.09f) * aim;
+        lift += (longGun ? (i ? 0.10f : 0.07f) : i ? 0.13f : 0.06f) * aim + (0.22f * p.kick.a[Kick::Up] + 0.03f * std::sin(t * 1.7f + 0.5f)) * aim;
         const float sw = std::cos(ph - 0.25f) * (i ? -1.f : 1.f); // the shoulder goes with the arm: forward and a little down, back and up
         quat qCl = qCh * rz(s * (lift - m * 0.05f * sw)) * ry(-s * m * lerpf(0.10f, 0.14f, run) * sw * (1 - aim));
         if (mkU > 0) qCl = glm::slerp(qCl, qCh * rz(s * lift) * p.mo.q[i ? 9 : 5], mkU);
@@ -669,6 +698,18 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
         wrist[i] = mixv(wrist[i], w, k); handQ[i] = glm::slerp(handQ[i], q, k);
         elbowPole[i] = mixv(elbowPole[i], pole, k); ik[i] = std::max(ik[i], k);
     };
+
+    if (p.swim > 0) { // a crawl: reach, pull down and back under him, out by the hip and over; or sculling to stay up
+        const float lay = smoothstepf(0.35f, 1.1f, v);
+        for (int i = 0; i < 2; i++) {
+            const float s = i ? -1.f : 1.f, a = p.stroke + (i ? PI : 0.f), over = saturate(-std::sin(a));
+            const vec3 crawl = shoulder[i] + vec3(s * (0.03f + 0.14f * over), -std::sin(a) * lerpf(0.42f, 0.26f, over), std::cos(a) * 0.50f + 0.06f);
+            const vec3 scull = shoulder[i] + vec3(s * (0.20f + 0.14f * std::sin(p.stroke * 1.5f)), -0.24f, 0.30f + 0.06f * std::cos(p.stroke * 1.5f));
+            const vec3 along = glm::normalize(mixv(vec3(s * 0.5f, 0.f, 0.8f), vec3(0, -std::cos(a) * 0.5f - 0.25f, 0.55f + 0.45f * std::cos(a)), lay));
+            blend(i, mixv(scull, crawl, lay), handRot(s, along, vec3(0, -1, 0.1f)), mixv(vec3(s * 0.6f, -0.7f, -0.4f), vec3(s * 0.7f, 0.7f, -0.1f), lay), p.swim);
+            curl[i] = lerpf(curl[i], 0.12f, p.swim);
+        }
+    }
 
     if (p.trait == 4 && loose > 0 && hasGun < 0.5f) { // a hand on the hip that carries the weight
         int i = own(12) > 0.5f ? 1 : 0; float s = i ? -1.f : 1.f;

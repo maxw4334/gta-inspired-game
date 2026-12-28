@@ -205,6 +205,26 @@ void topPaint(uint top, inout vec3 albedo, inout float h, float aa, float fade) 
     }
 }
 
+// Folds a shirt makes as the body in it moves: spirals when it is twisted, rolls on the side it bends to, rays from a raised
+// arm down across the back, and a few that hang from the shoulder blades whatever happens. Height in metres.
+float shirtFolds(vec3 p, out float valley) {
+    float ax = abs(p.x), around = atan(p.x, p.z), y = p.y;
+    float trunk = smoothstep(0.90, 1.00, y) * smoothstep(1.46, 1.38, y) * (1.0 - smoothstep(0.17, 0.215, ax));
+    valley = 0.0; if (trunk <= 0.0) return 0.0;
+    float warp = (n3(p * vec3(11.0, 7.0, 11.0) + vInst.w * 5.0) - 0.5), part = 0.35 + 0.9 * n3(vec3(around * 1.6, y * 7.0, vInst.w * 3.0));
+    float tw = clamp(vHeld.x * 2.6, -1.0, 1.0), side = clamp(vHeld.y * 3.5, -1.0, 1.0);
+    float r = pow(0.5 + 0.5 * sin(y * 62.0 + around * sign(tw) * 4.0 + warp * 7.0), 3.0) * abs(tw) * smoothstep(1.40, 1.22, y);
+    r += pow(0.5 + 0.5 * sin(y * 92.0 + warp * 8.0), 3.0) * clamp(side * p.x * 9.0, 0.0, 1.0) * smoothstep(1.34, 1.16, y);
+    for (int i = 0; i < 2; i++) {
+        float s = i == 0 ? 1.0 : -1.0, up = clamp((i == 0 ? vHeld.z : vHeld.w) - 0.25, 0.0, 1.2) / 1.2;
+        vec2 q = vec2(p.x * s - 0.165, y - 1.375); float l = length(q);
+        r += pow(0.5 + 0.5 * sin(atan(q.y, -q.x) * 11.0 + warp * 5.0), 3.0) * up * exp(-l * 5.5) * smoothstep(0.015, 0.06, l) * 1.3;
+    }
+    float hang = pow(0.5 + 0.5 * sin(p.x * 48.0 + warp * 6.0 + y * 5.0 * sign(p.x)), 4.0) * smoothstep(1.34, 1.10, y) * 0.40; // straight down to the hem
+    r = (r + hang) * part * trunk; valley = clamp(0.55 - r, 0.0, 0.55) * clamp(abs(tw) + abs(side) + 0.35, 0.0, 1.0) * trunk;
+    return r * 0.0075;
+}
+
 void shadeCharacter(uint mat, float camDist, inout vec3 albedo, inout vec3 n, inout float spec, inout float gloss, inout float ao, inout vec3 sss, inout float sheen) {
     vec3 p = vLocal;
     uint style = vParams.z;
@@ -247,7 +267,10 @@ void shadeCharacter(uint mat, float camDist, inout vec3 albedo, inout vec3 n, in
         float w = n3(vec3(p.x * 9.0, p.y * 15.0, p.z * 9.0) + vInst.w * 11.0) - 0.5;
         float w2 = n3(vec3(p.x * 26.0 + p.y * 14.0, p.y * 30.0 - p.x * 9.0, p.z * 24.0)) - 0.5;
         h = w * 0.0100 + w2 * 0.0036;
-        if (style == 0u) topPaint(uint(vLook.x + 0.5), albedo, h, aa, fade);
+        if (style == 0u) {
+            float valley; h += shirtFolds(p, valley) * clamp(2.0 - aa / 0.006, 0.0, 1.0); ao *= 1.0 - 0.42 * valley;
+            topPaint(uint(vLook.x + 0.5), albedo, h, aa, fade);
+        }
         else if (style == 100u) {
             uint top = uint(vLook.x + 0.5);
             h *= 0.3;

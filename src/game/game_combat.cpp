@@ -1,5 +1,6 @@
 // Combat: weapons, grenades, explosions, vehicle damage, player health and death.
 #include "game/game.h"
+#include "core/settings.h"
 #include "game/car_damage.h"
 #include "render/ui.h"
 #include <algorithm>
@@ -284,9 +285,14 @@ void Game::updateCombat(float dt) {
             for (auto& e : vehicles)
                 if (!e.v->wrecked && glm::length(e.v->position() - pp) > 12.f && glm::length(e.v->position() - pp) < best) { best = glm::length(e.v->position() - pp); tgt = e.v->position(); have = true; }
         }
-        if (have) { camYaw = std::atan2(tgt.x - pp.x, tgt.z - pp.z); camPitch = -0.05f; }
+        if (have && !getenv("BK_LOCK")) { camYaw = std::atan2(tgt.x - pp.x, tgt.z - pp.z); camPitch = -0.05f; }
         input->a.fire = (int)(gameTime * 4) % 2 == 0;
         input->a.firePressed = input->a.fire && (int)((gameTime - dt) * 4) % 2 != 0;
+    }
+    if (static const char* lock = getenv("BK_LOCK"); lock) { // debug: three people stand ahead and to the sides; the gun is up from this many seconds, and fires from a second later
+        const float from = (float)atof(lock); const vec3 pp = player.position();
+        if (static bool once = true; once && gameTime > from - 0.3f) { once = false; int n = 0; for (auto& p : peds.peds) if (p.alive() && !p.cop && p.state == Ped::Walk && n < 3) { const float a2 = player.yaw + (n - 1) * 0.30f + 0.12f; p.pos = pp + vec3(std::sin(a2), 0, std::cos(a2)) * (8.f + 2.f * n); p.yaw = a2 + PI * 0.5f; n++; } }
+        input->a.aim = gameTime > from; const bool on = gameTime > from + 1.f && std::fmod(gameTime, 0.5) < 0.1; static bool was = false; input->a.firePressed = on && !was; input->a.fire = on; was = on;
     }
     const Actions& a = input->a;
     effects.update(dt);
@@ -323,7 +329,7 @@ void Game::updateCombat(float dt) {
     aimBlend += ((aiming ? 1.f : 0.f) - aimBlend) * expDecay(heldShot ? 22.f : aiming ? 13.f : 8.f, dt);
     player.pose.aim = (arsenal.current == W_FIST || arsenal.current == W_GRENADE) ? 0.f : aimBlend;
     player.pose.aimPitch = camPitch - arsenal.recoil.pitch.offset; // the muzzle's own jump is in the pose
-    player.pose.weapon = arsenal.current;
+    player.pose.weapon = swim.active ? (int)W_FIST : arsenal.current;
     { // too close to something for the length of the barrel
         float want = 0;
         if (player.pose.aim > 0.05f && !cover.on) {
@@ -467,6 +473,10 @@ void Game::drawCombatHud(float W, float H, float s) {
             float cx = W * 0.5f, cy = H * 0.5f;
             float gap = (7.f + arsenal.def().spread * (aimBlend > 0.6f ? 1.f : 2.5f) * 900.f + 26.f * bloom) * s;
             vec4 c = hitMarker > 0 ? vec4(1, 0.25f, 0.25f, 1.f) : vec4(1, 1, 1, 0.95f);
+            if (Ped* held = aimLock.id && g_settings.aimAssist == 2 ? peds.find(aimLock.id) : nullptr; held && held->alive()) { // held on somebody: a ring round the sights, as much of it as they have life left
+                const float left = saturate(held->health / 100.f), R = 27.f * s; const vec4 on = isThreat(*held) ? vec4(1, 0.32f, 0.25f, 0.95f) : vec4(1, 1, 1, 0.9f);
+                for (int i = 0; i < 24; i++) { const float an = (i + 0.5f) / 24.f * 2.f * PI, px = cx + std::sin(an) * R, py = cy - std::cos(an) * R; ui::circle(px, py, 5.0f * s, vec4(0, 0, 0, 0.40f)); if (i < std::ceil(left * 24.f)) ui::circle(px, py, 3.4f * s, on); }
+            }
             float t = std::max(2.f, 3.f * s), l = 12.f * s;
             vec4 sh(0, 0, 0, 0.5f);
             for (int pass = 0; pass < 2; pass++) {

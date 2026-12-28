@@ -13,6 +13,7 @@ layout(location = 9) flat in vec4 vLook;   // top style, bottom style, hairline 
 layout(location = 10) flat in vec4 vOwn;
 layout(location = 11) flat in vec4 vPat;
 layout(location = 12) flat in vec4 vExtra;
+layout(location = 13) flat in vec4 vHeld;
 #endif
 layout(location = 0) out vec4 outColor;
 

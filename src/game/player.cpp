@@ -119,6 +119,7 @@ void Player::fixedUpdate(float dt, vec2 move, bool sprint, bool jump, bool straf
     (void)hspeed;
     airTime = grounded ? 0.f : airTime + dt;
     pose.airborne += ((airTime > 0.08f ? 1.f : 0.f) - pose.airborne) * saturate(10 * dt); // ignore a step off a kerb
+    pose.stroke += dt * (2.0f + 2.3f * std::min(pose.speed, 2.6f)) * (pose.swim > 0 ? 1.f : 0.f);
     pose.time += dt; pose.girth = girthOf(outfit);
     // from the ground covered, not the speed asked for: legs stop when a wall does the stopping
     vec3 went = (curPos - prevPos) / dt;
@@ -128,7 +129,7 @@ void Player::fixedUpdate(float dt, vec2 move, bool sprint, bool jump, bool straf
         const vec2 lf(std::cos(yaw), -std::sin(yaw)), fw(std::sin(yaw), std::cos(yaw)), w(desired.x, desired.z);
         const float turn = wrapAngle(yaw - yawWas) / dt; yawWas = yaw;
         const mocap::Style how = pose.limp > 0.3f ? (pose.woundSide > 0 ? mocap::LimpL : mocap::LimpR) : mocap::Street;
-        mover.step(pose, vec2(glm::dot(w, lf), glm::dot(w, fw)), clampf(turn, -2.6f, 2.6f) * (1.f - 0.5f * saturate(std::fabs(turn) / 8.f)), how, pose.airborne > 0.5f || pose.seat > 0 ? 0.f : 1.f, dt, 12.f);
+        mover.step(pose, vec2(glm::dot(w, lf), glm::dot(w, fw)), clampf(turn, -2.6f, 2.6f) * (1.f - 0.5f * saturate(std::fabs(turn) / 8.f)), how, pose.airborne > 0.5f || pose.seat > 0 || pose.swim > 0.3f ? 0.f : 1.f, dt, 12.f);
         if (static const bool tell = getenv("BK_MOCAP_TRACE") != nullptr; tell) LOGI("mocap take %d frame %.1f cost %.2f jumps %d speed %.2f want %.2f reach %.2f k %.2f down %d", mover.take(), mover.frame(), mover.cost, mover.jumps, pose.speed, glm::length(w), pose.mo.reach, pose.mo.k, pose.mo.down);
     }
     feet.step(skeleton(outfit.female), pose, curPos, yaw, dt);

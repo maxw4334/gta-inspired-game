@@ -213,6 +213,10 @@ void Game::streamVehicles() {
             if (far_ == vehicles.size()) break;
             eraseVehicle(vehicles[far_].v.get());
         }
+        { // somebody's car is standing there already (the saved one is put back where it was left, often in the very spot it came from)
+            bool taken = false; for (auto& e : vehicles) if (vec3 r = e.v->position() - ps.pos; std::fabs(r.y) < 3.f && glm::length(vec2(r.x, r.z)) < 4.6f) { taken = true; break; }
+            if (taken && !getenv("BK_OLD")) { slots[s].spawned = true; continue; }
+        }
         Rng rr(s * 7919 + 13);
         if (!rr.chance(0.75f)) { slots[s].spawned = true; continue; } // leave some spots empty (stay empty until streamed out)
         const VehicleDef* d = vehicleLib.randomCivilian(rr);
@@ -460,7 +464,7 @@ void Game::fixedStep(float dt) {
                 mv = vec2(swim.vx,swim.vz)*(stick/std::max(0.001f,swim.speed));
             }
         } else swim = {};
-        player.fixedUpdate(dt, mv, sprint, jumpQueued && wastedTimer < 0, strafe, face);
+        player.pose.swim = swim.blend; player.fixedUpdate(dt, mv, sprint, jumpQueued && wastedTimer < 0, strafe, face);
         if (swim.active && !swim.pool) {
             vec3 p = player.position();
             float depth = WATER_LEVEL-world.data.heightAt(p.x,p.z);
@@ -662,6 +666,11 @@ void Game::update(float dt) {
                 if (Ped* c = peds.find(peds.spawnCop(player.position() - f * 1.8f, player.yaw, W_PISTOL, -1))) { c->diveT = 0; c->vel = f * 8.8f; startGrapple(*c); }
             }
             else if (what == 'r') retryJob(slot == 0);
+            else if (what == 'c') { // cars standing in one another, and the parked ones nearest
+                int twins = 0; for (size_t i = 0; i < vehicles.size(); i++) for (size_t k = 0; k < i; k++) if (vec3 r = vehicles[i].v->position() - vehicles[k].v->position(); glm::length(vec2(r.x, r.z)) < 1.6f) twins++;
+                LOGI("cars %d, one in another: %d", (int)vehicles.size(), twins);
+                for (auto& e : vehicles) if (e.slot >= 0 && glm::length(e.v->position() - player.position()) < 70.f) LOGI("parked %s at %.3f %.3f %.3f yaw %.4f paint %.4f %.4f %.4f", e.v->def.id.c_str(), e.v->position().x, e.v->position().y, e.v->position().z, std::atan2(e.v->forward().x, e.v->forward().z), e.v->paint.x, e.v->paint.y, e.v->paint.z);
+            }
             else if (what == 'f') endMission(false, "You got arrested");
             LOGI("seq %c%d at %.1f: %.1f %.1f %.1f in %s $%d hp %.0f", what, slot, w, player.position().x, player.position().y, player.position().z, current ? current->def.id.c_str() : "-", money, playerHealth);
         }
@@ -889,8 +898,10 @@ void Game::updateCamera(float dt) {
     if (!current || current != camCar || firstPerson || rearView || garage.open) chaseCompression = 0;
     bool lookInput = glm::length(a.lookDelta) > 0.0001f || glm::length(a.lookStick) > 0.05f;
     if (!rearView) {
-        camYaw -= a.lookDelta.x + a.lookStick.x * input->stickLookSpeed * dt;
-        camPitch -= a.lookDelta.y + a.lookStick.y * input->stickLookSpeed * 0.7f * dt;
+        if (!steerAim(dt)) {
+            camYaw -= a.lookDelta.x + a.lookStick.x * input->stickLookSpeed * dt;
+            camPitch -= a.lookDelta.y + a.lookStick.y * input->stickLookSpeed * 0.7f * dt;
+        }
     } else lookInput = false;
     camPitch = clampf(camPitch, -1.3f, 0.9f);
     lookIdle = lookInput ? 0.f : lookIdle + dt;
@@ -1682,7 +1693,8 @@ std::string Game::pauseItemText(int i) const {
     case 7: return std::string("Frame pacing: ") + (!renderer->context()->presentWaitSupported ? "Not supported" : (g_settings.pacing ? "On" : "Off"));
     case 8: if (g_settings.fpsLimit) snprintf(buf, sizeof(buf), "FPS limit: %d", g_settings.fpsLimit); else snprintf(buf, sizeof(buf), "FPS limit: Off"); return buf;
     case 9: { static const char* wm[] = {"Dynamic", "Clear", "Rain", "Storm"}; return std::string("Weather: ") + wm[(int)weather.mode()]; }
-    case 10: return newGameConfirm ? "Erase saved progress? Press again" : "New game";
+    case 10: { static const char* N[] = {"Off", "Light", "Lock on"}; return std::string("Aim assist (controller, touch): ") + N[std::clamp(g_settings.aimAssist, 0, 2)]; }
+    case 11: return newGameConfirm ? "Erase saved progress? Press again" : "New game";
     default: return "Quit";
     }
 }
@@ -1772,7 +1784,8 @@ void Game::pauseActivate(int i, int dir) {
         weather.setMode((WeatherMode)(((int)weather.mode() + n + dir) % n), vec2(pp.x, pp.z));
         return; // a testing switch, not saved
     }
-    case 10:
+    case 10: g_settings.aimAssist = cycle(std::clamp(g_settings.aimAssist, 0, 2), 3, dir); break;
+    case 11:
         if (dir <= 0) { newGameConfirm = 0; return; }
         if (!newGameConfirm) { newGameConfirm = 1; return; }
         newGameConfirm = 0; newGame(); paused = false; return;

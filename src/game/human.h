@@ -104,6 +104,7 @@ struct HumanPose {
     float phase = 0;      // gait cycle, 2*pi = one stride (two steps)
     float speed = 0;      // m/s
     float airborne = 0;   // 0..1
+    float swim = 0, stroke = 0; // 0..1 in the water, and where in the stroke
     float time = 0;
     float aim = 0;        // 0..1 weapon raised
     float aimPitch = 0;   // radians, + up

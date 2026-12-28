@@ -24,6 +24,8 @@ layout(location = 10) flat out vec4 vOwn;   // brow, lips, age, freckles
 layout(location = 11) flat out vec4 vPat;   // pattern, its size, beard, trousers
 layout(location = 12) flat out vec4 vExtra; // second hair colour, w: 1 lipstick, 2 inked arms
 
+layout(location = 13) flat out vec4 vHeld;
+
 void main() {
     vec4 a, b, c, p;
     vec3 n = inNormal.xyz * 2.0 - 1.0;
@@ -42,6 +44,7 @@ void main() {
     vLook = p1;
     vOwn = vec4(skins[inSkin].params[3].zw, skins[inSkin].params[5].zw);
     vPat = skins[inSkin].params[6];
+    vHeld = skins[inSkin].params[9];
     vExtra = skins[inSkin].params[8];
     gl_Position = g.viewProj * vec4(vRel, 1.0);
 }
