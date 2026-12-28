@@ -101,6 +101,7 @@ struct HumanPose {
     float wound = 0; uint8_t woundAt = 0; // 0..1 a hand pressed to where it hurts: 0 belly, 1 ribs, 2 shoulder, 3 thigh, 4 arm
     float woundSide = 0;  // -1 right .. 1 left
     float girth = 0;      // how far clothes and build stand out from the plain body: the arms keep outside it (girthOf)
+    float stoop = 0;      // 0..1 bent over a wound that every step hurts
     float limp = 0;       // 0..1 sparing the leg on the woundSide
     float hitTwist = 0;   // which way a hit turned the shoulders
     float stride = 1;     // length of a step against the usual one (short and quick when staggering)

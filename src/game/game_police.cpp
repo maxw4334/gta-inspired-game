@@ -768,25 +768,29 @@ void Game::updatePolice(float dt) {
     losTimer -= dt;
     if (losTimer <= 0) {
         losTimer = 0.2f;
-        copsSeePlayer = false;
+        officerSees = false;
         reports.seeingCars.clear();
         vec3 chest = pp + vec3(0, current ? 0.8f : 1.2f, 0);
         for (auto& c : peds.peds) {
             if (!c.cop || !c.alive()) continue;
             float d = glm::length(c.pos - pp);
-            bool sees = d < dispatch::foot && c.state != Ped::Down && lineOfSight(c.pos + vec3(0, 1.6f - 0.6f * c.pose.crouch, 0), chest);
+            const bool down = c.state == Ped::Down; // knocked over is not blind: close by they still see who did it
+            bool sees = d < (down ? 14.f : dispatch::foot) && lineOfSight(c.pos + vec3(0, down ? 0.5f : 1.6f - 0.6f * c.pose.crouch, 0), chest);
             c.seenTimer = sees ? c.seenTimer + 0.2f : 0.f;
             c.blind = sees ? 0.f : c.blind + 0.2f;
-            if (sees) copsSeePlayer = true;
+            if (sees) officerSees = true;
+            if (down) c.seenTimer = 0; // but not up to shooting
         }
         for (auto& u : units)
             if (u.car && u.inCar > 0 && glm::length(u.car->position() - pp) < dispatch::cruiser && lineOfSight(u.car->position() + vec3(0, 1.3f, 0), chest)) {
-                copsSeePlayer = true;
+                officerSees = true;
                 reports.seeingCars.push_back(u.car->bodyId().GetIndexAndSequenceNumber());
             }
     }
     updateHeli(dt);
-    if (heli.active && heli.crash < 0 && heli.sees && wantedStars > 0) copsSeePlayer = true;
+    copsSeePlayer = officerSees || (heli.active && heli.crash < 0 && heli.sees && wantedStars > 0);
+    if (copsSeePlayer) sightHold = 1.5f;
+    else if (sightHold > 0) { sightHold -= dt; copsSeePlayer = wantedStars > 0 && wantedSpotted; }
     if (wantedStars > 0) {
         if (copsSeePlayer) { lastSeenPos = pp; unseenTime = 0; wantedSpotted = true; }
         else {

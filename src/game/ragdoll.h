@@ -43,6 +43,7 @@ private:
         float life = 0; bool alive = false;      // muscle left: hands go out to break the fall, thrown bodies curl up, the hurt hold themselves
         vec3 surface{0}; bool near_ = false;     // what they are about to hit, felt for a few times a second
         float landed = 0;                        // seconds since they came down
+        float woundedAt = 0;
         int wound = -1;                          // the part a hand holds
         int manner = 0; bool female = false;
         std::array<Xf, N> prev, cur;             // body transforms, world
@@ -53,6 +54,7 @@ private:
     int nextId = 1;
     Doll* find(int h) const;
     void freeze(Doll& d);
+    static float legLeft(const Doll& d, int side);
     void reflexes(Doll& d, float dt);
     void tense(Doll& d, bool on);
 };

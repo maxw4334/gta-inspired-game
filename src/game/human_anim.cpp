@@ -369,7 +369,7 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
     }
     pel.y -= 0.07f * off + 0.045f * brake;
     const float sore = p.limp > 0 ? p.limp * m * std::max(0.f, std::cos(mid) * (p.woundSide > 0 ? -1.f : 1.f)) : 0.f; // weight on the bad leg
-    pel.y -= 0.045f * sore + 0.075f * p.fold;
+    pel.y -= 0.075f * sore + 0.075f * p.fold + 0.055f * p.stoop;
     pel.y -= p.sink;
     if (p.seat > 0) pel = vec3(0, sk.pelvisY - sk.hipY, 0);
     for (auto& f : foot) {
@@ -404,10 +404,11 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
     float yawP = m * std::cos(ph) * lerpf(0.13f, 0.17f, run) * (back > 0 ? -1.f : 1.f);
     float rollP = -m * std::cos(mid) * lerpf(0.045f, 0.03f, run) * sway + weight * 0.075f;
     float leanF = m * (0.025f + run * 0.23f + spr * 0.18f) * dir.y + clampf(p.accel.y * 0.026f, -0.20f, 0.24f) + p.shove.y * 0.34f;
-    float leanS = clampf(p.accel.x * 0.02f, -0.15f, 0.15f) + p.bank + p.shove.x * 0.30f + 0.20f * sore * (p.woundSide > 0 ? 1.f : -1.f);
+    float leanS = clampf(p.accel.x * 0.02f, -0.15f, 0.15f) + p.bank + p.shove.x * 0.30f + 0.27f * sore * (p.woundSide > 0 ? 1.f : -1.f);
+    if (p.woundAt == 2 || p.woundAt == 4) leanS += 0.30f * p.stoop * (p.woundSide > 0 ? 1.f : -1.f); // curled round the bad shoulder
     float breathe = std::sin(t * 1.7f) * (1 - p.tired) + 3.4f * p.tired * std::sin(t * 4.3f);
     float bend = cr * 0.55f + p.land * 0.22f + air * 0.08f;
-    quat qPel = ry(yawP) * rz(rollP - leanS * 0.5f) * rx(leanF * 0.5f + bend * 0.4f + p.fold * 0.22f);
+    quat qPel = ry(yawP) * rz(rollP - leanS * 0.5f) * rx(leanF * 0.5f + bend * 0.4f + p.fold * 0.22f + p.stoop * (p.woundAt == 3 ? 0.32f : 0.26f));
     // aiming turns the shoulders: a long gun side-on, a pistol square
     bool longGun = p.weapon == W_SHOTGUN || p.weapon == W_RIFLE || p.weapon == W_SMG;
     float hasGun = p.weapon >= W_PISTOL && p.weapon <= W_RIFLE ? 1.f : 0.f;
@@ -417,7 +418,7 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
     bool throwing = p.weapon == W_GRENADE;
     float ps = throwing || p.punchArm == 0 ? -1.f : 1.f; // which side punches
     float yawC = -yawP * lerpf(1.5f, 2.0f, run) + (longGun ? -0.42f * aim : 0.f) - ps * punchK * 0.55f + p.hit * 0.55f * p.hitTwist + p.lead * 0.45f * (1 - aim) + weight * 0.05f;
-    float pitchC = leanF * 0.25f + bend * 0.35f + breathe * 0.008f - aim * p.aimPitch * 0.22f - p.hit * 0.22f + punchK * 0.10f - p.recoil * 0.05f * aim + slouch * (1 - aim) * (1 - run) + p.tired * 0.16f * loose + p.wound * 0.20f * (1 - aim) + p.fold * 0.42f;
+    float pitchC = leanF * 0.25f + bend * 0.35f + breathe * 0.008f - aim * p.aimPitch * 0.22f - p.hit * 0.22f + punchK * 0.10f - p.recoil * 0.05f * aim + slouch * (1 - aim) * (1 - run) + p.tired * 0.16f * loose + p.wound * 0.20f * (1 - aim) + p.fold * 0.42f + p.stoop * (p.woundAt == 3 ? 0.42f : 0.38f);
     quat qSp = qPel * ry(yawC * 0.45f) * rx(leanF * 0.25f + bend * 0.35f) * rz((-rollP * 0.8f - leanS * 0.25f));
     quat qCh = qSp * ry(yawC * 0.55f) * rx(pitchC) * rz(-rollP * 0.6f);
     if (p.seat > 0) { // leaning back in the seat, swaying with the car
@@ -588,11 +589,12 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
         const float ws = p.woundAt == 2 && p.woundSide * s > -0.3f ? -s * 0.3f : p.woundSide; // nobody can hold a shoulder with its own hand
         vec3 at = p.woundAt == 0 ? pe.p + pe.q * vec3(ws * 0.09f, 0.17f, 0.155f) : p.woundAt == 1 ? ch.p + ch.q * vec3(ws * 0.13f, 0.02f, 0.15f - 0.04f * std::fabs(ws))
                 : p.woundAt == 4 ? ch.p + ch.q * vec3(p.woundSide * 0.205f, -0.03f, 0.075f)
-                : p.woundAt == 2 ? ch.p + ch.q * vec3(ws * 0.17f, 0.17f, 0.10f) : pe.p + pe.q * vec3(ws > 0 ? 0.13f : -0.13f, -0.14f, 0.13f);
+                : p.woundAt == 2 ? ch.p + ch.q * vec3(ws * 0.17f, 0.17f, 0.10f) : pe.p + pe.q * vec3(ws > 0 ? 0.13f : -0.13f, -0.14f - 0.07f * p.stoop, 0.13f);
         blend(i, at + vec3(s * 0.07f, 0, 0.01f), handRot(s, vec3(-s, 0.12f, 0.05f), vec3(0, 0, -1)), vec3(s * 0.8f, -0.7f, -0.2f), k);
         curl[i] = lerpf(curl[i], 0.5f, k);
-        if (p.fold > 0 && p.woundAt == 0 && hasGun <= 0 && p.slack[1 - i] < 0.3f) { // the other one over it
-            const float f = saturate(p.fold * 1.6f) * k;
+        const float both = p.woundAt == 0 ? p.fold : p.woundAt == 3 ? saturate(p.stoop * 2.5f - 1.5f) : 0.f; // stopped: both hands to the leg
+        if (both > 0 && hasGun <= 0 && p.slack[1 - i] < 0.3f) { // the other one over it
+            const float f = saturate(both * 1.6f) * k;
             blend(1 - i, at + vec3(-s * 0.05f, -0.035f, 0.045f), handRot(-s, vec3(s, 0.05f, 0.05f), vec3(0, 0, -1)), vec3(-s * 0.8f, -0.7f, -0.2f), f); curl[1 - i] = lerpf(curl[1 - i], 0.5f, f);
         }
     }

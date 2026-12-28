@@ -45,6 +45,8 @@ struct Ped {
     float pain = 0;               // how much of `hurt` never goes away
     float lame[2] = {};           // left / right leg: 0..1 of it gone
     float numb[2] = {};           // seconds the left / right arm is no use
+    float torn = 0;               // a shoulder or arm: 0..1 of it gone
+    float halt = 0, haltIn = 0, dragged = 0; // stopped to hold it; until the next such stop; how long they have dragged themselves along
     float breath = 0;             // seconds without any: hit in the chest
     float stayDown = 2.6f;        // least time on the ground before trying to get up
     bool lights = false;          // hit in the head: gone before they fall
@@ -86,6 +88,16 @@ struct Ped {
     float calling = -1;           // seconds into that call
     bool alive() const { return state != Dead; }
 };
+
+// For whoever steers people (police, crews, missions): what a wound leaves them able to do. PedSystem already holds their pace to it.
+struct InjuryState {
+    bool injuredLeg = false, bothLegs = false; // a hobble / not going anywhere
+    bool injuredGunArm = false;                // can't aim right now
+    bool canSprint = true, downed = false;     // downed: on the ground, alive
+    float maxSpeed = 99.f;                     // m/s
+    float aimSway = 0;                         // 0..1, to add to their spread
+};
+InjuryState injuryState(const Ped& p);
 
 class PedSystem {
 public:

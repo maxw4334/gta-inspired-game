@@ -976,6 +976,12 @@ void Game::updateCamera(float dt) {
         const float a = (float)(atoi(e) - testFrame) * 0.026f; const quat q = glm::angleAxis(a, vec3(0, 1, 0)); const vec3 c = player.position(); want = c + q * (want - c); f = q * f;
     }
     testFrame++;
+    if (static const char* e = getenv("BK_FOLLOW"); e) { // debug: beside the n-th nearest person of the start, this many degrees round from the front
+        static uint32_t who = 0; static int nth = 0; static float round = 50.f; sscanf(e, "%d,%f", &nth, &round);
+        if (!who && gameTime > 2.0) { std::vector<std::pair<float, uint32_t>> all; for (auto& q : peds.peds) if (!q.cop) all.push_back({glm::length(q.pos - player.position()), q.id}); std::sort(all.begin(), all.end()); if (nth < (int)all.size()) who = all[nth].second; }
+        if (Ped* q = peds.find(who); q && testFrame % 60 == 0) LOGI("follow %u t=%.1f state %d at %.1f,%.1f going %.2f may %.2f halt %.1f health %.0f unsteady %.2f stoop %.2f down %.1f", who, gameTime, (int)q->state, q->pos.x, q->pos.z, glm::length(vec2(q->vel.x, q->vel.z)), injuryState(*q).maxSpeed, q->halt, q->health, q->unsteady, q->pose.stoop, q->timer);
+        if (Ped* q = peds.find(who)) { const float a = q->yaw + round * PI / 180.f; const vec3 at = q->pos + vec3(0, 0.8f, 0); want = at + vec3(std::sin(a), 0.35f, std::cos(a)) * 3.f; f = at - want; }
+    }
     cam.pos = dvec3(want);
     cam.forward = glm::normalize(f);
     cam.fovY = 0.96f + fovBoost - 0.22f * aimBlend;

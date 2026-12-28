@@ -311,11 +311,20 @@ void Game::updateStreet(float dt) {
             callCooldown = witnessRules.attempt;
         }
     }
+    if (static bool done = getenv("BK_CALLER") == nullptr; !done && gameTime > 2.5) // debug: somebody 15 to 40 m off rings the police
+        for (auto& p : peds.peds) if (float d = glm::length(p.pos - pp); !p.cop && p.alive() && d > 15.f && d < 40.f) {
+            done = true; peds.cower(p, pp, witnessRules.call + 1.5f); reports.caller = p.id; reports.incident = pp; reports.stars = 1; p.calling = 0; p.pose.trait = 1; break;
+        }
     for (auto& p : peds.peds) {
         if (p.calling >= 0) {
+            if (traceStreet() && (int)(p.calling * 2.f) != (int)((p.calling + dt) * 2.f)) LOGI("street %.1f: %u on the phone, %.1f m away, walking %.1f m/s", gameTime, p.id, glm::length(p.pos - pp), p.going);
             if (p.id != reports.caller || p.state != Ped::Cower || !p.alive() || wantedStars > 0) {
                 p.calling = -1;
                 if (p.pose.trait == 1) p.pose.trait = 0;
+                continue;
+            }
+            if (glm::length(p.pos - pp) < 12.f) { // the gun is coming their way: never mind the phone
+                peds.alarmOne(p, pp); p.witness = true; reports.cancelCall();
                 continue;
             }
             p.calling += dt; p.panic = std::max(p.panic, 0.5f);

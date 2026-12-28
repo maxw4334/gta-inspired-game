@@ -199,7 +199,13 @@ void Ragdolls::strike(int h, Bone b, vec3 at, vec3 dv) {
 }
 
 void Ragdolls::hurtAt(int h, Bone b, float awake) {
-    if (Doll* d = find(h); d && !d->frozen) { d->wound = partOf(b); if (d->alive) d->life = std::max(d->life, awake); }
+    if (Doll* d = find(h); d && !d->frozen) { d->wound = partOf(b); d->woundedAt = d->age; if (d->alive) d->life = std::max(d->life, awake); }
+}
+
+// How much muscle is left in a leg (0 left, 1 right): next to none in the first second after a shot, then too little to stand on.
+float Ragdolls::legLeft(const Doll& d, int side) {
+    const int thigh = side ? P_THIGH_R : P_THIGH_L;
+    return d.wound == thigh || d.wound == thigh + 1 ? lerpf(0.12f, 0.45f, saturate((d.age - d.woundedAt - 0.8f) / 1.2f)) : 1.f;
 }
 
 // What a body does by itself on the way down, with a few weak pulls on the hands and the motors in the knees. Nothing here
@@ -244,7 +250,7 @@ void Ragdolls::reflexes(Doll& d, float dt) {
         for (size_t j = 2; j < d.bends.size(); j++) {
             auto* h = static_cast<HingeConstraint*>(d.bends[j]);
             h->SetMotorState(d.life > 0 ? EMotorState::Position : EMotorState::Off);
-            h->GetMotorSettings().SetTorqueLimit((thrown ? 60.f : 24.f) * k);
+            h->GetMotorSettings().SetTorqueLimit((thrown ? 60.f : 24.f) * k * legLeft(d, (int)j - 2));
             h->SetTargetAngle(thrown ? 1.5f : down ? 0.75f + 0.55f * std::sin(d.age * 2.4f + j * 2.f + d.id) : 0.5f);
         }
     }
@@ -266,8 +272,9 @@ void Ragdolls::tense(Doll& d, bool on) {
         if (!c) continue;
         if (on != d.tensed) { c->SetSwingMotorState(state); c->SetTwistMotorState(state); }
         if (!on) continue;
+        const float give = i >= 2 ? legLeft(d, i - 2) : 1.f;
         c->SetTargetOrientationBS(toJ(glm::angleAxis(want[i], vec3(1, 0, 0))));
-        c->GetSwingMotorSettings().SetTorqueLimit(most[i] * k); c->GetTwistMotorSettings().SetTorqueLimit(most[i] * 0.5f * k);
+        c->GetSwingMotorSettings().SetTorqueLimit(most[i] * k * give); c->GetTwistMotorSettings().SetTorqueLimit(most[i] * 0.5f * k * give);
     }
     d.tensed = on;
 }
