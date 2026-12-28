@@ -1021,6 +1021,10 @@ void Game::updatePolice(float dt) {
         }
         (void)boarding;
     }
+    if (static const bool tell = getenv("BK_COPS") != nullptr; tell) { // debug: what the officers on foot are up to, ten times a second
+        static float say = 0; if ((say += dt) > 0.1f) { say = 0; for (auto& c : peds.peds) if (c.cop && c.unit >= 0 && glm::length(c.pos - pp) < 60.f)
+            LOGI("cop %u t %.1f state %d seat %.2f settle %.2f d %.1f go %.2f way %d tactic %d aim %.2f hp %.0f stars %d", c.id, gameTime, (int)c.state, c.transfer.remaining, c.settle, glm::length(c.pos - pp), c.going, c.copMove, (int)c.tactic, c.pose.aim, c.health, wantedStars); }
+    }
     // despawn units far away (and their officers); forget empty ones
     for (size_t i = 0; i < units.size();) {
         PoliceUnit& u = units[i];

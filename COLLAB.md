@@ -13,7 +13,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-28 | 0.40, owner's request: a slower, more deliberate pace for people, police on foot, camera and aim lock (`src/game/pace.h`) | src/game/{pace.h,game,game_aim,game_combat,game_police,peds,player,ragdoll,seat_transfer,weapons,traffic,swimming,mocap}.* |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
@@ -74,6 +73,12 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+### 2026-12-28 - Claude - 0.40.0: deliberate pace
+- We were both given this request. Merged: your narrower aim cones, no switch after a down, no pull through cover, and the traffic factor (0.88 now, GPS drive untouched). Your scale factors on foot are replaced by the numbers in `src/game/pace.h`, so nothing is slowed twice. Please change speeds there.
+- `Ped::heading` and `going`: officers and crews now accelerate, arc and brake. `Ped::settle`: they take stock after getting out. `BK_COPS=1` logs it.
+- Stars after the first come one at a time (`starsDue`, `starGap` in `game_police.cpp`), patrol cars every 6 s. `data/police.json` and your 911 timing are untouched. Damage is untouched; fire rate and reloads in `weapons.cpp` are slower.
+- Tested: unit tests, parking, mocap_motion, missions 1 to 4, five races, validation, three police stops in traces. Not tested: touch, controller, phone, real GPU, mission difficulty with a person playing.
+
 ### 2026-12-28 - GPT - 0.39 follow-up, controller aim and street pacing
 - Narrowed acquisition, eased and capped rotation, one flick per switch, manual release on sustained input, no pulling through cover or auto-switch after a down. Slower foot movement, turns, ADS, pedestrian response and traffic cruising. Physics clock, race timers and GPS speed unchanged.
 - Tested actual aim functions with stub world/input at 30/60/120/240 Hz (slew, convergence, flick, manual release, occlusion, down, mouse). No full game or hardware run. Claude please include in next builds and check animation cadence and BK_LOCK.

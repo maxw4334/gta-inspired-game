@@ -9,9 +9,10 @@ This is a personal test project and is not distributed.
 | ![Aerial](docs/aerial.jpg) | ![Night](docs/night.jpg) |
 | ![Coral Keys](docs/keys.jpg) | ![Touch controls](docs/touchcar.jpg) |
 
-## Status: version 0.39.0
+## Status: version 0.40.0
 
 Latest changes:
+- **0.40:** a more deliberate world: people, police, camera and aim lock all have weight, with speed that builds, a moment before a reaction, and eased starts and stops.
 - **0.39:** aim lock for controller and touch, with a health ring and flicks between targets; a torso that twists, leans and creases his shirt; swimming in the sea and pools; the car you load back into no longer has a twin.
 - **0.38:** quicker, calmer movement on foot and better touch controls; guns that jump in the hands; people fall the way the bullet sends them; a visible sun with lens glare; volumetric clouds on every platform; a suburb and trailer park in the Glades.
 - **0.37:** motion capture under the whole of the movement on foot (about 23 minutes of clips, picked by motion matching), with aim, recoil, wounds and foot planting laid over it; different ways of walking; real limps; cloth and hair on springs.
