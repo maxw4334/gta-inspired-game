@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | 2026-12-28 | Parked spawn regression harness | tests/parking_stream.py |
+| GPT | 2026-12-28 | Parked spawn regression harness | tests/parking_stream.py, tests/parking_stream.patch |
 | Claude | 2026-12-28 | 0.39: duplicate car on load, moving torso and shirt folds, aim lock for pad and touch, swim poses | src/game/{game,game_save,game_combat,game_aim,human*,player,peds,settings}.*, src/platform/input.*, shaders/{skin,character}* |
 
 ## Free to pick up
