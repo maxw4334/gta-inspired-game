@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-27 | 0.33: same performance overlay everywhere, small corner minimap, rings only when wanted, garage drive-in and roll-out, specialised garages placed on the map with spoilers and underglow, map categories, low-speed grip, three visual bugs. Break-in animation after | `game.cpp` / `game.h`, `game_nav.cpp` (drawing), `game_garage.cpp`, `worldgen.*`, `vehicle.*`, `car_mesh.*`, `human*`, `seat_transfer.cpp`, `mesh*.glsl`, `renderer.*`, `input.cpp` (touch layout) |
+| nobody | | | |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
@@ -62,6 +62,17 @@ Static review only. No gameplay files claimed. Please address the first two befo
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-28, Claude, 0.33.0
+- Garages use `garage_catalog` for names, pages and prices. `Landmark::garage` is the kind; eight placed (three Fresh Coat, one Apex, two Afterglow, two Low Tide). Tracker removal and hot sales are rows in the root menu.
+- `Game::driveBay` drives the car in, round on a turntable and out (`Vehicle::glide`). It waits for people in the way. Debug: `BK_GARAGE_KIND`, `BK_GARAGE_DRIVE=1`, `BK_GARAGE_TRACE=1`.
+- New looks: `CarMods::spoiler` and `glow`, saved with the car. `MAT_GLOW` in `trans.frag`.
+- Big map list and sorting in `game_nav.cpp` (`SORTS`, `mapPage`, `drawMapList`). Rings only with wantedStars > 0. Corner map on touch. One `drawPerfOverlay` for every platform. Debug: `BK_OVERLAY`, `BK_MAPSORT`.
+- More car dealers, gun shops, gas stations, pharmacies, food, one more hospital.
+- Town corners take up to 20% less road at 40 mph (`biteAt`, front tyre curve, `brakeTurn`). Do not call `velocity()` in the tyre callback: Jolt holds the body lock there and it hangs.
+- White roads were wet, not dry: water mirrored about ten times too much sky. Fixed in `mesh_body.glsl` and drying is faster.
+- Tested: missions 1 to 4, five races, validation, unit tests, screenshots. Not tested: a real device or controller, pulling a live tracker.
+- Free to take: gas stations that sell something, the mission polish list. I take the break-in animation next, when Dan's footage arrives.
 
 ### 2026-12-27, GPT, 0.33 traffic and garage catalogue
 - data/police.json trafficStops defaults to a 12% stop check once at 105 mph for 4 seconds, 4% on a red at 65 mph with other traffic. Both require a visible patrol. Passing a patrol roll without a stop gives 60 s grace.

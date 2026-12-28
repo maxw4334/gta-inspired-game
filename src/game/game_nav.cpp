@@ -291,8 +291,10 @@ void Game::drawMapList(const MapPage& m) const {
         const bool there = nav.picked && glm::length(nav.dest - vec2(l.pos.x, l.pos.z)) < 1.f;
         if (there) ui::rect(m.lx - 4 * s, y - 4 * s, m.lw - 2 * s, m.row - 3 * s, vec4(ROUTE, 0.28f));
         ui::circle(m.lx + 12 * s, y + 9 * s, 6 * s, vec4(l.color, 1));
-        const std::string far_ = howFar(m.near_[i].first); const float room = m.lw - 54 * s - ui::textWidth(far_.c_str(), 14 * s), size = 15 * s * std::min(1.f, room / std::max(ui::textWidth(l.name.c_str(), 15 * s), 1.f));
-        ui::text(m.lx + 28 * s, y + 2 * s + (15 * s - size) * 0.5f, l.name.c_str(), size, white);
+        const std::string far_ = howFar(m.near_[i].first); const float room = m.lw - 54 * s - ui::textWidth(far_.c_str(), 14 * s);
+        std::string name = l.name; if (ui::textWidth(name.c_str(), 15 * s) > room * 1.15f) name = name.substr(0, name.find(',')); // the map shows where
+        const float size = 15 * s * std::min(1.f, room / std::max(ui::textWidth(name.c_str(), 15 * s), 1.f));
+        ui::text(m.lx + 28 * s, y + 2 * s + (15 * s - size) * 0.5f, name.c_str(), size, white);
         ui::text(m.lx + m.lw - 14 * s, y + 2 * s, far_.c_str(), 14 * s, soft, 2);
     }
 }
