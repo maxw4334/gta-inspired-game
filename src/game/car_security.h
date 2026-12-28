@@ -59,7 +59,6 @@ struct Device {
     float alarm = 0, horn = 0, progress = 0;
     int pulses = 0; // nonzero while installed, no finite ping allowance
     bool beep = false, ping = false;
-    float speed = 0;
     void arm(bool premium) { pulses = premium ? 2 : 1; progress = 0; }
     Tracker tracker() const { return !pulses ? Tracker::None : pulses == 2 ? Tracker::Advanced : Tracker::Standard; }
     void tick(float dt, bool driving, float metresPerSecond) {
@@ -73,7 +72,6 @@ struct Device {
         progress += dt;
         if (progress >= 5.f) { ping = true; progress = 0; }
     }
-    void tick(float dt, bool driving, bool) { tick(dt, driving, speed); }
 };
 struct vehicleCardData {
     std::string access, security, tracker;

@@ -129,6 +129,23 @@ private:
     void buildShopItems();
     void shopBuy(int i);
     bool updateShop();                // true while the shop menu has the controls
+    // how a theft feels, the card of the car and the Auto Drive camera (game_theft.cpp)
+    struct Hands { uint32_t id = 0; int stage = 0, arcs = 1, in = 0; float age = 0, seed = 0, half = 0.2f, good = 0, tick = 0, needle[2] = {}, sweet[2] = {}; } hands; // stage: 1 at the door, 2 at the ignition; -1..1 along the arcs
+    struct DoorWalk { uint32_t id = 0; int side = 0, points = 0, at = 0; bool there = false; float age = 0; vec3 path[4]{}; } doorWalk;
+    struct CarCard { const Vehicle* car = nullptr; float inCar = 0; bool open = false, told = false, trigger = false; float held = 0, show = 0, age = 0; vec4 all{0}, toggle{0}, less{0}, more{0}; } carCard;
+    struct Cine { bool driving = false, on = false, showing = false; int shot = 3; float left = 0, away = 0, bars = 0, side = 1, hidden = 0; vec3 spot{0}; } cine;
+    Vehicle* carById(uint32_t id);
+    float workHands(float dt, bool cabin, bool premium);
+    bool stepToDoor(float dt, Vehicle& v);
+    void smashDoorGlass(Vehicle& v);
+    void theftPose(HumanPose& p, const mat4& root);
+    void hotwirePose(HumanPose& p) const;
+    void drawTheft(float W, float H, float s);
+    void updateCarCard(float dt);
+    void drawCarCard(float W, float H, float s);
+    void updateCine(float dt);
+    bool cineCamera(vec3& want, vec3& f, float& fov);
+    void drawCineBars(float W, float H);
     // the workshop and the player's own cars (game_garage.cpp)
     struct MyCar { uint32_t id = 0; std::string model; CarLook look; vec3 pos{0}; float yaw = 0; bool wrecked = false, bought = false; }; // bought: from the dealer, so it sells for what it is worth
     std::vector<MyCar> myCars; uint32_t lastCarId = 0; Vehicle* starter = nullptr;
@@ -509,7 +526,7 @@ private:
     void drawMapList(const MapPage& m) const;
     // finding the way (game_nav.cpp)
     struct Nav {
-        bool picked = false; vec2 dest{0};      // chosen on the map
+        bool picked = false, wasPicked = false; vec2 dest{0};      // chosen on the map
         std::vector<vec2> path; std::vector<int> turns; // the way by road; at each point -3..3: round, turn, keep left | right, 0 straight on
         size_t at = 0; vec2 here{0}, plannedTo{1e9f}; float timer = 0;
         vec2 warnedAt{1e9f}; int warned = 0, warnedTurn = 0;    // the turn last announced: once well ahead, once at the junction

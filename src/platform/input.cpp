@@ -238,7 +238,7 @@ void Input::finalize(float dt) {
     n.handbrake = keys[SDL_SCANCODE_SPACE];
     n.horn = keys[SDL_SCANCODE_H];
     bool driving = touchCtx == TouchContext::Vehicle;
-    n.radioPressed = driving && pressedKey(SDL_SCANCODE_J);
+    n.radioPressed = driving && pressedKey(SDL_SCANCODE_J); n.radioHeld = driving && keys[SDL_SCANCODE_J];
     n.lookBehind = driving && keys[SDL_SCANCODE_C];
     n.signalLeft = driving && pressedKey(SDL_SCANCODE_Z); n.signalRight = driving && pressedKey(SDL_SCANCODE_X);
     n.fire = mouseL || mouseClicked; n.aim = mouseR;
@@ -289,6 +289,7 @@ void Input::finalize(float dt) {
         n.coverPressed |= !driving && pressedPad(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
         if (driving) n.lookBehind |= padBtn[SDL_GAMEPAD_BUTTON_LEFT_SHOULDER];
         else n.weaponPrev |= pressedPad(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
+        if (driving) n.radioHeld |= !mapOpen && padBtn[SDL_GAMEPAD_BUTTON_EAST];
         if (driving) n.radioPressed |= !mapOpen && pressedPad(SDL_GAMEPAD_BUTTON_EAST); // on the map this button goes back
         else n.reloadPressed |= pressedPad(SDL_GAMEPAD_BUTTON_EAST);
     }
@@ -328,7 +329,7 @@ void Input::finalize(float dt) {
             n.handbrake |= held("HBRAKE");
             n.horn |= held("HORN");
             n.lookBehind |= held("REAR");
-            n.radioPressed |= pr("RADIO");
+            n.radioPressed |= pr("RADIO"); n.radioHeld |= held("RADIO");
             n.enterExitPressed |= pr("EXIT");
         }
         n.cameraPressed |= pr("CAM");

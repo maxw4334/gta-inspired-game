@@ -288,7 +288,7 @@ void Game::enterVehicle(Vehicle* v) {
         audio.play(Sfx::DoorOpen, door);
         if (boardTime <= 0) later(0.5f, Sfx::DoorClose, door); // otherwise when the door gets there
         float on = std::max(0.55f, boardTime - 0.12f);
-        if (!running) { later(on, Sfx::CarStart, v->position(), 1.f, ENGINE_VOICES[v->def.engine].starter); engineDelay = on + 0.8f; }
+        if (!running && !traffic.security.pending) { later(on, Sfx::CarStart, v->position(), 1.f, ENGINE_VOICES[v->def.engine].starter); engineDelay = on + 0.8f; }
     }
     if (!v->occupied && !v->wrecked)
         for (auto& e : vehicles) if (e.v.get() == v && e.slot >= 0 && !e.stolen) { e.stolen = true; reportCrime(8.f, 1, v->position(), true); } // breaking into a parked car in front of an officer
@@ -629,6 +629,7 @@ void Game::update(float dt) {
         if (std::fmod(clock, 1.f) < dt) LOGI("seq . at %.1f: %.1f %.1f %.1f in %s $%d hp %.0f tumble %d transfer %.1f", clock, player.position().x, player.position().y, player.position().z, current ? current->def.id.c_str() : "-", money, playerHealth, (int)tumble.down, transfer.remaining);
     }
     frameDt = dt; updateGarageMenu(dt);
+    updateCarCard(dt); updateCine(dt);
     updateShop(); // strips movement / combat input while the shop menu is open
     if (bustedTimer >= 0 || transfer.remaining > 0 || tumble.down) {
         Actions& m = input->a; m.coverPressed = false;
@@ -882,7 +883,7 @@ void Game::updateCamera(float dt) {
             rearYaw = carYaw + PI;
             rearPitch = -0.17f - 0.6f * std::asin(clampf(f.y, -0.5f, 0.5f));
         }
-        if (firstPerson && !rearView) {
+        if (firstPerson && !rearView && !cine.showing) {
             vec3 seat = vec3(current->bodyMatrix(alpha) * vec4(current->def.eye, 1)); // the driver's eyes
             if (static const bool hold = getenv("BK_HOLD") != nullptr; hold) camYaw = carYaw + opts.yaw, camPitch = opts.pitch; // debug: keep looking where --yaw and --pitch say
             else if (lookIdle > 0.4f) { camYaw += wrapAngle(carYaw - camYaw) * expDecay(6.f, dt); camPitch += (-0.05f - camPitch) * expDecay(4.f, dt); }
@@ -942,6 +943,7 @@ void Game::updateCamera(float dt) {
         f = glm::normalize(c - want);
         fovBoost = -0.35f;
     }
+    float shotFov = 0; const bool shot = cineCamera(want, f, shotFov);
     if (garage.open && garage.car == current && current) { garageCamera(want, f); fovBoost = -0.16f; }
     if (opts.lineup > 0) { // in front of the people, looking at them
         vec3 b = player.position(), pf(std::sin(opts.yaw), 0, std::cos(opts.yaw));
@@ -986,6 +988,7 @@ void Game::updateCamera(float dt) {
     cam.forward = glm::normalize(f);
     cam.fovY = 0.96f + fovBoost - 0.22f * aimBlend;
     cam.nearZ = 0.15f;
+    if (shot) { cam.fovY = shotFov; cam.nearZ = 0.08f; }
     if (garageInside()) { cam.fovY = 1.02f; cam.nearZ = 0.05f; }
 }
 
@@ -1068,7 +1071,7 @@ void Game::renderCrews() {
         if (v.wrecked) continue;
         bool mine = &v == current;
         if (mine && transfer.remaining > 0) continue;
-        bool eyes = mine && firstPerson && !rearView; // seen from the seat: arms, legs and chest, no head
+        bool eyes = mine && firstPerson && !rearView && !cine.showing; // seen from the seat: arms, legs and chest, no head
         vec3 p = v.interpPosition(alpha);
         if (glm::length(p - vec3(cam.pos)) > reach || (!mine && !v.occupied && !(e.ai && e.ai->enabled))) continue;
         int n = 1;
@@ -1091,6 +1094,7 @@ void Game::renderCrews() {
             pose.seatDrop = v.def.seatDrop;
             pose.lookYaw = i == 0 ? -v.steerAmount() * 0.45f : 0.15f * std::sin((float)gameTime * 0.4f + pose.seed);
             pose.bank = clampf(-v.yawRate() * v.forwardSpeed() * 0.02f, -0.25f, 0.25f);
+            if (mine && i == 0) hotwirePose(pose);
             if (eyes) { pose.noHead = true; pose.seed = 8; pose.lookYaw = 0; } // 8: the shader's mark for things close to the eye
             vec3 s = v.def.seat; if (i) s.x = -s.x;
             mat4 root = body * glm::translate(mat4(1.f), s) * glm::scale(mat4(1.f), vec3(v.def.style == "sports" ? 0.93f : 0.97f));
@@ -1173,7 +1177,7 @@ void Game::render() {
         } else if (tumble.lying) {
             HumanPose up = player.pose; solveHuman(skeleton(player.outfit.female), up, bp); riseBlend(*tumble.lying, tumble.fall, bp);
             drawHumanPosed(*renderer, glm::rotate(glm::translate(mat4(1.f), player.position()), player.yaw, vec3(0, 1, 0)), bp, up, player.outfit, cam.pos);
-        } else drawHuman(*renderer, root, player.poseAt(alpha), player.outfit, cam.pos);
+        } else { HumanPose now = player.poseAt(alpha); theftPose(now, root); drawHuman(*renderer, root, now, player.outfit, cam.pos); }
     }
     drawLightning();
     Headlight head;
@@ -1223,8 +1227,10 @@ const char* Game::buttonName(const char* action) const {
     bool pad = input->lastDevice == InputDevice::Gamepad;
     bool ps = pad && (input->gamepadName.find("DualSense") != std::string::npos || input->gamepadName.find("PS") != std::string::npos);
     std::string act = action;
-    if (input->lastDevice == InputDevice::Touch) return act == "enter" ? "ENTER" : "";
+    if (input->lastDevice == InputDevice::Touch) return act == "enter" ? "ENTER" : act == "fire" ? "FIRE" : act == "radio" ? "RADIO" : "";
     if (act == "enter") return pad ? (ps ? "Triangle" : "Y") : "F";
+    if (act == "fire") return pad ? (ps ? "R2" : "RT") : "Click";
+    if (act == "radio") return pad ? (ps ? "Circle" : "B") : "J";
     if (act == "jump") return pad ? (ps ? "Cross" : "A") : "Space";
     if (act == "map") return pad ? "D-Pad Down" : "M";
     return "";
@@ -1235,6 +1241,7 @@ void Game::drawHud(const Lighting& L) {
     vec2 sc = ui::screen();
     float s = ui::scale();
     float W = sc.x, H = sc.y;
+    if (!showMap) drawCineBars(W, H);
     if (showMap) { drawFullMap(); }
     else {
         // minimap
@@ -1301,7 +1308,7 @@ void Game::drawHud(const Lighting& L) {
     if (!showMap && !garage.open) { drawCombatHud(W, H, s); drawGrapple(W, H, s); }
     if (!showMap) drawMissionHud(W, H, s);
     if (!showMap) drawRaceHud(W, H, s);
-    if (!showMap) drawShop(W, H, s);
+    if (!showMap) { drawShop(W, H, s); drawTheft(W, H, s); drawCarCard(W, H, s); }
     input->drawTouchOverlay(W, H);
     if (paused) drawPause();
 }

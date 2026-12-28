@@ -132,7 +132,7 @@ void Game::updateStreet(float dt) {
         bool job = mission.active && mission.type == MissionType::Steal && mission.car == current && mission.stage == 1;
         if (job) sec.cleanJob = sec.quiet;
         theft::Device device{sec.attempt.id};
-        if (sec.attempt.tier == theft::Level::Tracker) device.pulses = 3;
+        if (sec.attempt.tier == theft::Level::Tracker) device.arm(sec.attempt.premium);
         if (!sec.quiet && sec.attempt.tier != theft::Level::Locked) {
             device.alarm = 8.f;
             forceWanted(job ? 2 : 1, current->position());
@@ -155,7 +155,7 @@ void Game::updateStreet(float dt) {
         bool driving = out && current == car && !garage.open;
         bool sounding = d.alarm > 0;
         int remaining = d.pulses;
-        d.tick(dt, driving, input->a.handbrake && car->speed() < 0.5f && !showMap && !garage.open && transfer.remaining <= 0);
+        d.tick(dt, driving, sec.attempt.active || transfer.remaining > 0 ? 10.f : car->speed());
         if (sounding) car->hazard = d.alarm > 0;
         if (d.beep && audioOk) audio.play(Sfx::Honk, car->position(), 1.f, 1.15f);
         if (d.ping) {

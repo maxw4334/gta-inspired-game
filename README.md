@@ -9,9 +9,10 @@ This is a personal test project and is not distributed.
 | ![Aerial](docs/aerial.jpg) | ![Night](docs/night.jpg) |
 | ![Coral Keys](docs/keys.jpg) | ![Touch controls](docs/touchcar.jpg) |
 
-## Status: version 0.34.1
+## Status: version 0.35.0
 
 Latest changes:
+- **0.35:** wounds that last (a leg hit hobbles, clutches it and gives out); two-stage car theft with a Slim Jim or a smashed window, then the ignition; a status card for the car; Auto Drive along the GPS route with a cinematic camera; people walk on while they call the police.
 - **0.34.1 (Android):** shadows no longer flicker when the camera moves.
 - **0.34:** bullets hit body parts, with wounds that last (a leg hit trips a runner and leaves a limp, a headshot kills); cheaper, smoother shadows on phones; calmer cars over kerbs; roomier garage menu; targets match their names.
 - **0.33:** drive-in garages of four kinds at eight places, spoilers and underglow, a big map sorted by kind of place, one performance overlay for every platform.
@@ -110,6 +111,7 @@ Working now:
 | Next weapon | Mouse wheel, 1–6 | LB | L1 | GUN |
 | Take cover / leave it | Q | RB | R1 | COVER |
 | Radio (in a car) | J | B | Circle | RADIO |
+| Car card and Auto Drive (hold) | J, then R or 1 2 3 | B, then D-Pad Up, LT / RT | Circle, then D-Pad Up, L2 / R2 | RADIO, then tap |
 | Reload | R | B | Circle | — |
 | Shop at a counter | F or E | Y | Triangle | ENTER |
 | Buy / leave (shop menu) | Enter / Esc | A / B | Cross / Circle | Tap an item / Leave |

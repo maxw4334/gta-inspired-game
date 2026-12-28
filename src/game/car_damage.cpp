@@ -160,6 +160,15 @@ bool CarDamage::bullet(vec3 from, vec3 dir, std::vector<DamageEvent>& out) {
     return true;
 }
 
+void CarDamage::smashWindow(int side, std::vector<DamageEvent>& out) {
+    const auto& all = def.nearSource->panes; int best = -1; float near_ = 1.2f;
+    for (size_t i = 0; i < all.size(); i++) {
+        if (all[i].windscreen || all[i].center.x * (side ? -1.f : 1.f) < 0.2f) continue;
+        if (float d = std::fabs(all[i].center.z - def.seat.z - 0.15f); d < near_) { near_ = d; best = (int)i; }
+    }
+    if (best >= 0) breakPane(best, all[best].center, true, out);
+}
+
 void CarDamage::blast(std::vector<DamageEvent>& out) {
     const CarMeshes& c = *def.nearSource;
     for (size_t i = 0; i < c.panes.size(); i++) breakPane(i, vec3(0), true, out);

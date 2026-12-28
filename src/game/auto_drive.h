@@ -7,10 +7,10 @@ struct autoDriveState {
     bool active = false, joining = false;
     int speed = 2;
     std::string reason;
-    float steering = 0;
+    float steering = 0, strayed = 0; // strayed: seconds away from the route
     void start(int tier) {
         joining = joining || !active;
-        if (!active) steering = 0;
+        if (!active) steering = strayed = 0;
         active = true;
         speed = std::clamp(tier, 1, 3);
         reason.clear();

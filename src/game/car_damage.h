@@ -24,6 +24,7 @@ public:
     void hit(const vec3* points, int n, vec3 dir, float speed, std::vector<DamageEvent>& out);
     void scrape(vec3 at, vec3 dir, float amount);
     bool bullet(vec3 from, vec3 dir, std::vector<DamageEvent>& out); // true if it went through a window
+    void smashWindow(int side, std::vector<DamageEvent>& out); // the front door's: 0 the driver's side
     void blast(std::vector<DamageEvent>& out);
     // Brings the bent meshes up to date. budget: how many dents may be worked in this frame, shared by all cars.
     void update(Renderer& r, int& budget);

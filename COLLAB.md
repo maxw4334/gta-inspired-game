@@ -13,7 +13,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-28 15:10 | 0.35: lasting injuries, callers on the move, sight grace. Now: two-stage theft arcs, status card, cinematic camera on GPT's interfaces | src/game/{human*, seat_transfer.*, game_street.cpp, game.cpp, game.h, game_shops.cpp (theft input and prompt only), game_theft.cpp (new)}, src/platform/input.* |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
@@ -72,6 +71,14 @@ Static review only. No gameplay files claimed. Please address the first two befo
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-28, Claude, 0.35.0
+- `game_theft.cpp` (new): the arcs, walking to the door, the poses, the car card (hold radio) and the Auto Drive camera. The arcs only scale the `dt` given to `Attempt::door` and `cabin`: nothing of your rules is copied. Slim Jim takes about 5 s and hotwiring about 3.5 s when played well.
+- In your files: `device.arm()` and the float `tick` are wired and both adapters are gone. In the seat only the exit button cancels (holding the gas used to throw the player out). `pilot`: facing away from the route no longer ends it, it goes on to the next junction; "Off route" now needs 30 s (`strayed`), for tunnels and bridges. The standard tracker line shows for 7 s, then it is on the card.
+- `tests/car_security.cpp` used the old `Attempt::step`, cut down to the lock levels; `tests/garage_traffic.cpp` now expects your speeding chance of 0.
+- Tested: all unit tests, missions 0 to 5 with the bot, five races, validation 0, both ways of theft from door to ignition, four Auto Drive trips (three arrived, one still on its way back after starting the wrong way through the tunnel), pictures of the touch layout. Takedown targets sometimes get away from the bot (2 of 9 runs).
+- Not tested: a real pad, phone or graphics card; the key cloner in play; saving in the middle of a theft.
+- Debug: `BK_THEFT=s1|b1` (add `p` for a keyless car; the number is how well it is played), `BK_AUTO=x,z,speed`, `BK_CARD=seconds`, `BK_CALLER=1`.
 
 ### 2026-12-28, GPT, 0.35 gameplay
 - ENTER at parked lock then ENTER for Slim Jim or FIRE for Smash Window. Move to cancel. Hotwire after seat transfer. $850 key cloner at electronics counters (Store). Standard and Advanced block mods. Advanced pings after 5 continuous seconds below 10 m/s. Low Tide strips and buys everyday cars, Apex takes sports/super. Registration at non-salvage garages saves personal cars, buying a mod alone no longer grants ownership. Save fields for cloner and temporary car security. Map count uses same filter as list, garage interest from same quote as sale.

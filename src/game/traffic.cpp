@@ -462,9 +462,11 @@ void TrafficSystem::pilot(Vehicle& v, const std::vector<TrafficBody>& bodies, fl
     vec2 direction = segment / len;
     float along = glm::dot(p - path[at], direction);
     float off = glm::length(p - path[at] - direction * clampf(along, 0.f, len));
-    if (off > 23.f) { a.stop("Off route"); return; }
+    // facing away from the route: on to the next junction, turning toward the destination there; the GPS catches up by itself
+    const bool away = glm::dot(direction, vec2(v.forward().x, v.forward().z)) < -0.4f;
+    a.strayed = off > 23.f && !away ? a.strayed + dt : 0.f; // a new route is usually there within a moment; a tunnel or a bridge has to be driven to its end first
+    if (a.strayed > 30.f) { a.stop("Off route"); return; }
     if (a.joining) {
-        if (glm::dot(direction, vec2(v.forward().x,v.forward().z)) < -0.4f) { a.stop("Turn around"); return; }
         join(v, gpsDriver);
         a.joining = false;
     }
@@ -476,12 +478,12 @@ void TrafficSystem::pilot(Vehicle& v, const std::vector<TrafficBody>& bodies, fl
     float remaining = len - along;
     for (size_t i = at+1; i+1 < path.size() && remaining < 180.f; ++i)
         remaining += glm::length(path[i+1] - path[i]);
-    float excess = v.speed() - a.approach(remaining);
-    if (excess > 0 || remaining <= 3.5f) {
+    float excess = away || a.strayed > 0 ? 0.f : v.speed() - a.approach(remaining);
+    if (excess > 0 || (remaining <= 3.5f && !away && a.strayed <= 0)) {
         throttle = 0;
         brake = std::max(brake, clampf(0.32f + excess * 0.3f, 0.f, 1.f));
     }
-    if (remaining <= 3.5f && v.speed() < 0.65f) {
+    if (remaining <= 3.5f && !away && a.strayed <= 0 && v.speed() < 0.65f) {
         brake = 0; handbrake = true; a.stop("Arrived");
     } else if (brake > 0.9f && v.speed() < 0.5f && throttle == 0) {
         brake = 0; handbrake = true; // hold at a signal without selecting reverse

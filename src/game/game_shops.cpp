@@ -246,10 +246,6 @@ bool Game::updateShop() {
     using Stage = theft::theftStage;
     const auto id = current ? current->bodyId().GetIndexAndSequenceNumber() : 0u;
     if (current) {
-        for (auto& d : sec.devices) if (d.id == id) {
-            if (d.pulses == 3) d.arm(carPrice(current->def.id) >= 14000);
-            d.speed = lock.active || transfer.remaining > 0 ? 10.f : current->speed();
-        }
         if (!lock.active && sec.locked(id)) {
             lock.begin(id, theft::Level::Locked, carPrice(current->def.id) >= 14000);
             lock.stage = Stage::Hotwire;
@@ -260,21 +256,31 @@ bool Game::updateShop() {
         else {
             if (!sec.locked(id)) sec.ignitionLocks.push_back(id);
             bool seated = transfer.remaining <= 0;
-            if (seated && (a.enterExitPressed || a.throttle > 0.1f || std::abs(a.steer) > 0.12f || glm::length(a.move) > 0.15f)) {
+            if (seated && a.enterExitPressed) {
                 lock.cancel(); a.enterExitPressed = true;
-            } else if (!showMap) lock.cabin(frameDt, seated, sec.keyCloner);
-            if (lock.stage == Stage::Done) sec.unlock(id);
-            else { a.throttle = a.brake = a.steer = 0; a.handbrake = true; }
+            } else if (!showMap && !paused) lock.cabin(seated && !(lock.premium && sec.keyCloner) ? frameDt * workHands(frameDt, true, lock.premium) : frameDt, seated, sec.keyCloner);
+            if (lock.stage == Stage::Done) {
+                sec.unlock(id); hands = {}; engineDelay = 0.8f;
+                if (audioOk) audio.play(Sfx::CarStart, current->position(), 1.f, ENGINE_VOICES[current->def.engine].starter);
+            }
+            else { a.throttle = a.brake = a.steer = 0; a.handbrake = true; a.move = vec2(0); engineDelay = 0.5f; }
         }
     } else if (lock.active || a.enterExitPressed) {
         bool can = !current && !opts.bot && shopOpen < 0 && !showMap && !garage.open &&
                    wastedTimer < 0 && bustedTimer < 0 && transfer.remaining <= 0 && counterNear(player.position()) < 0;
         Vehicle* target = can ? nearestEnterable(4.5f) : nullptr;
         if (lock.active) {
-            bool same = target && target->bodyId().GetIndexAndSequenceNumber() == lock.id;
-            sec.pending = lock.door(frameDt, a.enterExitPressed, a.firePressed,
-                same && glm::length(a.move) < 0.15f && !a.jumpPressed && !a.aim);
+            Vehicle* car = can ? carById(lock.id) : nullptr;
+            const bool same = car && glm::length(car->position() - player.position()) < 6.f && car->speed() < 1.f;
+            // A and D work the lock; anything else that moves the feet leaves it
+            const bool keys = lock.stage == Stage::SlimJim && input->lastDevice == InputDevice::KeyboardMouse;
+            const bool still = (keys ? std::abs(a.move.y) : glm::length(a.move)) < 0.15f && !a.jumpPressed && !a.aim;
+            float share = 0;
+            if (same && still && lock.stage != Stage::Door && stepToDoor(frameDt, *car)) share = lock.loud ? 1.f : workHands(frameDt, false, lock.premium);
+            sec.pending = lock.door(frameDt * share, a.enterExitPressed, a.firePressed, same && still);
             sec.quiet = !lock.loud;
+            if (sec.pending && lock.loud) smashDoorGlass(*car);
+            if (!lock.active) { doorWalk = {}; hands = {}; }
             a.enterExitPressed = sec.pending;
             a.firePressed = a.fire = false;
         } else if (target && !target->kept && !target->occupied && !target->wrecked) {
@@ -285,7 +291,7 @@ bool Game::updateShop() {
                 bool premium = carPrice(target->def.id) >= 14000;
                 auto tier = job ? theft::Level::Tracker : theft::level(e.slot, premium);
                 if (tier != theft::Level::Open) {
-                    lock.begin(car, tier, premium);
+                    lock.begin(car, tier, premium); doorWalk = {}; hands = {};
                     a.enterExitPressed = false;
                 }
                 break;
@@ -357,30 +363,24 @@ void Game::drawShop(float W, float H, float s) {
     if (shopOpen < 0) {
         auto& sec = traffic.security;
         auto& lock = sec.attempt;
-        if (garage.open || showMap || (!lock.active && sec.devices.empty())) return;
+        if (garage.open || showMap || lock.active || sec.devices.empty()) return;
         std::string label;
         float bar = 0;
-        if (lock.active) {
-            std::string key = input->lastDevice == InputDevice::Touch ? "ENTER" : buttonName("enter");
-            using Stage = theft::theftStage;
-            if (lock.stage == Stage::Door) label = key + " Slim Jim (quiet)   /   FIRE Smash Window (loud)";
-            else if (lock.stage == Stage::Hotwire) label = lock.premium && sec.keyCloner ? "Key Cloner" : "Hotwire";
-            else label = lock.loud ? "Smash Window" : "Slim Jim";
-            bar = lock.progress();
-        } else if (current) {
+        if (current) {
             for (auto& d : sec.devices) if (d.id == current->bodyId().GetIndexAndSequenceNumber()) {
                 if (d.pulses) {
-                    if (d.tracker() == theft::Tracker::Advanced) {
+                    if (d.tracker() == theft::Tracker::Advanced && carCard.inCar >= 7.f && d.progress <= 0) {}
+                    else if (d.tracker() == theft::Tracker::Advanced) {
                         label = "Advanced tracker - keep above 22 mph to avoid police ping";
                         bar = d.progress / 5.f;
-                    } else label = "Standard tracker - register or visit Low Tide";
+                    } else if (carCard.inCar < 7.f) label = "Standard tracker - register or visit Low Tide"; // after that it is on the car's card
                 } else if (d.alarm > 0) label = "Car alarm";
             }
         }
         if (label.empty()) return;
         float x = W * 0.5f, y = H * 0.59f, half = ui::textWidth(label.c_str(), 22*s)*0.5f + 16*s;
         ui::rect(x-half,y-10*s,2*half,46*s,vec4(0,0,0,0.8f));
-        vec4 color = lock.active && !lock.loud ? vec4(0.3f,1,0.5f,1) : vec4(1,0.78f,0.3f,1);
+        vec4 color = vec4(1,0.78f,0.3f,1);
         ui::text(x,y,label.c_str(),22*s,color,1);
         if (bar>0) ui::rect(x-half,y+30*s,2*half*bar,5*s,color);
         return;

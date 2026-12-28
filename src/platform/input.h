@@ -13,7 +13,7 @@ struct Actions {
     float throttle = 0, brake = 0;  // 0..1
     float steer = 0;     // -1..1
     bool sprint = false, handbrake = false, horn = false, fire = false, aim = false;
-    bool radioPressed = false;
+    bool radioPressed = false, radioHeld = false;
     bool signalLeft = false, signalRight = false; // indicators
     bool lookBehind = false; // held while driving
     bool jumpPressed = false, enterExitPressed = false, cameraPressed = false, pausePressed = false;

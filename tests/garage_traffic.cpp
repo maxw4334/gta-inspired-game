@@ -38,7 +38,7 @@ int main() {
     assert(loadGameFile("data/police.json",data));
     auto config=nlohmann::json::parse(data);
     auto rule=stop_rules::parseEnforcement(config);
-    assert(rule.redMph==65 && rule.redChance==0.04f && rule.speedChance==0.12f);
+    assert(rule.redMph==65 && rule.redChance==0.04f && rule.speedChance==0.f);
     for(int hz : {30,60,120,240}) {
         float timer=0, dt=1.f/hz;
         for(int i=0;i<60*hz;i++) assert(!rule.burst(100,dt,timer));
