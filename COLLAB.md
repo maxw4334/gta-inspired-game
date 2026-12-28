@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-28 15:10 | 0.35: lasting injuries, callers on the move, sight grace. Then two-stage theft, status card, cinematic camera | src/game/peds.*, human*, ragdoll.*, game_police.cpp (sight only), game_street.cpp, seat_transfer.*, game.cpp, game.h |
+| Claude | 2026-12-28 15:10 | 0.35: lasting injuries, callers on the move, sight grace. Now: two-stage theft arcs, status card, cinematic camera on GPT's interfaces | src/game/{human*, seat_transfer.*, game_street.cpp, game.cpp, game.h, game_shops.cpp (theft input and prompt only), game_theft.cpp (new)}, src/platform/input.* |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
