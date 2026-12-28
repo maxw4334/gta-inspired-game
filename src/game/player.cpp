@@ -67,6 +67,7 @@ void Player::fixedUpdate(float dt, vec2 move, bool sprint, bool jump, bool straf
     float mag = std::min(1.f, glm::length(move));
     float speed = mag < 0.5f ? mag * 2.f * 2.2f : lerpf(2.2f, 4.5f, (mag - 0.5f) * 2.f);
     if (sprint && mag > 0.3f && !strafe) speed = 7.6f;
+    if (pose.limp > 0) speed = std::min(speed, lerpf(7.6f, 4.6f, pose.limp)); // badly hurt, there is no running it off
     if (strafe) speed = std::min(speed, 2.6f);
     character->UpdateGroundVelocity();
     bool grounded = character->GetGroundState() == CharacterBase::EGroundState::OnGround;

@@ -18,10 +18,10 @@ void skinMatrix(uint id, uvec4 j, vec4 w, out vec4 r0, out vec4 r1, out vec4 r2)
 // and hats follow the head they sit on, and what is painted on stays where it belongs because the paint goes by the unshaped position.
 // params[2]: width of the head, jaw, chin, length of the nose; [3]: width of the nose, gap between the eyes, brow, lips (all -1..1)
 // params[4]: hair on top, at the sides, length, looseness of the shirt; [5]: length of the shirt, width of the legs, age, freckles
-// params[7]: xy how far loose cloth and hair trail behind (body frame, metres)
+// params[7]: xy how far loose cloth and hair trail behind, z how far they are thrown up (body frame, metres)
 vec3 shapeBody(uint id, vec3 p, vec3 n, uint mat, uint style) {
     vec4 a = skins[id].params[2], b = skins[id].params[3], c = skins[id].params[4], d = skins[id].params[5];
-    vec2 trail = skins[id].params[7].xy;
+    vec2 trail = skins[id].params[7].xy; float lift = skins[id].params[7].z;
     float ax = abs(p.x), sx = p.x < 0.0 ? -1.0 : 1.0;
     if (p.y > 1.48 && ax < 0.24) {
         float y0 = p.y, k = smoothstep(1.49, 1.60, y0), front = smoothstep(0.0, 0.05, p.z);
@@ -40,19 +40,19 @@ vec3 shapeBody(uint id, vec3 p, vec3 n, uint mat, uint style) {
         p.y += 0.024 * c.x * smoothstep(1.755, 1.810, p.y);
         p.x *= 1.0 + 0.10 * c.y * smoothstep(1.60, 1.66, p.y);
         float down = smoothstep(1.600, 1.440, p.y);
-        p.y -= 0.075 * c.z * down; p.xz += trail * down * 0.8;
+        p.y -= 0.075 * c.z * down; p.xz += trail * down * 0.8; p.y += lift * down;
     } else if (mat == 12u && style == 0u) { // the shirt
         float low = smoothstep(1.36, 0.96, p.y), body = 1.0 - smoothstep(0.19, 0.27, ax);
         p += n * vec3(1.0, 0.0, 1.0) * c.w * (0.003 + 0.013 * low * body + 0.006 * (1.0 - body));
         float hem = smoothstep(1.10, 0.90, p.y) * body;
-        p.y -= (d.x > 0.0 ? 0.060 : 0.035) * d.x * hem; p.xz += trail * hem * (0.35 + c.w);
+        p.y -= (d.x > 0.0 ? 0.060 : 0.035) * d.x * hem; p.xz += trail * hem * (0.35 + c.w); p.y += lift * hem * (0.35 + c.w);
     } else if (mat == 12u && (style == 50u || style == 60u)) {
         float leg = smoothstep(0.93, 0.70, p.y);
         p += n * vec3(1.0, 0.0, 1.0) * d.y * 0.015 * leg;
-        if (style == 60u) { float hem = smoothstep(0.78, 0.50, p.y); p.y -= 0.09 * d.x * hem; p.xz += trail * hem * 0.6; }
+        if (style == 60u) { float hem = smoothstep(0.78, 0.50, p.y); p.y -= 0.09 * d.x * hem; p.xz += trail * hem * 0.6; p.y += lift * hem * 0.6; }
     } else if (mat == 12u && style == 61u) {
         float hem = smoothstep(0.98, 0.62, p.y);
-        p.y -= 0.13 * d.x * hem; p.xz *= 1.05 + 0.16 * max(d.y, 0.0) * hem; p.xz += trail * hem;
+        p.y -= 0.13 * d.x * hem; p.xz *= 1.05 + 0.16 * max(d.y, 0.0) * hem; p.xz += trail * hem; p.y += lift * hem;
     }
     return p;
 }

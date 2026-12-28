@@ -802,10 +802,8 @@ void drawHumanPosed(Renderer& r, const mat4& root, const BonePose& bp, const Hum
     s.params[4] = vec4(k.hairTop, k.hairSide, k.hairLen, k.loose);
     s.params[5] = vec4(k.shirtLen, k.legW, k.age, k.freckles);
     s.params[6] = vec4((float)k.pattern, k.patSize, (float)k.beard, (float)k.trousers);
-    vec2 trail = pose.seat > 0 ? vec2(0) : -pose.move * 0.007f - pose.accel * 0.0012f; // loose things hang back, and swing with the step
-    if (pose.seat <= 0) trail += vec2(std::sin(pose.phase), 0.5f * std::sin(pose.phase * 2.f)) * std::min(glm::length(pose.move), 3.f) * 0.004f;
-    float tl = glm::length(trail); if (tl > 0.045f) trail *= 0.045f / tl;
-    s.params[7] = vec4(trail, 0, 0);
+    const vec3 hang = pose.seat > 0 ? vec3(0) : pose.loose; // loose things hang back, and swing with the step
+    s.params[7] = vec4(hang.x, hang.z, clampf(hang.y, -0.02f, 0.035f), 0);
     s.params[8] = lin(k.streak.x < 0 ? o.hair : k.streak); s.params[8].w = (k.lipstick ? 1.f : 0.f) + (k.ink ? 2.f : 0.f);
     int id = r.addSkin(s, rel, 1.5f);
     if (id < 0) return;

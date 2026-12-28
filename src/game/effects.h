@@ -16,6 +16,7 @@ public:
 
     void muzzle(vec3 pos, vec3 dir, float size);
     void casing(vec3 at, vec3 out, vec3 vel, bool shell);
+    void magazine(vec3 at, vec3 vel); // an empty one, let go of
     void tracer(vec3 a, vec3 b);
     void impact(vec3 pos, vec3 normal, bool metal);
     void blood(vec3 pos, vec3 dir);

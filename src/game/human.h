@@ -91,6 +91,7 @@ struct Captured {
     vec3 hip{0, 0.92f, 0};        // between the hip joints, in the body's frame
     float reach = 1, side = 0;    // steps longer than the clip's by this much, and turned this far, to match the ground covered
     uint8_t down = 3;             // bit 0 the left foot is on the ground, bit 1 the right
+    uint16_t strikes = 0;         // counts up as a foot comes down
 };
 
 struct HumanPose {
@@ -115,6 +116,7 @@ struct HumanPose {
     vec2 accel{0};        // leaning into speed changes
     vec2 carry{0}, carryV{0}; // radians the trunk is left behind by a change of pace, or carried on past a stop
     float bank = 0;       // leaning into turns
+    vec3 loose{0}, looseV{0}; // hem, collar and hair: how far they hang behind the body (metres, body frame), on a spring
     float lastYaw = 0; bool hasYaw = false;
     float land = 0, wasAir = 0; // knees absorb a landing
     float hit = 0;        // flinch, decays

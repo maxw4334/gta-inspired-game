@@ -170,12 +170,12 @@ void Game::updateAudio(float dt) {
         audio.play(world.paved(vec2(at.x, at.z)) || indoors ? Sfx::Step : Sfx::StepSoft, at, vol * (0.55f + 0.75f * saturate(speed / 6.f)), 1.04f - 0.10f * saturate(speed / 7.f));
     };
     if (!current && player.pose.speed > 0.5f && player.grounded()) {
-        int step = (int)(player.pose.phase / PI);
+        int step = player.pose.mo.k > 0.5f ? player.pose.mo.strikes : (int)(player.pose.phase / PI);
         if (step != lastStep) { lastStep = step; stepAt(player.position(), player.pose.speed, 1.f); }
     }
     for (auto& p : peds.peds) {
         if (p.state == Ped::Dead || p.state == Ped::Down || p.pose.speed < 0.5f || glm::length(p.pos - ear) > 14.f) continue;
-        int step = (int)(p.pose.phase / PI);
+        int step = p.pose.mo.k > 0.5f ? p.pose.mo.strikes : (int)(p.pose.phase / PI);
         if (step != p.lastStep) { p.lastStep = step; stepAt(p.pos, p.pose.speed, 0.7f); }
     }
     for (vec3 at : peds.falls) later(0.45f, Sfx::Fall, at, 1.f);

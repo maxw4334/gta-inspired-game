@@ -156,6 +156,12 @@ void HumanPose::advance(float dt, vec3 vel, float yaw) {
         }
         carry = glm::clamp(carry, vec2(-0.24f, -0.26f), vec2(0.24f, 0.30f));
     }
+    { // loose cloth: dragged back by the air, thrown about by every change of the body's motion, late and a little too far
+        const vec3 hip = mo.k > 0.5f ? (mo.hip - vec3(0, 0.92f, 0)) * 0.55f : vec3(std::sin(phase) * 0.012f, 0.010f * std::cos(phase * 2.f), 0) * std::min(speed / 2.f, 1.f);
+        const vec3 rest = vec3(-move.x, 0, -move.y) * 0.0065f - vec3(acc.x, 0, acc.y) * 0.0022f - hip;
+        for (float left = std::min(dt, 0.1f); left > 0; left -= 1.f / 120.f) { const float h = std::min(left, 1.f / 120.f); looseV += ((rest - loose) * 210.f - looseV * 9.f) * h; loose += looseV * h; }
+        if (float l = glm::length(loose); l > 0.06f) { loose *= 0.06f / l; looseV *= 0.6f; }
+    }
     phase += std::min(hs, 9.f) * dt * 2.f * PI / (strideLength(speed) * stride); // the ground actually covered, so planted feet stay put
     if (phase > 2000.f * PI) phase -= 2000.f * PI;
     float turn = hasYaw ? clampf(wrapAngle(yaw - lastYaw) / dt, -5.f, 5.f) : 0.f;
@@ -404,7 +410,7 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
         pel.y = lerpf(pel.y, y - p.land * 0.15f, loose);
     }
     pel.y -= 0.07f * off + 0.045f * brake;
-    const float sore = p.limp > 0 ? p.limp * m * std::max(0.f, std::cos(mid) * (p.woundSide > 0 ? -1.f : 1.f)) : 0.f; // weight on the bad leg
+    const float sore = p.limp > 0 ? p.limp * m * std::max(0.f, std::cos(mid) * (p.woundSide > 0 ? -1.f : 1.f)) * (1 - p.mo.k * (1 - smoothstepf(2.0f, 2.8f, v))) : 0.f; // the captured limps have it in them; // weight on the bad leg
     pel.y -= 0.075f * sore + 0.075f * p.fold + 0.055f * p.stoop;
     pel.y -= p.sink;
     pel.y -= 0.085f * steady + (0.16f * p.kick.a[Kick::Body] + 0.02f * p.kick.a[Kick::Up]) * (1 - saturate(p.seat)); // the knees give

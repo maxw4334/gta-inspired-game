@@ -42,6 +42,11 @@ void Effects::casing(vec3 at, vec3 out, vec3 vel, bool shell) {
     p.chip = true; add(p);
 }
 
+void Effects::magazine(vec3 at, vec3 vel) {
+    Particle p{at, vel + vec3(rng.range(-0.15f, 0.15f), -0.4f, rng.range(-0.15f, 0.15f)), vec3(0.10f, 0.10f, 0.11f), 14.f, 14.f, 0.070f, 0, 0, 9.8f, 0.1f, false};
+    p.chip = true; add(p);
+}
+
 void Effects::tracer(vec3 a, vec3 b) { tracers.push_back({a, b, 0.05f}); }
 
 void Effects::impact(vec3 pos, vec3 n, bool metal) {

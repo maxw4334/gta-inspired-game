@@ -334,7 +334,18 @@ void Game::updateCombat(float dt) {
         player.pose.tuck += (want * (1.f - 0.8f * saturate(fireHold)) - player.pose.tuck) * expDecay(11.f, dt);
     }
     player.pose.twoHanded = arsenal.def().twoHanded;
+    const float reloadWas = player.pose.reload;
     player.pose.reload = arsenal.reloadTimer > 0 && arsenal.def().reload > 0 ? 1.f - arsenal.reloadTimer / arsenal.def().reload : -1.f;
+    if (reloadWas < 0.17f && player.pose.reload >= 0.17f && arsenal.current != W_SHOTGUN && !current) { // the empty one drops out
+        BonePose bp; solveHuman(skeleton(player.outfit.female), player.pose, bp);
+        effects.magazine(player.position() + glm::angleAxis(player.yaw, vec3(0, 1, 0)) * (bp.gun.p + bp.gun.q * vec3(0, -0.14f, arsenal.current == W_PISTOL ? -0.05f : 0.06f)), player.velocity);
+    }
+    if (static const char* hp = getenv("BK_HEALTH"); hp && gameTime > 0.5) playerHealth = (float)atof(hp); // debug
+    { // nearly done for: a limp, and no running, until patched up
+        const float bad = playerHealth < 28.f && wastedTimer < 0 ? 1.f : 0.f; HumanPose& o = player.pose;
+        if (bad > 0 && o.limp <= 0) o.woundSide = aiRng.range(0.f, 1.f) < 0.5f ? 1.f : -1.f;
+        o.limp += clampf(bad - o.limp, -dt * 0.5f, dt * 1.2f);
+    }
     {
         // the head follows the camera as far as a neck goes
         float rel = wrapAngle(camYaw - player.yaw);

@@ -196,6 +196,10 @@ void Mover::step(HumanPose& pose, vec2 want, float turnRate, Style style, float 
     const float turnBy = its > 0.3f && speed > 0.3f ? clampf(wrapAngle(std::atan2(pose.move.x, pose.move.y) - std::atan2(s.go.x, s.go.y)), -0.9f, 0.9f) : 0.f;
     side += (turnBy - side) * ease;
     for (int i = 0; i < MOCAP_JOINTS; i++) mo.q[i] = out.q[i];
-    mo.hip = out.hip; mo.down = s.down; mo.reach = reach; mo.side = side;
+    mo.hip = out.hip;
+    if (const uint8_t landed = s.down & ~mo.down & 3; landed && speed > 0.3f) { // the gait's clock runs with the feet: whatever is still timed by it keeps step
+        mo.strikes++; pose.phase += wrapAngle((landed & 2 ? 0.f : PI) - pose.phase) * 0.7f;
+    }
+    mo.down = s.down; mo.reach = reach; mo.side = side;
 }
 }
