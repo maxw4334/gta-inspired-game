@@ -13,6 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
+| Claude | 2026-12-28 19:45 | 0.36: whole-body recoil and gun handling, walking / running / stopping, pickup out of corners and car weight, clear garage entrances | src/game/{human*, player.*, vehicle.*, driver_assist.h, game_combat.cpp (pose and muzzle only), game.cpp, game.h}, src/world/* (trees by garages) |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
