@@ -421,6 +421,8 @@ void Game::fixedStep(float dt) {
     }
     static const char* carState = getenv("BK_CAR"); // debug: look at a wreck or at the indicators
     if (carState && current) { if (carState[0] == 'w') { current->wrecked = true; current->paint = vec3(0.08f); } else current->hazard = true; }
+    swimCorrected = false;
+    if (current || wastedTimer >= 0 || tumble.down || bustedTimer >= 0) swim = {};
     // player movement relative to the camera
     vec2 mv(0);
     if (!current) {
@@ -438,7 +440,43 @@ void Game::fixedStep(float dt) {
         bool strafe = aimingNow(); float face = camYaw;
         if (cover.on && jumpQueued) { leaveCover(); jumpQueued = false; }
         if (cover.on && !stepCover(dt, mv, sprint, strafe, face)) sprint = a.sprint;
+        const vec3 here = player.position();
+        if (player.enabled && wastedTimer < 0 && bustedTimer < 0 && !tumble.down && transfer.remaining <= 0) {
+            const swimming::Pool* basin = nullptr;
+            if (here.y > WATER_LEVEL) for (const auto& pool : world.data.pools)
+                if (pool.contains(here.x,here.y,here.z)) { basin = &pool; break; }
+            const float depth = WATER_LEVEL-world.data.heightAt(here.x,here.z);
+            const float along = world.data.tunnel.along({here.x,here.z},0.8f);
+            // A swimmer can cross the roofed section on the surface.
+            const bool tunnel = along >= 0 && (here.y < -3.f || !world.data.tunnel.covered(here));
+            swim.update(dt,here.y-WATER_LEVEL,depth,basin,tunnel,mv.x,mv.y,sprint);
+            if (swim.active) {
+                if (cover.on) leaveCover();
+                sprint = strafe = false;
+                jumpQueued = false;
+                // Invert the walk/run input curve so the collision controller
+                // follows the swimmer's glide rather than a full running stride.
+                float stick = swim.speed < 2.2f ? swim.speed/4.4f : 0.5f+(swim.speed-2.2f)/4.6f;
+                mv = vec2(swim.vx,swim.vz)*(stick/std::max(0.001f,swim.speed));
+            }
+        } else swim = {};
         player.fixedUpdate(dt, mv, sprint, jumpQueued && wastedTimer < 0, strafe, face);
+        if (swim.active && !swim.pool) {
+            vec3 p = player.position();
+            float depth = WATER_LEVEL-world.data.heightAt(p.x,p.z);
+            if (depth >= 0.68f) {
+                float y = WATER_LEVEL + swim.floatHeight(depth);
+                if (p.y < y-0.016f) {
+                    // Keep horizontal contacts resolved by the normal character sweep.
+                    vec3 velocity = player.velocity;
+                    p.y = y;
+                    swimPrevious = here;
+                    swimCorrected = true;
+                    player.teleport(p,player.yaw);
+                    player.launch({velocity.x,0,velocity.z});
+                }
+            }
+        }
         jumpQueued = false;
     }
     if (wastedTimer >= 0 && !current && !playerRag) { // the player drops where they stood
@@ -631,6 +669,10 @@ void Game::update(float dt) {
     }
     frameDt = dt; updateGarageMenu(dt);
     updateCarCard(dt); updateCine(dt);
+    if (swim.active && !current) {
+        auto& action = input->a;
+        action.aim = action.fire = action.firePressed = action.coverPressed = false;
+    }
     updateShop(); // strips movement / combat input while the shop menu is open
     if (bustedTimer >= 0 || transfer.remaining > 0 || tumble.down) {
         Actions& m = input->a; m.coverPressed = false;
@@ -644,7 +686,7 @@ void Game::update(float dt) {
         if (t > v[1] && t < v[2]) input->a.aim = true;
         if (t > v[5] && t < v[6]) input->a.move = vec2(v[3], v[4]);
     }
-    if (a.coverPressed && !current && wastedTimer < 0 && bustedTimer < 0 && transfer.remaining <= 0 && !tumble.down) { takeCover(); if (getenv("BK_COVER")) LOGI("cover %d kind high=%d car=%d at %.1f %.1f", cover.on, cover.high, cover.car != nullptr, cover.home.x, cover.home.z); }
+    if (!swim.active && a.coverPressed && !current && wastedTimer < 0 && bustedTimer < 0 && transfer.remaining <= 0 && !tumble.down) { takeCover(); if (getenv("BK_COVER")) LOGI("cover %d kind high=%d car=%d at %.1f %.1f", cover.on, cover.high, cover.car != nullptr, cover.home.x, cover.home.z); }
     if (a.jumpPressed) jumpQueued = true;
     if (a.enterExitPressed && wastedTimer < 0) {
         int shop = current ? -1 : counterNear(player.position());
@@ -680,19 +722,32 @@ void Game::update(float dt) {
     if (steps == 5) accumulator = 0;
     alpha = accumulator / FIXED_DT;
     for (auto& e : vehicles) e.v->newFrame();
+    if (swim.active && !current) {
+        Actions& waterInput = input->a;
+        waterInput.fire = waterInput.firePressed = waterInput.aim = waterInput.coverPressed = false;
+        heldShot = false; fireHold = 0;
+    }
     updateCombat(dt);
     updateCover(dt);
     updateGarage(dt);
     indoors = interiorAt(vec3(cam.pos)) >= 0;
     inTunnel = world.data.tunnel.covered(vec3(cam.pos));
 
-    // fell in the sea → wash ashore
+    // A submerged vehicle releases its occupant at the waterline. Keep
+    // the tunnel and genuine out-of-world recovery separate from swimming.
     vec3 pp = current ? current->position() : player.position();
-    if (pp.y < -2.f && !(world.data.tunnel.along({pp.x, pp.z}, 0.8f) >= 0 && pp.y > -16.f)) {
+    bool outside = std::abs(pp.x) >= WORLD_HALF-2.f || std::abs(pp.z) >= WORLD_HALF-2.f;
+    bool underground = world.data.tunnel.along({pp.x,pp.z},0.8f) >= 0 && pp.y > -16.f;
+    if (outside || (pp.y < -2.f && !underground && world.data.heightAt(pp.x,pp.z) > -0.68f)) {
         if (current) exitVehicle();
-        vec3 shore = world.nearestRoadPoint(pp);
-        player.teleport(shore, player.yaw);
-        showToast("You washed ashore");
+        swim = {};
+        player.teleport(world.nearestRoadPoint(pp), player.yaw);
+        showToast("Back on shore");
+    } else if (!underground && pp.y < WATER_LEVEL-2.f && wastedTimer < 0 && !tumble.down) {
+        if (current) { exitVehicle(); transfer.remaining = 0; }
+        vec3 surface = player.position();
+        surface.y = std::max(WATER_LEVEL-1.26f,world.data.heightAt(surface.x,surface.z)+0.05f);
+        player.teleport(surface,player.yaw);
     }
 
     streamTimer -= dt;
@@ -908,6 +963,8 @@ void Game::updateCamera(float dt) {
         }
     } else {
         vec3 p = player.interpPosition(alpha);
+        if (swimCorrected && swim.active) p = glm::mix(swimPrevious,player.position(),alpha);
+        p.y -= swim.sink;
         if (BonePose bp; playerRag > 0 && ragdolls.pose(playerRag, alpha, bp)) p = bp.b[B_PELVIS].p - vec3(0, 0.75f, 0);
         else if (tumble.lying) p.y += tumble.low * smoothstepf(0.f, 1.f, tumble.fall);
         pivot = p + vec3(0, 1.55f + 0.08f * aimBlend - (cover.kind == 0 || cover.kind == 2 ? 0.38f : 0.f) * cover.blend, 0);
@@ -1200,6 +1257,8 @@ void Game::render() {
         transfer.draw(*renderer, player.outfit, cam.pos, 1.f, firstPerson);
     } else if (!opts.lineup && !current && (!firstPerson || wastedTimer >= 0 || tumble.down)) {
         vec3 p = player.interpPosition(alpha);
+        if (swimCorrected && swim.active) p = glm::mix(swimPrevious,player.position(),alpha);
+        p.y -= swim.sink;
         mat4 root = glm::translate(mat4(1.f), p) * glm::rotate(mat4(1.f), player.interpYaw(alpha), vec3(0, 1, 0));
         if (grapple.down > 0) root = grappleRoot(p);
         if (wastedTimer >= 0) root = glm::translate(mat4(1.f), p + vec3(0, 0.14f, 0)) * glm::rotate(mat4(1.f), player.yaw, vec3(0, 1, 0)) * glm::rotate(mat4(1.f), -PI * 0.5f * saturate((5.f - wastedTimer) * 3.f), vec3(1, 0, 0));

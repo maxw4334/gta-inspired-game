@@ -340,9 +340,11 @@ void buildHouse(BuildCtx& b, vec2 mn, vec2 mx) {
     }
     if (b.r.chance(0.3f)) { // pool
         vec2 pc = hc + vec2(0, (hc.y < c.y ? 1 : -1) * (hs.y + 3.f));
-        if (pc.y > mn.y + 2 && pc.y < mx.y - 2)
+        if (pc.y > mn.y + 2 && pc.y < mx.y - 2) {
+            b.g.w.pools.push_back({pc.x,pc.y,3.f,1.8f,y0+0.02f});
             b.c.main.addQuad(vec3(pc.x - 3, y0 + 0.02f, pc.y + 1.8f), vec3(pc.x + 3, y0 + 0.02f, pc.y + 1.8f), vec3(pc.x + 3, y0 + 0.02f, pc.y - 1.8f),
                              vec3(pc.x - 3, y0 + 0.02f, pc.y - 1.8f), rgb(0x30c0e0), MatParams(MAT_GLASS));
+        }
     }
 }
 
@@ -1024,6 +1026,7 @@ void placeMansion(BuildCtx& b, vec2 a, vec2 z, Landmark& lm) {
     b.c.detail.addBox(vec3((va.x + vz.x) * 0.5f, y0 + 4.5f, vz.y + 0.05f), vec3((vz.x - va.x) * 0.5f, 0.3f, 0.06f), rgb(0xd8e8f0), MatParams(MAT_GLASS));
     // pool and loungers
     vec2 pc(c.x + 4.f, vz.y + 6.f);
+    b.g.w.pools.push_back({pc.x,pc.y,5.4f,2.4f,y0+0.21f});
     b.c.main.addBox(vec3(pc.x, y0 + 0.1f, pc.y), vec3(6.f, 0.1f, 3.f), rgb(0xe8e4d8), MatParams());
     b.c.main.addBox(vec3(pc.x, y0 + 0.2f, pc.y), vec3(5.4f, 0.01f, 2.4f), rgb(0x30b8e8), MatParams(MAT_GLASS));
     for (float x = -4.f; x <= 4.f; x += 2.6f) b.c.detail.addBox(vec3(pc.x + x, y0 + 0.35f, pc.y - 4.f), vec3(0.4f, 0.12f, 1.f), rgb(0xffffff), MatParams());
@@ -1988,6 +1991,7 @@ void clearGarageEntrances(Gen& g) {
 
 void generateWorld(WorldData& w, uint32_t seed) {
     Gen g(w, seed);
+    w.pools.clear();
     w.height.resize(HM_N * HM_N);
     w.district.resize(HM_N * HM_N);
     for (int j = 0; j < HM_N; j++)

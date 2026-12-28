@@ -75,6 +75,9 @@ private:
     World world;
     VehicleLibrary vehicleLib;
     Player player;
+    swimming::State swim;
+    vec3 swimPrevious{0};
+    bool swimCorrected = false;
     Audio audio;
     Weather weather;
     Ragdolls ragdolls;

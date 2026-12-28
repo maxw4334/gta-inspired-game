@@ -1,4 +1,5 @@
 #pragma once
+#include "game/swimming.h"
 // Deterministic generation of the map: a Florida-style state with a mainland city,
 // a barrier-island beach strip, glades to the west and a chain of keys to the south-east.
 #include "world/foliage.h"
@@ -68,6 +69,7 @@ struct ChunkData {
 };
 
 struct WorldData {
+    std::vector<swimming::Pool> pools;
     std::vector<float> height;       // HM_N*HM_N, final (roads flattened)
     std::vector<uint8_t> district;   // HM_N*HM_N
     std::vector<RoadNode> nodes;
