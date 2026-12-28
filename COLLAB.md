@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-28 13:40 | 0.34: body-part hits and wound reactions, overlay counters, phone shadow flicker and cost | src/game/peds.*, human*, ragdoll.*, balance.h, game_combat.cpp, weapons.cpp, game.cpp, main.cpp, src/render/*, shaders/* |
+| Claude | 2026-12-28 13:40 | 0.34: body-part hits and wound reactions, overlay counters, phone shadow flicker and cost, garage menu rows, kerb roll, fallen signals, target models, break-in animation | src/game/game_garage.cpp, vehicle.*, drivetest.cpp, game_missions.cpp (targets), game_street.cpp, seat_transfer.*, src/world/world.*, junctions.inl, src/game/peds.*, human*, ragdoll.*, balance.h, game_combat.cpp, weapons.cpp, game.cpp, main.cpp, src/render/*, shaders/* |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
