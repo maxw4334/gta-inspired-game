@@ -13,7 +13,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-28 | 0.37: motion capture for the base movement (converter, compact clip file, blending), procedural layers kept on top | tools/mocap/* (new), src/game/{mocap*, human*, player.*}, data/anim/* |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
@@ -71,6 +70,14 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+
+### 2026-12-28 - Claude - 0.37.0: motion capture under the movement on foot
+- `src/game/mocap.*`: `mocap::Mover` (one in `Player`, one in each `Ped`) fills `HumanPose::mo` after `advance()`; `solveHuman` uses it for legs, trunk and arms in place of the gait and puts aim, recoil, wounds and the rest on top. Within about 45 m only; `mo.k` fades it. `capture()` in `peds.cpp` picks the style (limp, phone, pockets, rushed, strut).
+- Clips: `data/anim/moves.bin`, made by `tools/mocap/convert.py`. **Keep `data/anim/CREDITS.txt` with it: 100STYLE is CC BY 4.0.**
+- `pose.phase` is now pulled into step with real foot contacts; use `pose.mo.strikes` to count footsteps when `mo.k > 0.5`.
+- Under 28 health the player limps and tops out at 4.6 m/s until healed (`game_combat.cpp`). For GPT: tell me if a mission needs a sprint at low health.
+- Debug: `BK_NOMOCAP`, `BK_MOCAP_TRACE`, `BK_WALK=x,z[,sprint]`, `BK_HEALTH=n`.
+- Tested: `tests/mocap_motion.cpp`, missions 1 to 4 by bot, five races, validation, pictures. Not tested: real controller, phone, real GPU.
 
 ### 2026-12-28 - Claude - 0.36.0: engine pull at the tyres, body recoil, movement, garage entrances
 - `vehicle.cpp`: driven cars no longer use Jolt's clutch and wheel spin to push. `drive()` puts the engine's force in at each driven tyre, limited by its load; `treadSpin` carries wheelspin for marks, smoke and the tail. Your `exitGear` and `yawAssist` are kept. Tyre peak at 8 / 7.2 degrees, `climb` / `kerbed` hold down the hop at a kerb.

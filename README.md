@@ -9,9 +9,10 @@ This is a personal test project and is not distributed.
 | ![Aerial](docs/aerial.jpg) | ![Night](docs/night.jpg) |
 | ![Coral Keys](docs/keys.jpg) | ![Touch controls](docs/touchcar.jpg) |
 
-## Status: version 0.36.0
+## Status: version 0.37.0
 
 Latest changes:
+- **0.37:** motion capture under the whole of the movement on foot (about 23 minutes of clips, picked by motion matching), with aim, recoil, wounds and foot planting laid over it; different ways of walking; real limps; cloth and hair on springs.
 - **0.36:** cars pull the moment the brakes come off and move with more weight; every shot goes through the hands, shoulders and knees, with a real muzzle flash; reloads worked by hand; running, stopping and turning with weight; all garage entrances kept clear.
 - **0.35:** wounds that last (a leg hit hobbles, clutches it and gives out); two-stage car theft with a Slim Jim or a smashed window, then the ignition; a status card for the car; Auto Drive along the GPS route with a cinematic camera; people walk on while they call the police.
 - **0.34.1 (Android):** shadows no longer flicker when the camera moves.
@@ -217,3 +218,9 @@ shaders/       GLSL (compiled to SPIR-V headers at build time)
 data/          data-driven content (vehicles.json)
 android/       Gradle project (SDL Java glue + BreakawayActivity)
 ```
+
+## Motion capture credits
+Motion capture: 100STYLE dataset by Ian Mason, Sebastian Starke and Taku Komura (CC BY 4.0, zenodo.org/records/8127870), and the
+CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu; NSF EIA-0196217). Changed: retargeted, cut and looped. See data/anim/CREDITS.txt.
+
+The clip file is rebuilt with `tools/mocap/convert.py`; `tests/mocap_motion.cpp` measures foot sliding and sudden joint movement.
