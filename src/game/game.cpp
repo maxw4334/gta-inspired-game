@@ -1489,7 +1489,7 @@ static const char* VIEW_NAMES[] = {"Near", "Medium", "Far", "Max"};
 static int resolvedAA(bool mobile) { return g_settings.antiAliasing >= 0 ? std::min(g_settings.antiAliasing, 4) : (mobile || g_settings.builtInGpu ? 1 : 3); }
 static bool autoScales(bool mobile) { return mobile || g_settings.builtInGpu; }
 static int resolvedScale(bool mobile) { return g_settings.renderScale >= 0 ? std::min(g_settings.renderScale, N_SCALES - 1) : (autoScales(mobile) ? 2 : 5); }
-static int resolvedShadows(bool mobile) { static const char* e = getenv("BK_SHADOWS"); if (e) return std::clamp(atoi(e), 0, 4); return g_settings.shadows >= 0 ? std::min(g_settings.shadows, 4) : (mobile ? 0 : g_settings.builtInGpu ? 2 : 3); } // off on phones until the flicker while the camera turns is found
+static int resolvedShadows(bool mobile) { static const char* e = getenv("BK_SHADOWS"); if (e) return std::clamp(atoi(e), 0, 4); return g_settings.shadows >= 0 ? std::min(g_settings.shadows, 4) : (mobile ? 1 : g_settings.builtInGpu ? 2 : 3); }
 static int resolvedView(bool mobile) { return g_settings.viewDistance >= 0 ? std::min(g_settings.viewDistance, 3) : (mobile ? 0 : g_settings.builtInGpu ? 1 : 2); }
 
 QualitySettings qualityFromSettings(bool mobile) {

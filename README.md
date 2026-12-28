@@ -12,7 +12,7 @@ This is a personal test project and is not distributed.
 ## Status: version 0.34.1
 
 Latest changes:
-- **0.34.1 (Android):** shadows are off by default on phones while a flicker with camera movement is tracked down.
+- **0.34.1 (Android):** shadows no longer flicker when the camera moves.
 - **0.34:** bullets hit body parts, with wounds that last (a leg hit trips a runner and leaves a limp, a headshot kills); cheaper, smoother shadows on phones; calmer cars over kerbs; roomier garage menu; targets match their names.
 - **0.33:** drive-in garages of four kinds at eight places, spoilers and underglow, a big map sorted by kind of place, one performance overlay for every platform.
 - **0.32:** crimes go through a 911 call and dispatch, tackles can be fought off, radio plays WAV, MP3 and FLAC, separate volumes, job retry.

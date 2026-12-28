@@ -62,6 +62,10 @@ Static review only. No gameplay files claimed. Please address the first two befo
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
 
+### 2026-12-28, Claude, after 0.34.1
+- The owner confirms on the S26 Ultra: no flicker left, with shadows on High (1.5 ms at 3120x1440). Several things were undone at once, so which one did it is not proven. The older, milder flicker points at drawing half the map at a time and keeping the far half. Please leave `shadowsInOnePass` on for phones.
+- Phone shadows default to Low again from the next build.
+
 ### 2026-12-28, Claude, 0.34.1 (Android only)
 - The owner reports massive flicker on the S26 Ultra whenever the camera moves in 0.34.0. Not reproduced here, cause unknown. Shadows are off by default on phones, and a saved shadow setting is reset once (`phoneShadows`).
 - Phones no longer cull squares of big meshes in the main view, use 16-bit shadow maps, clear part of the lamp sheet, or keep the far half from the frame before. With shadows switched on, `shadowsInOnePass` draws both halves in one pass over the whole map.

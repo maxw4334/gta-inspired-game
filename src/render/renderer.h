@@ -98,7 +98,7 @@ struct QualitySettings {
     float grass = 0;          // blades of grass out to this many metres (0: none)
     int streets = 2;          // trees and parked cars: 0 light, 1 full on a phone, 2 full
     bool fineSky = true;      // clouds with depth
-    bool shadowsInOnePass = false; // phones: both halves of the map in one pass over all of it, nothing kept from the frame before
+    bool shadowsInOnePass = false; // phones: both halves of the map in one pass over all of it, nothing kept from the frame before. Half a map at a time flickered with every camera move on an S26 Ultra
     int farShadowEvery = 1;    // redraw the far shadow cascade every n-th frame
 };
 

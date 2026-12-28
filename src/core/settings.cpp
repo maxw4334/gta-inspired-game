@@ -26,7 +26,7 @@ void Settings::load() {
     shadows = j.value("shadows", shadows);
     phoneShadows = j.value("phoneShadows", phoneShadows);
 #if defined(__ANDROID__)
-    if (phoneShadows < 1) shadows = -1; // once: they flickered with every turn of the camera. The menu can switch them on again
+    if (phoneShadows < 1) shadows = -1; // once, in 0.34.1: back to the default
 #endif
     phoneShadows = 1;
     viewDistance = j.value("viewDistance", viewDistance);

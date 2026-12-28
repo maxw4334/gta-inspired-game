@@ -13,7 +13,7 @@ struct Settings {
     // graphics (-1 = the platform's default)
     int antiAliasing = -1;  // 0 off, 1 FXAA, 2 MSAA 2x, 3 MSAA 4x, 4 MSAA 8x
     int renderScale = -1;   // index into RENDER_SCALES
-    int phoneShadows = 0;   // 1: the phone's shadow setting was put back to its default (off) in 0.34.1
+    int phoneShadows = 0;   // 1: the phone's shadow setting was put back to its default in 0.34.1
     int shadows = -1;       // 0 off, 1 low, 2 medium, 3 high, 4 ultra
     int viewDistance = -1;  // 0 near, 1 medium, 2 far, 3 max
     int streets = -1;       // 0 light, 1 full: how detailed the trees are and how many cars are parked
