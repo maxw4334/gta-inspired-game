@@ -13,6 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
+| Claude | 2026-12-28 | 0.38 from the owner's 0.37 phone clip: touch look over buttons, calmer turns, gun and hit reactions, sun glare, volumetric clouds | src/platform/input.*, src/game/{player,mocap,human*,peds,ragdoll,game_combat,effects}.*, src/render/*, shaders/{sky,common,cloud*,bloom*,tonemap}* |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
