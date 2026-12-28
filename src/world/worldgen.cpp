@@ -346,6 +346,8 @@ void buildHouse(BuildCtx& b, vec2 mn, vec2 mx) {
     }
 }
 
+#include "world/glades_homes.inl"
+
 void buildWarehouse(BuildCtx& b, vec2 mn, vec2 mx) {
     vec3 col = pick(b.r, PAL_INDUSTRIAL);
     float hgt = b.r.range(7, 13);
@@ -2291,6 +2293,7 @@ void generateWorld(WorldData& w, uint32_t seed) {
         }
     }
 
+    glades_homes::roads(g);
     flattenRoads(g);
     flattenRural(g);
     carveTunnel(g);
@@ -2516,6 +2519,8 @@ void generateWorld(WorldData& w, uint32_t seed) {
         w.parking.push_back({vec3(-1418, Y, -790), 0.f, District::Glades});
         w.landmarks.push_back(lm);
     }
+    glades_homes::lots(g,seed);
+
     // ---- glades: shacks and swamp trees ----
     {
         Rng r(seed + 13);
@@ -2525,6 +2530,7 @@ void generateWorld(WorldData& w, uint32_t seed) {
             if (y < 0.4f) continue;
             if (p.x > AS_MN.x - 25 && p.x < AS_MX.x + 25 && p.y > AS_MN.y - 25 && p.y < AS_MX.y + 25) continue;
             if (p.x > AS_MX.x - 10 && p.x < -1310 && p.y > -700 && p.y < -640) continue;
+            if (glades_homes::reserved(p)) continue;
             bool shack = r.chance(0.08f);
             if (onRoad(g, p, shack ? 6.f : 1.5f)) continue;
             ChunkData& ch = w.chunkAt(p.x, p.y);

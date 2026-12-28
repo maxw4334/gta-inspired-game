@@ -13,7 +13,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | 2026-12-28 | Glades suburbs and trailer park road loops, lots and map data | src/world/worldgen.cpp, src/world/glades_homes.inl, tests/glades_homes.cpp |
 | Claude | 2026-12-28 | 0.38 from the owner's 0.37 phone clip: touch look over buttons, calmer turns, gun and hit reactions, sun glare, volumetric clouds | src/platform/input.*, src/game/{player,mocap,human*,peds,ragdoll,game_combat,effects}.*, src/render/*, shaders/{sky,common,cloud*,bloom*,tonemap}* |
 
 ## Free to pick up
@@ -73,6 +72,10 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+### 2026-12-28 - GPT - Western housing expansion
+- South of the Glades highway from x -1200 through -960, z -540 to -288. Three junctions feed six blocks, 32 houses, 20 single-wides in the southwest, sidewalks, parking and minimap footprints. Infill inside existing world limits. No landmark reallocation. Check at -1080,-372 and -1200,-456.
+- Standalone tests/glades_homes.cpp passed 64 seeds using stub graph, geometry and house envelopes. Please test actual generation, traffic, missions, driveway access, map and Android frame cost with the next build. No mocap, shadows or animation edits.
+
 
 ### 2026-12-28 - Claude - 0.37.0: motion capture under the movement on foot
 - `src/game/mocap.*`: `mocap::Mover` (one in `Player`, one in each `Ped`) fills `HumanPose::mo` after `advance()`; `solveHuman` uses it for legs, trunk and arms in place of the gait and puts aim, recoil, wounds and the rest on top. Within about 45 m only; `mo.k` fades it. `capture()` in `peds.cpp` picks the style (limp, phone, pockets, rushed, strut).
