@@ -14,6 +14,7 @@ fixture = r"""
 #include <memory>
 #include <vector>
 #include <cstdio>
+#include <cstdlib>
 using std::size_t;
 struct vec2 { float x,z; };
 struct vec3 {
@@ -26,7 +27,7 @@ float dot(vec3 a,vec3 b){return a.x*b.x+a.y*b.y+a.z*b.z;}
 float length(vec3 a){return std::sqrt(dot(a,a));}
 }
 struct Rng { explicit Rng(size_t){} bool chance(float){return true;} };
-struct VehicleDef {};
+struct VehicleDef { int id=0; std::vector<int> colors{1,2}; };
 struct VehicleLibrary {
     VehicleDef d;
     const VehicleDef* randomCivilian(Rng&){return &d;}
@@ -36,7 +37,9 @@ struct VehicleLibrary {
 enum class District { Downtown };
 struct Parking { vec3 pos; float yaw=0; District district{}; };
 struct Vehicle {
-    vec3 p;
+    vec3 p, paint{};
+    bool driven=false; int kept=0;
+    VehicleDef def;
     vec3 position() const {return p;}
     void dress(Rng&){}
 };
@@ -47,7 +50,7 @@ struct Entry {
     AI* ai=nullptr;
     bool police=false,mission=false,stolen=false;
 };
-struct Slot { bool spawned=false; };
+struct Slot { bool spawned=false, shut=false; };
 struct Game {
     struct { struct { std::vector<Parking> parking; } data; } world;
     struct { vec3 pos,forward; } cam;
@@ -97,12 +100,22 @@ int main(){
             std::fprintf(stderr,"occupied slot refilled or another car evicted (seated=%d full=%d)\n",seated,full);
             ++errors;
         }
+        auto refilled=[&]{return std::count_if(g.vehicles.begin(),g.vehicles.end(),[](auto& e){return e.slot==0;});};
+        // Driving off must not reveal an identical car behind the player.
         restored->p.x=12;
         g.streamVehicles();
-        if(std::count_if(g.vehicles.begin(),g.vehicles.end(),[](auto& e){return e.slot==0;})!=1){
-            std::fprintf(stderr,"vacated slot did not refill exactly once\n");
-            ++errors;
-        }
+        if(refilled()!=0){std::fprintf(stderr,"twin appeared behind the departing car\n");++errors;}
+        // Once the player has been away the place is used again.
+        restored->p.x=600; g.player.p.x=600; g.streamVehicles();
+        restored->paint={1,0,0}; g.player.p.x=0; if(g.current) g.current=nullptr;
+        for(int tick=0;tick<8;tick++) g.streamVehicles();
+        if(refilled()!=1){std::fprintf(stderr,"place not used again after being away\n");++errors;}
+    }
+    { // Loaded a few streets from where the car was taken: its old place must not make it a second time.
+        Game g; g.world.data.parking.push_back({{40,0,0}}); g.slots.resize(1);
+        auto car=g.spawnVehicle({}, {0,0,0},0,{},-1); car->driven=true; g.current=car;
+        for(int tick=0;tick<8;tick++) g.streamVehicles();
+        if(g.vehicles.size()!=1){std::fprintf(stderr,"the driven car was made a second time\n");++errors;}
     }
     return errors!=0;
 }

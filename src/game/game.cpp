@@ -197,12 +197,19 @@ void Game::streamVehicles() {
     const size_t most = renderer->quality.streets == 0 ? 26 : traffic.maxCars < 20 ? 46 : 84;
     int budget = vehicles.size() < 3 ? 60 : 6;
     std::vector<std::pair<float, size_t>> open;
-    for (size_t s = 0; s < world.data.parking.size(); s++)
+    for (size_t s = 0; s < world.data.parking.size(); s++) {
+        if (slots[s].shut && glm::length(world.data.parking[s].pos - pp) > despawnR) slots[s].spawned = slots[s].shut = false;
         if (!slots[s].spawned && !(racing() && raceRoad(vec2(world.data.parking[s].pos.x, world.data.parking[s].pos.z), 1.5f))) { float d = glm::length(world.data.parking[s].pos - pp); if (d < spawnR) open.push_back({d, s}); }
+    }
     std::sort(open.begin(), open.end());
     for (auto [dist, s] : open) {
         if (budget <= 0) break;
         auto& ps = world.data.parking[s];
+        static const bool old = getenv("BK_OLD") != nullptr; // debug: as it was, twins and all
+        // somebody's car is standing there already (the saved one is put back where it was left, often in the very spot it came from).
+        // The place stays shut until the player has been away: it would only ever make the same car again, right behind the first.
+        bool taken = false; for (auto& e : vehicles) if (vec3 r = e.v->position() - ps.pos; std::fabs(r.y) < 2.5f && r.x * r.x + r.z * r.z < 4.6f * 4.6f) { taken = true; break; }
+        if (taken && !old) { slots[s].spawned = slots[s].shut = true; continue; }
         if (vehicles.size() + (size_t)std::max(0, traffic.maxCars - 14) >= most) { // full: the farthest parked car makes room, if it is a good way farther off
             size_t far_ = vehicles.size(); float fd = std::max(dist + 35.f, 120.f);
             for (size_t i = 0; i < vehicles.size(); i++) {
@@ -213,15 +220,14 @@ void Game::streamVehicles() {
             if (far_ == vehicles.size()) break;
             eraseVehicle(vehicles[far_].v.get());
         }
-        { // somebody's car is standing there already (the saved one is put back where it was left, often in the very spot it came from)
-            bool taken = false; for (auto& e : vehicles) if (vec3 r = e.v->position() - ps.pos; std::fabs(r.y) < 3.f && glm::length(vec2(r.x, r.z)) < 4.6f) { taken = true; break; }
-            if (taken && !getenv("BK_OLD")) { slots[s].spawned = true; continue; }
-        }
         Rng rr(s * 7919 + 13);
         if (!rr.chance(0.75f)) { slots[s].spawned = true; continue; } // leave some spots empty (stay empty until streamed out)
         const VehicleDef* d = vehicleLib.randomCivilian(rr);
         if (ps.district == District::Downtown && rr.chance(0.25f)) d = vehicleLib.get("taxi");
         vec3 col = VehicleLibrary::randomPaint(*d, rr);
+        bool twin = false; // the player's own came from here before the game was loaded
+        for (auto& e : vehicles) if ((e.v->driven || e.v->kept) && d->colors.size() > 1 && e.v->def.id == d->id && glm::length(e.v->paint - col) < 0.004f) { twin = true; break; }
+        if (twin && !old) { slots[s].spawned = slots[s].shut = true; continue; }
         spawnVehicle(*d, ps.pos, ps.yaw, col, (int)s)->dress(rr);
         budget--;
     }
@@ -481,6 +487,18 @@ void Game::fixedStep(float dt) {
                 }
             }
         }
+        if (swim.active) { // white water where the arms go in and the feet beat, a big one when he drops in from above
+            const vec3 f(std::sin(player.yaw), 0, std::cos(player.yaw)), left(f.z, 0, -f.x), go(swim.vx, 0, swim.vz);
+            vec3 top = player.position(); top.y += 1.36f - swim.sink; // a little proud of still water, or the swell hides it
+            static float stroke = 0; const float was = stroke, now = stroke = player.pose.stroke;
+            if (swimEntry) { swimEntry = false; const float hard = saturate((-fallSpeed - 1.f) / 9.f); effects.splash(top, go, 0.35f + 0.9f * hard); if (audioOk) audio.play(Sfx::Wave, top, 0.35f + 0.5f * hard, 1.9f - 0.5f * hard); }
+            const float lay = smoothstepf(0.35f, 1.1f, swim.speed);
+            if (lay > 0.4f) for (int i = 0; i < 2; i++) {
+                const float at = i ? PI : 0.f; // the arm is furthest forward here, and goes in
+                if (std::floor((now - at) / (2.f * PI)) != std::floor((was - at) / (2.f * PI))) { effects.splash(top + f * 0.65f + left * (i ? -0.22f : 0.22f), go, 0.32f * lay); if (audioOk) audio.play(Sfx::Wave, top, 0.13f, 2.3f + 0.2f * i); }
+                if (std::floor((now * 3.f + at) / (2.f * PI)) != std::floor((was * 3.f + at) / (2.f * PI))) effects.splash(top - f * 1.15f + left * (i ? -0.1f : 0.1f), go, 0.12f + 0.10f * lay); // the feet
+            }
+        } else { swimEntry = true; fallSpeed = player.velocity.y; }
         jumpQueued = false;
     }
     if (wastedTimer >= 0 && !current && !playerRag) { // the player drops where they stood

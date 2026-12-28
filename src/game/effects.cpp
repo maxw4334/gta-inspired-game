@@ -86,6 +86,18 @@ void Effects::tyreSmoke(vec3 pos, vec3 vel, float amount, bool dust) {
     add(p);
 }
 
+void Effects::splash(vec3 at, vec3 vel, float amount) {
+    for (int i = 0, n = 3 + (int)(16.f * amount); i < n; i++) { // drops
+        const float life = rng.range(0.25f, 0.55f) * (0.8f + 0.5f * amount);
+        add({at + vec3(rng.range(-0.1f, 0.1f), 0.02f, rng.range(-0.1f, 0.1f)) * (1.f + amount * 2.f), vel * 0.3f + vec3(rng.range(-1.f, 1.f), rng.range(0.9f, 2.4f), rng.range(-1.f, 1.f)) * (0.6f + 1.3f * amount), vec3(0.80f, 0.88f, 0.92f), life, life, rng.range(0.012f, 0.026f), 0, 0, 9.8f, 0.6f, false});
+    }
+    for (int i = 0, n = 1 + (int)(5.f * amount); i < n; i++) { // foam, low over the surface and left behind
+        const float life = rng.range(0.6f, 1.2f);
+        Particle p{at + vec3(rng.range(-0.2f, 0.2f) * (0.5f + 2.f * amount), 0.01f, rng.range(-0.2f, 0.2f) * (0.5f + 2.f * amount)), vel * 0.08f + vec3(0, 0.12f * amount, 0), vec3(0.93f, 0.97f, 1.f), life, life, 0.16f + 0.25f * amount, 0.45f, 0, 0.02f, 1.2f, true};
+        p.density = 0.22f + 0.16f * amount; add(p);
+    }
+}
+
 void Effects::shards(vec3 pos, vec3 vel, vec3 out, int n, vec3 color, float size) {
     for (int i = 0; i < n; i++) {
         vec3 v = vel * rng.range(0.4f, 0.9f) + out * rng.range(0.3f, 3.2f) + vec3(rng.range(-1.6f, 1.6f), rng.range(0.2f, 2.8f), rng.range(-1.6f, 1.6f));

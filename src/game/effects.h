@@ -27,6 +27,7 @@ public:
     // Tyre marks: one call per wheel per step. key tells the wheels apart; amount 0 lifts the pen.
     void shards(vec3 pos, vec3 vel, vec3 out, int n, vec3 color, float size); // broken glass, chips of plastic: they lie about for a while
     void crash(vec3 pos, vec3 out, vec3 vel, vec3 paint, float power);
+    void splash(vec3 at, vec3 vel, float amount); // white water thrown up by an arm, a foot or a whole body going in
     void steam(vec3 pos, vec3 vel, float amount);
     void skid(uint64_t key, vec3 at, vec3 normal, float width, float amount);
 

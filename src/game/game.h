@@ -99,6 +99,7 @@ private:
     struct Grenade { vec3 pos, vel; float fuse, spin; };
     std::vector<Grenade> grenades;
     bool aimingNow() const;
+    bool swimEntry = true; float fallSpeed = 0; // for the splash going in
     struct AimLock { uint32_t id = 0; float age = 0, held = 0, gone = 0, hidden = 0; vec2 nudge{0}; bool flicked = false; } aimLock; // game_aim.cpp
     bool isThreat(const Ped& p) const;
     uint32_t pickTarget(float side);
@@ -434,7 +435,7 @@ private:
     void updateBot(float dt);
     vec3 botFlee(vec3 pp);
 
-    struct ParkedSlot { bool spawned = false; };
+    struct ParkedSlot { bool spawned = false, shut = false; };
     std::vector<ParkedSlot> slots;
     struct VehicleEntry { std::unique_ptr<Vehicle> v; int slot = -1; std::unique_ptr<DriverAI> ai; bool police = false; bool mission = false; float crashQuiet = 0; float ramQuiet = 0, confront = 0; vec3 was{0}; /* velocity a step ago */ bool gunpoint = false; bool stolen = false; bool shaken = false; Outfit crew[2]; int seats = -1; /* people aboard, decided when first seen */ };
     std::vector<VehicleEntry> vehicles;
