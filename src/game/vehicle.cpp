@@ -665,6 +665,7 @@ void Vehicle::prePhysics(float dt) {
         // pressed onto the road by the air, more at the back: a fast car gets steadier the faster it goes
         if (grounded) bi.AddForce(body, toJ(vec3(0, -spd * spd * def.downforce * def.mass * 9.81f / 2500.f, 0)), toJR(curPos + curRot * vec3(0, 0, -0.10f * def.wheelbase)));
     }
+    if (grounded >= 2 && spd > 0.01f && spd < 1.f && appliedThrottle < 0.02f && bi.IsActive(body)) bi.AddForce(body, toJ(vec3(v.x, 0, v.z) * (-3.5f * def.mass))); // the last of it: rolls to a stop, does not creep
     // Leaving the ground at speed: most of the pitching the ramp gave it is taken out, and the nose follows the path through the
     // air, so a jump comes down on its wheels. Not after a crash.
     if (!grounded && spd > 8.f && tumble <= 0 && !wrecked && upDir.y > 0.5f && bi.IsActive(body)) {
