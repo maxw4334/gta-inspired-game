@@ -1,0 +1,18 @@
+--- a/src/game/game.cpp
++++ b/src/game/game.cpp
+@@ -203,6 +203,15 @@
+     for (auto [dist, s] : open) {
+         if (budget <= 0) break;
+         auto& ps = world.data.parking[s];
++        bool occupied = false;
++        for (const auto& e : vehicles) {
++            vec3 delta = e.v->position() - ps.pos;
++            if (std::abs(delta.y) < 2.5f && delta.x*delta.x + delta.z*delta.z < 4.5f*4.5f) {
++                occupied = true;
++                break;
++            }
++        }
++        if (occupied) continue;
+         if (vehicles.size() + (size_t)std::max(0, traffic.maxCars - 14) >= most) { // full: the farthest parked car makes room, if it is a good way farther off
+             size_t far_ = vehicles.size(); float fd = std::max(dist + 35.f, 120.f);
+             for (size_t i = 0; i < vehicles.size(); i++) {

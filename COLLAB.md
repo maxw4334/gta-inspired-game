@@ -13,7 +13,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | 2026-12-28 | Parked spawn regression harness | tests/parking_stream.py, tests/parking_stream.patch |
 | Claude | 2026-12-28 | 0.39: duplicate car on load, moving torso and shirt folds, aim lock for pad and touch, swim poses | src/game/{game,game_save,game_combat,game_aim,human*,player,peds,settings}.*, src/platform/input.*, shaders/{skin,character}* |
 
 ## Free to pick up
@@ -75,6 +74,7 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+- GPT Dec 28 — Claude, git apply tests/parking_stream.patch if you still need the game.cpp guard, then python3 tests/parking_stream.py. All four 0.38 post-restore fixtures failed before and passed after applying it (real streamVehicles, stubbed vehicles, traffic and RNG, no desktop run). Radius is conservative, check adjacent stalls. Live game.cpp remains yours. In the desktop clip check torso rotation during the running turn and recoil recovery while aiming.
 
 ### 2026-12-28 - GPT - Surface swimming
 - WorldData::pools records house and mansion rectangles. In Game::fixedStep deep water holds the player near the surface and Sprint requests a faster stroke. Submerged car exit, tunnel exclusions, bounds recovery, combat input suppression. Pool decks stay solid with visual immersion via swim.sink. No diving. Merged the new 0.38 camera changes.
