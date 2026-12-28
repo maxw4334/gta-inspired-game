@@ -396,6 +396,7 @@ Vehicle::~Vehicle() {
     phys.bodies().DestroyBody(body);
 }
 
+int Vehicle::wheelsDown() const { int n = 0; for (auto& w : wheels) n += w.contact; return n; }
 float Vehicle::yawRate() const { return phys.bodies().GetAngularVelocity(body).GetY(); }
 vec3 Vehicle::velocity() const { return fromJ(phys.bodies().GetLinearVelocity(body)); }
 
@@ -568,6 +569,14 @@ void Vehicle::prePhysics(float dt) {
         vec3 w = fromJ(bi.GetAngularVelocity(body));
         float rollRate = glm::dot(w, fwdDir);
         float excess = std::fabs(roll) > 0.14f ? roll - 0.14f * (roll > 0 ? 1.f : -1.f) : 0.f; // normal lean is left alone
+        // A kerb under one side flings that side up. The springs of a real car swallow most of it: what is left of the swing, once
+        // the body is already past its usual lean and still going over, dies out quickly.
+        static const bool hard = getenv("BK_KERBHARD") != nullptr; // as it was before 0.34, to compare
+        if (!hard && roll * rollRate < 0 && std::fabs(roll) > 0.05f && std::fabs(rollRate) > 0.5f) {
+            const float keep = 0.5f + (std::fabs(rollRate) - 0.5f) * std::exp(-(grounded >= 3 ? 9.f : 20.f) * dt);
+            w += fwdDir * ((rollRate > 0 ? keep : -keep) - rollRate); rollRate = glm::dot(w, fwdDir);
+            bi.SetAngularVelocity(body, toJ(w));
+        }
         float gain = grounded >= 3 ? 40.f : 60.f; // two wheels in the air: pull harder
         // positive torque about +fwd swings +up toward -flatRight, i.e. reduces positive roll
         float rollTorque = clampf(Iroll * (gain * excess - (excess != 0.f ? 7.f : 0.6f) * rollRate), -Iroll * 45.f, Iroll * 45.f);

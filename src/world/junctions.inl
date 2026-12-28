@@ -53,9 +53,11 @@ void planJunctions(Gen& g) {
 
 // One head: housing, visors and three lenses, looking along +x. at: its middle.
 void signalHead(MeshBuilder& m, vec3 at) {
-    const vec3 yellow = rgb(0x24272a), lens[3] = {rgb(0xff0c08), rgb(0xff9008), rgb(0x10e068)};
-    m.addBox(at, vec3(0.13f, 0.56f, 0.19f), yellow, MatParams(MAT_PAINT));
-    m.addBox(at + vec3(-0.10f, 0, 0), vec3(0.015f, 0.70f, 0.34f), rgb(0x101214), MatParams()); // backboard
+    const vec3 yellow = rgb(0xd8a024), black = rgb(0x1a1c1e), lens[3] = {rgb(0xff0c08), rgb(0xff9008), rgb(0x10e068)};
+    m.addBox(at, vec3(0.13f, 0.56f, 0.19f), black, MatParams(MAT_PAINT));
+    m.addBox(at + vec3(-0.10f, 0, 0), vec3(0.015f, 0.70f, 0.34f), yellow, MatParams(MAT_PAINT)); // backboard: yellow round the edge and behind, so that one lying in the road is still a traffic light
+    m.addBox(at + vec3(-0.08f, 0, 0), vec3(0.012f, 0.64f, 0.28f), black, MatParams());
+    m.addBox(at + vec3(-0.15f, 0, 0), vec3(0.045f, 0.54f, 0.17f), yellow * 0.8f, MatParams(MAT_PAINT));
     for (int k = 0; k < 3; k++) {
         vec3 c = at + vec3(0.135f, 0.36f - 0.36f * k, 0);
         const int N = 10; const float r = 0.145f;
@@ -63,8 +65,8 @@ void signalHead(MeshBuilder& m, vec3 at) {
             auto p = [&](int j) { float a = 2 * PI * j / N; return c + vec3(0, std::cos(a) * r, -std::sin(a) * r); };
             m.addQuad(c, p(i + 2), p(i + 1), p(i), lens[k], MatParams(MAT_SIGN, (uint8_t)(8 + k)));
         }
-        m.addBox(c + vec3(0.10f, r + 0.015f, 0), vec3(0.11f, 0.012f, r), yellow, MatParams(MAT_PAINT)); // visor
-        for (float s : {-1.f, 1.f}) m.addBox(c + vec3(0.07f, 0.05f, s * (r + 0.01f)), vec3(0.07f, r * 0.75f, 0.01f), yellow, MatParams(MAT_PAINT));
+        m.addBox(c + vec3(0.10f, r + 0.015f, 0), vec3(0.11f, 0.012f, r), black, MatParams(MAT_PAINT)); // visor
+        for (float s : {-1.f, 1.f}) m.addBox(c + vec3(0.07f, 0.05f, s * (r + 0.01f)), vec3(0.07f, r * 0.75f, 0.01f), black, MatParams(MAT_PAINT));
     }
 }
 

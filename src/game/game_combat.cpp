@@ -200,8 +200,7 @@ void Game::fireWeapon() {
         vec3 dir = glm::normalize(fwd + (sx * std::cos(a) + sy * std::sin(a)) * rr);
         RayHit h = physics.castRay(rayStart, dir, d.range, false, player.innerBody());
         float hd = h.hit ? h.fraction * d.range : d.range;
-        float pd;
-        int pi = peds.raycast(rayStart, dir, d.range, pd);
+        body_hit::Hit hitAt; const int pi = peds.raycast(rayStart, dir, d.range, hitAt); const float pd = hitAt.dist;
         vec3 point;
         float cd;
         if (heliRaycast(rayStart, dir, std::min(hd, pi >= 0 ? pd : 1e9f), cd)) {
@@ -211,12 +210,8 @@ void Game::fireWeapon() {
             hitMarker = 0.12f;
         } else if (pi >= 0 && pd < hd) {
             point = rayStart + dir * pd;
-            float dmg = d.damage;
-            // headshots: the top of a standing body
-            if (peds.peds[pi].fall < 0.2f && point.y - peds.peds[pi].pos.y > 1.45f * peds.peds[pi].scale) dmg *= peds.peds[pi].swat ? 1.5f : 3.f; // helmets
-            else if (peds.peds[pi].gang) dmg *= 0.65f; // crews shrug off body shots: aim for the head
             bool cop = peds.peds[pi].cop;
-            peds.damage(pi, dmg, dir * street_motion::bullet(d.impulse), &point);
+            peds.damage(pi, d.damage, dir * street_motion::bullet(d.impulse), &hitAt);
             bool killed = peds.peds[pi].state == Ped::Dead;
             if (cop) reportCrime(killed ? 140.f : 60.f, killed ? 3 : 2, ppos);
             else if (!peds.peds[pi].gang) { reportCrime(killed ? 45.f : 15.f, 1, ppos); peds.peds[pi].witness = true; }

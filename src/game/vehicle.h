@@ -110,7 +110,8 @@ public:
     vec3 velocity() const;
     vec3 forward() const { return curRot * vec3(0, 0, 1); }
     float speed() const { return glm::length(velocity()); }
-    float yawRate() const; // rad/s about world up, + = turning left
+    int wheelsDown() const;      // how many touch the ground
+    float yawRate() const;      // rad/s about world up, + = turning left
     float forwardSpeed() const { return glm::dot(velocity(), forward()); }
     float rpm() const;           // the engine in the physics: runs far ahead of the car whenever the tyres or clutch slip
     float engineRevs() const { return revsShown; } // what a driver hears and reads off the dial

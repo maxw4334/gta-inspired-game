@@ -29,9 +29,10 @@ static vec3 against(Rng& r, vec3 a) { // a second colour that shows up on the fi
     return best;
 }
 
-Outfit randomPerson(Rng& r) {
+Outfit randomPerson(Rng& r, Sex sex) {
     Outfit o; Looks& k = o.looks;
-    o.female = r.chance(0.48f);
+    o.female = r.chance(0.48f); // drawn either way, so that asking for one doesn't change who else turns up
+    if (sex != Sex::Any) o.female = sex == Sex::Woman;
     o.face = (uint8_t)r.irange(0, 2);
     k.headW = bell(r); k.jaw = bell(r); k.chin = bell(r); k.noseL = bell(r); k.noseW = bell(r); k.eyeGap = bell(r); k.brow = bell(r); k.lips = bell(r);
 

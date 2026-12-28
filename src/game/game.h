@@ -57,6 +57,7 @@ QualitySettings qualityFromSettings(bool mobile);
 CarLook lookOf(const Vehicle& v); // paint, parts and cabin as they are now
 class Game {
 public:
+    FrameProfile lastFrame; // timings of the last whole frame, for the overlay (set by main)
     bool mobileDevice = false; // lighter graphics defaults (set before init)
     bool init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& opt);
     void update(float dt);
@@ -431,6 +432,7 @@ private:
     double gameTime = 0;
     bool paused = false, showMap = false;
     FrameProfile profHistory[240]; int profHead = 0; // frame-time graph
+    int testFrame = 0; // debug
     FrameProfile gpuShown; // smoothed, for the overlay
     std::string pauseItemText(int i) const;
     void pauseActivate(int i, int dir);

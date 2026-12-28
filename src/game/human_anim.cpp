@@ -66,8 +66,53 @@ float dutyFactor(float v) {
     return table(T, v);
 }
 
+void Jolts::knock(Which w, vec3 spin) {
+    static const float MOST[N] = {9.f, 15.f, 17.f, 17.f, 10.f, 10.f};
+    v[w] += spin; live = true;
+    if (float l = glm::length(v[w]); l > MOST[w]) v[w] *= MOST[w] / l;
+}
+
+void Jolts::step(float dt) {
+    if (!live) return;
+    static const float STIFF[N] = {11.f, 15.f, 9.f, 9.f, 13.f, 13.f}, DAMP[N] = {0.55f, 0.45f, 0.50f, 0.50f, 0.65f, 0.65f}, FAR_[N] = {0.60f, 0.70f, 1.25f, 1.25f, 0.55f, 0.55f};
+    float most = 0;
+    for (float left = std::min(dt, 0.1f); left > 0; left -= 1.f / 120.f) {
+        const float h = std::min(left, 1.f / 120.f);
+        for (int i = 0; i < N; i++) { v[i] += (a[i] * -(STIFF[i] * STIFF[i]) - v[i] * (2.f * DAMP[i] * STIFF[i])) * h; a[i] += v[i] * h; }
+    }
+    for (int i = 0; i < N; i++) {
+        if (float l = glm::length(a[i]); l > FAR_[i]) { a[i] *= FAR_[i] / l; v[i] *= 0.5f; } // as far as the joint goes
+        most = std::max(most, glm::length(a[i]) + glm::length(v[i]) * 0.1f);
+    }
+    if (most < 0.004f) *this = Jolts();
+}
+
+// Turns the bones first..last about a joint.
+static void swingBones(BonePose& o, int first, int last, vec3 about, vec3 a, float k = 1.f) {
+    const float l = glm::length(a) * k;
+    if (l < 1e-4f) return;
+    const quat q = glm::angleAxis(l, glm::normalize(a));
+    for (int i = first; i <= last; i++) { o.b[i].p = about + q * (o.b[i].p - about); o.b[i].q = q * o.b[i].q; }
+}
+
+static void applyJolts(const Jolts& j, BonePose& o) {
+    if (!j.live) return;
+    const vec3 *a = j.a, gunAt = glm::conjugate(o.b[B_HAND_R].q) * (o.gun.p - o.b[B_HAND_R].p); const quat gunQ = glm::conjugate(o.b[B_HAND_R].q) * o.gun.q;
+    swingBones(o, B_SPINE, B_THUMB_R, o.b[B_SPINE].p, a[Jolts::Chest], 0.45f);
+    swingBones(o, B_CHEST, B_THUMB_R, o.b[B_CHEST].p, a[Jolts::Chest], 0.55f);
+    swingBones(o, B_NECK, B_HEAD, o.b[B_NECK].p, a[Jolts::Head] - a[Jolts::Chest] * 0.5f); // the head is left behind for a moment
+    for (int i = 0; i < 2; i++) {
+        const int A = i ? B_UARM_R : B_UARM_L, L = i ? B_THIGH_R : B_THIGH_L; const vec3 arm = a[i ? Jolts::ArmR : Jolts::ArmL];
+        swingBones(o, A, i ? B_THUMB_R : B_THUMB_L, o.b[A].p, arm, 0.7f);
+        swingBones(o, A + 1, i ? B_THUMB_R : B_THUMB_L, o.b[A + 1].p, arm, 0.3f);
+        swingBones(o, L, L + 3, o.b[L].p, a[i ? Jolts::LegR : Jolts::LegL]);
+    }
+    o.gun = {o.b[B_HAND_R].p + o.b[B_HAND_R].q * gunAt, o.b[B_HAND_R].q * gunQ};
+}
+
 void HumanPose::advance(float dt, vec3 vel, float yaw) {
     if (dt <= 0) return;
+    jolts.step(dt);
     vec2 f(std::sin(yaw), std::cos(yaw));
     vec2 v(vel.x, vel.z);
     vec2 local(v.x * f.y - v.y * f.x, glm::dot(v, f));
@@ -324,7 +369,7 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
     }
     pel.y -= 0.07f * off + 0.045f * brake;
     const float sore = p.limp > 0 ? p.limp * m * std::max(0.f, std::cos(mid) * (p.woundSide > 0 ? -1.f : 1.f)) : 0.f; // weight on the bad leg
-    pel.y -= 0.045f * sore;
+    pel.y -= 0.045f * sore + 0.075f * p.fold;
     pel.y -= p.sink;
     if (p.seat > 0) pel = vec3(0, sk.pelvisY - sk.hipY, 0);
     for (auto& f : foot) {
@@ -362,7 +407,7 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
     float leanS = clampf(p.accel.x * 0.02f, -0.15f, 0.15f) + p.bank + p.shove.x * 0.30f + 0.20f * sore * (p.woundSide > 0 ? 1.f : -1.f);
     float breathe = std::sin(t * 1.7f) * (1 - p.tired) + 3.4f * p.tired * std::sin(t * 4.3f);
     float bend = cr * 0.55f + p.land * 0.22f + air * 0.08f;
-    quat qPel = ry(yawP) * rz(rollP - leanS * 0.5f) * rx(leanF * 0.5f + bend * 0.4f);
+    quat qPel = ry(yawP) * rz(rollP - leanS * 0.5f) * rx(leanF * 0.5f + bend * 0.4f + p.fold * 0.22f);
     // aiming turns the shoulders: a long gun side-on, a pistol square
     bool longGun = p.weapon == W_SHOTGUN || p.weapon == W_RIFLE || p.weapon == W_SMG;
     float hasGun = p.weapon >= W_PISTOL && p.weapon <= W_RIFLE ? 1.f : 0.f;
@@ -372,7 +417,7 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
     bool throwing = p.weapon == W_GRENADE;
     float ps = throwing || p.punchArm == 0 ? -1.f : 1.f; // which side punches
     float yawC = -yawP * lerpf(1.5f, 2.0f, run) + (longGun ? -0.42f * aim : 0.f) - ps * punchK * 0.55f + p.hit * 0.55f * p.hitTwist + p.lead * 0.45f * (1 - aim) + weight * 0.05f;
-    float pitchC = leanF * 0.25f + bend * 0.35f + breathe * 0.008f - aim * p.aimPitch * 0.22f - p.hit * 0.22f + punchK * 0.10f - p.recoil * 0.05f * aim + slouch * (1 - aim) * (1 - run) + p.tired * 0.16f * loose + p.wound * 0.20f * (1 - aim);
+    float pitchC = leanF * 0.25f + bend * 0.35f + breathe * 0.008f - aim * p.aimPitch * 0.22f - p.hit * 0.22f + punchK * 0.10f - p.recoil * 0.05f * aim + slouch * (1 - aim) * (1 - run) + p.tired * 0.16f * loose + p.wound * 0.20f * (1 - aim) + p.fold * 0.42f;
     quat qSp = qPel * ry(yawC * 0.45f) * rx(leanF * 0.25f + bend * 0.35f) * rz((-rollP * 0.8f - leanS * 0.25f));
     quat qCh = qSp * ry(yawC * 0.55f) * rx(pitchC) * rz(-rollP * 0.6f);
     if (p.seat > 0) { // leaning back in the seat, swaying with the car
@@ -538,13 +583,18 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
 
     if (p.wound > 0.01f && !(p.ground > 0.5f && p.groundKind == 0) && p.reachK[0] <= 0 && p.reachK[1] <= 0) { // one hand to the wound, the other is left for balance (or the gun)
         const int same = p.woundSide > 0 ? 0 : 1;
-        const int i = hasGun > 0 ? 0 : p.woundAt == 2 ? 1 - same : p.woundAt == 0 ? (int)(own(13) * 2.f) : same; const float s = i ? -1.f : 1.f, k = smoothstepf(0.f, 0.5f, p.wound) * (longGun ? 0.f : 1.f);
+        const int i = hasGun > 0 ? 0 : p.woundAt == 2 || p.woundAt == 4 ? 1 - same : p.woundAt == 0 ? (int)(own(13) * 2.f) : same; const float s = i ? -1.f : 1.f, k = smoothstepf(0.f, 0.5f, p.wound) * (longGun || p.slack[i] > 0.3f || (p.woundAt == 4 && i == same) ? 0.f : 1.f);
         const Xf &pe = B[B_PELVIS], &ch = B[B_CHEST];
         const float ws = p.woundAt == 2 && p.woundSide * s > -0.3f ? -s * 0.3f : p.woundSide; // nobody can hold a shoulder with its own hand
         vec3 at = p.woundAt == 0 ? pe.p + pe.q * vec3(ws * 0.09f, 0.17f, 0.155f) : p.woundAt == 1 ? ch.p + ch.q * vec3(ws * 0.13f, 0.02f, 0.15f - 0.04f * std::fabs(ws))
+                : p.woundAt == 4 ? ch.p + ch.q * vec3(p.woundSide * 0.205f, -0.03f, 0.075f)
                 : p.woundAt == 2 ? ch.p + ch.q * vec3(ws * 0.17f, 0.17f, 0.10f) : pe.p + pe.q * vec3(ws > 0 ? 0.13f : -0.13f, -0.14f, 0.13f);
         blend(i, at + vec3(s * 0.07f, 0, 0.01f), handRot(s, vec3(-s, 0.12f, 0.05f), vec3(0, 0, -1)), vec3(s * 0.8f, -0.7f, -0.2f), k);
         curl[i] = lerpf(curl[i], 0.5f, k);
+        if (p.fold > 0 && p.woundAt == 0 && hasGun <= 0 && p.slack[1 - i] < 0.3f) { // the other one over it
+            const float f = saturate(p.fold * 1.6f) * k;
+            blend(1 - i, at + vec3(-s * 0.05f, -0.035f, 0.045f), handRot(-s, vec3(s, 0.05f, 0.05f), vec3(0, 0, -1)), vec3(-s * 0.8f, -0.7f, -0.2f), f); curl[1 - i] = lerpf(curl[1 - i], 0.5f, f);
+        }
     }
 
     // ---- weapon
@@ -671,6 +721,13 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
             qu = fkU[i]; qf = fkF[i];
             el = shoulder[i] + qu * vec3(0, -sk.upperArm, 0);
         }
+        if (p.slack[i] > 0) { // no strength in it: it swings where the shoulder takes it
+            const quat hang = rz(s * 0.11f) * rx(leanF * 0.3f), lower = hang * rx(-0.22f);
+            qu = glm::slerp(qu, hang, p.slack[i]); qf = glm::slerp(qf, lower, p.slack[i]);
+            el = shoulder[i] + qu * vec3(0, -sk.upperArm, 0); w = el + qf * vec3(0, -sk.foreArm, 0);
+            handQ[i] = glm::slerp(handQ[i], lower, p.slack[i]); curl[i] = lerpf(curl[i], hasGun > 0 && i ? 0.9f : 0.35f, p.slack[i]);
+            if (i && hasGun > 0) { gun.q = glm::slerp(gun.q, handQ[1] * rx(PI * 0.5f), p.slack[1]); gun.p = mixv(gun.p, w + handQ[1] * vec3(0.03f, -0.085f, 0), p.slack[1]); }
+        }
         B[A + 1] = {shoulder[i], qu};
         // the forearm's roll follows the hand: half way at its middle, fully at the wrist
         vec3 fdir = glm::normalize(w - el);
@@ -691,6 +748,7 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
         B[A + 7] = {w + qh * (inv * b3), qh * rz(-s * std::min(c, 1.f) * 0.45f) * rx(std::min(c, 1.f) * 0.25f)};
     }
     o.gun = gun;
+    applyJolts(p.jolts, o);
 }
 
 vec3 humanMuzzle(const mat4& root, const Skeleton& sk, const HumanPose& p) {

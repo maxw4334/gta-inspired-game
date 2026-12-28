@@ -2,7 +2,10 @@
 #include "render/vk.h"
 #include "render/mesh.h"
 
+// A stretch of a big mesh: the triangles in one square of ground.
+struct MeshPart { uint32_t first, count; vec3 center; float radius; };
 struct GpuMesh {
+    std::vector<MeshPart> parts; // empty: it is always drawn whole
     Buffer vbuf, ibuf;
     uint32_t indexCount = 0, firstIndex = 0;
     bool sharedIndices = false; // the index buffer belongs to another mesh

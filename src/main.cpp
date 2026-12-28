@@ -262,7 +262,9 @@ int main(int argc, char** argv) {
         input.finalize(dt);
         float realFrame = (float)((now - prevFrameStart) / (double)SDL_GetPerformanceFrequency() * 1000.0);
         prevFrameStart = now;
+        const FrameProfile whole = g_prof; // the last frame, complete, before it is cleared: what the overlay shows
         g_prof.frame = realFrame; g_prof.events = (float)(nowMs() - tev); g_prof.physics = 0; g_prof.stream = 0; g_prof.physSteps = 0;
+        game.lastFrame = whole; game.lastFrame.frame = realFrame;
         double t0 = nowMs();
         game.update(dt);
         double t1 = nowMs();

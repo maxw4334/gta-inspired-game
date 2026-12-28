@@ -40,7 +40,7 @@ Ragdolls::Doll* Ragdolls::find(int h) const {
 
 int Ragdolls::active() const { int n = 0; for (auto& d : dolls) n += !d->frozen; return n; }
 
-int Ragdolls::spawn(const BonePose& bp, vec3 pos, quat rq, float s, bool female, vec3 vel, vec3 kick, bool alive) {
+int Ragdolls::spawn(const BonePose& bp, vec3 pos, quat rq, float s, bool female, vec3 vel, vec3 kick, bool alive, bool out) {
     if (active() >= MAX_ACTIVE) { // settle the longest-lying one for good
         Doll* oldest = nullptr;
         for (auto& d : dolls) if (!d->frozen && (!oldest || d->age > oldest->age)) oldest = d.get();
@@ -55,6 +55,7 @@ int Ragdolls::spawn(const BonePose& bp, vec3 pos, quat rq, float s, bool female,
     d->id = nextId++; d->scale = s;
     // Someone hit by a car is thrown. Anyone else loses their legs first: the knees go, the hips drop, the arms fall.
     d->alive = alive; d->life = alive ? 3.2f : d->id % 3 == 0 ? 2.6f : 0.45f; // some of the dying take a moment over it
+    if (out) d->life = 0;
     d->manner = d->id % 4; // 0 on the spot, 1 back onto the seat, 2 forward onto the knees, 3 twisting to one side
     d->slump = glm::length(vel) < 7.f && glm::length(kick) < 6.f ? 0.55f : 0.f;
     Xf w[BONE_COUNT];
@@ -185,6 +186,22 @@ void Ragdolls::push(int h, vec3 dv) {
     d->quiet = 0;
 }
 
+void Ragdolls::strike(int h, Bone b, vec3 at, vec3 dv) {
+    Doll* d = find(h);
+    if (!d || d->frozen) return;
+    BodyInterface& bi = phys->bodies();
+    const int k = partOf(b), up = k == P_PELVIS || k == P_CHEST ? -1 : k == P_HEAD || k == P_UARM_L || k == P_UARM_R ? P_CHEST : k == P_THIGH_L || k == P_THIGH_R ? P_PELVIS : k - 1;
+    const float m = std::min(MASS[k], 9.f); // the same bullet throws an arm further than a chest
+    bi.AddImpulse(d->body[k], toJ(dv * m), toJR(at));
+    if (up >= 0) bi.AddLinearVelocity(d->body[up], toJ(dv * std::min(0.5f, m / MASS[up])));
+    bi.ActivateBodies(d->body.data(), N);
+    d->quiet = 0;
+}
+
+void Ragdolls::hurtAt(int h, Bone b, float awake) {
+    if (Doll* d = find(h); d && !d->frozen) { d->wound = partOf(b); if (d->alive) d->life = std::max(d->life, awake); }
+}
+
 // What a body does by itself on the way down, with a few weak pulls on the hands and the motors in the knees. Nothing here
 // keeps anyone up; it only makes the fall theirs.
 void Ragdolls::reflexes(Doll& d, float dt) {
@@ -213,7 +230,10 @@ void Ragdolls::reflexes(Doll& d, float dt) {
                 vec3 r = d.surface + right * (side * 0.20f * s) - ch.p; float l = glm::length(r), most = 0.60f * s;
                 want = ch.p + (l > most ? r * (most / l) : r); pull = 95.f;
             }
-        } else if (i == (d.id & 1)) { want = ch.p - topw * (0.12f * s) + front * (0.15f * s); pull = 32.f; } // holding where it hurts
+        } else if (d.wound >= 0 && d.wound != F && d.wound != F - 1 && (d.wound < P_THIGH_L ? i == (d.id & 1) || d.wound >= P_UARM_L : i == (d.wound >= P_THIGH_R ? 1 : 0))) { // to the wound, and it stays there
+            const Xf& w = d.cur[d.wound];
+            want = d.wound == P_CHEST ? w.p + w.q * vec3(0, 0.04f, 0.13f) * s : d.wound == P_PELVIS ? w.p + w.q * vec3(0, 0.12f, 0.13f) * s : w.p + w.q * vec3(0, d.wound >= P_THIGH_L ? -0.20f : -0.10f, 0.06f) * s; pull = 42.f;
+        } else if (d.wound < 0 && i == (d.id & 1)) { want = ch.p - topw * (0.12f * s) + front * (0.15f * s); pull = 32.f; } // holding where it hurts
         else continue;
         vec3 f = (want - hand) * 320.f - (fromJ(bi.GetLinearVelocity(d.body[F])) - v) * 11.f;
         if (d.cur[P_PELVIS].p.y > ch.p.y + 0.12f * s) pull *= 0.3f; // upside down: no handstands

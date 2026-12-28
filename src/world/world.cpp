@@ -285,7 +285,7 @@ void World::updateLamps(Physics& p, vec3 player) {
         Lamp& l = lamps[f.lamp];
         f.prevP = f.p; f.prevQ = f.q;
         p.bodyPose(f.body, f.p, f.q);
-        if (glm::length(l.pos - player) > 320.f || (fallen.size() > 24 && k == 0 && glm::length(l.pos - player) > 90.f)) {
+        if (glm::length(l.pos - player) > (l.node >= 0 ? 150.f : 320.f) || (fallen.size() > 24 && k == 0 && glm::length(l.pos - player) > 90.f)) {
             p.removeBody(f.body);
             l.fallen = -1; l.body = standPost(p, l);
             fallen.erase(fallen.begin() + k);

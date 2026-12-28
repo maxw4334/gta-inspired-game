@@ -43,7 +43,7 @@ const Shade SEAT_COLOURS[] = {{"As made", 0x6c6c6c}, {"Black", 0x131314}, {"Char
 const Shade THREADS[] = {{"As made", 0x6c6c6c}, {"Black", 0x141414}, {"White", 0xebebeb}, {"Grey", 0x8c8c8c}, {"Red", 0xd11f1a}, {"Orange", 0xf28019}, {"Yellow", 0xf5d126}, {"Blue", 0x296beb}, {"Green", 0x40c752}};
 const Part TRIM_[] = {{"As made", "", 0}, {"Carbon fibre", "", 900}, {"Walnut", "", 650}, {"Pale ash", "", 600}, {"Brushed aluminium", "", 500}, {"Piano black", "", 450}, {"Red carbon", "", 1100}};
 static_assert(std::size(SEAT) == CarInterior::SEATS && std::size(HIDES) == CarInterior::HIDES && std::size(SEAT_COLOURS) == CarInterior::COLOURS && std::size(THREADS) == CarInterior::STITCHES && std::size(TRIM_) == CarInterior::TRIMS);
-constexpr int ROWS = 9;
+constexpr int ROWS = 9; constexpr float ROW_H = 80.f; // a name with a line under it, and air before the next
 int firstRow(int n, int sel) { return std::clamp(sel - ROWS / 2, 0, std::max(0, n - ROWS)); }
 int count(int page) {
     switch (page) {
@@ -372,10 +372,10 @@ void Game::updateGarageMenu(float dt) {
         const int first = firstRow(n, g.sel), rows = std::min(n, ROWS);
         const float px = a.pointerPos.x, py = a.pointerPos.y;
         if (px > x0 && px < x0 + w) {
-            if (py > y0 + rows * 64 * s && py < y0 + rows * 64 * s + 60 * s) { // the foot of the list: more on the right, back on the left
+            if (py > y0 + rows * ROW_H * s && py < y0 + rows * ROW_H * s + 60 * s) { // the foot of the list: more on the right, back on the left
                 if (n > ROWS && px > x0 + w * 0.5f) g.sel = first + ROWS >= n ? 0 : std::min(n - 1, first + ROWS + ROWS / 2); else a.back = true;
             } else for (int i = first; i < first + rows; i++) {
-                const float y = y0 + (i - first) * 64 * s;
+                const float y = y0 + (i - first) * ROW_H * s;
                 if (py > y - 10 * s && py < y + 52 * s) { if (i == g.sel || isMenu(g.page)) { g.sel = i; a.confirm = true; } else g.sel = i; break; } // first tap looks, second buys
             }
         }
@@ -434,16 +434,16 @@ void Game::drawGarage(float W, float H, float s) {
     const auto& shop = garage_catalog::get(world.data.landmarks[g.lm].garage);
     const vec4 white(1, 1, 1, 1), soft(0.72f, 0.75f, 0.80f, 0.9f), green(0.45f, 1, 0.5f, 1); const vec3 hue = world.data.landmarks[g.lm].color;
     const int n = (int)g.rows.size(), first = firstRow(n, g.sel), rows = std::min(n, ROWS);
-    const float x0 = 60 * s, w = 620 * s, top = H * 0.16f, y0 = top + 110 * s;
+    const float x0 = 60 * s, w = 620 * s, top = H * 0.115f, y0 = top + 104 * s;
     char buf[80];
-    ui::rect(x0 - 20 * s, top - 20 * s, w + 40 * s, 130 * s + rows * 64 * s + 70 * s, vec4(0.02f, 0.02f, 0.05f, 0.80f));
+    ui::rect(x0 - 20 * s, top - 20 * s, w + 40 * s, 130 * s + rows * ROW_H * s + 70 * s, vec4(0.02f, 0.02f, 0.05f, 0.80f));
     ui::rect(x0 - 20 * s, top - 20 * s, w + 40 * s, 6 * s, vec4(hue, 1));
     ui::text(x0, top, g.page == ROOT ? shop.name.c_str() : TITLE[g.page], g.page == ROOT ? 30 * s : 36 * s, white);
     ui::text(x0, top + 48 * s, g.car->def.name.c_str(), 20 * s, soft);
     snprintf(buf, sizeof buf, "$%d", money); ui::text(x0 + w, top + 4 * s, buf, 30 * s, green, 2);
     for (int i = first; i < first + rows; i++) {
-        const GarageRow& r = g.rows[i]; const float y = y0 + (i - first) * 64 * s; const bool on = r.note == "on the car", sell = g.page == ROOT && (r.act == DO_SELL || r.act == DO_HOT);
-        if (i == g.sel) ui::rect(x0 - 10 * s, y - 10 * s, w + 20 * s, 60 * s, vec4(hue * 0.5f, 0.45f));
+        const GarageRow& r = g.rows[i]; const float y = y0 + (i - first) * ROW_H * s; const bool on = r.note == "on the car", sell = g.page == ROOT && (r.act == DO_SELL || r.act == DO_HOT);
+        if (i == g.sel) ui::rect(x0 - 10 * s, y - 14 * s, w + 20 * s, 74 * s, vec4(hue * 0.5f, 0.45f));
         float x = x0 + 6 * s;
         if (g.page == PAINT || g.page == STRIPE_COLOUR || g.page == RIMS || g.page == UNDERGLOW || g.page == SEAT_COLOUR || g.page == INSERTS || g.page == STITCHING) {
             const vec3 c = rgb(g.page == PAINT ? PAINTS[r.act].col : g.page == STITCHING ? THREADS[r.act].col : inCabin(g.page) ? SEAT_COLOURS[r.act].col : g.page == RIMS ? RIM_SHOWN[r.act] : g.page == UNDERGLOW ? GLOW_SHOWN[r.act] : STRIPE_COLOURS[r.act].col);
@@ -451,15 +451,15 @@ void Game::drawGarage(float W, float H, float s) {
         }
         const bool afford = r.price <= money || sell;
         ui::text(x, r.note.empty() ? y + 4 * s : y - 5 * s, r.label.c_str(), 26 * s, afford ? white : vec4(0.62f, 0.62f, 0.64f, 0.85f));
-        if (!r.note.empty()) ui::text(x, y + 30 * s, r.note.c_str(), 14 * s, on ? vec4(hue, 1) : soft);
+        if (!r.note.empty()) ui::text(x, y + 32 * s, r.note.c_str(), 15 * s, on ? vec4(hue, 1) : soft);
         if (r.price > 0) { snprintf(buf, sizeof buf, sell ? "+$%d" : "$%d", r.price); ui::text(x0 + w - 6 * s, y + 4 * s, buf, 24 * s, afford ? green : vec4(1, 0.4f, 0.4f, 0.9f), 2); }
         else if (!isMenu(g.page) && !on) ui::text(x0 + w - 6 * s, y + 4 * s, "free", 20 * s, soft, 2);
     }
     const bool touch = input->lastDevice == InputDevice::Touch, pad = input->lastDevice == InputDevice::Gamepad;
     const bool ps = pad && (input->gamepadName.find("DualSense") != std::string::npos || input->gamepadName.find("PS") != std::string::npos);
     const char* hint = touch ? (g.page == ROOT ? "Tap here to drive out" : "Tap to look, again to buy. Here: back") : pad ? (ps ? "Cross choose   Circle back" : "A choose   B back") : "Enter choose   Esc back";
-    ui::text(x0, y0 + rows * 64 * s + 14 * s, hint, 18 * s, soft);
-    if (n > ROWS) { snprintf(buf, sizeof buf, touch ? "%d-%d of %d  more" : "%d-%d of %d", first + 1, first + rows, n); ui::text(x0 + w, y0 + rows * 64 * s + 14 * s, buf, 18 * s, soft, 2); }
+    ui::text(x0, y0 + rows * ROW_H * s + 14 * s, hint, 18 * s, soft);
+    if (n > ROWS) { snprintf(buf, sizeof buf, touch ? "%d-%d of %d  more" : "%d-%d of %d", first + 1, first + rows, n); ui::text(x0 + w, y0 + rows * ROW_H * s + 14 * s, buf, 18 * s, soft, 2); }
     if (inCabin(g.page)) return;
     // what the car can do, and what the part under the finger would change
     static const char* NAMES[] = {"Top speed", "Acceleration", "Cornering", "Braking", "Off road"};

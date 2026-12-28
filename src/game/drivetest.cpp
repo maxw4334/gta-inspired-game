@@ -227,6 +227,25 @@ void runDriveTest(Physics& phys, const VehicleLibrary& lib, const std::string& w
             phys.bodies().RemoveBody(kerb); phys.bodies().DestroyBody(kerb);
             LOGI("DRIVE    kerb %2.0f mph: leans %.0f deg, knock %.0f g%s", in * 2.237f, lean, knock, lean > 60.f ? "  ROLLED" : "");
         }
+        // One side up onto a sidewalk and off again, at shallow and steep angles, straight, steering into it and steering away.
+        for (float in : {10.f, 17.f, 25.f}) {
+            float worst = 0, long2 = 0, wSlant = 0, wSteer = 0;
+            for (float slant : {0.1f, 0.3f, 0.6f}) for (float steer : {-1.f, 0.f, 1.f}) for (float wide : {0.9f, 10.f}) {
+                Rig r(phys, d); if (!r.reach(in, 40)) continue;
+                const quat q = glm::angleAxis(slant, vec3(0, 1, 0)); vec3 at = r.v->position() + r.v->forward() * (in * 0.5f) + q * vec3(wide, 0, 12.f); // its near edge crosses the path half a second ahead
+                JPH::BodyCreationSettings k(new JPH::BoxShape(JPH::Vec3(wide, 0.09f, 30.f)), JPH::RVec3(at.x, PAD_Y + 0.09f, at.z), toJ(q), JPH::EMotionType::Static, Layers::NON_MOVING);
+                JPH::BodyID walk = phys.bodies().CreateAndAddBody(k, JPH::EActivation::DontActivate);
+                float lean = 0, air = 0;
+                for (float t = 0; t < 2.5f; t += DT) {
+                    r.step({0.3f, 0, t > 0.35f && t < 1.35f ? steer : 0.f, false}); air += r.v->wheelsDown() <= 2 ? DT : 0;
+                    lean = std::max(lean, glm::degrees(std::acos(clampf((r.v->rotation() * vec3(0, 1, 0)).y, -1.f, 1.f))));
+                }
+                phys.bodies().RemoveBody(walk); phys.bodies().DestroyBody(walk);
+                if (lean > worst) { worst = lean; wSlant = slant; wSteer = steer; }
+                long2 = std::max(long2, air);
+            }
+            LOGI("DRIVE    sidewalk %2.0f mph: leans %.0f deg at worst (%.0f deg to it, steering %.0f), on two wheels for %.2fs at most", in * 2.237f, worst, glm::degrees(wSlant), wSteer, long2);
+        }
         if (getenv("BK_RACE_TEST")) raceTests(phys, d);
     }
     phys.bodies().RemoveBody(padId); phys.bodies().DestroyBody(padId);

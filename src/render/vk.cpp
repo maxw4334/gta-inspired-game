@@ -122,6 +122,19 @@ bool VkContext::init(SDL_Window* win, bool validation) {
     };
     for (VkFormat f : {VK_FORMAT_D32_SFLOAT, VK_FORMAT_X8_D24_UNORM_PACK32, VK_FORMAT_D16_UNORM})
         if (fmtOk(f, VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)) { depthFormat = f; break; }
+    // Shadow maps are read with the hardware's own smoothing. Many phone GPUs can't do that with 32-bit depth: they answer with
+    // the nearest texel, and every edge is a staircase that crawls as the camera turns. 16 bits always can, at half the memory traffic.
+    {
+        const VkFormatFeatureFlags need = VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+        bool small = getenv("BK_D16") != nullptr;
+#if defined(__ANDROID__)
+        small = true;
+#endif
+        shadowFormat = depthFormat;
+        const VkFormat big[] = {VK_FORMAT_D32_SFLOAT, VK_FORMAT_X8_D24_UNORM_PACK32, VK_FORMAT_D16_UNORM}, little[] = {VK_FORMAT_D16_UNORM, VK_FORMAT_X8_D24_UNORM_PACK32, VK_FORMAT_D32_SFLOAT};
+        for (VkFormat f : small ? little : big) if (fmtOk(f, need)) { shadowFormat = f; break; }
+        LOGI("Shadow depth format %d (smooth 32-bit reads: %s)", (int)shadowFormat, fmtOk(VK_FORMAT_D32_SFLOAT, need) ? "yes" : "no");
+    }
     hdrFormat = fmtOk(VK_FORMAT_B10G11R11_UFLOAT_PACK32, VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)
         ? VK_FORMAT_B10G11R11_UFLOAT_PACK32 : VK_FORMAT_R16G16B16A16_SFLOAT;
     smallHdrFormat = hdrFormat;

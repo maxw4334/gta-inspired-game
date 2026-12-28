@@ -9,8 +9,15 @@
 #include <algorithm>
 
 namespace {
-const char* FIRST[] = {"Tony", "Rafael", "Dmitri", "Lorenzo", "Jax", "Benny", "Marco", "Silas", "Carmen", "Reyna", "Vic", "Dante"};
+struct Name { const char* first; Sex sex; };
+const Name FIRST[] = {{"Tony", Sex::Man}, {"Rafael", Sex::Man}, {"Dmitri", Sex::Man}, {"Lorenzo", Sex::Man}, {"Jax", Sex::Man}, {"Benny", Sex::Man}, {"Marco", Sex::Man}, {"Silas", Sex::Man},
+                      {"Carmen", Sex::Woman}, {"Reyna", Sex::Woman}, {"Vic", Sex::Man}, {"Dante", Sex::Man}};
 const char* LAST[] = {"Delgado", "Volkov", "Santos", "Kane", "Moreau", "Price", "Okafor", "Brandt", "Riviera", "Lutz"};
+// Who turns up has to be the person in the briefing.
+Sex sexOf(const std::string& target) {
+    for (auto& n : FIRST) if (target.rfind(std::string(n.first) + " ", 0) == 0) return n.sex;
+    return Sex::Any;
+}
 struct Crew { const char* name; uint32_t shirt; };
 const Crew CREWS[] = {{"Los Caimanes", 0xc8302a}, {"the Harbor Boys", 0x2a5ad0}, {"the Glades Kings", 0x3a8a2a}, {"the Velvet Mob", 0x7a2ab0}, {"the Sun Dogs", 0xe0a020}};
 const char* CAR_FOR_STEAL[] = {"sports", "muscle", "suv"};
@@ -85,7 +92,7 @@ bool Game::rollMission(Mission& m, int fixPlace, int fixDest) {
     Contact& ct = contacts[m.contact];
     const Crew& crew = CREWS[aiRng.next() % std::size(CREWS)];
     m.crewName = crew.name; m.crew = crew.shirt;
-    m.targetName = std::string(FIRST[aiRng.next() % std::size(FIRST)]) + " " + LAST[aiRng.next() % std::size(LAST)];
+    m.targetName = std::string(FIRST[aiRng.next() % std::size(FIRST)].first) + " " + LAST[aiRng.next() % std::size(LAST)];
     using LT = LandmarkType;
     switch (m.type) {
     case MissionType::Hit:
@@ -194,7 +201,7 @@ void Game::startBigJob(int ci) {
         st.push_back({MissionType::Robbery, bank, -1, "The vault", who + "in you go. Gun out, stay by the door until the bags are full. Every cop in town will be on the way.", 0});
         st.push_back({MissionType::Getaway, strip, strip, "The plane", who + "go, go! There's a plane waiting at " + name(strip) + ". Shake the cops first - it won't take off with sirens around.", 20000});
     } else if (ct.name == "Vee") {
-        std::string boss = std::string(FIRST[aiRng.next() % std::size(FIRST)]) + " " + LAST[aiRng.next() % std::size(LAST)];
+        std::string boss = std::string(FIRST[aiRng.next() % std::size(FIRST)].first) + " " + LAST[aiRng.next() % std::size(LAST)];
         m.targetName = boss;
         m.bigTitle = "Closing Time";
         st.push_back({MissionType::Turf, site, -1, "The crew", who + "one crew has been leaning on my club. Tonight it ends. Start with their people at " + name(site) + ".", 0});
@@ -300,7 +307,7 @@ void Game::spawnCrew(int count, bool withTarget) {
         if (glm::length(vec2(toC.x, toC.z)) > 1.f) yaw = std::atan2(-toC.x, -toC.z) + aiRng.range(-0.6f, 0.6f); // facing out
         bool target = withTarget && i == 0;
         int weapon = target ? W_PISTOL : (aiRng.chance(mission.type == MissionType::Turf ? 0.45f : 0.3f) ? W_SMG : W_PISTOL);
-        uint32_t id = peds.spawnGang(p, yaw, weapon, target ? 0xf0f0f0 : mission.crew, target ? 160.f : 100.f);
+        uint32_t id = peds.spawnGang(p, yaw, weapon, target ? 0xf0f0f0 : mission.crew, target ? 160.f : 100.f, target ? sexOf(mission.targetName) : Sex::Any);
         if (Ped* g = peds.find(id)) { g->cover = p; g->blind = 99.f; g->rounds = weapon == W_SMG ? 24 : 10; g->flank = i % 3 == 1 ? -1.f : i % 3 == 2 ? 1.f : 0.f; }
         mission.enemies.push_back(id); mission.crewStart++;
         if (target) mission.target = id;
@@ -723,7 +730,7 @@ void Game::updateMissions(float dt) {
             vec3 at = m.car->doorPosition();
             RayHit g = physics.castRay(at + vec3(0, 2, 0), vec3(0, -1, 0), 8.f, true);
             if (g.hit) at.y = g.point.y;
-            m.target = peds.spawnGang(at, 0, W_PISTOL, 0xf0f0f0, 130.f);
+            m.target = peds.spawnGang(at, 0, W_PISTOL, 0xf0f0f0, 130.f, sexOf(m.targetName));
             m.enemies.push_back(m.target);
             if (Ped* t = peds.find(m.target)) { // out through the door like anybody else
                 t->yaw = std::atan2(m.car->forward().x, m.car->forward().z);

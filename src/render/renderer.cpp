@@ -1,4 +1,5 @@
 #include "render/renderer.h"
+#include <glm/gtc/type_ptr.hpp>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -137,7 +138,7 @@ bool Renderer::init(VkContext* c, const QualitySettings& q) {
         vkCreateQueryPool(d, &qi, nullptr, &queries);
     }
 
-    shadowMap = ctx->createImage(quality.shadowSize * 2, quality.shadowSize, ctx->depthFormat,
+    shadowMap = ctx->createImage(quality.shadowSize * 2, quality.shadowSize, ctx->shadowFormat,
                                  VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
     createLocalMap();
     std::vector<char> old;
@@ -277,7 +278,7 @@ bool Renderer::createPipelines() {
     s.depthTest = s.depthWrite = true; s.depthOp = VK_COMPARE_OP_LESS_OR_EQUAL; s.depthBias = true;
     VkPhysicalDeviceFeatures f; vkGetPhysicalDeviceFeatures(ctx->gpu, &f);
     s.depthClamp = f.depthClamp; // pancaking keeps casters behind the near plane
-    s.depth = ctx->depthFormat; s.layout = shadowLayout;
+    s.depth = ctx->shadowFormat; s.layout = shadowLayout;
     shadowPipe = buildPipeline(d, s);
 
     {   // people: same vertex size, with joints and weights where the uv would be
@@ -392,7 +393,7 @@ void Renderer::applyQuality(const QualitySettings& nq) {
     if (newShadow) {
         ctx->destroyImage(localMap); createLocalMap();
         ctx->destroyImage(shadowMap);
-        shadowMap = ctx->createImage(quality.shadowSize * 2, quality.shadowSize, ctx->depthFormat,
+        shadowMap = ctx->createImage(quality.shadowSize * 2, quality.shadowSize, ctx->shadowFormat,
                                      VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
         shadowInitialized = false;
         for (auto& c : cascades) c.valid = false;
@@ -410,7 +411,7 @@ void Renderer::applyQuality(const QualitySettings& nq) {
 
 void Renderer::createLocalMap() {
     uint32_t s = std::max(quality.localShadow, 16u);
-    localMap = ctx->createImage(s * 4, s * 3, ctx->depthFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
+    localMap = ctx->createImage(s * 4, s * 3, ctx->shadowFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
     localInitialized = false;
 }
 
@@ -466,8 +467,27 @@ void Renderer::buildWaterGrid() {
 GpuMesh* Renderer::createMesh(const MeshBuilder& mb) {
     if (mb.idx.empty()) return nullptr;
     auto* m = new GpuMesh;
+    // City blocks come 200 m at a time. Sorted into squares, only the squares that are in view, or that the sharp shadows reach, are drawn.
+    std::vector<uint32_t> sorted;
+    if (glm::length(mb.bmax - mb.bmin) * 0.5f > 60.f && mb.idx.size() >= 3 * 600) {
+        auto at = [&](size_t i) { return glm::make_vec3(mb.verts[mb.idx[i]].pos); };
+        const float cell = 40.f; const int nx = std::max(1, (int)std::ceil((mb.bmax.x - mb.bmin.x) / cell)), nz = std::max(1, (int)std::ceil((mb.bmax.z - mb.bmin.z) / cell));
+        struct Tri { int cell; uint32_t at; }; std::vector<Tri> tris(mb.idx.size() / 3);
+        for (size_t t = 0; t < tris.size(); t++) {
+            vec3 c = (at(t * 3) + at(t * 3 + 1) + at(t * 3 + 2)) / 3.f - mb.bmin;
+            tris[t] = {std::clamp((int)(c.z / cell), 0, nz - 1) * nx + std::clamp((int)(c.x / cell), 0, nx - 1), (uint32_t)t * 3};
+        }
+        std::stable_sort(tris.begin(), tris.end(), [](const Tri& a, const Tri& b) { return a.cell < b.cell; });
+        sorted.reserve(mb.idx.size());
+        for (size_t t = 0; t < tris.size();) {
+            const uint32_t first = (uint32_t)sorted.size(); vec3 lo(1e9f), hi(-1e9f); const int in = tris[t].cell;
+            for (; t < tris.size() && tris[t].cell == in; t++) for (int k = 0; k < 3; k++) { const uint32_t i = mb.idx[tris[t].at + k]; sorted.push_back(i); const vec3 q = glm::make_vec3(mb.verts[i].pos); lo = glm::min(lo, q); hi = glm::max(hi, q); }
+            m->parts.push_back({first, (uint32_t)sorted.size() - first, (lo + hi) * 0.5f, glm::length(hi - lo) * 0.5f});
+        }
+    }
+    const std::vector<uint32_t>& idx = sorted.empty() ? mb.idx : sorted;
     m->vbuf = ctx->createStaticBuffer(mb.verts.data(), mb.verts.size() * sizeof(Vertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
-    m->ibuf = ctx->createStaticBuffer(mb.idx.data(), mb.idx.size() * 4, VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
+    m->ibuf = ctx->createStaticBuffer(idx.data(), idx.size() * 4, VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
     m->indexCount = (uint32_t)mb.idx.size();
     m->center = (mb.bmin + mb.bmax) * 0.5f;
     m->radius = glm::length(mb.bmax - mb.bmin) * 0.5f;
@@ -655,6 +675,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
     float radii[2] = {quality.cascade0, quality.shadowDistance};
     vec3 shadowAhead = cam.forward;
     if (static const char* e = getenv("BK_SHADOWTURN"); e) shadowAhead = glm::angleAxis((float)atof(e) * PI / 180.f, vec3(0, 1, 0)) * shadowAhead; // debug: the shadows of a camera turned this far, seen from this one: the picture should not change
+    if (static const char* e = getenv("BK_SHADOWSPIN"); e) shadowAhead = glm::angleAxis((float)(atof(e) * frameNo) * PI / 180.f, vec3(0, 1, 0)) * shadowAhead; // debug: the same, turning by so much every frame
     for (int c = 0; c < 2; c++) {
         float r = radii[c];
         dvec3 centerW = cam.pos + dvec3(shadowAhead * (r * 0.55f));
@@ -744,7 +765,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
             vec3 p = o + vec3(glm::dot(vec3(it.inst.row0), mc), glm::dot(vec3(it.inst.row1), mc), glm::dot(vec3(it.inst.row2), mc));
             if (glm::dot(p, p) < 56.f * 56.f) casters.push_back({vec2(p.x, p.z), p.y - 0.8f, 1.6f, it.mesh->radius, false});
         }
-        const vec2 ahead = glm::normalize(vec2(cam.forward.x, cam.forward.z) + vec2(1e-4f, 0)); const float span = SHADE_CELLS * SHADE_CELL;
+        const vec2 ahead = glm::normalize(vec2(shadowAhead.x, shadowAhead.z) + vec2(1e-4f, 0)); const float span = SHADE_CELLS * SHADE_CELL;
         glm::dvec2 corner = glm::floor((glm::dvec2(cam.pos.x, cam.pos.z) + glm::dvec2(ahead * 28.f) - (double)span * 0.5) / (double)SHADE_CELL) * (double)SHADE_CELL;
         const vec2 org = vec2(corner - glm::dvec2(cam.pos.x, cam.pos.z));
         u.shadeInfo = vec4(org, 1.f / SHADE_CELL, 0);
@@ -804,7 +825,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
             t.vp = glm::perspective(2.f * std::acos(clampf(L.spotCos, 0.5f, 0.9999f)) + 0.02f, 1.f, 5.f, 170.f) * look(t.at, t.dir);
         }
         Local& t = local[TILE_CONTACT]; const float r = 24.f; // whole texels, so the edges don't crawl
-        const double tx = 2.0 * r / quality.localShadow; dvec3 mid = cam.pos + dvec3(glm::normalize(vec3(cam.forward.x, 0, cam.forward.z) + vec3(1e-4f, 0, 0)) * (r * 0.75f));
+        const double tx = 2.0 * r / quality.localShadow; dvec3 mid = cam.pos + dvec3(glm::normalize(vec3(shadowAhead.x, 0, shadowAhead.z) + vec3(1e-4f, 0, 0)) * (r * 0.75f));
         mid.x = std::floor(mid.x / tx) * tx; mid.z = std::floor(mid.z / tx) * tx;
         t.on = true; t.at = vec3(mid - cam.pos) - vec3(0, 40.f, 0); t.dir = vec3(0, 1, 0); t.reach = r;
         t.vp = glm::ortho(-r, r, -r, r, 0.f, 80.f) * look(t.at, t.dir);
@@ -848,7 +869,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         instanceCapacity = cap;
     }
     auto* inst = (InstanceData*)instanceBuf[fi].mapped;
-    struct Batch { GpuMesh* mesh; uint32_t first, count; float key = 0; };
+    struct Batch { GpuMesh* mesh; uint32_t first, count; float key = 0; uint32_t firstPart = 0, parts = 0; }; // parts: only these stretches of it
     std::vector<Batch> mainBatches[2], shadowBatches[2], transBatches; // main: solid, fading; shadow: per cascade
     uint32_t n = 0;
     // main pass: frustum-cull per item against the view-projection
@@ -864,10 +885,26 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         float lim = clip.w + r * 2.5f;
         return std::fabs(clip.x) <= lim && std::fabs(clip.y) <= lim;
     };
+    std::vector<std::pair<uint32_t, uint32_t>> pieces; // first index, count
+    // The squares of a big mesh that pass the test, neighbours joined into one draw. False: none do.
+    auto cut = [&](const DrawItem& it, Batch& b, auto&& wanted) {
+        const float s = std::max(glm::length(vec3(it.inst.row0)), std::max(glm::length(vec3(it.inst.row1)), glm::length(vec3(it.inst.row2))));
+        b.firstPart = (uint32_t)pieces.size(); uint32_t end = ~0u;
+        for (auto& p : it.mesh->parts) {
+            const vec3 c = vec3(it.inst.row0.w, it.inst.row1.w, it.inst.row2.w) + vec3(glm::dot(vec3(it.inst.row0), p.center), glm::dot(vec3(it.inst.row1), p.center), glm::dot(vec3(it.inst.row2), p.center));
+            if (!wanted(c, p.radius * s)) continue;
+            if (p.first == end) pieces.back().second += p.count; else pieces.push_back({p.first, p.count});
+            end = p.first + p.count;
+        }
+        b.parts = (uint32_t)pieces.size() - b.firstPart;
+        return b.parts > 0;
+    };
+    auto inView = [&](vec3 c, float r) { vec4 q = vp * vec4(c, 1.f); if (q.w < -r) return false; const float lim = q.w + r * 2.5f; return std::fabs(q.x) <= lim && std::fabs(q.y) <= lim; };
     for (auto& it : items) {
         if (!it.seen || !visible(it)) continue;
         inst[n] = it.inst;
         auto& list = mainBatches[it.fade ? 1 : 0];
+        if (!it.mesh->parts.empty()) { Batch b{it.mesh, n, 1, it.key}; if (cut(it, b, inView)) { list.push_back(b); n++; } continue; }
         if (!list.empty() && list.back().mesh == it.mesh && list.back().first + list.back().count == n) list.back().count++;
         else list.push_back({it.mesh, n, 1, it.key}); // the first of a mesh is its nearest
         n++;
@@ -883,10 +920,22 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
             if (std::fabs(glm::dot(p, lRight)) > reach || std::fabs(glm::dot(p, lUp2)) > reach) continue; // its shadow falls outside this cascade
             inst[n] = it.inst;
             auto& list = shadowBatches[c];
+            if (!it.mesh->parts.empty()) {
+                Batch b{it.mesh, n, 1};
+                if (cut(it, b, [&](vec3 at, float r) { at -= cascadeRel[c]; return std::fabs(glm::dot(at, lRight)) < radii[c] + r && std::fabs(glm::dot(at, lUp2)) < radii[c] + r; })) { list.push_back(b); n++; }
+                continue;
+            }
             if (!list.empty() && list.back().mesh == it.mesh) list.back().count++;
             else list.push_back({it.mesh, n, 1});
             n++;
         }
+    }
+    if (static const char* e = getenv("BK_SHADOWSTAT"); e && frameNo == (uint64_t)atoi(e)) for (int c = 0; c < 2; c++) { // debug: what is drawn into each half
+        size_t tris = 0, inst_ = 0; std::vector<std::pair<size_t, const Batch*>> by;
+        for (auto& b : shadowBatches[c]) { size_t t = (size_t)b.mesh->indexCount / 3 * b.count; if (b.parts) { t = 0; for (uint32_t k = 0; k < b.parts; k++) t += pieces[b.firstPart + k].second / 3; } tris += t; inst_ += b.count; by.push_back({t, &b}); }
+        std::sort(by.begin(), by.end(), [](auto& a, auto& b) { return a.first > b.first; });
+        LOGI("shadow half %d: %zu batches, %zu instances, %zu triangles", c, by.size(), inst_, tris);
+        for (size_t i = 0; i < std::min<size_t>(by.size(), 12); i++) LOGI("   %zu tris: %u each x%u, radius %.1f", by[i].first, by[i].second->mesh->indexCount / 3, by[i].second->count, by[i].second->mesh->radius);
     }
     std::vector<Batch> localBatches[TILE_COUNT], localSkins[TILE_COUNT];
     auto lit = [&](const Local& t, bool contact, vec3 p, float r) { // could its shadow be seen in this light?
@@ -978,6 +1027,10 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
             VkDeviceSize offs[2] = {0, 0};
             vkCmdBindVertexBuffers(cmd, 0, 2, vbs, offs);
             vkCmdBindIndexBuffer(cmd, b.mesh->ibuf.buf, 0, VK_INDEX_TYPE_UINT32);
+            if (b.parts) {
+                for (uint32_t k = 0; k < b.parts; k++) { const auto& p = pieces[b.firstPart + k]; vkCmdDrawIndexed(cmd, p.second, 1, p.first, 0, b.first); drawCalls++; trianglesDrawn += p.second / 3; }
+                continue;
+            }
             vkCmdDrawIndexed(cmd, b.mesh->indexCount, b.count, b.mesh->firstIndex, 0, b.first);
             drawCalls++; trianglesDrawn += (uint64_t)b.mesh->indexCount / 3 * b.count;
         }
@@ -986,7 +1039,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
 
     if (queries) {
         vkCmdResetQueryPool(cmd, queries, fi * 4, 4);
-        vkCmdWriteTimestamp2(cmd, VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, queries, fi * 4);
+        vkCmdWriteTimestamp2(cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, queries, fi * 4); // once the last frame is out of the way, or the wait for it is counted as shadows
         queryUsed[fi] = true;
     }
     // One full-screen triangle into a small image that later passes read.
@@ -1062,6 +1115,8 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         da.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR; da.storeOp = VK_ATTACHMENT_STORE_OP_STORE; da.clearValue.depthStencil = {1.f, 0};
         VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
         ri.renderArea = {{0, 0}, {localMap.w, localMap.h}}; ri.layerCount = 1; ri.pDepthAttachment = &da;
+        if (nLamps == 0 && !local[TILE_HEAD].on && !local[TILE_SPOT].on && quality.localShadow > 0) // by day only the dark under feet and cars is wanted: one tile in twelve to clear and keep
+            ri.renderArea = {{(int)(TILE_CONTACT % 4 * S), (int)(TILE_CONTACT / 4 * S)}, {S, S}};
         vkCmdBeginRendering(cmd, &ri);
         for (int skin = 0; skin < 2; skin++) {
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, skin ? skinShadowPipe : shadowPipe);

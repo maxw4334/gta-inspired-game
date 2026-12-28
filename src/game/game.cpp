@@ -456,7 +456,9 @@ void Game::fixedStep(float dt) {
     if (static bool done = false; knock && *getenv("BK_KNOCK") != '3' && !done && gameTime > (*getenv("BK_KNOCK") == '2' ? 2.2 : 1.0)) { // 2: everyone nearby is shot, a little later
         done = true;
         for (size_t i = 0; i < peds.peds.size(); i++)
-            if (float away = glm::length(peds.peds[i].pos - player.position()); *getenv("BK_KNOCK") == '2') { if (away < 30.f) { vec3 d = glm::normalize(peds.peds[i].pos - player.position() + vec3(0, 0.05f, 0)); static const float H[] = {1.2f, 0.7f, 1.38f, 1.05f}; vec3 at = peds.peds[i].pos - d * 0.2f + vec3(d.z, 0, -d.x) * (i % 3 * 0.15f - 0.15f) + vec3(0, H[i % 4], 0); peds.damage((int)i, getenv("BK_KILL") ? 120.f : 34.f, d * 0.6f, &at); } }
+            if (float away = glm::length(peds.peds[i].pos - player.position()); *getenv("BK_KNOCK") == '2') { // BK_PART: 0 head .. 8 shin (body_hit.h), else a different one for everybody; BK_SIDE 1: the right one; BK_ROUNDS: how many
+                if (away < 30.f) { static const char* part = getenv("BK_PART"); static const int side = getenv("BK_SIDE") ? 1 : 0, rounds = getenv("BK_ROUNDS") ? atoi(getenv("BK_ROUNDS")) : 1;
+                    for (int k = 0; k < rounds; k++) peds.shootAt((int)i, part ? atoi(part) : (int)(i % 9), side, player.position() + vec3(0, 1.4f, 0), WEAPONS[W_PISTOL].damage, street_motion::bullet(WEAPONS[W_PISTOL].impulse)); } }
             else if (away < 30.f) peds.damage((int)i, i % 4 == 0 ? 500.f : 40.f, glm::angleAxis((float)i, vec3(0, 1, 0)) * vec3(0, 2.f, 7.f));
     }
     double tp = nowMs();
@@ -530,9 +532,9 @@ void Game::update(float dt) {
     { // the numbers shown, smoothed
         float k = 0.06f;
         for (auto m : {&FrameProfile::events, &FrameProfile::update, &FrameProfile::physics, &FrameProfile::stream, &FrameProfile::render, &FrameProfile::gpu, &FrameProfile::gpuShadow, &FrameProfile::gpuWorld, &FrameProfile::gpuPost})
-            gpuShown.*m += (g_prof.*m - gpuShown.*m) * k;
+            gpuShown.*m += (lastFrame.*m - gpuShown.*m) * k;
     }
-    profHistory[profHead] = g_prof; profHead = (profHead + 1) % 240;
+    profHistory[profHead] = lastFrame; profHead = (profHead + 1) % 240;
     input->setTouchContext(paused || showMap || shopOpen >= 0 || garage.open ? TouchContext::Menu : (current ? TouchContext::Vehicle : TouchContext::OnFoot));
 
     if (a.pausePressed && garage.open && !paused) { input->a.back = true; input->a.pausePressed = false; }
@@ -970,6 +972,10 @@ void Game::updateCamera(float dt) {
         float t = (float)gameTime;
         f += right * (std::sin(t * 61.f) * 0.02f * shake) + vec3(0, std::sin(t * 47.f + 1.f) * 0.02f * shake, 0);
     }
+    if (static const char* e = getenv("BK_CAMSWING"); e && testFrame < atoi(e)) { // debug: the camera swings round until this frame, then is where it would have been: the picture should not know
+        const float a = (float)(atoi(e) - testFrame) * 0.026f; const quat q = glm::angleAxis(a, vec3(0, 1, 0)); const vec3 c = player.position(); want = c + q * (want - c); f = q * f;
+    }
+    testFrame++;
     cam.pos = dvec3(want);
     cam.forward = glm::normalize(f);
     cam.fovY = 0.96f + fovBoost - 0.22f * aimBlend;
@@ -1499,8 +1505,8 @@ QualitySettings qualityFromSettings(bool mobile) {
     q.fineSky = !mobile;
     q.streets = g_settings.streets == 0 ? 0 : mobile ? 1 : 2;
     if (const char* e = getenv("BK_SCALE")) { q.autoScale = false; q.holdMs = 0; q.renderScale = (float)atof(e); } // debug: fixed render scale
-    static const uint32_t shSize[] = {1024, 1024, 2048, 2048, 4096};
-    static const float shDist[] = {0.f, 150.f, 200.f, 260.f, 380.f}, shC0[] = {30.f, 30.f, 40.f, 45.f, 55.f};
+    static const uint32_t shSize[] = {1280, 1280, 2048, 2048, 4096};
+    static const float shDist[] = {0.f, 150.f, 200.f, 260.f, 380.f}, shC0[] = {34.f, 34.f, 40.f, 45.f, 55.f};
     int sh = resolvedShadows(mobile);
     static const uint32_t local[] = {0, 512, 768, 1024, 1536};
     q.localShadow = local[sh]; q.carLights = mobile ? 5 : 8;
@@ -1734,7 +1740,7 @@ void Game::drawPerfOverlay(float x, float y) {
     snprintf(t[1], sizeof t[1], "frame %.1f ms, worst %.1f", avg * n, worst);
     if (g_heat >= 0) snprintf(t[1] + strlen(t[1]), sizeof t[1] - strlen(t[1]), "   heat %d%%", (int)std::lround(g_heat * 100));
     snprintf(t[2], sizeof t[2], "CPU %.1f ms: sim %.1f, physics %.1f, draw %.1f", cpu * n, sim * n, phys * n, draw * n);
-    snprintf(t[3], sizeof t[3], "GPU %.1f ms: shadows %.1f, world %.1f, finish %.1f", gp.gpu, gp.gpuShadow, gp.gpuWorld, gp.gpuPost);
+    snprintf(t[3], sizeof t[3], "GPU %.1f ms: shadows %.1f (%s), world %.1f, finish %.1f", gp.gpu, gp.gpuShadow, SHADOW_NAMES[resolvedShadows(mobileDevice)], gp.gpuWorld, gp.gpuPost);
     snprintf(t[4], sizeof t[4], "wait %.1f, present %.1f", wait * n, present * n);
     float w = 0; for (auto& l : t) w = std::max(w, ui::textWidth(l, size));
     ui::rect(x - 8 * s, y - 6 * s, w + 16 * s, 5 * line + 8 * s, vec4(0, 0, 0, 0.42f));

@@ -7,17 +7,21 @@
 static void blendRecovery(const Ped& p, BonePose& bp) { if (p.rise) riseBlend(*p.rise, p.fall, bp); }
 
 // How fast the hurt can still go.
-static float sore(const Ped& p) { return (1.f - 0.45f * p.pose.limp) * (1.f - 0.25f * p.hurt) * (1.f - 0.4f * p.unsteady); }
+static float sore(const Ped& p) { return (1.f - 0.62f * p.pose.limp) * (p.breath > 0 ? 0.45f : 1.f) * (1.f - 0.25f * p.hurt) * (1.f - 0.4f * p.unsteady); }
 // Wounds: a moment, then a hand goes to it and stays there a good while; a shot leg limps for longer.
 static void ouch(Ped& p, float dt) {
     p.hurtIn -= dt;
     if (p.hurtIn <= 0) p.pose.wound += clampf(p.hurt - p.pose.wound, -dt, dt * 5.f);
     if (p.upright) return;
-    p.hurt = std::max(0.f, p.hurt - dt * 0.11f);
+    p.hurt = std::max(p.pain, p.hurt - dt * 0.11f);
     if (p.hurt <= 0) p.pose.wound = std::max(0.f, p.pose.wound - dt);
-    float limp = p.pose.woundAt == 3 && p.hurt > 0 ? 1.f : 0.f;
+    const float gone = std::max(p.lame[0], p.lame[1]);
+    if (gone > 0 && p.pose.woundAt != 3) p.pose.woundSide = p.lame[0] > p.lame[1] ? 1.f : -1.f; // the limp follows the worse leg
+    float limp = std::max(p.pose.woundAt == 3 && p.hurt > p.pain + 0.01f ? 1.f : 0.f, gone);
     p.pose.limp += clampf(limp - p.pose.limp, -dt * 0.10f, dt * 3.f);
     p.yaw += p.spin * dt; p.spin *= std::exp(-4.f * dt);
+    for (int i = 0; i < 2; i++) p.pose.slack[i] += clampf((p.numb[i] > 0 ? 1.f : 0.f) - p.pose.slack[i], -dt * 1.6f, dt * 7.f);
+    p.pose.fold += clampf((p.pose.woundAt == 0 && p.pain > 0 ? smoothstepf(0.35f, 0.9f, p.hurt) : 0.f) - p.pose.fold, -dt * 0.8f, dt * 4.5f);
 }
 
 static float densityFor(District d) {
@@ -259,7 +263,7 @@ void PedSystem::resumeWalk(Ped& p) {
     p.state = Ped::Walk;
 }
 
-uint32_t PedSystem::spawnGang(vec3 pos, float yaw, int weapon, uint32_t shirt, float health) {
+uint32_t PedSystem::spawnGang(vec3 pos, float yaw, int weapon, uint32_t shirt, float health, Sex sex) {
     Ped p;
     p.pos = pos; p.yaw = yaw;
     p.gang = true; p.state = Ped::Police;
@@ -269,7 +273,7 @@ uint32_t PedSystem::spawnGang(vec3 pos, float yaw, int weapon, uint32_t shirt, f
     p.health = health;
     p.hasCash = true;
     p.scale = rng.range(0.95f, 1.07f);
-    p.outfit = randomPerson(rng);
+    p.outfit = randomPerson(rng, sex);
     p.outfit.shirt2 = rgb(0x18181a);
     static const uint8_t TOPS[] = {TOP_TEE, TOP_TANK, TOP_HOODIE, TOP_TEE, TOP_JACKET};
     p.outfit.top = TOPS[rng.next() % 5];
@@ -334,60 +338,136 @@ void PedSystem::alarm(vec3 at, float radius) {
         }
 }
 
-void PedSystem::damage(int idx, float amount, vec3 impulse, const vec3* at) {
+void PedSystem::bones(const Ped& p, BonePose& bp, mat4& root) const {
+    if (p.rag && rags->pose(p.rag, 1.f, bp)) { root = glm::scale(mat4(1.f), vec3(rags->scale(p.rag))); return; }
+    HumanPose pose = p.pose; pose.girth = girthOf(p.outfit);
+    root = glm::rotate(glm::translate(mat4(1.f), p.pos), p.yaw, vec3(0, 1, 0));
+    if (p.dive > 0) root = glm::rotate(glm::translate(root, vec3(0, 0.16f * p.dive, 0)), p.dive * PI * 0.46f, vec3(1, 0, 0));
+    root = glm::scale(root, vec3(p.scale));
+    solveHuman(skeleton(p.outfit.female), pose, bp);
+    blendRecovery(p, bp);
+}
+
+void PedSystem::shootAt(int idx, int part, int side, vec3 from, float amount, float push) {
+    Ped& p = peds[idx]; BonePose bp; mat4 root; bones(p, bp, root);
+    body_hit::Limb l[16]; const Skeleton& sk = skeleton(p.outfit.female); const int n = body_hit::limbs(sk, l);
+    int k = -1; for (int i = 0; i < n; i++) if (l[i].part == part) { k = i; if (l[i].bone < B_CLAV_L || (l[i].bone >= B_CLAV_R && l[i].bone < B_THIGH_L) == (side == 1 && part != body_hit::Thigh && part != body_hit::Shin) || (l[i].bone >= B_THIGH_R && side == 1)) { if (l[i].bone < B_CLAV_L || ((l[i].bone >= B_CLAV_R && l[i].bone < B_THIGH_L) || l[i].bone >= B_THIGH_R) == (side == 1)) break; } }
+    if (k < 0) return;
+    const Xf& x = bp.b[l[k].bone]; const vec3 to = vec3(root * vec4(x.p + x.q * ((l[k].a + l[k].b) * 0.5f), 1)), dir = glm::normalize(to - from);
+    body_hit::Hit h; const mat4 inv = glm::inverse(root);
+    if (!body_hit::cast(sk, bp, vec3(inv * vec4(from, 1)), glm::normalize(vec3(inv * vec4(dir, 0))), 0.085f, h)) return;
+    h.ped = idx; h.dist *= glm::length(vec3(root[0])); h.at = from + dir * h.dist;
+    damage(idx, amount, dir * push, &h);
+}
+
+void PedSystem::died(Ped& p) {
+    p.state = Ped::Dead; p.timer = 0;
+    killedThisFrame++;
+    if (p.hasCash) { pickups.push_back({p.pos + vec3(0, 0.3f, 0), rng.irange(5, 60)}); p.hasCash = false; }
+}
+
+// What a wound goes on doing after the shot.
+void PedSystem::wounded(Ped& p, float dt) {
+    for (float& n : p.numb) n = std::max(0.f, n - dt);
+    p.breath = std::max(0.f, p.breath - dt);
+    if (p.bleed <= 0 || p.state == Ped::Dead) return;
+    p.health -= p.bleed * dt;
+    p.bleed *= std::exp(-0.055f * dt); if (p.bleed < 0.15f) p.bleed = 0;
+    if (p.health < 30.f) p.unsteady = std::max(p.unsteady, 0.75f - p.health * 0.02f); // legs going as the blood does
+    if (p.health > 0) return;
+    const bool up = p.state != Ped::Down;
+    died(p);
+    if (up) { p.state = Ped::Down; topple(p, vec3(std::sin(p.yaw), 0, std::cos(p.yaw)) * 0.5f + p.vel * 0.4f); p.state = Ped::Dead; }
+}
+
+void PedSystem::damage(int idx, float amount, vec3 impulse, const body_hit::Hit* shot) {
     if (idx < 0 || idx >= (int)peds.size()) return;
     Ped& p = peds[idx];
+    using namespace body_hit;
     const vec3 flat(impulse.x, 0, impulse.z);
     const quat inv = glm::angleAxis(-p.yaw, vec3(0, 1, 0));
-    const vec3 in = at ? inv * (*at - p.pos) / p.scale : vec3(0, 1.2f, 0.2f);
-    const bool head = at && in.y > 1.45f && p.pose.crouch < 0.3f;
-    if (p.state == Ped::Dead && !p.upright) { p.kick += impulse * (glm::length(impulse) < 2.f ? 0.08f : 0.35f); return; }
-    if (p.state != Ped::Down) {
+    const Part part = shot ? shot->part : Chest;
+    const bool head = shot && part <= Neck;
+    const float force = std::min(amount / 38.f, 1.6f); // against a pistol round
+    const float vest = shot && p.swat && (part == Chest || part == Belly || part == Shoulder) ? 0.40f : 1.f;
+    if (shot) amount *= harm(part) * vest;
+    if (shot && p.rag) rags->strike(p.rag, shot->bone, shot->at, glm::normalize(impulse) * (2.6f * force));
+    if (p.state == Ped::Dead && !p.upright) { if (!shot) p.kick += impulse * (glm::length(impulse) < 2.f ? 0.08f : 0.35f); return; }
+    const bool wasUp = p.state != Ped::Down;
+    const int side = shot && shot->side < 0 ? 1 : 0; // 0 left
+    if (shot && !head && vest == 1.f) { p.bleed = std::min(6.f, p.bleed + bleeds(part) * std::min(1.f, force)); p.pain = std::min(0.7f, p.pain + 0.22f + 0.2f * std::min(1.f, force)); }
+    if (wasUp) {
         const float bulk = p.swat ? 0.55f : 1.f;
-        p.unsteady = std::min(0.95f, p.unsteady + amount * (at ? 0.011f : 0.006f) * bulk + (at && in.y < 0.95f ? 0.18f : 0.f));
-        stagger(p, flat * (at ? 1.6f : 0.35f));
-        if (at) { // the side that was hit goes back with it
-            float side = clampf(in.x / 0.2f, -1.f, 1.f), into = (inv * flat).z > 0 ? 1.f : -1.f;
-            p.pose.hitTwist = -side * into; p.spin += -side * into * 1.7f * bulk;
+        const vec3 b = inv * impulse / std::max(glm::length(impulse), 0.01f);
+        if (!shot) p.unsteady = std::min(0.95f, p.unsteady + amount * 0.006f * bulk);
+        else {
+            static const float LEGS[] = {0, 0, 0.14f, 0.26f, 0.34f, 0.34f, 0.08f, 0.40f, 0.34f}, PUSH[] = {1, 1, 1.2f, 1.6f, 1.2f, 1.3f, 0.6f, 0.6f, 0.35f};
+            p.unsteady = std::min(0.95f, p.unsteady + LEGS[part] * std::min(force, 1.2f) * bulk);
+            stagger(p, flat * PUSH[part]);
+            // the part itself goes with the bullet
+            Jolts& j = p.pose.jolts; const vec3 turn = glm::cross(shot->lever, b) * (force * bulk);
+            switch (part) {
+            case Head: case Neck: j.knock(Jolts::Head, turn * 110.f); break;
+            case Arm: j.knock(side ? Jolts::ArmR : Jolts::ArmL, turn * 70.f); j.knock(Jolts::Chest, vec3(0, turn.y * 6.f, 0)); break;
+            case Thigh: case Shin: j.knock(side ? Jolts::LegR : Jolts::LegL, turn * 26.f); break;
+            case Shoulder: j.knock(Jolts::Chest, turn * 30.f); j.knock(side ? Jolts::ArmR : Jolts::ArmL, glm::cross(vec3(0, -0.2f, 0), b) * (45.f * force * bulk)); break;
+            default: j.knock(Jolts::Chest, turn * (part == Hips ? 8.f : 26.f)); break;
+            }
+            float into = (inv * flat).z > 0 ? 1.f : -1.f, wide = part == Shoulder || part == Arm ? 1.f : 0.6f;
+            p.spin += -shot->side * into * 2.2f * wide * bulk; p.pose.hitTwist = -shot->side * into * wide;
+            if (part == Arm || part == Shoulder) { p.numb[side] = std::max(p.numb[side], part == Arm ? rng.range(2.2f, 4.f) : rng.range(0.9f, 1.6f)); if (side == 1) p.fireTimer = std::max(p.fireTimer, p.numb[1]); }
+            if (part == Chest) p.breath = std::max(p.breath, rng.range(1.2f, 2.2f));
+            if (leg(part)) p.lame[side] = std::min(1.f, p.lame[side] + (part == Thigh ? 0.75f : 0.6f) * std::min(1.f, force));
         }
-        if (amount > 8.f) {
-            if (at && !head) { p.pose.woundAt = in.y < 0.95f ? 3 : in.y < 1.16f ? 0 : in.y < 1.30f ? 1 : 2; p.pose.woundSide = clampf(in.x / 0.2f, -1.f, 1.f); }
-            else if (p.hurt <= 0) { p.pose.woundAt = (uint8_t)rng.irange(0, 1); p.pose.woundSide = rng.range(-1.f, 1.f); }
+        if (amount > 8.f || (shot && force > 0.3f)) {
+            if (shot && !head) {
+                p.pose.woundAt = leg(part) || part == Hips ? 3 : part == Belly ? 0 : part == Chest ? 1 : part == Shoulder ? 2 : 4;
+                p.pose.woundSide = leg(part) || part == Arm ? (side ? -1.f : 1.f) : shot->side;
+            } else if (!shot && p.hurt <= 0) { p.pose.woundAt = (uint8_t)rng.irange(0, 1); p.pose.woundSide = rng.range(-1.f, 1.f); }
             if (p.pose.wound < 0.1f) p.hurtIn = rng.range(0.10f, 0.20f);
             p.hurt = 1.f;
         }
     }
-    p.pose.hit = 1.f;
+    p.pose.hit = shot ? 0.45f : 1.f; // the rest is in the jolts
+    if (static const bool trace = getenv("BK_PED_TRACE") != nullptr; trace && shot) {
+        static const char* NAME[] = {"head", "neck", "shoulder", "chest", "belly", "hips", "arm", "thigh", "shin"};
+        LOGI("shot %u in the %s (%s), %.0f of %.0f, bleeding %.1f", p.id, NAME[part], side ? "right" : "left", amount, p.health, p.bleed);
+    }
     if (p.state == Ped::Dead) { // on their last legs and hit again
-        if (head || glm::length(impulse) > 6.5f) topple(p, flat * 0.6f);
+        if (head || leg(part) || glm::length(impulse) > 6.5f) { p.lights = p.lights || head; topple(p, flat * 0.6f); }
         return;
     }
     p.health -= amount;
-    p.fireTimer = std::max(p.fireTimer, p.swat ? 0.08f : 0.15f); // staggered: the next shot has to wait
+    p.fireTimer = std::max(p.fireTimer, p.swat ? 0.08f : shot ? 0.35f : 0.15f); // staggered: the next shot has to wait
+    auto struck = [&] { if (shot) { p.struck = true; p.struckBone = shot->bone; p.struckAt = shot->at; p.struckBy = glm::normalize(impulse) * (2.6f * force); } };
     if (p.state == Ped::Down && p.health > 0) {
         if (p.rise && amount > 0) p.timer = 0; // interrupt the get-up on the next update
-        p.kick += impulse * 0.35f;
+        p.stayDown = std::max(p.stayDown, p.timer + 2.f);
+        if (!shot) p.kick += impulse * 0.35f; else if (!p.rag) struck(); else rags->hurtAt(p.rag, shot->bone, 4.f);
         return;
     }
-    if (p.health <= 0 || amount > 75.f || glm::length(impulse) > 6.5f) {
+    if (p.health <= 0 || (!shot && (amount > 75.f || glm::length(impulse) > 6.5f))) {
         // blasts and cars bowl people over. A bullet has to take their legs first (reel), even one that kills, unless it was the head
-        const bool wasUp = p.state != Ped::Down;
         if (wasUp) { p.fallYaw = std::atan2(impulse.x, impulse.z); p.vel = p.vel * 0.7f + vec3(0, std::max(impulse.y * 0.3f, 0.f), 0); }
-        const bool walks = at && wasUp && !head && p.health <= 0 && p.diveT < 0 && glm::length(impulse) < 4.f && rng.chance(0.85f);
-        p.state = p.health <= 0 ? Ped::Dead : Ped::Down;
-        p.timer = 0;
+        const bool walks = shot && wasUp && !head && !leg(part) && p.health <= 0 && p.diveT < 0 && glm::length(impulse) < 4.f && rng.chance(0.85f);
+        if (p.health <= 0) died(p); else { p.state = Ped::Down; p.timer = 0; }
         if (walks) { p.upright = true; p.vel = vec3(0); p.unsteady = rng.range(0.15f, 0.55f); } // how many steps they have left in them
         else {
-            p.kick += impulse; falls.push_back(p.pos);
+            p.lights = head; if (wasUp) struck();
+            p.kick += shot ? impulse * (head ? 0.45f : 0.8f) : impulse; falls.push_back(p.pos);
             p.balance.stop();
             p.diveT = -1; p.dive = 0; p.pose.crouch = 0; p.crouch = 0;
         }
-        if (p.state == Ped::Dead) {
-            killedThisFrame++;
-            if (p.hasCash) { pickups.push_back({p.pos + vec3(0, 0.3f, 0), rng.irange(5, 60)}); p.hasCash = false; }
-        }
     } else {
+        const float moving = glm::length(vec2(p.vel.x, p.vel.z)) * (p.state == Ped::Flee ? 1.f : 0.8f);
+        const bool legGoes = shot && leg(part) && p.diveT < 0 && force > 0.35f && rng.chance(moving > 2.4f || std::min(p.lame[0], p.lame[1]) > 0.3f ? 0.95f : p.swat ? 0.3f : 0.6f);
+        const bool doubles = shot && part == Belly && vest == 1.f && p.diveT < 0 && force > 0.5f && rng.chance(0.4f);
         startFlee(p, p.pos - impulse);
+        if (legGoes || doubles) { // the leg goes from under them: down over it, with whatever speed they had
+            const vec3 v = legGoes ? vec3(std::sin(p.yaw), 0, std::cos(p.yaw)) * std::min(moving, 5.f) * 0.8f + flat * 0.4f : flat * 0.3f + vec3(std::sin(p.yaw), 0, std::cos(p.yaw)) * 0.7f;
+            topple(p, v); struck();
+            p.stayDown = rng.range(3.4f, 5.5f) + 2.f * std::min(p.lame[0], p.lame[1]);
+        } else if (shot && leg(part)) p.pose.land = std::max(p.pose.land, 1.f); // it buckles and holds
         hurtNow.push_back(p.id);
     }
     alarm(p.pos, 30.f);
@@ -461,36 +541,21 @@ void PedSystem::explosion(vec3 at, float radius, float dmg) {
     alarm(at, radius * 3.f);
 }
 
-int PedSystem::raycast(vec3 from, vec3 dir, float maxDist, float& dist) const {
-    int best = -1; dist = maxDist;
+int PedSystem::raycast(vec3 from, vec3 dir, float maxDist, body_hit::Hit& hit) const {
+    int best = -1; hit = {}; hit.dist = maxDist;
     for (int pass = 0; pass < 2 && best < 0; pass++) // bodies on the ground don't shield the living
     for (size_t i = 0; i < peds.size(); i++) {
         const Ped& p = peds[i];
-        if ((p.state == Ped::Dead) != (pass == 1) || glm::length(p.pos - from) > maxDist + 3.f) continue;
-        // body as three spheres along its (possibly tilted) axis
-        if (p.rag) {
-            for (vec3 c : p.body) {
-                vec3 oc = from - c;
-                float b = glm::dot(oc, dir), disc = b * b - glm::dot(oc, oc) + 0.27f * 0.27f;
-                if (disc < 0) continue;
-                float q = std::sqrt(disc), t = -b - q;
-                if (t <= 0 && q > b) t = 0.01f; // point-blank: it starts inside them
-                if (t > 0 && t < dist) { dist = t; best = (int)i; }
-            }
-            continue;
-        }
-        vec3 axis = glm::angleAxis(p.yaw, vec3(0, 1, 0)) * (glm::angleAxis(p.dive * PI * 0.46f, vec3(1, 0, 0)) * vec3(0, 1, 0));
-        float low = 1.f - 0.42f * p.pose.crouch; // crouched behind cover: a smaller, lower target
-        for (float h : {0.35f, 0.95f, 1.5f}) {
-            vec3 c = p.pos + axis * (h * p.scale * low) + vec3(0, 0.12f * p.dive, 0);
-            vec3 oc = from - c;
-            float b = glm::dot(oc, dir), cc = glm::dot(oc, oc) - 0.33f * 0.33f;
-            float disc = b * b - cc;
-            if (disc < 0) continue;
-            float q = std::sqrt(disc), t = -b - q;
-            if (t <= 0 && q > b) t = 0.01f;
-            if (t > 0 && t < dist) { dist = t; best = (int)i; }
-        }
+        if ((p.state == Ped::Dead && !p.upright) != (pass == 1)) continue;
+        const vec3 rel = (p.rag ? p.body[0] : p.pos + vec3(0, 0.95f, 0)) - from; const float along = glm::dot(rel, dir), reach = 1.25f * p.scale;
+        if (along < -reach || along > hit.dist + reach || glm::dot(rel, rel) - along * along > reach * reach) continue; // nowhere near
+        BonePose bp; mat4 root; bones(p, bp, root);
+        const mat4 inv = glm::inverse(root); const float s = glm::length(vec3(root[0]));
+        body_hit::Hit h;
+        if (!body_hit::cast(skeleton(p.outfit.female), bp, vec3(inv * vec4(from, 1)), glm::normalize(vec3(inv * vec4(dir, 0))), 0.085f, h)) continue;
+        h.dist *= s;
+        if (h.dist >= hit.dist) continue;
+        hit = h; hit.ped = best = (int)i; hit.at = from + dir * h.dist;
     }
     return best;
 }
@@ -522,6 +587,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
         p.transfer.tick(dt);
         if (p.state != Ped::Police && (p.transfer.entering || (p.transfer.remaining > 0 && p.state != Ped::Flee))) p.transfer = {};
         p.runOver -= dt;
+        wounded(p, dt);
         // ---- vehicles hitting peds
         for (auto& o : obs) {
             float relSpeed = glm::length(o.vel - p.vel);
@@ -618,7 +684,9 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
                 p.rise.reset();
                 quat q = glm::angleAxis(p.yaw, vec3(0, 1, 0));
                 if (p.dive > 0) q = q * glm::angleAxis(p.dive * PI * 0.46f, vec3(1, 0, 0));
-                p.rag = rags->spawn(bp, p.pos + vec3(0, 0.03f + 0.16f * p.dive, 0), q, p.scale, p.outfit.female, p.vel + p.stumble, p.kick, p.state == Ped::Down);
+                p.rag = rags->spawn(bp, p.pos + vec3(0, 0.03f + 0.16f * p.dive, 0), q, p.scale, p.outfit.female, p.vel + p.stumble, p.kick, p.state == Ped::Down, p.lights);
+                if (p.struck && p.rag) { rags->strike(p.rag, p.struckBone, p.struckAt, p.struckBy); rags->hurtAt(p.rag, p.struckBone, 5.f); }
+                p.struck = false; p.pose.jolts = {};
                 p.stumble = vec3(0); p.balance.stop(); p.upright = false; p.pose.ground = 0; p.pose.stride = 1;
                 p.kick = vec3(0); p.fall = 1;
             }
@@ -630,7 +698,9 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
                 p.vel = rags->velocity(p.rag);
                 p.pos = vec3(p.body[0].x, p.body[0].y - 0.1f, p.body[0].z);
                 p.pos.y = std::min(p.pos.y, groundAt(p) + 3.f);
-                if (p.state == Ped::Down && p.timer > 2.6f && rags->resting(p.rag)) {
+                if (p.state == Ped::Down && p.timer > p.stayDown && rags->resting(p.rag)) {
+                    if (p.bleed > 0.4f && p.health < 26.f) continue; // not getting up again
+                    p.stayDown = 2.6f;
                     // up again: keep the pose they were lying in and blend out of it
                     auto from = std::make_shared<BonePose>();
                     rags->pose(p.rag, 1.f, *from);
@@ -642,7 +712,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
             } else if (p.state == Ped::Down && p.rise) {
                 p.vel = vec3(0);
                 p.pos.y += (groundAt(p) - p.pos.y) * saturate(dt * 12.f);
-                p.fall -= dt / (p.cop || p.gang ? 1.6f : p.health < 50.f ? 2.6f : 2.1f);
+                p.fall -= dt / ((p.cop || p.gang ? 1.6f : p.health < 50.f ? 2.6f : 2.1f) * (1.f + 0.6f * std::max(p.lame[0], p.lame[1])));
                 risePose(p.pose, p.fall);
                 if (p.fall <= 0) {
                     p.fall = 0; p.rise.reset(); p.pose.crouch = 0; p.pose.ground = 0; p.going = 0; p.unsteady = std::max(p.unsteady, 0.35f);
@@ -746,7 +816,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
             p.pos.y += (g - p.pos.y) * saturate(dt * 15.f);
             if (p.diveT < 0) p.vel = (p.pos - prev) / std::max(dt, 1e-4f);
             p.pose.crouch += (p.crouch - p.pose.crouch) * saturate(dt * 9.f);
-            p.pose.aim += ((p.aiming ? 1.f : 0.f) - p.pose.aim) * saturate(dt * 8.f);
+            p.pose.aim += ((p.aiming && p.numb[1] <= 0 && p.breath <= 0.6f ? 1.f : 0.f) - p.pose.aim) * saturate(dt * 8.f);
             p.pose.weapon = p.weapon;
             p.pose.twoHanded = p.weapon == 2 || p.weapon == 4;
             { vec3 t = pp - p.pos; p.pose.aimPitch = clampf(std::atan2(t.y, std::max(glm::length(vec2(t.x, t.z)), 0.5f)), -0.7f, 0.7f); }

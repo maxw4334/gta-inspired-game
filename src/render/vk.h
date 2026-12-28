@@ -115,7 +115,7 @@ public:
     uint32_t frameIndex = 0;   // which FrameData
     uint64_t frameCounter = 0;
     uint32_t imageIndex = 0;   // current swapchain image
-    VkFormat depthFormat = VK_FORMAT_D32_SFLOAT;
+    VkFormat depthFormat = VK_FORMAT_D32_SFLOAT, shadowFormat = VK_FORMAT_D32_SFLOAT; // the second one can be read smoothed
     bool sceneFloat16 = false;   // the screen can show finer steps than hdrFormat holds
     VkFormat smallHdrFormat = VK_FORMAT_B10G11R11_UFLOAT_PACK32;
     VkFormat hdrFormat = VK_FORMAT_B10G11R11_UFLOAT_PACK32;

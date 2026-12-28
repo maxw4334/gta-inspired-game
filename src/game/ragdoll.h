@@ -10,8 +10,10 @@ class Ragdolls {
 public:
     void init(Physics* p) { phys = p; }
     // pose: bones in the space of (pos, yaw rotation q, scale). Returns a handle (> 0).
-    int spawn(const BonePose& pose, vec3 pos, quat q, float scale, bool female, vec3 vel, vec3 kick, bool alive = false);
+    int spawn(const BonePose& pose, vec3 pos, quat q, float scale, bool female, vec3 vel, vec3 kick, bool alive = false, bool out = false); // out: gone in an instant, nothing breaks the fall
     void push(int h, vec3 deltaV);               // shove the whole body (shots, blasts)
+    void strike(int h, Bone b, vec3 at, vec3 dv); // a bullet into one part: that part goes, the rest is dragged after it
+    void hurtAt(int h, Bone b, float awake);      // where the hand goes to, and for how long they keep moving
     // Bones in world units divided by the scale: draw with root = scale(getScale).
     bool pose(int h, float alpha, BonePose& out) const;
     float scale(int h) const;
@@ -41,6 +43,7 @@ private:
         float life = 0; bool alive = false;      // muscle left: hands go out to break the fall, thrown bodies curl up, the hurt hold themselves
         vec3 surface{0}; bool near_ = false;     // what they are about to hit, felt for a few times a second
         float landed = 0;                        // seconds since they came down
+        int wound = -1;                          // the part a hand holds
         int manner = 0; bool female = false;
         std::array<Xf, N> prev, cur;             // body transforms, world
         Xf rel[BONE_COUNT];                      // each bone relative to the body that carries it

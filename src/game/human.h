@@ -64,7 +64,20 @@ struct Outfit {
     Looks looks;
 };
 
+// Blows ride on top of whatever a body is doing: the part that was hit is knocked away from where it was and its muscles bring
+// it back, a little too far, and settle.
+struct Jolts {
+    enum Which { Chest, Head, ArmL, ArmR, LegL, LegR, N };
+    vec3 a[N]{}, v[N]{};                          // turned by (axis * angle, body frame), and how fast
+    bool live = false;
+    void knock(Which w, vec3 spin);
+    void step(float dt);
+};
+
 struct HumanPose {
+    Jolts jolts;
+    float slack[2]{};     // 0..1 the left / right arm hangs useless
+    float fold = 0;       // 0..1 doubled over a wound in the belly
     bool noHead = false;  // seen through their own eyes
     float phase = 0;      // gait cycle, 2*pi = one stride (two steps)
     float speed = 0;      // m/s
@@ -85,7 +98,7 @@ struct HumanPose {
     float recoil = 0;     // 1 at the shot, decays
     float hit = 0;        // flinch, decays
     vec2 shove{0};        // knocked off balance that way (body frame, like move), about 0..1, decays
-    float wound = 0; uint8_t woundAt = 0; // 0..1 a hand pressed to where it hurts: 0 belly, 1 ribs, 2 shoulder, 3 thigh
+    float wound = 0; uint8_t woundAt = 0; // 0..1 a hand pressed to where it hurts: 0 belly, 1 ribs, 2 shoulder, 3 thigh, 4 arm
     float woundSide = 0;  // -1 right .. 1 left
     float girth = 0;      // how far clothes and build stand out from the plain body: the arms keep outside it (girthOf)
     float limp = 0;       // 0..1 sparing the leg on the woundSide
@@ -145,7 +158,8 @@ float dutyFactor(float speed);
 
 float girthOf(const Outfit& o);
 // Someone off the street.
-Outfit randomPerson(Rng& r);
+enum class Sex : uint8_t { Any, Man, Woman };
+Outfit randomPerson(Rng& r, Sex sex = Sex::Any);
 float alike(const Outfit& a, const Outfit& b); // how much two people look alike, 0 .. about 1
 void wearPlain(Outfit& o);                      // no patterns or personal fit: for uniforms
 Outfit policeOutfit(Rng& r, bool swat);

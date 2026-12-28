@@ -1,6 +1,7 @@
 #pragma once
 // Pedestrians: walk the sidewalk loops around blocks, cross at corners, flee from danger,
 // get knocked down by cars and can be killed (dropping cash). Kinematic (no physics bodies).
+#include "game/body_hit.h"
 #include "game/player.h"
 #include "game/ped_social.h"
 #include "game/ragdoll.h"
@@ -39,6 +40,15 @@ struct Ped {
     float unsteady = 0;           // strength gone from the legs, 0..1; comes back slowly
     float spin = 0;               // turned by a hit, rad/s
     float hurt = 0, hurtIn = 0;   // how much a wound still matters; the moment before the hand goes to it
+    // gunshot wounds (PedSystem::damage): what stays with them
+    float bleed = 0;              // health lost per second, slowly closing
+    float pain = 0;               // how much of `hurt` never goes away
+    float lame[2] = {};           // left / right leg: 0..1 of it gone
+    float numb[2] = {};           // seconds the left / right arm is no use
+    float breath = 0;             // seconds without any: hit in the chest
+    float stayDown = 2.6f;        // least time on the ground before trying to get up
+    bool lights = false;          // hit in the head: gone before they fall
+    bool struck = false; Bone struckBone = B_CHEST; vec3 struckAt{0}, struckBy{0}; // passed on to the limp body
     bool upright = false;         // state Dead, but still on their feet for a few steps
     vec3 wall{0}; float wallK = 0; // hands out against what they are thrown at
     float going = 0;              // walking pace right now: people take a step or two to get up to speed or stop
@@ -90,10 +100,11 @@ public:
     void cower(Ped& p, vec3 from, float time);   // hands up, down on their heels
     std::vector<uint32_t> hurtNow;               // people hurt since the last look who are still on their feet
     // Hitscan: nearest ped hit by the ray within maxDist; returns index or -1 and the distance.
-    int raycast(vec3 from, vec3 dir, float maxDist, float& dist) const;
+    int raycast(vec3 from, vec3 dir, float maxDist, body_hit::Hit& hit) const; // and which part of them
     void stagger(Ped& p, vec3 v);
     void topple(Ped& p, vec3 v);
-    void damage(int idx, float amount, vec3 impulse, const vec3* at = nullptr); // at: where a bullet went in
+    void damage(int idx, float amount, vec3 impulse, const body_hit::Hit* shot = nullptr); // shot: a bullet, and where it went in; amount is the weapon's, before the part it met
+    void shootAt(int idx, int part, int side, vec3 from, float amount, float push); // debug: straight at one part of somebody
     // Blast damage falling off with distance.
     void explosion(vec3 at, float radius, float dmg);
     // Spawn a specific ped (e.g. a driver thrown out of a car) who runs away from `from`.
@@ -102,7 +113,7 @@ public:
     // police
     uint32_t spawnCop(vec3 pos, float yaw, int weapon, int unit, bool swat = false);
     void resumeWalk(Ped& p);            // back onto the nearest sidewalk loop (an officer going back to the beat)
-    uint32_t spawnGang(vec3 pos, float yaw, int weapon, uint32_t shirt, float health = 100.f);
+    uint32_t spawnGang(vec3 pos, float yaw, int weapon, uint32_t shirt, float health = 100.f, Sex sex = Sex::Any);
     uint32_t spawnActor(vec3 pos, float yaw);
     Ped* find(uint32_t id);
     void remove(uint32_t id);
@@ -120,6 +131,9 @@ private:
     Physics* phys = nullptr;
     Ragdolls* rags = nullptr;
     void dropRag(Ped& p);
+    void bones(const Ped& p, BonePose& bp, mat4& root) const; // as they are right now, wherever they are lying
+    void wounded(Ped& p, float dt);             // bleeding, numb arms; every tick
+    void died(Ped& p);
     bool reel(Ped& p, float dt);                // one tick of staying up; false: they are going down
     Rng rng{4711};
     int maxPeds = 40;
