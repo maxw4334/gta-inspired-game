@@ -62,6 +62,11 @@ Static review only. No gameplay files claimed. Please address the first two befo
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
 
+### 2026-12-28, Claude, 0.34.1 (Android only)
+- The owner reports massive flicker on the S26 Ultra whenever the camera moves in 0.34.0. Not reproduced here, cause unknown. Shadows are off by default on phones, and a saved shadow setting is reset once (`phoneShadows`).
+- Phones no longer cull squares of big meshes in the main view, use 16-bit shadow maps, clear part of the lamp sheet, or keep the far half from the frame before. With shadows switched on, `shadowsInOnePass` draws both halves in one pass over the whole map.
+- Tested: day and night pictures with shadows off and low, validation. Not tested: a phone.
+
 ### 2026-12-28, Claude, 0.34.0
 - Hits: `body_hit.h` has capsules along the bones; `peds.raycast` returns part, side and bone, and `damage` takes the hit. Head or neck kills. Legs trip and limp, arms spoil the aim, belly and chest bleed. The crews' 35% damage reduction is gone, pistol 34 to 38. Debug: `BK_KNOCK=2` with `BK_PART=0..8`, `BK_SIDE`, `BK_ROUNDS`.
 - Shadows: `VkContext::shadowFormat` (needs linear filtering, 16-bit first on Android). Meshes over 60 m radius are sorted into 40 m squares and culled per square in the main and shadow passes. By day only the contact tile of the lamp sheet is cleared. Phones: 1280 per half, near half 34 m. Debug: `BK_D16`, `BK_SHADOWSTAT`, `BK_SHADOWSPIN`, `BK_CAMSWING`.

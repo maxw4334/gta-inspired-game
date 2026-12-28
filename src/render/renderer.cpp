@@ -899,12 +899,12 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         b.parts = (uint32_t)pieces.size() - b.firstPart;
         return b.parts > 0;
     };
-    auto inView = [&](vec3 c, float r) { vec4 q = vp * vec4(c, 1.f); if (q.w < -r) return false; const float lim = q.w + r * 2.5f; return std::fabs(q.x) <= lim && std::fabs(q.y) <= lim; };
+    auto inView = [&](vec3 c, float r) { vec4 q = vp * vec4(c, 1.f); if (q.w < -r) return false; const float lim = q.w + r * 6.f; return std::fabs(q.x) <= lim && std::fabs(q.y) <= lim; };
     for (auto& it : items) {
         if (!it.seen || !visible(it)) continue;
         inst[n] = it.inst;
         auto& list = mainBatches[it.fade ? 1 : 0];
-        if (!it.mesh->parts.empty()) { Batch b{it.mesh, n, 1, it.key}; if (cut(it, b, inView)) { list.push_back(b); n++; } continue; }
+        if (!it.mesh->parts.empty() && !quality.shadowsInOnePass) { Batch b{it.mesh, n, 1, it.key}; if (cut(it, b, inView)) { list.push_back(b); n++; } continue; }
         if (!list.empty() && list.back().mesh == it.mesh && list.back().first + list.back().count == n) list.back().count++;
         else list.push_back({it.mesh, n, 1, it.key}); // the first of a mesh is its nearest
         n++;
@@ -1082,7 +1082,8 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         da.clearValue.depthStencil = {1.f, 0};
         VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
         ri.renderArea = sc; ri.layerCount = 1; ri.pDepthAttachment = &da;
-        vkCmdBeginRendering(cmd, &ri);
+        if (quality.shadowsInOnePass) ri.renderArea = {{0, 0}, {quality.shadowSize * 2, quality.shadowSize}};
+        if (c == 0 || !quality.shadowsInOnePass) vkCmdBeginRendering(cmd, &ri);
         VkViewport v{(float)(c * quality.shadowSize), 0, (float)quality.shadowSize, (float)quality.shadowSize, 0, 1};
         vkCmdSetViewport(cmd, 0, 1, &v); vkCmdSetScissor(cmd, 0, 1, &sc);
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, shadowPipe);
@@ -1097,7 +1098,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
             vkCmdPushConstants(cmd, skinShadowLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, 64, &cascades[c].vp);
             drawSkins(skinShadowBatches[c]);
         }
-        vkCmdEndRendering(cmd);
+        if (c == 1 || !quality.shadowsInOnePass) vkCmdEndRendering(cmd);
     }
     VkContext::imageBarrier(cmd, shadowMap.img, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                             VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT, VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
@@ -1115,7 +1116,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         da.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR; da.storeOp = VK_ATTACHMENT_STORE_OP_STORE; da.clearValue.depthStencil = {1.f, 0};
         VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
         ri.renderArea = {{0, 0}, {localMap.w, localMap.h}}; ri.layerCount = 1; ri.pDepthAttachment = &da;
-        if (nLamps == 0 && !local[TILE_HEAD].on && !local[TILE_SPOT].on && quality.localShadow > 0) // by day only the dark under feet and cars is wanted: one tile in twelve to clear and keep
+        if (!quality.shadowsInOnePass && nLamps == 0 && !local[TILE_HEAD].on && !local[TILE_SPOT].on && quality.localShadow > 0) // by day only the dark under feet and cars is wanted: one tile in twelve to clear and keep
             ri.renderArea = {{(int)(TILE_CONTACT % 4 * S), (int)(TILE_CONTACT / 4 * S)}, {S, S}};
         vkCmdBeginRendering(cmd, &ri);
         for (int skin = 0; skin < 2; skin++) {

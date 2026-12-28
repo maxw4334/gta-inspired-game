@@ -24,6 +24,11 @@ void Settings::load() {
     antiAliasing = j.value("antiAliasing", antiAliasing);
     renderScale = j.value("renderScale", renderScale);
     shadows = j.value("shadows", shadows);
+    phoneShadows = j.value("phoneShadows", phoneShadows);
+#if defined(__ANDROID__)
+    if (phoneShadows < 1) shadows = -1; // once: they flickered with every turn of the camera. The menu can switch them on again
+#endif
+    phoneShadows = 1;
     viewDistance = j.value("viewDistance", viewDistance);
     streets = j.value("streets", streets);
     fovOffset = j.value("fovOffset", fovOffset); carCamera = j.value("carCamera", carCamera);
@@ -35,7 +40,7 @@ void Settings::load() {
 void Settings::save() const {
     nlohmann::json j = {{"sfxVolume", levels.sfx}, {"musicVolume", levels.music}, {"carVolume", levels.cars},
                        {"radioEnabled", radioEnabled}, {"perfOverlay", perfOverlay}, {"vsync", vsync}, {"pacing", pacing}, {"fpsLimit", fpsLimit},
-                       {"antiAliasing", antiAliasing}, {"renderScale", renderScale}, {"shadows", shadows},
+                       {"antiAliasing", antiAliasing}, {"renderScale", renderScale}, {"shadows", shadows}, {"phoneShadows", 1},
                        {"viewDistance", viewDistance}, {"streets", streets}, {"fovOffset", fovOffset}, {"carCamera", carCamera}, {"bloom", bloom}, {"vignette", vignette},
                        {"hdr", hdr}, {"hdrPeak", hdrPeak}, {"hdrPaper", hdrPaper}};
     std::ofstream f(userDataPath("settings.json"));

@@ -1489,7 +1489,7 @@ static const char* VIEW_NAMES[] = {"Near", "Medium", "Far", "Max"};
 static int resolvedAA(bool mobile) { return g_settings.antiAliasing >= 0 ? std::min(g_settings.antiAliasing, 4) : (mobile || g_settings.builtInGpu ? 1 : 3); }
 static bool autoScales(bool mobile) { return mobile || g_settings.builtInGpu; }
 static int resolvedScale(bool mobile) { return g_settings.renderScale >= 0 ? std::min(g_settings.renderScale, N_SCALES - 1) : (autoScales(mobile) ? 2 : 5); }
-static int resolvedShadows(bool mobile) { static const char* e = getenv("BK_SHADOWS"); if (e) return std::clamp(atoi(e), 0, 4); return g_settings.shadows >= 0 ? std::min(g_settings.shadows, 4) : (mobile ? 1 : g_settings.builtInGpu ? 2 : 3); }
+static int resolvedShadows(bool mobile) { static const char* e = getenv("BK_SHADOWS"); if (e) return std::clamp(atoi(e), 0, 4); return g_settings.shadows >= 0 ? std::min(g_settings.shadows, 4) : (mobile ? 0 : g_settings.builtInGpu ? 2 : 3); } // off on phones until the flicker while the camera turns is found
 static int resolvedView(bool mobile) { return g_settings.viewDistance >= 0 ? std::min(g_settings.viewDistance, 3) : (mobile ? 0 : g_settings.builtInGpu ? 1 : 2); }
 
 QualitySettings qualityFromSettings(bool mobile) {
@@ -1500,7 +1500,7 @@ QualitySettings qualityFromSettings(bool mobile) {
     q.autoScale = autoScales(mobile) && g_settings.renderScale < 0;
     q.renderScale = q.autoScale ? 1.f : RENDER_SCALES[resolvedScale(mobile)];
     q.holdMs = autoScales(mobile) && !q.autoScale && (g_settings.fpsLimit == 0 || g_settings.fpsLimit >= 60) ? 1000.f / 60.f : 0.f;
-    q.farShadowEvery = mobile ? 2 : 1;
+    q.farShadowEvery = 1; q.shadowsInOnePass = mobile;
     q.grass = mobile ? 0.f : g_settings.builtInGpu ? 15.f : 28.f;
     q.fineSky = !mobile;
     q.streets = g_settings.streets == 0 ? 0 : mobile ? 1 : 2;
