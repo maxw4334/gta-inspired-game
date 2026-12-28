@@ -202,7 +202,7 @@ void FootPlanter::step(const Skeleton& sk, HumanPose& p, vec3 pos, float yaw, fl
         const vec2 l = vec2(f.p.x, f.p.z) - dir * (piv.y * s - piv.x * c + piv.x);
         base[i] = here + (lf * l.x + fw * l.y) * scale;
         float u = p.phase / TAU + (i ? 0.f : 0.5f); u -= std::floor(u);
-        down[i] = !go || u < duty;
+        down[i] = !go || (p.mo.k > 0.5f ? (p.mo.down >> i & 1) != 0 : u < duty);
     }
     rest = go ? 0.f : rest + dt;
     for (int i = 0; i < 2; i++) {
@@ -461,6 +461,35 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
     }
 
     const float gnd = p.ground, gs = p.groundSide; const bool fours = p.groundKind == 0;
+    // ---- the capture, where there is one: it takes the gait's place, and everything the moment asks for goes on top of it
+    const float mk = p.mo.k * (1 - air) * (1 - p.dive) * (1 - saturate(p.seat)) * (1 - gnd) * (1 - cr) * (p.coverKind == 2 ? 1.f : 1 - p.cover) * (1 - saturate(off * 1.5f));
+    const float mkL = mk * lerpf(1.f, m, aim), mkU = mk * (1 - aim) * (1 - guard); // legs, trunk and arms
+    quat legQ[2][3], moQ[3]; vec3 moAnkle[2];
+    if (mk > 0) {
+        const float upright = p.carry.y + p.shove.y * 0.34f + 0.10f * spr; // the clips lean into a run already, only not at a flat-out sprint
+        const quat lay = rz(-leanS * 0.5f) * rx(upright * 0.5f + bend * 0.4f + p.fold * 0.22f + p.stoop * (p.woundAt == 3 ? 0.32f : 0.26f) + 0.06f * steady);
+        moQ[0] = lay * p.mo.q[0];
+        moQ[1] = moQ[0] * rx(upright * 0.25f + bend * 0.35f) * rz(-leanS * 0.25f) * ry(p.lead * 0.2f) * p.mo.q[1];
+        moQ[2] = moQ[1] * rx(upright * 0.25f + bend * 0.35f + breathe * 0.012f - p.hit * 0.22f + p.wound * 0.20f + p.fold * 0.42f + p.stoop * (p.woundAt == 3 ? 0.42f : 0.38f) + slouch * 0.6f * (1 - run)) * ry(p.lead * 0.25f + p.hit * 0.55f * p.hitTwist) * p.mo.q[2];
+        const float past = std::max(0.f, p.mo.reach - 1.f);
+        const vec3 hips = p.mo.hip - vec3(0, 0.05f * past * m, 0);
+        for (int i = 0; i < 2; i++) { // the legs as recorded, on these bones; then longer or shorter steps, turned the way he goes
+            const int J = i ? 17 : 13; const float s = i ? -1.f : 1.f;
+            quat a = p.mo.q[0] * p.mo.q[J], b = a * p.mo.q[J + 1], c = b * p.mo.q[J + 2];
+            vec3 an = hips + p.mo.q[0] * vec3(s * sk.hipX, 0, 0) + a * vec3(0, -sk.thigh, 0) + b * vec3(0, -sk.shin, 0);
+            const vec3 mid0(hips.x + s * 0.085f, 0, hips.z); vec3 d = an - mid0; d.y = 0;
+            const quat to = ry(p.mo.side); d = to * d * p.mo.reach; an = vec3(mid0.x + d.x, an.y, mid0.z + d.z);
+            c = ry(p.mo.side * 0.6f) * c;
+            const vec3 z = c * vec3(0, 0, 1); const float dip = std::asin(clampf(-z.y, -1.f, 1.f)), cd = std::cos(dip), sd = std::sin(dip);
+            const float least = dip > 0 ? (sk.ankleH - 0.004f) * cd + 0.13f * sd : sk.ankleH * cd - 0.06f * sd; // the sole neither sinks in nor hovers
+            const float over = an.y - least; an.y = least + (over > 0 ? over * smoothstepf(0.f, 0.05f, over) : 0.f);
+            moAnkle[i] = an; legQ[i][0] = ry(p.mo.side * 0.4f) * a; legQ[i][1] = ry(p.mo.side * 0.4f) * b; legQ[i][2] = c;
+        }
+        const float give = 0.07f * off + 0.075f * p.fold + 0.055f * p.stoop + p.sink + 0.085f * steady + 0.15f * p.land + (0.16f * p.kick.a[Kick::Body] + 0.02f * p.kick.a[Kick::Up]);
+        const vec3 mp = hips + moQ[0] * vec3(0, sk.pelvisY - sk.hipY, 0) - vec3(0, give, 0.24f * p.kick.a[Kick::Body]);
+        pel = mixv(pel, mp, mkL);
+        qPel = glm::slerp(qPel, moQ[0], mkL); qSp = glm::slerp(qSp, moQ[1], mkL * (1 - 0.6f * aim)); qCh = glm::slerp(qCh, moQ[2], mkU);
+    }
     if (gnd > 0) {
         pel = mixv(pel, fours ? vec3(0, 0.50f, -0.20f) : vec3(0, 0.12f, -0.04f), gnd);
         qPel = glm::slerp(qPel, fours ? rx(1.15f) : rz(-gs * 0.10f) * rx(-0.30f), gnd);
@@ -486,12 +515,16 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
     // ---- head: steadier than the body, looks where it is told
     float glance = idle * (1 - aim) * 0.5f * std::sin(t * 0.21f + 1.3f) * smoothstepf(0.2f, 0.7f, std::sin(t * 0.47f));
     float ly = clampf(p.lookYaw + glance + p.lead * (1 - aim), -1.2f, 1.2f), lp = p.lookPitch * (1 - aim) + aim * (p.aimPitch * 0.75f - 0.05f) + p.kick.a[Kick::Body] * 0.55f;
-    if (p.trait == 1 && aim < 0.1f && run < 0.5f) lp -= 0.42f * (1 - air);
+    if (p.trait == 1 && aim < 0.1f && run < 0.5f) lp -= 0.42f * (1 - air) * (1 - 0.6f * mk);
     if (p.reload >= 0 && hasGun > 0) lp -= 0.42f * smoothstepf(0.04f, 0.20f, p.reload) * (1 - smoothstepf(0.55f, 0.75f, p.reload)); // a look down at what the hands are doing
     quat qLook = ry(ly - yawP * 0.35f * (1 - aim)) * rx(-lp + m * run * 0.12f - m * lerpf(0.012f, 0.030f, run) * std::cos(2 * mid - 0.9f) + p.carry.y * 0.35f + p.dive * -1.1f + slouch * 0.5f * (1 - aim)) * rz((own(7) - 0.5f) * 0.10f * (1 - aim) - weight * 0.05f + -0.25f * leanS + (longGun ? 0.10f * aim : 0.f));
     if (gnd > 0) qLook = glm::slerp(qLook, fours ? rx(0.75f) : rx(0.30f), gnd);
     quat qHead = glm::slerp(qCh, qLook, 0.86f);
     quat qNeck = glm::slerp(qCh, qHead, 0.45f);
+    if (mkU > 0) { // as recorded, turned to what there is to look at
+        const quat look = ry(ly) * rx(-lp + slouch * 0.3f), nk = qCh * p.mo.q[3], hd = nk * p.mo.q[4], level = glm::slerp(hd, qLook, 0.35f);
+        qHead = glm::slerp(qHead, look * glm::conjugate(ry(ly * 0.35f) * rx(-lp * 0.35f)) * level, mkU); qNeck = glm::slerp(qNeck, glm::slerp(nk, qHead, 0.35f), mkU);
+    }
     B[B_NECK] = {B[B_CHEST].p + qCh * rel(B_NECK, B_CHEST), qNeck};
     B[B_HEAD] = {B[B_NECK].p + qNeck * rel(B_HEAD, B_NECK), qHead};
 
@@ -514,6 +547,7 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
         if (aim > 0) stand = mixv(stand, i ? vec3(-0.175f, h, -0.19f) : vec3(0.125f, h, 0.21f), aim * (1 - cr));
         vec3 ankle = mixv(stand, gait, m);
         float fp = lerpf(standPitch, pitch, m);
+        ankle = mixv(ankle, moAnkle[i], mkL);
         if (const float held = (1 - air) * (1 - p.dive) * (1 - gnd) * (p.seat > 0 ? 0.f : 1.f); held > 0) { ankle += p.plant[i] * held; footYaw += p.plantYaw[i] * held; }
         if (air > 0) {
             vec3 tuck = pel + (i ? vec3(-0.10f, -0.56f, 0.20f) : vec3(0.10f, -0.76f, -0.16f));
@@ -527,6 +561,7 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
         }
         vec3 hip = pel + qPel * rel(L, B_PELVIS);
         vec3 pole = qPel * vec3(s * (0.07f + cr * 0.30f), 0, 1.f);
+        if (mkL > 0) pole = mixv(pole, legQ[i][0] * vec3(0, 0, 1) + legQ[i][1] * vec3(0, 0, 1), mkL);
         if (gnd > 0) { // knees on the ground under the hips, or one knee up and the other leg folded in front
             bool prop = s == gs;
             ankle = mixv(ankle, fours ? vec3(s * 0.13f, 0.09f, hip.z - sk.shin * 0.93f) : prop ? vec3(s * 0.05f, 0.09f, 0.42f) : vec3(s * 0.15f, h, 0.44f), gnd);
@@ -546,11 +581,17 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
         B[L] = {hip, limbRot(glm::normalize(knee - hip), front)};
         B[L + 1] = {knee, limbRot(glm::normalize(ankle - knee), front)};
         quat qf = ry(footYaw) * rx(fp);
+        if (mkL > 0) qf = glm::slerp(qf, ry(p.plantYaw[i]) * legQ[i][2], mkL);
         B[L + 2] = {ankle, qf};
         // toes stay flat while the heel comes up
         float toe = u < duty ? -saturate(fp) * 0.85f * m : -saturate(fp) * 0.3f * m;
         toe -= saturate(standPitch) * 0.9f * (1 - m) * (1 - air);
-        B[L + 3] = {ankle + qf * rel(L + 3, L + 2), qf * rx(toe)};
+        quat qt = rx(toe);
+        if (mkL > 0) { // flat on the ground while the heel is up, as recorded otherwise
+            const float dip = std::asin(clampf(-(qf * vec3(0, 0, 1)).y, -1.f, 1.f)), low = 1 - smoothstepf(0.02f, 0.10f, ankle.y - sk.ankleH * std::cos(dip) - 0.13f * std::max(0.f, std::sin(dip)));
+            qt = glm::slerp(qt, rx(-saturate(dip) * low * 0.9f), mkL);
+        }
+        B[L + 3] = {ankle + qf * rel(L + 3, L + 2), qf * qt};
     }
 
     // The trunk as arms meet it: an oval, waist to armpit, as wide as what is worn. Moves a point out sideways until it clears.
@@ -574,6 +615,7 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
         lift += (longGun ? (i ? 0.10f : 0.07f) : 0.09f) * aim;
         const float sw = std::cos(ph - 0.25f) * (i ? -1.f : 1.f); // the shoulder goes with the arm: forward and a little down, back and up
         quat qCl = qCh * rz(s * (lift - m * 0.05f * sw)) * ry(-s * m * lerpf(0.10f, 0.14f, run) * sw * (1 - aim));
+        if (mkU > 0) qCl = glm::slerp(qCl, qCh * rz(s * lift) * p.mo.q[i ? 9 : 5], mkU);
         B[A] = {B[B_CHEST].p + qCh * rel(A, B_CHEST), qCl};
         shoulder[i] = B[A].p + qCl * rel(A + 1, A);
         float swingPhase = std::cos(ph - 0.25f) * (i ? -1.f : 1.f);
@@ -596,6 +638,12 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
         if (p.trait == 3 && !hasGun && run < 0.3f) { a = -0.16f + 0.04f * swingPhase * m; e = 0.62f; out = 0.24f; in = 0.3f; curl[i] = 0.3f; }
         fkU[i] = qCl * rz(s * out) * rx(-a) * ry(-s * in);
         fkF[i] = fkU[i] * rx(-e);
+        quat hnd = rx(-0.08f) * rz(-s * 0.06f);
+        const float arm = mkU * (p.trait == 4 ? 1 - loose * 0.5f : 1.f);
+        if (arm > 0) {
+            const int J = i ? 9 : 5; const quat u = qCl * p.mo.q[J + 1], f = u * p.mo.q[J + 2];
+            fkU[i] = glm::slerp(fkU[i], u, arm); fkF[i] = glm::slerp(fkF[i], f, arm); hnd = glm::slerp(hnd, p.mo.q[J + 3], arm * 0.8f);
+        }
         vec3 el = shoulder[i] + fkU[i] * vec3(0, -sk.upperArm, 0);
         wrist[i] = el + fkF[i] * vec3(0, -sk.foreArm, 0);
         if (p.seat <= 0) { // an arm goes round the body, never through it
@@ -607,7 +655,7 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
             fkF[i] = turnTo(fkF[i] * vec3(0, -1, 0), w - el) * fkF[i];
             wrist[i] = w;
         }
-        handQ[i] = fkF[i] * rx(-0.08f) * rz(-s * 0.06f);
+        handQ[i] = fkF[i] * hnd;
         elbowPole[i] = fkU[i] * vec3(0, 0, -1);
     }
     auto blend = [&](int i, vec3 w, quat q, vec3 pole, float k) { // move a hand toward an IK target

@@ -83,8 +83,19 @@ struct Kick {
     void step(float dt);
 };
 
+// What the motion capture has the body doing (mocap.h fills it in): each joint against its parent, before anything is laid over it.
+constexpr int MOCAP_JOINTS = 21;
+struct Captured {
+    float k = 0;                  // 0..1 how much of it shows
+    quat q[MOCAP_JOINTS];         // in the order of mocap::Joint
+    vec3 hip{0, 0.92f, 0};        // between the hip joints, in the body's frame
+    float reach = 1, side = 0;    // steps longer than the clip's by this much, and turned this far, to match the ground covered
+    uint8_t down = 3;             // bit 0 the left foot is on the ground, bit 1 the right
+};
+
 struct HumanPose {
     Jolts jolts;
+    Captured mo;
     Kick kick;
     float slack[2]{};     // 0..1 the left / right arm hangs useless
     float fold = 0;       // 0..1 doubled over a wound in the belly

@@ -37,6 +37,10 @@ HumanPose Player::poseAt(float a) const {
     p.bank = lerpf(q.bank, p.bank, a); p.airborne = lerpf(q.airborne, p.airborne, a); p.land = lerpf(q.land, p.land, a);
     p.time = lerpf(q.time, p.time, a); p.sink = lerpf(q.sink, p.sink, a);
     for (int i = 0; i < 2; i++) { p.plant[i] = glm::mix(q.plant[i], p.plant[i], a); p.plantYaw[i] = lerpf(q.plantYaw[i], p.plantYaw[i], a); }
+    if (p.mo.k > 0 && q.mo.k > 0) {
+        for (int i = 0; i < MOCAP_JOINTS; i++) p.mo.q[i] = glm::normalize(q.mo.q[i] * ((glm::dot(q.mo.q[i], p.mo.q[i]) < 0 ? -1.f : 1.f) * (1 - a)) + p.mo.q[i] * a);
+        p.mo.hip = glm::mix(q.mo.hip, p.mo.hip, a); p.mo.reach = lerpf(q.mo.reach, p.mo.reach, a); p.mo.side = lerpf(q.mo.side, p.mo.side, a); p.mo.k = lerpf(q.mo.k, p.mo.k, a);
+    }
     return p;
 }
 
@@ -119,6 +123,12 @@ void Player::fixedUpdate(float dt, vec2 move, bool sprint, bool jump, bool straf
     vec3 went = (curPos - prevPos) / dt;
     pose.stride += ((stopping && going > 0.05f ? lerpf(0.42f, 1.f, saturate((going - 0.6f) / 3.f)) : 1.f) - pose.stride) * expDecay(12.f, dt); // pulling up, the steps get short and quick
     pose.advance(dt, glm::length(vec2(went.x, went.z)) < 12.f ? went : velocity, yaw);
+    {
+        const vec2 lf(std::cos(yaw), -std::sin(yaw)), fw(std::sin(yaw), std::cos(yaw)), w(desired.x, desired.z);
+        const float turn = wrapAngle(yaw - yawWas) / dt; yawWas = yaw;
+        const mocap::Style how = pose.limp > 0.3f ? (pose.woundSide > 0 ? mocap::LimpL : mocap::LimpR) : mocap::Street;
+        mover.step(pose, vec2(glm::dot(w, lf), glm::dot(w, fw)), std::fabs(turn) < 12.f ? turn : 0.f, how, pose.airborne > 0.5f || pose.seat > 0 ? 0.f : 1.f, dt, 12.f);
+    }
     feet.step(skeleton(outfit.female), pose, curPos, yaw, dt);
     // fell out of the world (e.g. into deep water): put back on land is handled by the game
 }

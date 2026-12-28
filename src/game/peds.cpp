@@ -6,6 +6,17 @@
 
 static void blendRecovery(const Ped& p, BonePose& bp) { if (p.rise) riseBlend(*p.rise, p.fall, bp); }
 
+// Motion capture for those near enough to tell. Each walks in their own way: some with a phone, some hands in pockets, some in a hurry.
+static void capture(Ped& p, float away, float dt) {
+    HumanPose& o = p.pose; const bool armed = p.cop || p.gang || p.hostile;
+    const float k = p.balance.on || p.dive > 0 || o.ground > 0 || o.airborne > 0.5f || away > (o.mo.k > 0 ? 48.f : 42.f) ? 0.f : 1.f;
+    const float own = o.seed * 0.61803f - std::floor(o.seed * 0.61803f);
+    const mocap::Style how = o.limp > 0.3f ? (o.woundSide > 0 ? mocap::LimpL : mocap::LimpR) : armed ? mocap::Street : p.social.phone && ped_social::calm(p) ? mocap::Phone
+                           : o.trait == 1 ? mocap::Phone : o.trait == 3 ? mocap::Pockets : o.trait == 2 ? mocap::Rushed : own > 0.86f ? mocap::Strut : mocap::Street;
+    const float turn = clampf(o.bank / std::max(0.012f * std::max(o.speed, 0.4f), 1e-3f), -3.f, 3.f); // advance() has just smoothed it
+    p.mover.step(o, o.move + o.accel * 0.2f, turn, how, k, dt, away < 15.f ? 8.f : 4.f);
+}
+
 // How fast the hurt can still go: a share of what they meant to, and never more than the wound lets anybody do (m/s).
 static float share(const Ped& p) { return (1.f - 0.62f * p.pose.limp) * (p.breath > 0 ? 0.45f : 1.f) * (1.f - 0.25f * p.hurt) * (1.f - 0.4f * p.unsteady); }
 static float most(const Ped& p) {
@@ -990,6 +1001,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
         }
         p.pose.dive = p.dive;
         p.pose.advance(dt, p.diveT >= 0 ? vec3(0) : mv / std::max(dt, 1e-4f), p.yaw);
+        capture(p, glm::length(p.pos - pp), dt);
         if (p.balance.on || p.dive > 0 || glm::length(p.pos - pp) > 24.f) p.feet.reset(p.pose);
         else p.feet.step(skeleton(p.outfit.female), p.pose, p.pos, p.yaw, dt, p.scale);
         // people glance at whoever is close by

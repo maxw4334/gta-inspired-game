@@ -1,0 +1,9 @@
+moves.bin is made by tools/mocap/convert.py from two motion capture collections, retargeted to the game's skeleton, cut, looped and resampled:
+
+100STYLE dataset, by Ian Mason, Sebastian Starke and Taku Komura
+  "Real-Time Style Modelling of Human Locomotion via Feature-Wise Transformations and Local Motion Phases", 2022
+  https://zenodo.org/records/8127870   Licence: Creative Commons Attribution 4.0 International (https://creativecommons.org/licenses/by/4.0/)
+
+Carnegie Mellon University Graphics Lab Motion Capture Database
+  http://mocap.cs.cmu.edu   Free for all uses. The database was created with funding from NSF EIA-0196217.
+  BVH conversion by Bruce Hahne.

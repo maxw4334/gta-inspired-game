@@ -69,7 +69,7 @@ bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& o
         MeshBuilder mb; mb.addBox(vec3(0), vec3(0.5f), vec3(1), MatParams(), 0, true);
         cube = renderer->createMesh(mb);
     }
-    initHumans(*renderer, opt.lowQuality);
+    initHumans(*renderer, opt.lowQuality); if (!getenv("BK_NOMOCAP")) mocap::load();
     slots.resize(world.data.parking.size());
     effects.ground = [this](vec3 p) { RayHit h = physics.castRay(p + vec3(0, 0.3f, 0), vec3(0, -1, 0), 12.f, true); return h.hit ? h.point.y : p.y - 50.f; };
     effects.init(*renderer);
@@ -433,6 +433,7 @@ void Game::fixedStep(float dt) {
             if (*getenv("BK_UTURN") == '2') sprint = false, mv.y = std::max(mv.y, 0.f); // or jog, and stop dead
             if (t > 1.9f && t < 3.2f && (int)(t * 60) % 4 == 0) LOGI("uturn t=%.2f yaw=%.0f speed=%.1f x=%.2f z=%.2f", t - 2.f, player.yaw * 57.3f, glm::length(vec2(player.velocity.x, player.velocity.z)), player.position().x, player.position().z);
         }
+        if (static const char* w = getenv("BK_WALK"); w) { float x = 0, y = 0; int run = 0; sscanf(w, "%f,%f,%d", &x, &y, &run); mv = vec2(x, y); sprint = run != 0; } // debug: keep going that way (world x, z)
         if (wastedTimer >= 0) mv = vec2(0);
         bool strafe = aimingNow(); float face = camYaw;
         if (cover.on && jumpQueued) { leaveCover(); jumpQueued = false; }

@@ -1,6 +1,6 @@
 #pragma once
 #include "game/physics.h"
-#include "game/human.h"
+#include "game/mocap.h"
 #include <Jolt/Physics/Character/CharacterVirtual.h>
 
 class Player {
@@ -28,7 +28,7 @@ public:
     JPH::BodyID innerBody() const { return character ? character->GetInnerBodyID() : JPH::BodyID(); }
 
 private:
-    HumanPose prevPose; FootPlanter feet;
+    HumanPose prevPose; FootPlanter feet; mocap::Mover mover; float yawWas = 0;
     Physics* phys = nullptr;
     JPH::Ref<JPH::CharacterVirtual> character;
     vec3 prevPos{0}, curPos{0};
