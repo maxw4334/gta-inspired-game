@@ -1,4 +1,5 @@
 #include "game/vehicle.h"
+#include "game/driver_assist.h"
 #include "audio/audio.h"
 #include "game/clip_motion.h"
 #include "game/car_mesh.h"
@@ -429,8 +430,13 @@ void Vehicle::shiftGears(float forwardIn, float dt) {
     else if (g > 0) {
         thrSmooth += (thr - thrSmooth) * expDecay(thr > thrSmooth ? 10.f : 2.5f, dt);
         shiftWait = std::max(0.f, shiftWait - dt);
-        if (shiftWait <= 0) {
-            if (g < top && (revs(g) > def.maxRpm * lerpf(0.50f, gentle ? 0.58f : 0.90f, thrSmooth) || (rpm() > def.maxRpm * 0.97f && revs(g) > def.maxRpm * 0.62f))) { g++; shiftWait = 0.45f; }
+        const bool driver = playerDriving && !gentle && !handbrakeOn;
+        const int lower = driver ? driver_assist::exitGear(g, thr, braking, def.maxRpm, revs) : g;
+        if (lower < g && (shiftWait <= 0 || (braking && shiftTime <= 0))) {
+            g = lower;
+            shiftWait = 0.28f;
+        } else if (shiftWait <= 0 && !(driver && braking)) {
+            if (g < top && (revs(g) > def.maxRpm * lerpf(driver ? 0.66f : 0.50f, gentle ? 0.58f : 0.90f, driver ? std::max(thrSmooth, thr) : thrSmooth) || (rpm() > def.maxRpm * 0.97f && revs(g) > def.maxRpm * 0.62f))) { g++; shiftWait = 0.45f; }
             else if (g > 1 && revs(g - 1) < def.maxRpm * lerpf(0.36f, gentle ? 0.40f : 0.56f, thrSmooth)) { g--; shiftWait = 0.25f; }
         }
         if (thr < 0.01f && road < 1.5f) g = 1;
@@ -511,7 +517,7 @@ void Vehicle::prePhysics(float dt) {
     // In a slide the wheels turn toward where the car is going, as hands on a wheel would let them. Steering into it adds to that.
     if (std::fabs(slide) > 0.05f && grounded >= 2) {
         float over = slide - 0.05f * (slide > 0 ? 1.f : -1.f);
-        angle += over * (input.handbrake ? 0.15f : 0.75f);
+        angle += over * (input.handbrake ? 0.15f : playerDriving ? 0.60f : 0.75f);
     }
     if (dmg) { angle += dmg->steerPull * saturate(spd / 6.f); if (forwardIn > 0) forwardIn *= 1.f - 0.42f * dmg->engineWear; } // a crash leaves its mark
     angle = clampf(angle, -def.maxSteer, def.maxSteer);
@@ -548,6 +554,8 @@ void Vehicle::prePhysics(float dt) {
         float cap = def.grip * bite * gripScale * 9.81f / std::max(spd, 4.f);
         float want = clampf(-fwdSpeed * std::tan(steerSmoothed * limit) / def.wheelbase, -cap, cap);
         float acc = (want - w) * lerpf(def.stability * lerpf(3.2f, 4.f, saturate((spd - 12.f) / 25.f)), 0.35f, drift);
+        if (playerDriving && !input.handbrake)
+            acc *= driver_assist::yawAssist(steerSmoothed, slide);
         if (input.handbrake) acc = (-steerSmoothed * 2.1f * saturate((spd - 3.f) / 7.f) - w) * 2.2f; // swings round at a steady rate
         float hold = input.handbrake ? 1.35f : lerpf(0.14f, 0.7f, drift); // slide angle allowed before the tail is held
         float over = std::max(0.f, std::fabs(slide) - hold) * (slide > 0 ? 1.f : -1.f);

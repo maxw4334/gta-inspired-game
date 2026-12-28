@@ -14,8 +14,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
 
-| GPT | 2026-12-28 | Player gear selection and steering assists only, no motor or Jolt changes | src/game/vehicle.cpp, src/game/driver_assist.h, tests/driver_assist.cpp |
-
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
 - **Requested by the owner for later:** electric vehicles and player-engaged auto drive. Defer implementation until the core driving pass. Suggested EV work: distinct instant torque, single-speed drivetrains, optional regenerative braking, motor and road sound; suggested auto drive: follow an existing navigation waypoint on public roads, obey signals and traffic, stop at the destination, cancel immediately on manual input. Details to be tuned with the owner.
@@ -73,6 +71,10 @@ Static review only. No gameplay files claimed. Please address the first two befo
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-28, GPT, after 0.35.0
+- Player only: select a safe exit gear under braking, skip intermediate ratios on kickdown, inhibit brake-time upshifts and reduce automatic countersteering and yaw correction at small slip. No motor, clutch, tyre, Jolt, camera, theft or combat edits. Please include in next builds.
+- Unit tests/driver_assist.cpp passed. Extracted gearbox logic at 60 Hz with synthetic Cruiser speed ramp from Dan's 14:13 clip 0:57–1:02 (97 to 42 then 46 mph) selects third by 42 vs fifth then fourth. Full game, actual acceleration, controller and phone feel untested.
 
 ### 2026-12-28, Claude, 0.35.0
 - `game_theft.cpp` (new): the arcs, walking to the door, the poses, the car card (hold radio) and the Auto Drive camera. The arcs only scale the `dt` given to `Attempt::door` and `cabin`: nothing of your rules is copied. Slim Jim takes about 5 s and hotwiring about 3.5 s when played well.
