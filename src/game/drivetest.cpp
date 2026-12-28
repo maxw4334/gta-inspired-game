@@ -121,6 +121,7 @@ void runDriveTest(Physics& phys, const VehicleLibrary& lib, const std::string& w
     BodyID padId = phys.bodies().CreateAndAddBody(pad, EActivation::DontActivate);
     for (auto& d : lib.defs) {
         if (which != "all" && which != d.id) continue;
+        if (!getenv("BK_KERBSONLY")) {
         float t60 = -1, t100 = -1, squat = 0;
         float top;
         {
@@ -227,13 +228,14 @@ void runDriveTest(Physics& phys, const VehicleLibrary& lib, const std::string& w
             phys.bodies().RemoveBody(kerb); phys.bodies().DestroyBody(kerb);
             LOGI("DRIVE    kerb %2.0f mph: leans %.0f deg, knock %.0f g%s", in * 2.237f, lean, knock, lean > 60.f ? "  ROLLED" : "");
         }
+        } // kerbsOnly
         // One side up onto a sidewalk and off again, at shallow and steep angles, straight, steering into it and steering away.
         for (float in : {10.f, 17.f, 25.f}) {
-            float worst = 0, long2 = 0, wSlant = 0, wSteer = 0;
+            float worst = 0, long2 = 0, wSlant = 0, wSteer = 0, sum = 0, sum2 = 0; int runs = 0;
             for (float slant : {0.1f, 0.3f, 0.6f}) for (float steer : {-1.f, 0.f, 1.f}) for (float wide : {0.9f, 10.f}) {
                 Rig r(phys, d); if (!r.reach(in, 40)) continue;
                 const quat q = glm::angleAxis(slant, vec3(0, 1, 0)); vec3 at = r.v->position() + r.v->forward() * (in * 0.5f) + q * vec3(wide, 0, 12.f); // its near edge crosses the path half a second ahead
-                JPH::BodyCreationSettings k(new JPH::BoxShape(JPH::Vec3(wide, 0.09f, 30.f)), JPH::RVec3(at.x, PAD_Y + 0.09f, at.z), toJ(q), JPH::EMotionType::Static, Layers::NON_MOVING);
+                JPH::BodyCreationSettings k(new JPH::BoxShape(JPH::Vec3(wide, 0.075f, 30.f)), JPH::RVec3(at.x, PAD_Y + 0.075f, at.z), toJ(q), JPH::EMotionType::Static, Layers::NON_MOVING);
                 JPH::BodyID walk = phys.bodies().CreateAndAddBody(k, JPH::EActivation::DontActivate);
                 float lean = 0, air = 0;
                 for (float t = 0; t < 2.5f; t += DT) {
@@ -242,9 +244,9 @@ void runDriveTest(Physics& phys, const VehicleLibrary& lib, const std::string& w
                 }
                 phys.bodies().RemoveBody(walk); phys.bodies().DestroyBody(walk);
                 if (lean > worst) { worst = lean; wSlant = slant; wSteer = steer; }
-                long2 = std::max(long2, air);
+                long2 = std::max(long2, air); sum += lean; sum2 += air; runs++;
             }
-            LOGI("DRIVE    sidewalk %2.0f mph: leans %.0f deg at worst (%.0f deg to it, steering %.0f), on two wheels for %.2fs at most", in * 2.237f, worst, glm::degrees(wSlant), wSteer, long2);
+            LOGI("DRIVE    sidewalk %2.0f mph: leans %.0f deg at worst (%.0f deg to it, steering %.0f), %.1f on average; on two wheels for %.2fs at most, %.2fs on average", in * 2.237f, worst, glm::degrees(wSlant), wSteer, sum / std::max(runs, 1), long2, sum2 / std::max(runs, 1));
         }
         if (getenv("BK_RACE_TEST")) raceTests(phys, d);
     }

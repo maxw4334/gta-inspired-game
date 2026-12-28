@@ -577,9 +577,12 @@ void Vehicle::prePhysics(float dt) {
             w += fwdDir * ((rollRate > 0 ? keep : -keep) - rollRate); rollRate = glm::dot(w, fwdDir);
             bi.SetAngularVelocity(body, toJ(w));
         }
-        float gain = grounded >= 3 ? 40.f : 60.f; // two wheels in the air: pull harder
+        // Two wheels in the air: the tyres still on the ground push the car over with all their grip, so it takes a firm hand
+        // to hold it near the angle of the kerb it is on.
+        const bool up = grounded <= 2 && !hard;
+        const float gain = up ? 170.f : grounded >= 3 ? 40.f : 60.f, damp = up ? 15.f : 7.f, most = up ? 80.f : 45.f;
         // positive torque about +fwd swings +up toward -flatRight, i.e. reduces positive roll
-        float rollTorque = clampf(Iroll * (gain * excess - (excess != 0.f ? 7.f : 0.6f) * rollRate), -Iroll * 45.f, Iroll * 45.f);
+        float rollTorque = clampf(Iroll * (gain * excess - (excess != 0.f ? damp : 0.6f) * rollRate), -Iroll * most, Iroll * most);
         bi.AddTorque(body, toJ(fwdDir * rollTorque));
     }
     // Lying on its side: tip it the rest of the way (back onto the wheels, or onto the roof if past 90 degrees).
