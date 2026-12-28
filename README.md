@@ -9,9 +9,10 @@ This is a personal test project and is not distributed.
 | ![Aerial](docs/aerial.jpg) | ![Night](docs/night.jpg) |
 | ![Coral Keys](docs/keys.jpg) | ![Touch controls](docs/touchcar.jpg) |
 
-## Status: version 0.37.0
+## Status: version 0.38.0
 
 Latest changes:
+- **0.38:** quicker, calmer movement on foot and better touch controls; guns that jump in the hands; people fall the way the bullet sends them; a visible sun with lens glare; volumetric clouds on every platform; a suburb and trailer park in the Glades.
 - **0.37:** motion capture under the whole of the movement on foot (about 23 minutes of clips, picked by motion matching), with aim, recoil, wounds and foot planting laid over it; different ways of walking; real limps; cloth and hair on springs.
 - **0.36:** cars pull the moment the brakes come off and move with more weight; every shot goes through the hands, shoulders and knees, with a real muzzle flash; reloads worked by hand; running, stopping and turning with weight; all garage entrances kept clear.
 - **0.35:** wounds that last (a leg hit hobbles, clutches it and gives out); two-stage car theft with a Slim Jim or a smashed window, then the ignition; a status card for the car; Auto Drive along the GPS route with a cinematic camera; people walk on while they call the police.
