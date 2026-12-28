@@ -132,7 +132,11 @@ private:
     struct MyCar { uint32_t id = 0; std::string model; CarLook look; vec3 pos{0}; float yaw = 0; bool wrecked = false, bought = false; }; // bought: from the dealer, so it sells for what it is worth
     std::vector<MyCar> myCars; uint32_t lastCarId = 0; Vehicle* starter = nullptr;
     struct GarageRow { std::string label, note; int price = 0, act = 0; };
-    struct GarageMenu { bool open = false, sure = false; int lm = -1, page = 0, sel = 0, root = 0, sub = 0; Vehicle* car = nullptr; CarLook now, look; std::vector<GarageRow> rows; float age = 0; vec3 eye{0}, at{0}; } garage;
+    struct GarageMenu { bool open = false, sure = false; int lm = -1, page = 0, sel = 0, root = 0, sub = 0; Vehicle* car = nullptr; CarLook now, look; std::vector<GarageRow> rows; float age = 0; vec3 eye{0}, at{0};
+        int phase = 0; float run = 0, takes = 1, way = 1, rush = 2, back = 1, spin = 0, high = 0; vec2 from{0}, dir{0}; } garage; // phase: driving in, on the turntable, at rest; back: -1 when reversing in
+    struct RollOut { Vehicle* car = nullptr; int lm = -1; float age = 0, pace = 0; } rollOut;
+    void driveBay(float dt);
+    void clearBay(const Landmark& l);
     float frameDt = 1.f / 60.f;
     bool garageInside() const;
     MyCar* myCar(uint32_t id);
@@ -431,6 +435,7 @@ private:
     std::string pauseItemText(int i) const;
     void pauseActivate(int i, int dir);
     void drawPerfGraph(float x, float y, float w, float h);
+    void drawPerfOverlay(float x, float y);
     int menuIndex = 0, menuPage = 0; // page 0: main, 1: graphics, 2: save, 3: load, 4: audio, 5: a job gone wrong
     bool isSetting(int i) const { return menuPage == 4 ? i < 4 : menuPage == 1 ? i < GRAPHICS_ITEMS - 2 : (menuPage == 0 && i >= 5 && i <= 9); } // has values to step through
     float menuStep() const { return menuPage == 1 ? 51.f : menuPage == 0 ? 57.f : menuPage == 4 ? 92.f : 64.f; } // between rows, at 1080 lines
@@ -495,13 +500,17 @@ private:
     void drawHud(const Lighting& L);
     void drawMinimap(float cx, float cy, float r, float alphaV);
     void drawFullMap();
+    struct MapPage { float x, y, size, lx, ly, lw, row, listY; int rows = 0; std::vector<std::pair<float, int>> near_; };
+    MapPage mapPage() const;
+    bool onMap(const Landmark& l) const;
+    void drawMapList(const MapPage& m) const;
     // finding the way (game_nav.cpp)
     struct Nav {
         bool picked = false; vec2 dest{0};      // chosen on the map
         std::vector<vec2> path; std::vector<int> turns; // the way by road; at each point -3..3: round, turn, keep left | right, 0 straight on
         size_t at = 0; vec2 here{0}, plannedTo{1e9f}; float timer = 0;
         vec2 warnedAt{1e9f}; int warned = 0, warnedTurn = 0;    // the turn last announced: once well ahead, once at the junction
-        vec2 pointer{0.5f}; bool pointing = false;
+        vec2 pointer{0.5f}; bool pointing = false; int sort = 0;
         void fresh() { warnedAt = vec2(1e9f); warned = warnedTurn = 0; } // a new way: announce its turns from the start
     } nav;
     bool wrongWay() const;

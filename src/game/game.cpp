@@ -45,6 +45,8 @@ bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& o
     renderer = r; input = in; window = w; opts = opt;
     hour = opt.hour;
     showMap = opt.showMap;
+    if (const char* e = getenv("BK_OVERLAY")) g_settings.perfOverlay = std::clamp(atoi(e), 0, 2); // debug
+    if (const char* e = getenv("BK_MAPSORT")) nav.sort = std::clamp(atoi(e), 0, 9);
     if (opt.navSet) { nav.picked = true; nav.dest = opt.navTo; }
 
     // Loading frame
@@ -1224,13 +1226,13 @@ void Game::drawHud(const Lighting& L) {
     if (showMap) { drawFullMap(); }
     else {
         // minimap
-        float r = 150 * s;
-        float mx = 40 * s + r, my = H - 40 * s - r;
-        if (input->lastDevice == InputDevice::Touch) { r = 115 * s; mx = W * 0.5f; my = 30 * s + r; }
+        float r = 116 * s;
+        float mx = 34 * s + r, my = H - 44 * s - r;
+        if (input->lastDevice == InputDevice::Touch) { r = 94 * s; mx = 0.16f * H + r; my = 20 * s + r; } // in the corner, past PAUSE and above where the thumb rests
         if (shopOpen < 0 && !garage.open) drawMinimap(mx, my, r, 0.92f);
         if (shopOpen < 0 && !garage.open && briefTimer <= 0) { // the next turn: over the map, or to the left of it on a phone
-            if (input->lastDevice == InputDevice::Touch) drawTurnPanel(mx - r - 24 * s - 270 * s, my - 31 * s, 270 * s);
-            else drawTurnPanel(mx - r, my - r - 84 * s, 2 * r);
+            if (input->lastDevice == InputDevice::Touch) drawTurnPanel(mx + r + 22 * s, my - 31 * s, 270 * s);
+            else drawTurnPanel(mx - r, my - r - 82 * s, std::max(2 * r, 264 * s));
         }
         // clock & money
         int hh = (int)hour, mm = (int)((hour - hh) * 60);
@@ -1245,17 +1247,7 @@ void Game::drawHud(const Lighting& L) {
         if (!garage.open) ui::text(tx, ty + 96 * s, weather.describe(), 18 * s, vec4(0.8f, 0.88f, 1.f, 0.85f), 2);
         drawWantedHud(tx, ty + 124 * s, s);
         if (g_settings.perfOverlay > 0 && shopOpen < 0 && !garage.open) {
-            snprintf(buf, sizeof(buf), "%.0f FPS  %d draws  %.1fM tris", fps, renderer->drawCalls, renderer->trianglesDrawn / 1e6);
-            ui::text(20 * s, 20 * s, buf, 16 * s, vec4(1, 1, 0.6f, 0.85f));
-            const FrameProfile& gp = gpuShown;
-            float cpu = gp.events + gp.update + gp.physics + gp.stream + gp.render;
-            VkExtent2D full = renderer->screenSize();
-            float rs = renderer->currentScale();
-            char line[160];
-            snprintf(line, sizeof(line), "%dx%d (%d%%)  CPU %.1f ms  GPU %.1f ms: shadows %.1f, world %.1f, finish %.1f", (int)(full.width * rs), (int)(full.height * rs), (int)std::lround(rs * 100), cpu, gp.gpu, gp.gpuShadow, gp.gpuWorld, gp.gpuPost);
-            if (g_heat >= 0) { size_t n = strlen(line); snprintf(line + n, sizeof(line) - n, "  heat %d%%", (int)std::lround(g_heat * 100)); }
-            if (touchHud) ui::text(20 * s, 42 * s, line, 14 * s, vec4(1, 1, 0.6f, 0.85f));
-            if (g_settings.perfOverlay > 1 && !touchHud) drawPerfGraph(20 * s, 46 * s, 480 * s, 110 * s);
+            drawPerfOverlay(20 * s, touchHud ? 250 * s : 16 * s); // on a phone, under the map and its bars
         }
         // vehicle speed
         drawGarage(W, H, s);
@@ -1284,13 +1276,13 @@ void Game::drawHud(const Lighting& L) {
         // district name
         if (districtTimer > 0 && !garage.open) {
             float al = saturate(districtTimer);
-            if (touchHud) ui::text(W * 0.5f, 30 * s + 2 * r + 70 * s, districtName(lastDistrict), 30 * s, vec4(1, 0.85f, 0.4f, al), 1);
+            if (touchHud) ui::text(W * 0.5f, H * 0.14f, districtName(lastDistrict), 30 * s, vec4(1, 0.85f, 0.4f, al), 1);
             else ui::text(W - 40 * s, H - (current ? 230 : 90) * s, districtName(lastDistrict), 30 * s, vec4(1, 0.85f, 0.4f, al), 2);
         }
         if (savedMark > 0 && !garage.open) ui::text(touchHud ? W * 0.5f : W - 40 * s, H - 40 * s, "Saved", 18 * s, vec4(0.8f, 0.9f, 1.f, 0.8f * saturate(savedMark)), touchHud ? 1 : 2);
         drawSpeech(W, H, s);
         if (toastTimer > 0 && bustedTimer < 0 && wastedTimer < 0 && bannerTimer <= 0) {
-            float toastY = touchHud ? 30 * s + 2 * r + 24 * s : briefTimer > 0 && mission.active && !inFight() ? H * 0.25f : H * 0.20f; // below the top-centre minimap on touch
+            float toastY = touchHud ? H * 0.20f : briefTimer > 0 && mission.active && !inFight() ? H * 0.25f : H * 0.20f; // below the top-centre minimap on touch
             ui::text(garage.open || shopOpen >= 0 ? W * 0.68f : W * 0.5f, toastY, toast.c_str(), 30 * s, vec4(1, 1, 1, saturate(toastTimer)), 1);
         }
     }
@@ -1317,10 +1309,9 @@ void Game::drawMinimap(float cx, float cy, float r, float alphaV) {
         vec2 d(l.pos.x - pp.x, l.pos.z - pp.z);
         vec2 sp(glm::dot(d, camR) * k, -glm::dot(d, camF) * k);
         float len = glm::length(sp);
-        bool plenty = isShop(l.type) || l.type == LandmarkType::Clothes || l.type == LandmarkType::GunShop;
-        if (len > r * 0.9f && plenty) continue; // the everyday ones only while they are on the map
+        if (len > r * 0.9f && l.type != LandmarkType::Safehouse) continue; // only home is always on it
         if (len > r * 0.9f) sp *= r * 0.9f / len;
-        float ir = 11 * ui::scale();
+        float ir = 9.5f * ui::scale();
         ui::circle(cx + sp.x, cy + sp.y, ir, vec4(0.05f, 0.05f, 0.08f, 0.9f));
         ui::text(cx + sp.x, cy + sp.y - ir * 0.45f, landmarkIcon(l.type), ir * 0.95f, vec4(l.color, 1), 1, false);
     }
@@ -1432,8 +1423,8 @@ void Game::drawLightning() {
 void Game::drawFullMap() {
     vec2 sc = ui::screen();
     float s = ui::scale();
-    float size = std::min(sc.x, sc.y) * 0.9f;
-    float x0 = (sc.x - size) * 0.5f, y0 = (sc.y - size) * 0.5f;
+    const MapPage page = mapPage();
+    const float size = page.size, x0 = page.x, y0 = page.y;
     ui::rect(0, 0, sc.x, sc.y, vec4(0, 0, 0, 0.6f));
     ui::mapRect(x0, y0, size, size, vec2(0), vec2(1), 1.f);
     // weather radar: rain from the weather field, green → yellow → red, magenta in thunderstorms
@@ -1458,7 +1449,9 @@ void Game::drawFullMap() {
     drawRoute([&](vec2 w) { return toMap(vec3(w.x, 0, w.y)); }, vec2(0), 0.f, 6 * s);
     auto mark = [&](vec3 p, float rad, vec4 col) { vec2 q = toMap(p); ui::circle(q.x, q.y, rad + 2 * s, vec4(0, 0, 0, 0.8f)); ui::circle(q.x, q.y, rad, col); };
     for (auto& l : world.data.landmarks) {
+        if (!onMap(l)) continue;
         vec2 m = toMap(l.pos);
+        if (nav.sort) ui::circle(m.x, m.y, 15 * s, vec4(l.color, 0.9f));
         ui::circle(m.x, m.y, 11 * s, vec4(0.05f, 0.05f, 0.08f, 0.9f));
         ui::text(m.x, m.y - 5 * s, landmarkIcon(l.type), 11 * s, vec4(l.color, 1), 1, false);
     }
@@ -1474,28 +1467,10 @@ void Game::drawFullMap() {
         vec2 q = vec2(x0, y0) + nav.pointer * size;
         for (vec2 d : {vec2(1, 0), vec2(-1, 0), vec2(0, 1), vec2(0, -1)}) ui::rect(q.x + d.x * 15 * s - (d.x != 0 ? 7 : 1.5f) * s, q.y + d.y * 15 * s - (d.y != 0 ? 7 : 1.5f) * s, (d.x != 0 ? 14 : 3) * s, (d.y != 0 ? 14 : 3) * s, vec4(1, 1, 1, 0.95f));
     }
-    const char* how = input->lastDevice == InputDevice::Gamepad ? "RIGHT STICK + A: set a destination" : input->lastDevice == InputDevice::Touch ? "TAP the map to go there, beside it to close" : "CLICK the map to set a destination";
-    ui::rect(sc.x * 0.5f - ui::textWidth(how, 16 * s) * 0.5f - 12 * s, y0 + size - 40 * s, ui::textWidth(how, 16 * s) + 24 * s, 32 * s, vec4(0, 0, 0, 0.6f));
-    ui::text(sc.x * 0.5f, y0 + size - 32 * s, how, 16 * s, vec4(1, 1, 1, 0.95f), 1);
-    // legend: one line for each kind of place
-    std::vector<std::pair<size_t, int>> kinds;
-    for (size_t k = 0; k < world.data.landmarks.size(); k++) {
-        auto it = std::find_if(kinds.begin(), kinds.end(), [&](auto& q) { return world.data.landmarks[q.first].type == world.data.landmarks[k].type; });
-        if (it == kinds.end()) kinds.push_back({k, 1}); else it->second++;
-    }
-    const float LEG = 27.f;
-    float lx = x0 + size + 20 * s, ly = y0 + 20 * s;
-    if (lx + 260 * s > sc.x) { lx = x0 + 20 * s; }
-    ui::rect(lx - 10 * s, ly - 10 * s, 400 * s, LEG * s * (kinds.size() + 2) + 10 * s, vec4(0, 0, 0, 0.6f));
-    ui::text(lx, ly, "PORT SOLACE", 18 * s, vec4(1, 0.4f, 0.7f, 1));
-    int i = 1;
-    for (auto [li, count] : kinds) {
-        const Landmark& l = world.data.landmarks[li];
-        std::string t = std::string(landmarkIcon(l.type)) + "  " + l.name + (count > 1 ? "  x" + std::to_string(count) : "");
-        ui::text(lx, ly + i * LEG * s, t.c_str(), 14 * s, vec4(l.color * 0.5f + 0.5f, 1));
-        i++;
-    }
-    ui::text(lx, ly + i * LEG * s, "@  Street race", 14 * s, vec4(0.55f, 0.92f, 1.f, 1));
+    const char* how = input->lastDevice == InputDevice::Gamepad ? "RIGHT STICK + A: destination   D-PAD: sort   A: nearest" : input->lastDevice == InputDevice::Touch ? "TAP the map or the list to go there, beside it to close" : "CLICK the map or the list to go there   UP / DOWN: sort";
+    ui::rect(x0 + size * 0.5f - ui::textWidth(how, 16 * s) * 0.5f - 12 * s, y0 + size - 40 * s, ui::textWidth(how, 16 * s) + 24 * s, 32 * s, vec4(0, 0, 0, 0.6f));
+    ui::text(x0 + size * 0.5f, y0 + size - 32 * s, how, 16 * s, vec4(1, 1, 1, 0.95f), 1);
+    drawMapList(page);
 }
 
 static const int FPS_LIMITS[] = {0, 30, 60, 120, 144, 165, 240};
@@ -1745,6 +1720,28 @@ void Game::drawPause() {
 
 // Frame-time graph: one bar per frame for the last 240 frames, split into CPU work (pink),
 // waiting for the GPU/display (blue) and the rest of the frame interval (grey).
+// The same figures everywhere: what a phone shows and what a desktop shows can be put side by side.
+void Game::drawPerfOverlay(float x, float y) {
+    const float s = ui::scale(), size = 15 * s, line = 21 * s; const vec4 col(1, 1, 0.6f, 0.9f);
+    float avg = 0, worst = 0, cpu = 0, sim = 0, phys = 0, draw = 0, wait = 0, present = 0;
+    for (auto& p : profHistory) {
+        avg += p.frame; worst = std::max(worst, p.frame); cpu += p.events + p.update + p.physics + p.stream + p.render;
+        sim += p.update; phys += p.physics; draw += p.render; wait += p.wait; present += p.present;
+    }
+    const float n = 1.f / 240.f; const FrameProfile& gp = gpuShown; const VkExtent2D full = renderer->screenSize(); const float rs = renderer->currentScale();
+    char t[5][160];
+    snprintf(t[0], sizeof t[0], "%.0f FPS   %d draws   %.1fM tris   %dx%d (%d%%)", fps, renderer->drawCalls, renderer->trianglesDrawn / 1e6, (int)(full.width * rs), (int)(full.height * rs), (int)std::lround(rs * 100));
+    snprintf(t[1], sizeof t[1], "frame %.1f ms, worst %.1f", avg * n, worst);
+    if (g_heat >= 0) snprintf(t[1] + strlen(t[1]), sizeof t[1] - strlen(t[1]), "   heat %d%%", (int)std::lround(g_heat * 100));
+    snprintf(t[2], sizeof t[2], "CPU %.1f ms: sim %.1f, physics %.1f, draw %.1f", cpu * n, sim * n, phys * n, draw * n);
+    snprintf(t[3], sizeof t[3], "GPU %.1f ms: shadows %.1f, world %.1f, finish %.1f", gp.gpu, gp.gpuShadow, gp.gpuWorld, gp.gpuPost);
+    snprintf(t[4], sizeof t[4], "wait %.1f, present %.1f", wait * n, present * n);
+    float w = 0; for (auto& l : t) w = std::max(w, ui::textWidth(l, size));
+    ui::rect(x - 8 * s, y - 6 * s, w + 16 * s, 5 * line + 8 * s, vec4(0, 0, 0, 0.42f));
+    for (int i = 0; i < 5; i++) ui::text(x, y + i * line, t[i], size, col);
+    if (g_settings.perfOverlay > 1) drawPerfGraph(x - 8 * s, y + 5 * line + 8 * s, std::max(w + 16 * s, 420 * s), 90 * s);
+}
+
 void Game::drawPerfGraph(float x, float y, float w, float h) {
     float s = ui::scale();
     const float scaleMs = 20.f; // full height = 20 ms
@@ -1770,15 +1767,6 @@ void Game::drawPerfGraph(float x, float y, float w, float h) {
         float ly = y + h - ms / scaleMs * h;
         ui::rect(x, ly, w, 1.f, vec4(1, 1, 0.6f, 0.35f));
     }
-    // averages / worst over the window
-    float avg = 0, worst = 0, cpuAvg = 0;
-    for (auto& p : profHistory) { avg += p.frame; worst = std::max(worst, p.frame); cpuAvg += p.events + p.update + p.physics + p.stream + p.render; }
-    avg /= 240; cpuAvg /= 240;
-    const FrameProfile& l = profHistory[(profHead + 239) % 240];
-    char buf[200];
-    snprintf(buf, sizeof(buf), "frame %.2f ms avg, %.2f worst | CPU %.2f ms (sim %.2f phys %.2f draw %.2f) | wait %.2f present %.2f",
-             avg, worst, cpuAvg, l.update, l.physics, l.render, l.wait, l.present);
-    ui::text(x, y + h + 6 * s, buf, 14 * s, vec4(1, 1, 0.8f, 0.9f));
 }
 
 void Game::shutdown() {

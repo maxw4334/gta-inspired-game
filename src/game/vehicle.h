@@ -38,6 +38,8 @@ struct VehicleDef {
     float seatDrop = 0.3f;    // hips above the cabin floor
     vec3 eye{0};              // the driver's eyes for the view from the seat, in body space
     vec3 lightBar{0};         // middle of the police light bar, in body space
+    vec3 spoilerAt{0}; float spoilerHalf = 0; // where a spoiler goes, body space, and half its width; 0: this car takes none
+    uint32_t wingEnd = 0, farWingEnd = 0;     // the maker's own wing: the first indices of the trim
     float cabinF = 0.8f, cabinR = -1.f, deckLow = -0.4f; // the cabin's ends, and a little above the bottom edge of the body
     // kept in memory so that a crashed car can have its own bent copy
     std::shared_ptr<CarMeshes> nearSource, farSource;
@@ -55,6 +57,7 @@ public:
     std::vector<VehicleDef> defs;
     GpuMesh* wheelMesh[5][2]{}; // by WheelStyle; full, distant
     GpuMesh* roofLoad[3]{};     // a box, boards, ladders
+    GpuMesh *spoiler[8]{}, *glowPatch = nullptr, *glowTube = nullptr; // painted and black part of each; light on the road, and where it comes from
     static vec3 randomPaint(const VehicleDef& d, Rng& r);
 };
 
@@ -69,10 +72,12 @@ struct WheelState { bool contact = false; float slide = 0, heat = 0; /* heat: 0.
 struct CarMods {
     uint8_t engine = 0, turbo = 0, brakes = 0, tyres = 0, springs = 0; // stages; tyres: 1 sport, 2 slick, 3 all-terrain
     uint8_t rim = 0, tint = 0;                                         // rim colour (RIMS in vehicle.cpp), darkness of the windows
+    uint8_t spoiler = 0, glow = 0;                                     // 1 none, 2 lip, 3 ducktail, 4 street wing, 5 race wing; colour of the lights under the sills
     bool operator==(const CarMods&) const = default;
-    static constexpr int MOST[5] = {3, 2, 3, 3, 2}, RIM_COLOURS = 8, TINTS = 4;
+    static constexpr int MOST[5] = {3, 2, 3, 3, 2}, RIM_COLOURS = 8, TINTS = 4, SPOILERS = 6, GLOWS = 8;
     void clamp() { engine = std::min<uint8_t>(engine, 3); turbo = std::min<uint8_t>(turbo, 2); brakes = std::min<uint8_t>(brakes, 3); tyres = std::min<uint8_t>(tyres, 3); springs = std::min<uint8_t>(springs, 2);
-                   rim = std::min<uint8_t>(rim, RIM_COLOURS - 1); tint = std::min<uint8_t>(tint, TINTS - 1); }
+                   rim = std::min<uint8_t>(rim, RIM_COLOURS - 1); tint = std::min<uint8_t>(tint, TINTS - 1);
+                   spoiler = std::min<uint8_t>(spoiler, SPOILERS - 1); glow = std::min<uint8_t>(glow, GLOWS - 1); }
 };
 
 // Inside. 0 is always the maker's own; mesh.vert unpacks bits().
@@ -97,6 +102,7 @@ public:
     void postPhysics();          // snapshot transforms for interpolation
     void render(Renderer& r, const VehicleLibrary& lib, dvec3 camPos, float alpha, bool headlights, float time, bool inside = false) const;
 
+    void glide(vec3 vel, float turn); // moved by hand: into a workshop, on its turntable
     vec3 position() const { return curPos; }
     quat rotation() const { return curRot; }
     vec3 interpPosition(float a) const { return glm::mix(prevPos, curPos, a); }
@@ -160,8 +166,8 @@ public:
     float sideTimer = 0;        // resting on its side
     // Sideways the tyres hold more than their figure at street speeds, less so the faster it goes: a block's corner is
     // 15 m across, and real grip would mean taking every one of them at a crawl.
-    static float biteAt(float v) { return lerpf(1.36f, 1.12f, saturate((v - 14.f) / 26.f)); }
-    float bite = 1.f, lastShove = 0;
+    static float biteAt(float v) { return lerpf(1.36f, 1.12f, saturate((v - 14.f) / 26.f)) + 0.20f * smoothstepf(5.f, 10.f, v) * (1.f - smoothstepf(17.f, 28.f, v)); } // extra through town corners
+    float bite = 1.f, brakeTurn = 0.88f, held = 0, lastShove = 0;
     float gripScale = 1.f;    // < 1 on wet roads and loose ground
     float wheelGrip[4] = {1, 1, 1, 1}; // the same for each wheel, for the player's car: two wheels on the grass pull it round
     float draft = 0;          // 0..1 tucked in behind another car: less air to push
@@ -189,7 +195,7 @@ public:
 private:
     bool flying = false;
     float doorAt[2]{}, doorWant[2]{}, flung[2]{};
-    struct DoorViews { GpuMesh m[4][5]; };
+    struct DoorViews { GpuMesh m[4][5], bare, bareFar; };
     mutable std::unique_ptr<DoorViews> doors; // stretches of the body meshes, drawn apart while a door is open
     Physics& phys;
     JPH::BodyID body;

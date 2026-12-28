@@ -540,6 +540,8 @@ void furnish(BuildCtx& b, const Interior& in, LandmarkType t, Landmark& lm) {
         const vec3 steel = rgb(0x5a6068), red = rgb(0xb3231f), dark = rgb(0x24272b);
         // the bay: a painted floor with a line round it
         box(vec3(cx, y + 0.004f, zc), vec3(2.5f, 0.004f, 4.2f), rgb(0x4d5356), im, false);
+        // the turntable, flush with it: a steel rim and the plate inside
+        m.addCylinder(vec3(cx, y + 0.002f, zc), 2.44f, 0.010f, 40, rgb(0x8f979c), ip); m.addCylinder(vec3(cx, y + 0.003f, zc), 2.36f, 0.011f, 40, rgb(0x3d4245), im);
         for (float s : {-1.f, 1.f}) { box(vec3(cx + s * 2.55f, y + 0.007f, zc), vec3(0.06f, 0.005f, 4.26f), rgb(0xe8b818), im, false); box(vec3(cx, y + 0.007f, zc + s * 4.2f), vec3(2.6f, 0.005f, 0.06f), rgb(0xe8b818), im, false); }
         // strip lights over it
         for (float s : {-1.f, 1.f}) for (float zz : {zc - 2.4f, zc + 2.4f}) { box(vec3(cx + s * 2.2f, in.ceilY - 0.42f, zz), vec3(0.16f, 0.05f, 1.9f), dark, ip, false); box(vec3(cx + s * 2.2f, in.ceilY - 0.485f, zz), vec3(0.12f, 0.015f, 1.85f), rgb(0xf6f9ff), MatParams(MAT_EMISSIVE, 2), false);
@@ -1057,7 +1059,8 @@ bool buildPlace(BuildCtx& b, vec2 a, vec2 z, LandmarkType t, Landmark& lm) {
     }
 }
 
-void buildLandmark(BuildCtx& b, vec2 mn, vec2 mx, LandmarkType t, vec2& outMn, vec2& outMx) {
+const char* const GARAGE_NAMES[] = {"Fresh Coat Auto", "Apex Motorworks", "Afterglow Customs", "Low Tide Salvage"}; // the catalogue in data/garages.json says the same
+void buildLandmark(BuildCtx& b, vec2 mn, vec2 mx, LandmarkType t, vec2& outMn, vec2& outMx, int kind = 0) {
     if (t >= LandmarkType::GasStation) {
         // outdoor places fill more of the block, against the street (+z) edge
         bool big = t == LandmarkType::Construction || t == LandmarkType::Docks || t == LandmarkType::Mansion;
@@ -1082,7 +1085,7 @@ void buildLandmark(BuildCtx& b, vec2 mn, vec2 mx, LandmarkType t, vec2& outMn, v
     case LandmarkType::GunShop: col = rgb(0x5a5040); sign = rgb(0xff8a10); hgt = 7; break;
     case LandmarkType::Clothes: col = rgb(0xf0d0e0); sign = rgb(0xff40c0); hgt = 8; break;
     case LandmarkType::CarDealer: col = rgb(0xd8dde2); sign = rgb(0x30e0ff); hgt = 8; break;
-    case LandmarkType::Garage: col = rgb(0xc8c0a8); sign = rgb(0x40ff60); hgt = 7; break;
+    case LandmarkType::Garage: { static const uint32_t WALL[] = {0xc8c0a8, 0x3a4048, 0x4a3a5c, 0x7a5a44}, LIT[] = {0x40ff60, 0xff3a2a, 0xff40d0, 0xffa030}; col = rgb(WALL[kind]); sign = rgb(LIT[kind]); hgt = 7; break; }
     case LandmarkType::Bar: col = rgb(0x9a7a50); sign = rgb(0xffb030); hgt = 5; break;
     case LandmarkType::Store: col = rgb(0xe8e2d4); sign = rgb(0xff5030); hgt = 5; break;
     case LandmarkType::Barber: col = rgb(0xb8c4c8); sign = rgb(0xff4050); hgt = 5; break;
@@ -1136,10 +1139,10 @@ void buildLandmark(BuildCtx& b, vec2 mn, vec2 mx, LandmarkType t, vec2& outMn, v
     // big emissive sign bars on all four faces near the top
     b.c.main.addBox(vec3(c.x, top - 1.2f, a.y - 0.15f), vec3(h.x * 0.6f, 0.6f, 0.12f), sign, MatParams(MAT_NEON, 0, 0, 7));
     if (t == LandmarkType::Garage) { // its name in lights
-        Wall wl = wallOf(a, z, b.y + 0.15f, 0); const char* name = "FRESH COAT AUTO"; const float cap = 0.95f;
+        Wall wl = wallOf(a, z, b.y + 0.15f, 0); std::string name = GARAGE_NAMES[kind]; for (char& ch : name) ch = (char)toupper(ch); const float cap = std::min(0.95f, wl.len * 0.82f / (name.size() * 0.93f));
         wl.box(b.c.front, wl.len * 0.5f, 5.75f, 0.14f, wl.len * 0.44f, 0.85f, 0.12f, rgb(0x16191c));
         wl.box(b.c.main, wl.len * 0.5f, 4.98f, 0.22f, wl.len * 0.44f, 0.03f, 0.03f, sign, MatParams(MAT_NEON, 0, 0, 7));
-        letters(b.c.main, wl, name, wl.len * 0.5f, 5.75f - cap * 0.5f, 0.275f, cap, sign, MatParams(MAT_NEON, 0, 0, 7));
+        letters(b.c.main, wl, name.c_str(), wl.len * 0.5f, 5.75f - cap * 0.5f, 0.275f, cap, sign, MatParams(MAT_NEON, 0, 0, 7));
     } else
     b.c.main.addBox(vec3(c.x, top - 1.2f, z.y + 0.15f), vec3(h.x * 0.6f, 0.6f, 0.12f), sign, MatParams(MAT_NEON, 0, 0, 7));
     b.c.main.addBox(vec3(a.x - 0.15f, top - 1.2f, c.y), vec3(0.12f, 0.6f, h.y * 0.6f), sign, MatParams(MAT_NEON, 0, 0, 7));
@@ -1151,7 +1154,8 @@ void buildLandmark(BuildCtx& b, vec2 mn, vec2 mx, LandmarkType t, vec2& outMn, v
     }
     // door position: middle of the face nearest the block's south edge
     vec3 door(c.x, b.y + 0.2f, z.y + 1.5f);
-    Landmark lm{t, LANDMARK_NAMES[(int)t], door, sign};
+    Landmark lm{t, t == LandmarkType::Garage ? GARAGE_NAMES[kind] : LANDMARK_NAMES[(int)t], door, sign};
+    lm.garage = kind;
     if (walkIn) {
         furnish(b, interior, t, lm);
         // awning over the entrance
@@ -1277,7 +1281,7 @@ void buildBlock(Gen& g, Gen::Block& blk, int landmark) {
     vec2 exMn(1e9f), exMx(-1e9f);
     if (landmark >= 0) {
         vec2 la, lz;
-        buildLandmark(b, imn, imx, (LandmarkType)landmark, la, lz);
+        buildLandmark(b, imn, imx, (LandmarkType)(landmark & 255), la, lz, landmark >> 8);
         exMn = la - vec2(4.f); exMx = vec2(lz.x + 4.f, imx.y + 1.f); // keep the forecourt in front of the door clear
         if ((LandmarkType)landmark == LandmarkType::CarDealer && lz.x + 18.f < imx.x) {
             buildParkingLot(b, vec2(lz.x + 4.f, imn.y + (imx.y - imn.y) * 0.4f), imx); // forecourt lot beside the showroom
@@ -2258,7 +2262,7 @@ void generateWorld(WorldData& w, uint32_t seed) {
     // re-derive district map after flattening (heights changed only)
 
     // ---- landmarks: pick blocks nearest to target spots ----
-    struct Want { LandmarkType t; vec2 target; };
+    struct Want { LandmarkType t; vec2 target; int kind = 0; };
     Want wants[] = {
         {LandmarkType::Diner, {-560, -900}}, {LandmarkType::Safehouse, {-547, -900}}, {LandmarkType::Police, {-60, -560}}, {LandmarkType::Fire, {360, -900}},
         {LandmarkType::Hospital, {-420, -300}}, {LandmarkType::GunShop, {420, -620}}, {LandmarkType::Clothes, {1150, -560}},
@@ -2277,6 +2281,14 @@ void generateWorld(WorldData& w, uint32_t seed) {
         {LandmarkType::Hats, {1230, -700}}, {LandmarkType::Tattoo, {1230, -900}}, {LandmarkType::Burger, {1230, -560}}, {LandmarkType::Store, {1140, -800}}, {LandmarkType::Barber, {1140, -960}}, {LandmarkType::Sneakers, {1230, -440}}, {LandmarkType::Bar, {1230, -1040}}, {LandmarkType::Pharmacy, {1140, -440}},
         {LandmarkType::Store, {-760, 1230}}, {LandmarkType::Burger, {-660, 1130}}, {LandmarkType::Tattoo, {-840, 1130}}, {LandmarkType::Hats, {-660, 1340}},
         {LandmarkType::Store, {1690, 640}}, {LandmarkType::Barber, {1790, 460}}, {LandmarkType::Burger, {1690, 760}}, {LandmarkType::Sneakers, {1790, 860}},
+        // the other workshops, each its own trade, and more places to buy a car, a gun, a bandage or a tank of gas
+        {LandmarkType::Garage, {60, -900}, 1}, {LandmarkType::Garage, {1140, -240}, 2}, {LandmarkType::Garage, {-660, -1560}, 3},
+        {LandmarkType::Garage, {-760, 1130}, 2}, {LandmarkType::Garage, {1790, 1120}, 3}, {LandmarkType::Garage, {-680, -420}, 0},
+        {LandmarkType::CarDealer, {-560, -1200}}, {LandmarkType::CarDealer, {1140, -1160}}, {LandmarkType::CarDealer, {1690, 960}},
+        {LandmarkType::GunShop, {1230, -1240}}, {LandmarkType::GunShop, {1690, 1060}}, {LandmarkType::GunShop, {-60, -1300}},
+        {LandmarkType::GasStation, {300, -1100}}, {LandmarkType::GasStation, {60, -160}}, {LandmarkType::GasStation, {1140, -1360}}, {LandmarkType::GasStation, {1790, 360}},
+        {LandmarkType::Pharmacy, {-300, -1300}}, {LandmarkType::Pharmacy, {-760, 960}}, {LandmarkType::Pharmacy, {1690, 380}}, {LandmarkType::Hospital, {1140, -640}},
+        {LandmarkType::Store, {300, -1300}}, {LandmarkType::Burger, {-560, -1400}}, {LandmarkType::Diner, {200, -1000}}, {LandmarkType::Store, {-560, -260}},
     };
     std::vector<int> landmarkFor(g.blocks.size(), -1);
     for (auto& wt : wants) {
@@ -2286,7 +2298,7 @@ void generateWorld(WorldData& w, uint32_t seed) {
             float d = glm::length((g.blocks[i].mn + g.blocks[i].mx) * 0.5f - wt.target);
             if (d < bd) { bd = d; best = (int)i; }
         }
-        if (best >= 0) landmarkFor[best] = (int)wt.t;
+        if (best >= 0) landmarkFor[best] = (int)wt.t | wt.kind << 8;
     }
     for (size_t i = 0; i < g.blocks.size(); i++) buildBlock(g, g.blocks[i], landmarkFor[i]);
 

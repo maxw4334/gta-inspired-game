@@ -2,19 +2,21 @@
 // the player's from then on: it stays where it was left, comes back with the save, and the desk will fetch it.
 #include "game/game.h"
 #include "game/car_damage.h"
+#include "game/garage_catalog.h"
 #include "render/ui.h"
 #include <algorithm>
 
 int carPrice(const std::string& id); // game_shops.cpp
 
 namespace {
-enum Page { ROOT, ENGINE, TURBO, BRAKES, TYRES, SPRINGS, PAINT, FINISH, STRIPES, STRIPE_COLOUR, WHEELS, RIMS, TINT, INTERIOR, SEATS, HIDE, SEAT_COLOUR, INSERTS, STITCHING, TRIMS, PAGES };
+enum Page { ROOT, ENGINE, TURBO, BRAKES, TYRES, SPRINGS, PAINT, FINISH, STRIPES, STRIPE_COLOUR, WHEELS, RIMS, TINT, SPOILERS, UNDERGLOW, INTERIOR, SEATS, HIDE, SEAT_COLOUR, INSERTS, STITCHING, TRIMS, PAGES };
 bool isMenu(int p) { return p == ROOT || p == INTERIOR; } // leads on to other pages
 bool inCabin(int p) { return p >= INTERIOR; }
-enum { DO_REPAIR = 100, DO_SELL, DO_LEAVE };
+const char* PAGE_ID[PAGES] = {"ROOT", "ENGINE", "TURBO", "BRAKES", "TYRES", "SPRINGS", "PAINT", "FINISH", "STRIPES", "STRIPE_COLOUR", "WHEELS", "RIMS", "TINT", "SPOILERS", "UNDERGLOW", "INTERIOR", "SEATS", "HIDE", "SEAT_COLOUR", "INSERTS", "STITCHING", "TRIMS"}; // as in data/garages.json
+enum { DO_REPAIR = 100, DO_SELL, DO_LEAVE, DO_STRIP, DO_HOT };
 struct Part { const char* name; const char* note; int price; };
 struct Shade { const char* name; uint32_t col; };
-const char* TITLE[PAGES] = {"", "Engine", "Turbo", "Brakes", "Tyres", "Suspension", "Paint", "Finish", "Stripes", "Stripe colour", "Wheels", "Rim colour", "Window tint", "Interior", "Seats", "Upholstery", "Seat colour", "Insert colour", "Stitching", "Trim"};
+const char* TITLE[PAGES] = {"", "Engine", "Turbo", "Brakes", "Tyres", "Suspension", "Paint", "Finish", "Stripes", "Stripe colour", "Wheels", "Rim colour", "Window tint", "Spoiler", "Underglow", "Interior", "Seats", "Upholstery", "Seat colour", "Insert colour", "Stitching", "Trim"};
 const Part ENGINES[] = {{"Stock engine", "as it left the factory", 0}, {"Street tune", "+10% power", 1200}, {"Sport cams and heads", "+20% power", 2800}, {"Race build", "+32% power", 5500}};
 const Part TURBOS[] = {{"No turbo", "", 0}, {"Single turbo", "+8% power", 2200}, {"Twin turbo", "+16% power", 4200}};
 const Part BRAKE[] = {{"Stock brakes", "", 0}, {"Sport pads", "brakes 6% harder", 500}, {"Vented discs", "brakes 12% harder", 1300}, {"Race calipers", "brakes 18% harder", 2600}};
@@ -27,6 +29,10 @@ const Part WHEEL[] = {{"Split five", "", 350}, {"Ten spoke", "", 500}, {"Big fiv
 const Part RIM[] = {{"As made", "", 0}, {"Black", "", 150}, {"White", "", 150}, {"Gold", "", 260}, {"Bronze", "", 220}, {"Red", "", 200}, {"Blue", "", 200}, {"Gunmetal", "", 180}};
 const uint32_t RIM_SHOWN[] = {0xb4b8bd, 0x202020, 0xd8d8d8, 0xb48c4c, 0x7a583f, 0xb02624, 0x2c52b0, 0x4d4f54};
 const Part TINTS[] = {{"Clear", "", 0}, {"Light smoke", "", 100}, {"Dark smoke", "", 180}, {"Limo", "", 280}};
+const Part SPOILER[] = {{"As made", "", 0}, {"None", "taken off, holes filled", 90}, {"Lip", "a small edge on the tail", 350}, {"Ducktail", "swept up at the back", 600}, {"Street wing", "low, in the car's colour", 950}, {"Race wing", "tall, black, end plates", 1800}};
+const Part GLOW_[] = {{"None", "", 0}, {"Ice white", "", 500}, {"Red", "", 500}, {"Blue", "", 500}, {"Green", "", 500}, {"Violet", "", 600}, {"Hot pink", "", 600}, {"Amber", "", 500}};
+const uint32_t GLOW_SHOWN[] = {0x202226, 0xe4e8ff, 0xff2a24, 0x2a6cff, 0x2aff60, 0xa040ff, 0xff3aa0, 0xff9a20};
+static_assert(std::size(SPOILER) == CarMods::SPOILERS && std::size(GLOW_) == CarMods::GLOWS);
 const Shade PAINTS[] = {{"Signal red", 0xc4181c}, {"Candy apple", 0x7d0f16}, {"Sunset orange", 0xe8641a}, {"Tangerine dream", 0xf09a2c}, {"Canary", 0xf4c820}, {"Lime rind", 0x9ccb2a}, {"Racing green", 0x12402a}, {"Mangrove", 0x2f6b4a},
                         {"Sea glass", 0x7ccbb4}, {"Lagoon", 0x1696a4}, {"Gulf blue", 0x6fb2dc}, {"Cobalt", 0x1c49b8}, {"Midnight", 0x141f42}, {"Violet hour", 0x5a2f96}, {"Orchid", 0xb04aa8}, {"Flamingo", 0xf07fa4},
                         {"Bone", 0xe8e0cc}, {"Pure white", 0xf4f4f2}, {"Silver", 0xb8bcc0}, {"Storm grey", 0x6a7078}, {"Gunmetal", 0x3a3e44}, {"Jet black", 0x101012}, {"Bronze", 0x7a5632}, {"Champagne gold", 0xc8ac74}};
@@ -43,7 +49,7 @@ int count(int page) {
     switch (page) {
     case ENGINE: return (int)std::size(ENGINES); case TURBO: return (int)std::size(TURBOS); case BRAKES: return (int)std::size(BRAKE); case TYRES: return (int)std::size(TYRE);
     case SPRINGS: return (int)std::size(SPRING); case PAINT: return (int)std::size(PAINTS); case FINISH: return (int)std::size(FINISHES); case STRIPES: return (int)std::size(STRIPE);
-    case STRIPE_COLOUR: return (int)std::size(STRIPE_COLOURS); case WHEELS: return (int)std::size(WHEEL); case RIMS: return (int)std::size(RIM); case TINT: return (int)std::size(TINTS);
+    case STRIPE_COLOUR: return (int)std::size(STRIPE_COLOURS); case WHEELS: return (int)std::size(WHEEL); case RIMS: return (int)std::size(RIM); case TINT: return (int)std::size(TINTS); case SPOILERS: return (int)std::size(SPOILER); case UNDERGLOW: return (int)std::size(GLOW_);
     case SEATS: return (int)std::size(SEAT); case HIDE: return (int)std::size(HIDES); case SEAT_COLOUR: case INSERTS: return (int)std::size(SEAT_COLOURS); case STITCHING: return (int)std::size(THREADS); case TRIMS: return (int)std::size(TRIM_);
     } return 0;
 }
@@ -51,7 +57,7 @@ Part part(int page, int i) {
     switch (page) {
     case ENGINE: return ENGINES[i]; case TURBO: return TURBOS[i]; case BRAKES: return BRAKE[i]; case TYRES: return TYRE[i]; case SPRINGS: return SPRING[i];
     case PAINT: return {PAINTS[i].name, "", 150}; case FINISH: return FINISHES[i]; case STRIPES: return STRIPE[i]; case STRIPE_COLOUR: return {STRIPE_COLOURS[i].name, "", 80};
-    case WHEELS: return WHEEL[i]; case RIMS: return RIM[i]; case TINT: return TINTS[i];
+    case WHEELS: return WHEEL[i]; case RIMS: return RIM[i]; case TINT: return TINTS[i]; case SPOILERS: return SPOILER[i]; case UNDERGLOW: return GLOW_[i];
     case SEATS: return SEAT[i]; case HIDE: return HIDES[i]; case SEAT_COLOUR: return {SEAT_COLOURS[i].name, "", i ? 250 : 0}; case INSERTS: return {SEAT_COLOURS[i].name, "", i ? 180 : 0};
     case STITCHING: return {THREADS[i].name, "", i ? 90 : 0}; case TRIMS: return TRIM_[i];
     } return {"", "", 0};
@@ -62,7 +68,7 @@ int fitted(int page, const CarLook& c) {
     case ENGINE: return c.mods.engine; case TURBO: return c.mods.turbo; case BRAKES: return c.mods.brakes; case TYRES: return c.mods.tyres; case SPRINGS: return c.mods.springs;
     case PAINT: for (int i = 0; i < (int)std::size(PAINTS); i++) if (glm::length(rgb(PAINTS[i].col) - c.paint) < 0.012f) return i; return -1;
     case FINISH: return (c.livery >> 9) & 3; case STRIPES: return c.livery & 7; case STRIPE_COLOUR: return (c.livery >> 6) & 7;
-    case WHEELS: return c.wheel; case RIMS: return c.mods.rim; case TINT: return c.mods.tint;
+    case WHEELS: return c.wheel; case RIMS: return c.mods.rim; case TINT: return c.mods.tint; case SPOILERS: return c.mods.spoiler; case UNDERGLOW: return c.mods.glow;
     case SEATS: return c.cabin.seats; case HIDE: return c.cabin.hide; case SEAT_COLOUR: return c.cabin.colour; case INSERTS: return c.cabin.insert; case STITCHING: return c.cabin.stitch; case TRIMS: return c.cabin.trim;
     } return -1;
 }
@@ -74,7 +80,7 @@ void put(int page, int i, CarLook& c) {
     case FINISH: c.livery = (c.livery & ~(3u << 9)) | (uint32_t)i << 9; break;
     case STRIPES: c.livery = (c.livery & ~7u) | (uint32_t)i; break;
     case STRIPE_COLOUR: c.livery = (c.livery & ~(7u << 6)) | (uint32_t)i << 6; break;
-    case WHEELS: c.wheel = (int8_t)i; break; case RIMS: c.mods.rim = (uint8_t)i; break; case TINT: c.mods.tint = (uint8_t)i; break;
+    case WHEELS: c.wheel = (int8_t)i; break; case RIMS: c.mods.rim = (uint8_t)i; break; case TINT: c.mods.tint = (uint8_t)i; break; case SPOILERS: c.mods.spoiler = (uint8_t)i; break; case UNDERGLOW: c.mods.glow = (uint8_t)i; break;
     case SEATS: c.cabin.seats = (uint8_t)i; break; case HIDE: c.cabin.hide = (uint8_t)i; break; case SEAT_COLOUR: c.cabin.colour = (uint8_t)i; break;
     case INSERTS: c.cabin.insert = (uint8_t)i; break; case STITCHING: c.cabin.stitch = (uint8_t)i; break; case TRIMS: c.cabin.trim = (uint8_t)i; break;
     }
@@ -83,7 +89,7 @@ void put(int page, int i, CarLook& c) {
 CarLook lookOf(const Vehicle& v) { return {v.paint, v.livery, (int8_t)(v.wheelChoice >= 0 ? v.wheelChoice : v.def.wheelStyle), v.mods, v.cabin}; }
 namespace {
 // Only what can be seen; the rest is fitted when it is paid for.
-void show(Vehicle& v, const CarLook& c) { v.paint = c.paint; v.livery = c.livery; v.wheelChoice = c.wheel; v.mods.rim = c.mods.rim; v.mods.tint = c.mods.tint; v.cabin = c.cabin; }
+void show(Vehicle& v, const CarLook& c) { v.paint = c.paint; v.livery = c.livery; v.wheelChoice = c.wheel; v.mods.rim = c.mods.rim; v.mods.tint = c.mods.tint; v.mods.spoiler = c.mods.spoiler; v.mods.glow = c.mods.glow; v.cabin = c.cabin; }
 // Out of ten.
 void figures(const VehicleDef& d, float out[5]) {
     out[0] = d.topSpeed / 9.6f;
@@ -115,34 +121,43 @@ Vehicle* Game::bringCar(MyCar& c, vec3 pos, float yaw) {
     return v;
 }
 
+// Whatever stands in the bay goes back to where it came from.
+void Game::clearBay(const Landmark& l) {
+    for (size_t k = 0; k < vehicles.size();) {
+        Vehicle* v = vehicles[k].v.get();
+        if (v != current && glm::length(v->position() - l.spots[0]) < 4.5f) { const size_t was = vehicles.size(); eraseVehicle(v); if (vehicles.size() != was) continue; }
+        k++;
+    }
+}
+
 // The desk, on foot: one of the player's cars into the bay.
 void Game::fetchCar(int i) {
     if (i < 0 || i >= (int)myCars.size() || shopOpen < 0) return;
     const Landmark& l = world.data.landmarks[shopOpen];
     if (l.spots.empty()) return;
-    for (size_t k = 0; k < vehicles.size();) { // whatever stands there goes back to where it came from
-        Vehicle* v = vehicles[k].v.get();
-        if (v != current && glm::length(v->position() - l.spots[0]) < 4.5f) { const size_t was = vehicles.size(); eraseVehicle(v); if (vehicles.size() != was) continue; }
-        k++;
-    }
+    clearBay(l);
     if (bringCar(myCars[i], l.spots[0], 0.f)) { showToast("Your " + vehicleLib.get(myCars[i].model)->name + " is in the bay", 2.5f); shopOpen = -1; }
 }
 
 int Game::partPrice(int page, int i) const {
+    const auto& shop = garage_catalog::get(world.data.landmarks[garage.lm].garage);
     const int base = part(page, i).price;
-    if (page == PAINT || inCabin(page)) return base; // a respray is a respray, and a hide a hide
+    if (page == PAINT || inCabin(page)) return shop.price(base); // a respray is a respray, and a hide a hide
     const float k = clampf(std::sqrt((float)carPrice(garage.car->stock().id) / 11000.f), 0.6f, 2.2f);
-    return (int)std::lround(base * k / 10.f) * 10;
+    return shop.price((int)std::lround(base * k / 10.f) * 10);
 }
 
 void Game::garageRows() {
     auto& g = garage; g.rows.clear();
-    Vehicle& v = *g.car;
+    Vehicle& v = *g.car; const auto& shop = garage_catalog::get(world.data.landmarks[g.lm].garage);
     if (g.page == ROOT) {
+        if (shop.stripsTrackers && traffic.security.tracked(v.bodyId().GetIndexAndSequenceNumber())) g.rows.push_back({"Pull the tracker", "the police stop hearing from this car", shop.trackerPrice, DO_STRIP});
+        if (shop.buysHot && !v.kept) g.rows.push_back({"Sell it, no questions", "cash for a car without papers", shop.hotPrice(carPrice(v.stock().id), v.condition()), DO_HOT});
         const bool hurt = v.health < Vehicle::HEALTH - 25.f || v.damaged() || v.flatTyres;
-        if (hurt) g.rows.push_back({"Repair", "it has to be put right before anything else", 60 + (int)(clampf(1.f - v.health / Vehicle::HEALTH, 0.f, 1.f) * 90.f) * 10, DO_REPAIR});
+        if (hurt) g.rows.push_back({"Repair", "it has to be put right before anything else", shop.price(60 + (int)(clampf(1.f - v.health / Vehicle::HEALTH, 0.f, 1.f) * 90.f) * 10), DO_REPAIR});
         else {
-            for (int p : {PAINT, FINISH, STRIPES, STRIPE_COLOUR, WHEELS, RIMS, TINT, INTERIOR, ENGINE, TURBO, BRAKES, TYRES, SPRINGS}) { // a respray is what people in a hurry come for
+            for (int p : {PAINT, FINISH, STRIPES, STRIPE_COLOUR, WHEELS, RIMS, SPOILERS, UNDERGLOW, TINT, INTERIOR, ENGINE, TURBO, BRAKES, TYRES, SPRINGS}) { // a respray is what people in a hurry come for
+                if (!shop.allows(PAGE_ID[p]) || (p == SPOILERS && v.def.spoilerHalf <= 0)) continue;
                 if (p == INTERIOR) { g.rows.push_back({TITLE[p], "seats, upholstery, stitching, trim", 0, p}); continue; }
                 if (p == STRIPE_COLOUR && !(v.livery & 7u)) continue;
                 const int on = fitted(p, g.now);
@@ -152,7 +167,7 @@ void Game::garageRows() {
         }
         g.rows.push_back({"Drive out", "", 0, DO_LEAVE});
     } else if (g.page == INTERIOR) {
-        for (int p = SEATS; p < PAGES; p++) g.rows.push_back({TITLE[p], part(p, fitted(p, g.now)).name, 0, p});
+        for (int p = SEATS; p < PAGES; p++) if (shop.allows(PAGE_ID[p])) g.rows.push_back({TITLE[p], part(p, fitted(p, g.now)).name, 0, p});
     } else {
         const int on = fitted(g.page, g.now);
         for (int i = 0; i < count(g.page); i++) g.rows.push_back({part(g.page, i).name, i == on ? "on the car" : part(g.page, i).note, i == on ? 0 : partPrice(g.page, i), i});
@@ -162,7 +177,7 @@ void Game::garageRows() {
 
 int Game::sellPrice(const Vehicle& v) const {
     int parts = 0;
-    for (int p = ENGINE; p <= SPRINGS; p++) parts += part(p, fitted(p, garage.now)).price;
+    for (int p : {ENGINE, TURBO, BRAKES, TYRES, SPRINGS, SPOILERS, UNDERGLOW}) parts += part(p, fitted(p, garage.now)).price;
     for (int p = SEATS; p < PAGES; p++) parts += part(p, fitted(p, garage.now)).price;
     bool papers = false; for (auto& c : myCars) papers |= c.id == v.kept && c.bought;
     return (int)((carPrice(v.stock().id) * (papers ? 0.5f : 0.08f) + parts * 0.4f) / 10.f) * 10; // nobody pays much for a stolen one
@@ -171,7 +186,14 @@ int Game::sellPrice(const Vehicle& v) const {
 void Game::openGarage(int lm) {
     auto& g = garage; const Landmark& l = world.data.landmarks[lm];
     g = {}; g.open = true; g.lm = lm; g.car = current;
-    current->place(l.spots[0], 0.f); // nose to the street, ready to go
+    clearBay(l);
+    // it is driven in from where it is, stopping over the turntable, which then brings the nose round to the street
+    const vec3 p = current->position(), f = current->forward(), v = current->velocity(); 
+    g.back = glm::dot(vec2(f.x, f.z), vec2(v.x, v.z)) < -0.3f || (glm::length(v) < 0.3f && f.z > 0) ? -1.f : 1.f;
+    g.from = vec2(p.x, p.z); g.dir = glm::normalize(vec2(f.x, f.z)) * g.back; g.way = std::max(glm::length(vec2(l.spots[0].x, l.spots[0].z) - g.from), 0.05f);
+    const float v0 = clampf(glm::length(vec2(v.x, v.z)), 1.2f, 16.f);
+    g.takes = clampf(2.f * g.way / v0, 0.2f + 0.10f * g.way, 0.4f + 0.28f * g.way); g.rush = clampf(v0 * g.takes / g.way, 0.f, 2.9f);
+    g.eye = vec3(dvec3(cam.pos) - dvec3(vec3(l.spots[0].x, p.y, l.spots[0].z))); g.at = vec3(p.x - l.spots[0].x, 0.2f, p.z - l.spots[0].z); g.high = p.y;
     camYaw = 0; camPitch = -0.1f; lookIdle = 9.f; firstPerson = false;
     g.now = g.look = lookOf(*current);
     garageRows();
@@ -182,6 +204,7 @@ void Game::openGarage(int lm) {
 void Game::closeGarage() {
     if (!garage.open) return;
     if (garage.car == current && current) { show(*current, garage.now); if (current->kept) noteCar(*current); }
+    rollOut = {}; if (garage.car == current && current && garage.phase > 0) { rollOut.car = current; rollOut.lm = garage.lm; }
     garage = {}; garageCooldown = 1e9f;
     saveProgress();
     if (getenv("BK_GARAGE")) LOGI("garage: closed");
@@ -204,6 +227,19 @@ void Game::garagePick() {
             v.repair(); v.livery &= ~(7u << 3); g.now = g.look = lookOf(v); g.sel = 0;
             showToast("Good as new", 1.5f); garageRows(); return;
         }
+        if (row.act == DO_STRIP) {
+            if (money < row.price) { pay(row.price); return; }
+            if (traffic.security.strip(v.bodyId().GetIndexAndSequenceNumber())) { pay(row.price); showToast("Tracker's out. Nobody is listening now", 2.5f); if (audioOk) audio.play(Sfx::Rack, v.position(), 0.9f); LOGI("garage: tracker out"); }
+            g.sel = 0; garageRows(); return;
+        }
+        if (row.act == DO_HOT) {
+            if (!g.sure) { g.sure = true; showToast("Sell it for $" + std::to_string(row.price) + "? Press again", 2.5f); return; }
+            money += row.price; if (audioOk) audio.playUI(Sfx::Cash);
+            const Landmark& l = world.data.landmarks[g.lm];
+            garage = {}; garageCooldown = 1e9f;
+            exitVehicle(); player.teleport(l.counter, PI); eraseVehicle(&v);
+            showToast("Sold. You were never here", 2.5f); LOGI("garage: hot car sold for %d", row.price); saveProgress(); return;
+        }
         if (row.act == DO_SELL) {
             if (!g.sure) { g.sure = true; showToast("Sell it for $" + std::to_string(row.price) + "? Press again", 2.5f); return; }
             money += row.price; if (audioOk) audio.playUI(Sfx::Cash);
@@ -225,6 +261,7 @@ void Game::garagePick() {
     if (g.page == PAINT) {
         g.now.livery &= ~(7u << 3); show(v, g.now); // and washed
     }
+    if (g.page == SPOILERS && audioOk) audio.play(Sfx::Rack, v.position(), 0.7f);
     if (g.page == PAINT && wantedStars > 0 && glm::length(g.now.paint - was) > 0.05f) { clearWanted(nullptr); showToast("New colour, stars gone", 3.f); LOGI("garage: stars cleared"); }
     else if (!v.kept) showToast("This car is yours now", 2.5f);
     noteCar(v); saveProgress(); garageRows();
@@ -232,7 +269,7 @@ void Game::garagePick() {
 
 void Game::updateGarage(float dt) {
     // the player's cars: where they stand, and back again when the player returns to where one was left
-    for (auto& e : vehicles) if (e.v->kept) { if (MyCar* c = myCar(e.v->kept)) { if (e.v->wrecked && !c->wrecked) showToast("Your " + e.v->def.name + " is a write-off. Fresh Coat can rebuild it", 4.f); noteCar(*e.v); } else e.v->kept = 0; }
+    for (auto& e : vehicles) if (e.v->kept) { if (MyCar* c = myCar(e.v->kept)) { if (e.v->wrecked && !c->wrecked) showToast("Your " + e.v->def.name + " is a write-off. Any garage can rebuild it", 4.f); noteCar(*e.v); } else e.v->kept = 0; }
     if (const vec3 pp = playerTargetPos(); !racing()) for (auto& c : myCars) {
         if (c.wrecked || glm::length(c.pos - pp) > 170.f || liveCar(c.id)) continue;
         bool taken = false; for (auto& e : vehicles) taken |= glm::length(e.v->position() - c.pos) < 4.5f && e.v.get() != current;
@@ -241,34 +278,82 @@ void Game::updateGarage(float dt) {
     // debug: BK_GARAGE="4:2,6:7,10" puts the car in the bay, buys part 2 on page 4 and 7 on page 6, then looks at page 10 (":n" more: at row n, unbought)
     static const char* script = getenv("BK_GARAGE");
     if (script && current && gameTime > 1.0) {
-        if (!garage.open) for (auto& l : world.data.landmarks) if (l.type == LandmarkType::Garage) { current->place(l.spots[0], PI); break; }
-        if (garage.open) {
+        if (!garage.open && !getenv("BK_GARAGE_DRIVE")) { int want = getenv("BK_GARAGE_KIND") ? atoi(getenv("BK_GARAGE_KIND")) : 0; for (auto& l : world.data.landmarks) if (l.type == LandmarkType::Garage && l.garage == want) { current->place(l.spots[0], PI); break; } }
+        if (garage.open && garage.phase == 2) {
             for (const char* q = script; *q;) {
                 int page = 0, i = -1, n = 0; if (sscanf(q, "%d%n", &page, &n) < 1) break; q += n; if (*q == ':') { sscanf(q + 1, "%d%n", &i, &n); q += 1 + n; }
-                garage.page = page; garage.sel = 0; garageRows(); if (i >= 0) garage.sel = i;
+                garage.page = page; garage.sel = 0; garageRows(); if (i >= 0) garage.sel = std::min(i, (int)garage.rows.size() - 1);
                 if (*q == ',') { q++; money = std::max(money, 90000); garagePick(); }
             }
             script = nullptr;
         }
     }
-    if (garage.open) return;
+    if (garage.open || rollOut.car) return;
     garageCooldown -= dt;
     if (!current) { garageCooldown = std::min(garageCooldown, 0.f); return; }
     const int in = interiorAt(current->position());
     const bool here = in >= 0 && world.data.landmarks[in].type == LandmarkType::Garage;
-    if (!here) { garageCooldown = std::min(garageCooldown, 0.f); return; }
-    if (garageCooldown > 0 || current->speed() > 3.f || racing() || wastedTimer >= 0 || bustedTimer >= 0) return;
+    if (!here) { garageCooldown = std::min(garageCooldown, 1.5f); return; }
+    if (garageCooldown > 0 || current->speed() > 18.f || current->velocity().z > 1.f || racing() || wastedTimer >= 0 || bustedTimer >= 0) return;
     garageCooldown = 1e9f; // once per visit
+    const std::string& shop = garage_catalog::get(world.data.landmarks[in].garage).name;
     bool police = false; for (auto& e : vehicles) police |= e.v.get() == current && e.police;
-    if (wantedStars > 0 && copsSeePlayer) { showToast("Fresh Coat: the cops saw you come in. Lose them first", 3.f); return; }
-    if (police || current->stock().colors.size() == 1) { showToast("Fresh Coat: we don't touch company cars", 3.f); return; }
-    if (mission.active && mission.car == current) { showToast("Fresh Coat: not that one, it's spoken for", 3.f); return; }
+    if (wantedStars > 0 && copsSeePlayer) { showToast(shop + ": the cops saw you come in. Lose them first", 3.f); return; }
+    if (police || current->stock().colors.size() == 1) { showToast(shop + ": we don't touch company cars", 3.f); return; }
+    if (mission.active && mission.car == current) { showToast(shop + ": not that one, it's spoken for", 3.f); return; }
     openGarage(in);
+}
+
+// The car is driven for the player: into the bay and to a stop, round on the turntable, and out to the street again.
+void Game::driveBay(float dt) {
+    auto& g = garage;
+    Actions& a = input->a;
+    auto still = [&] { a.throttle = a.brake = a.steer = 0; a.handbrake = false; a.fire = a.aim = a.firePressed = a.horn = false; a.enterExitPressed = false; };
+    if (rollOut.car) {
+        const Landmark& l = world.data.landmarks[rollOut.lm]; Vehicle* v = rollOut.car;
+        if (!current || v != current || v->wrecked || wastedTimer >= 0 || bustedTimer >= 0) { rollOut = {}; return; }
+        still(); rollOut.age += dt; camYaw = 0; camPitch = -0.1f; lookIdle = 9.f;
+        const vec3 p = v->position(); const float yaw = std::atan2(v->forward().x, v->forward().z);
+        const bool round = std::fabs(yaw) < 0.06f;
+        bool clear = true; // people walking past the door go first
+        for (auto& q : peds.peds) if (q.alive()) { const vec3 d = q.pos - p; clear &= !(std::fabs(d.x) < v->def.size.x * 0.5f + 1.1f && d.z > 0 && d.z < v->def.size.z * 0.5f + 1.2f + rollOut.pace * 0.7f); }
+        if (round) rollOut.pace = clear ? std::min(rollOut.pace + dt * 3.5f, 5.f) : std::max(rollOut.pace - dt * 12.f, 0.f);
+        v->glide(vec3((l.spots[0].x - p.x) * 3.f, 0, round ? rollOut.pace : (l.spots[0].z - p.z) * 4.f), round ? -yaw * 6.f : clampf(-yaw * 6.f, -2.6f, 2.6f));
+        if (p.z > l.inMx.y + v->def.size.z * 0.5f + 0.4f || rollOut.age > 9.f) { LOGI("garage: rolled out after %.1f s at %.1f m/s", rollOut.age, v->speed()); rollOut = {}; }
+        return;
+    }
+    if (!g.open || !g.car) return;
+    const Landmark& l = world.data.landmarks[g.lm]; Vehicle& v = *g.car; const vec2 to(l.spots[0].x, l.spots[0].z);
+    const vec3 p = v.position(); float yaw = std::atan2(v.forward().x, v.forward().z);
+    if (g.phase == 0) {
+        still(); g.run += dt;
+        const float t = std::min(g.run / g.takes, 1.f), k = g.rush;
+        auto along = [&](float x) { return ((k - 2.f) * x + (3.f - 2.f * k)) * x * x + k * x; };
+        auto path = [&](float x, vec2* d) { // from here along the nose, to there straight in from the street
+            const float s = along(x), s2 = s * s, s3 = s2 * s; const vec2 m0 = g.dir * g.way, m1 = vec2(0, -1) * g.way;
+            if (d) *d = g.from * (6 * s2 - 6 * s) + m0 * (3 * s2 - 4 * s + 1) + to * (6 * s - 6 * s2) + m1 * (3 * s2 - 2 * s);
+            return g.from * (2 * s3 - 3 * s2 + 1) + m0 * (s3 - 2 * s2 + s) + to * (3 * s2 - 2 * s3) + m1 * (s3 - s2);
+        };
+        vec2 d; const vec2 q = path(t, &d), n = path(std::min(t + dt / g.takes, 1.f), nullptr);
+        vec2 vel = (n - q) / std::max(dt, 1e-3f) + (q - vec2(p.x, p.z)) * 6.f;
+        if (glm::length(d) < 1e-3f) d = vec2(0, -1);
+        const float want = std::atan2(d.x * g.back, d.y * g.back), err = std::remainder(want - yaw, 2.f * PI);
+        v.glide(vec3(vel.x, 0, vel.y), clampf(err * 8.f, -4.f, 4.f));
+        a.brake = v.speed() > 1.5f ? 0.3f : 0.f; // the lamps
+        if (t >= 1.f && (glm::length(vec2(p.x, p.z) - to) < 0.12f || g.run > g.takes + 0.6f)) { g.phase = 1; g.age = 0; LOGI("garage: stopped after %.1f s, %.2f m off, yaw %.2f", g.run, glm::length(vec2(p.x, p.z) - to), yaw); }
+        return;
+    }
+    const float err = std::remainder(0.f - yaw, 2.f * PI);
+    if (getenv("BK_GARAGE_TRACE")) LOGI("bay %d at %.2f %.3f %.2f yaw %.2f err %.2f up %.3f turn %.2f floor %.2f%s", g.phase, p.x, p.y, p.z, yaw, err, (v.rotation() * vec3(0, 1, 0)).y, v.yawRate(), l.floorY, v.debugWheels().c_str());
+    if (g.phase == 1) { g.spin = std::min(g.spin + dt * 1.6f, 1.5f); if (std::fabs(err) < 0.02f) { g.phase = 2; } }
+    else v.glide(vec3((to.x - p.x) * 4.f, 0, (to.y - p.z) * 4.f), -yaw * 4.f); // and kept there
+    if (g.phase == 1) v.glide(vec3((to.x - p.x) * 4.f, 0, (to.y - p.z) * 4.f), (err < 0 ? -1.f : 1.f) * std::min(g.spin, std::fabs(err) * 2.5f + 0.05f));
 }
 
 // Menu input. Nothing drives while it is open.
 void Game::updateGarageMenu(float dt) {
     auto& g = garage;
+    driveBay(dt);
     if (!g.open) return;
     if (!current || current != g.car || wastedTimer >= 0 || bustedTimer >= 0) {
         for (auto& e : vehicles) if (e.v.get() == g.car) show(*g.car, g.now); // what was only being looked at comes off again
@@ -276,6 +361,7 @@ void Game::updateGarageMenu(float dt) {
     }
     if (wantedStars > 0 && copsSeePlayer) { showToast("They found you!", 2.f); closeGarage(); return; }
     Actions& a = input->a; g.age += dt;
+    if (g.phase == 0) { a.move = vec2(0); a.pausePressed = a.mapPressed = a.cameraPressed = a.confirm = a.back = a.resetVehiclePressed = a.pointerPressed = false; return; }
     const int n = (int)g.rows.size(), was = g.sel;
     if (a.menuUp) g.sel = (g.sel + n - 1) % n;
     if (a.menuDown) g.sel = (g.sel + 1) % n;
@@ -317,6 +403,8 @@ void Game::garageCamera(vec3& eye, vec3& f) {
     case BRAKES: case TYRES: case WHEELS: case RIMS: from = {3.2f, 0.05f, 2.9f}; at = {0.8f, -0.32f, 1.35f}; break;
     case SPRINGS: from = {4.9f, -0.05f, 0.6f}; at = {0, -0.15f, 0.1f}; break;
     case FINISH: from = {2.8f, 0.8f, 3.9f}; at = {0.2f, 0, 0.9f}; break;
+    case SPOILERS: from = {2.9f, 1.15f, -4.3f}; at = {0, 0.2f, -1.2f}; break;
+    case UNDERGLOW: from = {4.3f, 0.35f, 3.9f}; at = {0, -0.45f, 0.1f}; break;
     case STRIPES: case STRIPE_COLOUR: from = {2.9f, 1.7f, 4.7f}; at = {0, 0.1f, 0.3f}; break;
     case TINT: from = {3.8f, 0.55f, 0.9f}; at = {0.3f, 0.35f, -0.2f}; break;
     }
@@ -329,38 +417,41 @@ void Game::garageCamera(vec3& eye, vec3& f) {
         return;
     }
     const float k = v.def.size.z / 4.7f, turn = std::sin(g.age * 0.22f) * 0.10f;
-    const quat q = glm::angleAxis(turn, vec3(0, 1, 0)) * v.rotation();
-    const float blend = g.eye == vec3(0) ? 1.f : expDecay(4.5f, frameDt);
+    // the camera belongs to the room, and does not go round with the turntable
+    const quat q = glm::angleAxis(turn, vec3(0, 1, 0)); const vec3 base(l.spots[0].x, g.high, l.spots[0].z);
+    const float settled = g.phase ? saturate(g.age / 1.2f) : 0.f, blend = g.eye == vec3(0) ? 1.f : expDecay(lerpf(1.7f, 4.5f, settled), frameDt);
+    if (g.phase == 0) at = (v.position() - base) / k;
     g.eye += (from * k - g.eye) * blend; g.at += (at * k - g.at) * blend;
-    eye = v.position() + q * g.eye;
-    eye = vec3(clampf(eye.x, l.inMn.x + 0.45f, l.inMx.x - 0.45f), clampf(eye.y, l.floorY + 0.25f, l.ceilY - 0.7f), clampf(eye.z, l.inMn.y + 0.45f, l.inMx.y - 0.45f));
-    f = glm::normalize(v.position() + q * g.at - eye);
-    f = glm::normalize(f - glm::normalize(glm::cross(f, vec3(0, 1, 0))) * 0.13f); // the list covers the left of the picture
+    eye = base + q * g.eye;
+    eye = vec3(clampf(eye.x, l.inMn.x + 0.45f, l.inMx.x - 0.45f), clampf(eye.y, l.floorY + 0.25f, l.ceilY - 0.7f), clampf(eye.z, l.inMn.y + 0.45f, l.inMx.y + lerpf(9.f, -0.45f, settled)));
+    f = glm::normalize(base + q * g.at - eye);
+    f = glm::normalize(f - glm::normalize(glm::cross(f, vec3(0, 1, 0))) * 0.13f * settled); // the list covers the left of the picture
 }
 
 void Game::drawGarage(float W, float H, float s) {
     auto& g = garage;
-    if (!g.open || !g.car) return;
+    if (!g.open || !g.car || g.phase == 0) return;
+    const auto& shop = garage_catalog::get(world.data.landmarks[g.lm].garage);
     const vec4 white(1, 1, 1, 1), soft(0.72f, 0.75f, 0.80f, 0.9f), green(0.45f, 1, 0.5f, 1); const vec3 hue = world.data.landmarks[g.lm].color;
     const int n = (int)g.rows.size(), first = firstRow(n, g.sel), rows = std::min(n, ROWS);
     const float x0 = 60 * s, w = 620 * s, top = H * 0.16f, y0 = top + 110 * s;
     char buf[80];
     ui::rect(x0 - 20 * s, top - 20 * s, w + 40 * s, 130 * s + rows * 64 * s + 70 * s, vec4(0.02f, 0.02f, 0.05f, 0.80f));
     ui::rect(x0 - 20 * s, top - 20 * s, w + 40 * s, 6 * s, vec4(hue, 1));
-    ui::text(x0, top, g.page == ROOT ? "Fresh Coat Auto" : TITLE[g.page], 36 * s, white);
+    ui::text(x0, top, g.page == ROOT ? shop.name.c_str() : TITLE[g.page], g.page == ROOT ? 30 * s : 36 * s, white);
     ui::text(x0, top + 48 * s, g.car->def.name.c_str(), 20 * s, soft);
     snprintf(buf, sizeof buf, "$%d", money); ui::text(x0 + w, top + 4 * s, buf, 30 * s, green, 2);
     for (int i = first; i < first + rows; i++) {
-        const GarageRow& r = g.rows[i]; const float y = y0 + (i - first) * 64 * s; const bool on = r.note == "on the car", sell = g.page == ROOT && r.act == DO_SELL;
+        const GarageRow& r = g.rows[i]; const float y = y0 + (i - first) * 64 * s; const bool on = r.note == "on the car", sell = g.page == ROOT && (r.act == DO_SELL || r.act == DO_HOT);
         if (i == g.sel) ui::rect(x0 - 10 * s, y - 10 * s, w + 20 * s, 60 * s, vec4(hue * 0.5f, 0.45f));
         float x = x0 + 6 * s;
-        if (g.page == PAINT || g.page == STRIPE_COLOUR || g.page == RIMS || g.page == SEAT_COLOUR || g.page == INSERTS || g.page == STITCHING) {
-            const vec3 c = rgb(g.page == PAINT ? PAINTS[r.act].col : g.page == STITCHING ? THREADS[r.act].col : inCabin(g.page) ? SEAT_COLOURS[r.act].col : g.page == RIMS ? RIM_SHOWN[r.act] : STRIPE_COLOURS[r.act].col);
+        if (g.page == PAINT || g.page == STRIPE_COLOUR || g.page == RIMS || g.page == UNDERGLOW || g.page == SEAT_COLOUR || g.page == INSERTS || g.page == STITCHING) {
+            const vec3 c = rgb(g.page == PAINT ? PAINTS[r.act].col : g.page == STITCHING ? THREADS[r.act].col : inCabin(g.page) ? SEAT_COLOURS[r.act].col : g.page == RIMS ? RIM_SHOWN[r.act] : g.page == UNDERGLOW ? GLOW_SHOWN[r.act] : STRIPE_COLOURS[r.act].col);
             ui::rect(x - 1 * s, y - 3 * s, 46 * s, 46 * s, vec4(1, 1, 1, 0.35f)); ui::rect(x + 1 * s, y - 1 * s, 42 * s, 42 * s, vec4(c, 1)); x += 62 * s;
         }
         const bool afford = r.price <= money || sell;
-        ui::text(x, y, r.label.c_str(), 26 * s, afford ? white : vec4(0.62f, 0.62f, 0.64f, 0.85f));
-        if (!r.note.empty()) ui::text(x, y + 30 * s, r.note.c_str(), 15 * s, on ? vec4(hue, 1) : soft);
+        ui::text(x, r.note.empty() ? y + 4 * s : y - 5 * s, r.label.c_str(), 26 * s, afford ? white : vec4(0.62f, 0.62f, 0.64f, 0.85f));
+        if (!r.note.empty()) ui::text(x, y + 30 * s, r.note.c_str(), 14 * s, on ? vec4(hue, 1) : soft);
         if (r.price > 0) { snprintf(buf, sizeof buf, sell ? "+$%d" : "$%d", r.price); ui::text(x0 + w - 6 * s, y + 4 * s, buf, 24 * s, afford ? green : vec4(1, 0.4f, 0.4f, 0.9f), 2); }
         else if (!isMenu(g.page) && !on) ui::text(x0 + w - 6 * s, y + 4 * s, "free", 20 * s, soft, 2);
     }

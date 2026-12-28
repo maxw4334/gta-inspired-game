@@ -98,6 +98,34 @@ static void buildRoofLoads(Renderer& r, GpuMesh** out) {
     }
 }
 
+// One unit to each side: the car says how wide. Lip, ducktail, street wing, race wing. Paint first, then black.
+static void buildSpoilers(Renderer& r, GpuMesh** out) {
+    const vec3 white(1), black = rgb(0x101114); const MatParams G(MAT_PAINT);
+    // a blade across the car: a section in y and z swept from side to side, with a little curve to it
+    auto blade = [&](MeshBuilder& m, std::vector<vec2> sec, vec3 col, float half, float bow, float dip) {
+        const int N = 18, K = (int)sec.size();
+        for (int k = 0; k < K; k++) {
+            const vec2 a = sec[k], b = sec[(k + 1) % K]; vec2 e = b - a; const vec3 n = glm::normalize(vec3(0, -e.y, e.x));
+            uint32_t was[2]{};
+            for (int i = 0; i <= N; i++) { const float x = lerpf(-half, half, i / (float)N), t = x / half, z = bow * t * t, y = -dip * t * t; uint32_t v[2];
+                v[0] = m.vertex(vec3(x, a.y + y, a.x + z), n, col, {0, 0}, G); v[1] = m.vertex(vec3(x, b.y + y, b.x + z), n, col, {0, 0}, G);
+                if (i) m.quad(was[0], v[0], v[1], was[1]);
+                was[0] = v[0]; was[1] = v[1]; }
+        }
+        for (float s : {-1.f, 1.f}) { uint32_t v0 = 0; for (int k = 0; k < K; k++) { uint32_t v = m.vertex(vec3(s * half, sec[k].y - dip, sec[k].x + bow), vec3(s, 0, 0), col, {0, 0}, G); if (!k) v0 = v; } for (int k = 1; k + 1 < K; k++) { if (s > 0) m.tri(v0, v0 + k, v0 + k + 1); else m.tri(v0, v0 + k + 1, v0 + k); } }
+    };
+    for (int k = 0; k < 4; k++) {
+        MeshBuilder p, t; // sections run (z, y): front foot, top, tail
+        if (k == 0) blade(p, {{.09f, -.01f}, {-.06f, .035f}, {-.085f, .036f}, {-.075f, -.03f}}, white, 1, .05f, .012f);
+        if (k == 1) blade(p, {{.16f, -.015f}, {.04f, .025f}, {-.08f, .100f}, {-.115f, .100f}, {-.095f, -.04f}}, white, 1, .06f, .025f);
+        if (k == 2) { blade(p, {{.10f, .145f}, {.05f, .172f}, {-.10f, .178f}, {-.13f, .172f}, {-.05f, .150f}}, white, .97f, .03f, .0f);
+            for (float s : {-1.f, 1.f}) p.addPrism(vec3(s * .84f, -.03f, .0f), .035f, .09f, .19f, .8f * .035f, .07f, 0, white, G); }
+        if (k == 3) { blade(t, {{.16f, .300f}, {.08f, .325f}, {-.10f, .352f}, {-.17f, .350f}, {-.06f, .315f}}, black, 1.04f, .0f, .0f);
+            for (float s : {-1.f, 1.f}) { t.addBox(vec3(s * 1.05f, .30f, -.01f), vec3(.012f, .085f, .19f), black, G); t.addPrism(vec3(s * .55f, -.03f, .02f), .014f, .08f, .35f, .011f, .05f, -.02f, black, G); } }
+        out[k * 2] = p.empty() ? nullptr : r.createMesh(p); out[k * 2 + 1] = t.empty() ? nullptr : r.createMesh(t);
+    }
+}
+
 bool VehicleLibrary::load(Renderer& r) {
     if (!loadDefs()) return false;
     double t0 = nowMs(); size_t tris = 0, fineTris = 0;
@@ -108,13 +136,14 @@ bool VehicleLibrary::load(Renderer& r) {
         d.paintMesh = r.createMesh(full.paint); d.trimMesh = r.createMesh(full.trim); d.glassMesh = r.createMesh(full.glass);
         d.cabinMesh = r.createMesh(full.cabin); d.fineMesh = r.createMesh(full.fine); d.steerMesh = r.createMesh(full.steering); d.needleMesh = r.createMesh(full.needle); fineTris += full.fine.idx.size() / 3;
         d.farPaint = r.createMesh(cheap.paint); d.farTrim = r.createMesh(cheap.trim);
+        d.spoilerAt = full.spoilerAt; d.spoilerHalf = full.spoilerHalf; d.wingEnd = full.wingEnd; d.farWingEnd = cheap.wingEnd;
         d.cabinF = full.cabinF; d.cabinR = full.cabinR; d.deckLow = -(d.size.y - d.clearance) * 0.5f + 0.12f;
         loadParts(r, d);
         tris += (full.paint.idx.size() + full.trim.idx.size() + full.glass.idx.size()) / 3;
         d.wheelStyle = d.id == "swat" || d.style == "suv" || d.style == "pickup" ? (int)WheelStyle::Truck : d.style == "sports" ? (int)WheelStyle::Sport
                      : d.style == "muscle" ? (int)WheelStyle::Muscle : d.style == "sedan" ? (int)WheelStyle::Alloy : (int)WheelStyle::Steel;
     }
-    buildRoofLoads(r, roofLoad);
+    buildRoofLoads(r, roofLoad); buildSpoilers(r, spoiler); { MeshBuilder m; uint32_t v[4]; int i = 0; for (vec2 c : {vec2(-1, -1), vec2(-1, 1), vec2(1, 1), vec2(1, -1)}) v[i++] = m.vertex(vec3(c.x, 0, c.y), vec3(0, 1, 0), vec3(1), c, MatParams(MAT_GLOW)); m.quad(v[0], v[1], v[2], v[3]); glowPatch = r.createMesh(m); MeshBuilder t; t.addBox(vec3(0), vec3(1), vec3(1), MatParams(MAT_NEON)); glowTube = r.createMesh(t); }
     for (int i = 0; i < (int)WheelStyle::COUNT; i++)
         for (int l = 0; l < 2; l++) { MeshBuilder w; buildWheel(w, (WheelStyle)i, l == 1); wheelMesh[i][l] = r.createMesh(w); }
     LOGI("Cars built in %.0f ms, %zu triangles each on average, cabins %zu", nowMs() - t0, tris / std::max<size_t>(defs.size(), 1), fineTris / std::max<size_t>(defs.size(), 1));
@@ -126,6 +155,8 @@ void VehicleLibrary::destroy(Renderer& r) {
     for (auto& d : defs) for (GpuMesh* m : d.partMesh) r.destroyMesh(m);
     for (auto& w : wheelMesh) for (auto*& m : w) { r.destroyMesh(m); m = nullptr; }
     for (auto*& m : roofLoad) { r.destroyMesh(m); m = nullptr; }
+    for (auto*& m : spoiler) { r.destroyMesh(m); m = nullptr; }
+    r.destroyMesh(glowPatch); r.destroyMesh(glowTube); glowPatch = glowTube = nullptr;
     defs.clear();
 }
 
@@ -283,9 +314,9 @@ void Vehicle::buildDrive() {
         w->mMaxBrakeTorque = 60000.f; // always enough: the pedal works through the tyre's share of grip, below
         // Sideways grip builds with the slip angle, peaks, then falls away gently: past the peak the car is sliding.
         // The rear peaks sooner and holds a touch more, which keeps the car settled until it is provoked.
-        float peak = front ? 7.0f : 5.5f, mu = d.grip * (front ? 1.f : d.rearGrip);
+        float peak = front ? 6.0f : 5.5f, mu = d.grip * (front ? 1.f : d.rearGrip);
         w->mLateralFriction.Clear();
-        w->mLateralFriction.AddPoint(0, 0); w->mLateralFriction.AddPoint(peak * 0.5f, 0.68f * mu); w->mLateralFriction.AddPoint(peak, mu);
+        w->mLateralFriction.AddPoint(0, 0); w->mLateralFriction.AddPoint(peak * 0.5f, (front ? 0.73f : 0.68f) * mu); w->mLateralFriction.AddPoint(peak, mu);
         w->mLateralFriction.AddPoint(peak * 2.2f, 0.95f * mu); w->mLateralFriction.AddPoint(35, 0.82f * mu); w->mLateralFriction.AddPoint(90, 0.78f * mu);
         w->mLongitudinalFriction.Clear();
         w->mLongitudinalFriction.AddPoint(0, 0); w->mLongitudinalFriction.AddPoint(0.08f, 1.05f * d.grip); w->mLongitudinalFriction.AddPoint(0.3f, d.grip); w->mLongitudinalFriction.AddPoint(1, 0.85f * d.grip);
@@ -342,11 +373,12 @@ void Vehicle::buildDrive() {
     static_cast<WheeledVehicleController*>(constraint->GetController())->SetTireMaxImpulseCallback(
         [this](uint i, float& outLong, float& outLat, float suspImpulse, float longFriction, float latFriction, float longSlip, float, float) {
             if (braking && !(handbrakeOn && i >= 2)) longFriction = def.grip * def.brakes * pedal * consoleBrakeScale * raceBrakes; // anti-lock: stopping force follows the pedal, whatever the wheel is doing
+            if (held > 0) { outLong = outLat = 0; return; } // moved by hand: the tyres only carry it
             float wheelK = gripScale * wheelGrip[i];
             outLong = longFriction * suspImpulse * (braking ? lerpf(1.f, wheelK, 0.6f) : wheelK); // the pedal still works in the rain
             float used = std::fabs(constraint->GetWheel(i)->GetLongitudinalLambda()) / std::max(outLong, 1e-3f);
             float left = std::sqrt(std::max(0.f, 1.f - used * used));
-            float keep = i < 2 ? 0.88f : (handbrakeOn ? 0.30f : braking ? 0.88f : def.tailGrip);
+            float keep = i < 2 ? (braking ? brakeTurn : 0.88f) : (handbrakeOn ? 0.30f : braking ? 0.88f : def.tailGrip);
             if (i >= 2 && !handbrakeOn && !braking && longSlip < 0.12f) keep = std::max(keep, 0.85f); // tail only goes once the wheels spin up
             outLat = latFriction * suspImpulse * wheelK * bite * std::max(left, keep);
         });
@@ -441,6 +473,7 @@ void Vehicle::applyImpulse(vec3 impulse, vec3 at) {
 void Vehicle::prePhysics(float dt) {
     auto& bi = phys.bodies();
     if (wrecked) { input = {}; input.handbrake = true; steerSmoothed = 0; }
+    if (held > 0) { held -= dt; if (held > 0) { braking = input.brake > 0.05f; appliedThrottle = 0; appliedReverse = handbrakeOn = false; pedal = 0; static_cast<WheeledVehicleController*>(constraint->GetController())->SetDriverInput(0, 0, 0, 0); return; } }
     vec3 v = velocity();
     float fwdSpeed = forwardSpeed();
     float spd = glm::length(v);
@@ -470,7 +503,7 @@ void Vehicle::prePhysics(float dt) {
     else if (drift > 0 && input.throttle > 0.4f && std::fabs(slide) > 0.12f) drift = std::max(0.f, drift - dt * 0.35f);
     else drift = std::max(0.f, drift - dt * 1.6f);
 
-    bite = biteAt(spd);
+    bite = biteAt(spd); brakeTurn = lerpf(0.98f, 0.88f, saturate((spd - 16.f) / 12.f)); // read by the tyres while the step has the bodies locked
     float limit = steerLimit();
     if (input.handbrake) limit = std::max(limit, std::min(def.maxSteer, 0.42f));
     float angle = steerSmoothed * limit; // + = right
@@ -655,6 +688,14 @@ void Vehicle::place(vec3 pos, float yaw) {
     curPos = prevPos = at; curRot = prevRot = q; lastVel = vec3(0); lastImpact = blowNext = 0; sway = swayPrev = swayRate = vec2(0);
 }
 
+void Vehicle::glide(vec3 vel, float turn) {
+    held = 0.06f;
+    auto& bi = phys.bodies(); bi.ActivateBody(body);
+    vec3 v = velocity(), w = fromJ(bi.GetAngularVelocity(body));
+    bi.SetLinearAndAngularVelocity(body, toJ(vec3(vel.x, std::min(v.y, 0.5f), vel.z)), toJ(vec3(w.x * 0.8f, turn, w.z * 0.8f)));
+    for (int i = 0; i < 4; i++) static_cast<WheelWV*>(constraint->GetWheel(i))->SetAngularVelocity(glm::dot(vel, forward()) / def.wheelRadius);
+}
+
 vec3 Vehicle::doorPosition(int side) const { return curPos + curRot * vec3((side ? -1.f : 1.f) * (def.size.x * 0.5f + 0.9f), -bodyHalfH, 0.2f); }
 
 InstanceData makeInstance(const mat4& m, dvec3 cam) {
@@ -699,6 +740,7 @@ vec3 Vehicle::doorHandle(int k, float a) const {
 }
 
 // Rim colours, linear; the first leaves them as made.
+static const vec3 GLOW[CarMods::GLOWS] = {vec3(0), vec3(0.75f, 0.80f, 1.f), vec3(1.f, 0.04f, 0.03f), vec3(0.03f, 0.18f, 1.f), vec3(0.03f, 1.f, 0.16f), vec3(0.55f, 0.05f, 1.f), vec3(1.f, 0.07f, 0.42f), vec3(1.f, 0.36f, 0.02f)};
 static const vec3 RIMS[CarMods::RIM_COLOURS] = {vec3(0), vec3(0.010f), vec3(0.62f), vec3(0.42f, 0.27f, 0.07f), vec3(0.20f, 0.10f, 0.05f), vec3(0.42f, 0.015f, 0.012f), vec3(0.02f, 0.08f, 0.42f), vec3(0.07f, 0.075f, 0.085f)};
 
 void Vehicle::render(Renderer& r, const VehicleLibrary& lib, dvec3 cam, float alpha, bool headlights, float time, bool inside) const {
@@ -725,7 +767,7 @@ void Vehicle::render(Renderer& r, const VehicleLibrary& lib, dvec3 cam, float al
             uint32_t q[6] = {0, a.i0, a.i1, b.i0, b.i1, total}; std::copy(q, q + 6, cut); n = 5;
             bool w[5] = {false, true, false, true, false}; std::copy(w, w + 5, swung);
         } else {
-            uint32_t q[4] = {0, c.door[0].first[layer], c.door[1].first[layer], total}; std::copy(q, q + 4, cut); n = 3;
+            uint32_t q[4] = {layer == 1 && mods.spoiler ? c.wingEnd : 0u, c.door[0].first[layer], c.door[1].first[layer], total}; std::copy(q, q + 4, cut); n = 3;
             bool w[5] = {false, true, true, false, false}; std::copy(w, w + 5, swung);
         }
         for (int i = 0, k = 0; i < n; i++) {
@@ -739,15 +781,34 @@ void Vehicle::render(Renderer& r, const VehicleLibrary& lib, dvec3 cam, float al
     if (apart) pieces(0, bent_ ? dmg->mesh(0) : def.paintMesh, 0, paintI, false);
     else r.draw(full ? bent_ ? dmg->mesh(0) : def.paintMesh : farP, paintI, false);
     r.drawShadow(farP, paintI); // the simple model is plenty for a shadow
-    r.drawShadow(farT, paintI);
+    if (mods.spoiler && def.farWingEnd && farT) { if (!doors) doors = std::make_unique<DoorViews>(); GpuMesh& v = doors->bareFar; v = *farT; v.firstIndex = def.farWingEnd; v.indexCount -= def.farWingEnd; r.drawShadow(&v, paintI); }
+    else r.drawShadow(farT, paintI);
     InstanceData trimI = makeInstance(bodyM, cam);
     // lamps: x brake/tail, z headlights, w bits: 1 reversing, 2 left and 4 right indicator (lit half of the time)
     bool blink = std::fmod(time * 1.45f + (float)((uintptr_t)this >> 6 & 15) / 16.f, 1.f) < 0.5f;
     int w = (appliedReverse && occupied ? 1 : 0) + (blink && (signal > 0 || hazard) ? 2 : 0) + (blink && (signal < 0 || hazard) ? 4 : 0) + (inside ? 8 : 0);
     trimI.params = wrecked ? vec4(0) : vec4(braking && occupied ? 1.f : headlights ? 0.3f : 0.03f, 0, headlights ? 1.f : 0.f, (float)(w | 1024));
     if (wrecked) trimI.color = vec4(vec3(0.12f), 1);
+    const uint32_t skip = mods.spoiler ? full ? def.wingEnd : def.farWingEnd : 0; // another spoiler, or none: leave out the maker's
     if (apart) pieces(1, bent_ ? dmg->mesh(1) : def.trimMesh, 1, trimI, false);
-    else r.draw(full ? bent_ ? dmg->mesh(1) : def.trimMesh : farT, trimI, false);
+    else if (GpuMesh* m = full ? bent_ ? dmg->mesh(1) : def.trimMesh : farT; skip && m) { if (!doors) doors = std::make_unique<DoorViews>(); GpuMesh& v = doors->bare; v = *m; v.firstIndex = skip; v.indexCount = m->indexCount - skip; r.draw(&v, trimI, false); }
+    else r.draw(m, trimI, false);
+    if (mods.spoiler >= 2 && def.spoilerHalf > 0 && dist < r.quality.carDetail * 2.5f) {
+        const mat4 at = bodyM * glm::translate(mat4(1.f), def.spoilerAt) * glm::scale(mat4(1.f), vec3(def.spoilerHalf, 1, 1));
+        GpuMesh* const* m = &lib.spoiler[(mods.spoiler - 2) * 2];
+        InstanceData i = makeInstance(at, cam); i.color = paintI.color; i.params.w = paintI.params.w; if (livery & 7u) i.params.w = 1024.f + (float)((livery & (3u << 9)) * 2048u) + (wrecked ? 16.f : 0.f); // stripes are for the body
+        if (m[0]) { r.draw(m[0], i, false); r.drawShadow(m[0], i); }
+        i.color = wrecked ? vec4(vec3(0.12f), 1) : vec4(1); if (m[1]) { r.draw(m[1], i, false); r.drawShadow(m[1], i); }
+    }
+    if (mods.glow && !wrecked && dist < 110.f) {
+        const vec3 c = GLOW[mods.glow]; const float hx = def.size.x * 0.5f, hz = def.size.z * 0.5f, low = -(def.size.y - def.clearance) * 0.5f;
+        if (full) for (float s : {-1.f, 1.f}) { InstanceData t = makeInstance(bodyM * glm::translate(mat4(1.f), vec3(s * (hx - 0.16f), low - 0.005f, 0)) * glm::scale(mat4(1.f), vec3(0.012f, 0.012f, def.wheelbase * 0.5f - def.wheelRadius - 0.1f)), cam); t.color = vec4(c, 1); r.draw(lib.glowTube, t, false); }
+        if (wheels[0].contact || wheels[1].contact || wheels[2].contact || wheels[3].contact) {
+            const float px = hx + 0.75f, pz = hz + 0.70f;
+            InstanceData i = makeInstance(chassis * glm::translate(mat4(1.f), vec3(0, low - def.clearance + def.drop + 0.035f, 0)) * glm::scale(mat4(1.f), vec3(px, 1, pz)), cam);
+            i.color = vec4(c, 1); i.params = vec4(1.1f, (hx - 0.25f) / px, (hz - 0.25f) / pz, 0); r.drawTrans(lib.glowPatch, i);
+        }
+    }
     if (full) { // the cabin: a plain one from the pavement across the road, the real one up close or once it is bent
         bool bent = bent_ && dmg->mesh(5), close = inside || dist < r.quality.carDetail * 0.26f;
         InstanceData ci = trimI; ci.params = vec4(0, 0, wrecked ? 0.f : cabin.bits(), inside ? 1032.f : 1024.f);

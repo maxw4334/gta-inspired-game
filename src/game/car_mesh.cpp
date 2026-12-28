@@ -67,7 +67,7 @@ public:
         if (form("classic")) { glass(.26f, .09f, -.28f, -.50f); s.top = {{-1, .88f}, {-.95f, .975f}, {-.6f, .965f}, {-.2f, .945f}, {.1f, .94f}, {.30f, .95f}, {.72f, .945f}, {.93f, .91f}, {1, .82f}}; s.cornF = .14f; s.cornR = .12f; s.leanF = -.02f; s.waist = .04f; }
         if (form("minivan")) { glass(.66f, .30f, -.86f, -.955f); s.top = {{-1, 1.02f}, {-.9f, 1.07f}, {-.3f, 1.06f}, {.2f, 1.04f}, {.62f, 1.04f}, {.82f, 1.00f}, {.95f, .955f}, {1, .85f}}; s.cornF = .34f; }
         if (form("crossover")) { glass(.44f, .14f, -.70f, -.93f); s.cornF = .32f; s.cornR = .28f; }
-        if (form("wedge")) { glass(.475f, .06f, -.24f, -.84f); s.top = {{-1, .82f}, {-.90f, .885f}, {-.62f, .90f}, {-.25f, .82f}, {.1f, .80f}, {.46f, .815f}, {.68f, .785f}, {.84f, .69f}, {.93f, .60f}, {1, .50f}}; s.cornF = .52f; s.waist += .02f; }
+        if (form("wedge")) { glass(.475f, .06f, -.24f, -.84f); s.top = {{-1, .82f}, {-.90f, .885f}, {-.62f, .90f}, {-.25f, .82f}, {.1f, .812f}, {.40f, .812f}, {.58f, .782f}, {.74f, .725f}, {.86f, .655f}, {.94f, .580f}, {1, .50f}}; s.cornF = .52f; s.waist += .02f; }
         if (form("box")) { glass(.665f, .53f, .14f, .115f); s.top = {{-1, 1.15f}, {0, 1.15f}, {.4f, 1.15f}, {.66f, 1.14f}, {.86f, 1.10f}, {.96f, 1.02f}, {1, .90f}}; s.panes = {{1.06f, 1.88f}}; }
         if (form("dune")) { for (auto& k : s.top) k.y += .07f; s.sill += .13f; s.archGap += .035f; s.flare += .035f; }
         ringF = s.za0 * L * 0.5f; ringR = s.zc0 * L * 0.5f;
@@ -101,6 +101,14 @@ public:
             if (std::atan2(top.y - 0.02f - e.y, std::max(top.z - e.z, 0.01f)) > 0.45f) break;
         }
         return e;
+    }
+    // Where a spoiler goes: on the edge of the boot, or of the roof where there is no boot.
+    void spoilerSpot() {
+        if (is("pickup") || form("box") || form("dune") || d.colors.size() < 2) return;
+        const bool roof = is("van") || is("suv") || form("hatch") || form("wagon");
+        const float z = roof ? s.zc1 * L * .5f + .04f : -L * .5f + .20f;
+        out.spoilerAt = vec3(0, roof ? Y(s.roof) - .01f : topAt(z), z);
+        out.spoilerHalf = roof ? W * .5f - s.roofIn - .05f : W * .5f - .17f;
     }
     float drop() const { return seatPos.y - (Y(s.sill) + 0.05f); }
 
@@ -1022,9 +1030,20 @@ private:
 };
 } // namespace
 
+// The maker's wing goes to the front of the trim, so that a car with another one can be drawn without it.
+static void wingFirst(CarMeshes& c) {
+    for (auto& t : c.tags) if (t.part == CarPart::Wing && t.mesh == 1) {
+        std::vector<uint32_t> wing, rest; auto& ix = c.trim.idx; const size_t doors = c.door[0].first[1] ? c.door[0].first[1] : ix.size();
+        for (size_t i = 0; i + 2 < doors; i += 3) { auto& to = ix[i] >= t.v0 && ix[i] < t.v1 ? wing : rest; to.insert(to.end(), ix.begin() + i, ix.begin() + i + 3); }
+        c.wingEnd = (uint32_t)wing.size();
+        std::copy(rest.begin(), rest.end(), std::copy(wing.begin(), wing.end(), ix.begin()));
+        return;
+    }
+}
 void buildCar(const VehicleDef& d, CarMeshes& near_, CarMeshes& far_, vec3& seat, float& seatDrop, vec3& lightBar, vec3& eye) {
-    CarBuilder a(d, near_, 0); a.build(); seat = a.seat(); seatDrop = a.drop(); lightBar = a.lightBar(); eye = a.eye();
+    CarBuilder a(d, near_, 0); a.build(); seat = a.seat(); seatDrop = a.drop(); lightBar = a.lightBar(); eye = a.eye(); a.spoilerSpot();
     CarBuilder b(d, far_, 1); b.build();
+    wingFirst(near_); wingFirst(far_);
 }
 
 // Wheels: radius 1, width 1 along Y, the same from both sides.

@@ -412,7 +412,8 @@ void Game::updateCombat(float dt) {
 
 void Game::drawCombatHud(float W, float H, float s) {
     // health / armour bars beside the minimap
-    float bx = 40 * s, by = H - 30 * s, bw = 200 * s, bh = 8 * s;
+    float bx = 34 * s, by = H - 28 * s, bw = 232 * s, bh = 8 * s;
+    if (input->lastDevice == InputDevice::Touch) { bw = 188 * s; bx = 0.16f * H; by = 226 * s; } // under the map, wherever that is
     ui::rect(bx, by, bw, bh, vec4(0, 0, 0, 0.5f));
     ui::rect(bx, by, bw * saturate(playerHealth / 100.f), bh, playerHealth < 30 ? vec4(0.9f, 0.15f, 0.1f, 0.95f) : vec4(0.25f, 0.85f, 0.35f, 0.95f));
     if (playerArmor > 0) {

@@ -563,10 +563,14 @@ void main() {
     // Sky reflection for glossy surfaces
     vec3 R = reflect(-V, n);
     float fres = pow(1.0 - max(dot(n, V), 0.0), 5.0);
+    // Water on the ground mirrors a fiftieth of what is overhead when looked down on, and most of it only near the horizon;
+    // where the road is merely damp the stones break that up.
+    bool ground_ = mat == MAT_ROAD || mat == MAT_SIDEWALK || mat == MAT_ROOF || mat == MAT_TERRAIN;
+    float shine = ground_ && !room ? wet > 0.0 ? spec * (0.03 + mix(0.22, 0.62, pud) * fres) : spec * 0.25 * (0.2 + fres) : spec * (0.6 + fres);
 #ifdef CHARACTER
     vec3 refl = skyColor(R, false) * spec * (fres * 0.35 + 0.02) * ao; // skin and cloth aren't mirrors
 #else
-    vec3 refl = spec > 0.0 && (mat != MAT_PAINT || cabin) ? (fine || spec > 0.15 ? skyColor(R, false) : mix(g.fogColor.rgb, g.skyZenith.rgb, clamp(R.y * 1.6, 0.0, 1.0))) * (spec * 0.6 + fres * spec) : vec3(0.0); // tar and plaster on a phone: two colours of sky are plenty
+    vec3 refl = spec > 0.0 && (mat != MAT_PAINT || cabin) ? (fine || spec > 0.15 ? skyColor(R, false) : mix(g.fogColor.rgb, g.skyZenith.rgb, clamp(R.y * 1.6, 0.0, 1.0))) * shine : vec3(0.0); // tar and plaster on a phone: two colours of sky are plenty
     if (cabin) refl = mix(refl, vec3(dot(refl, vec3(0.30, 0.59, 0.11))), 0.55) * (indoor ? 0.45 : 1.0); // through the windows, not straight from the sky
     if (room && mat == MAT_SIDEWALK && n.y > 0.5) refl += lampsHere * (0.035 + fres * 0.5);
     bool burnt = (uint(max(vInst.w, 0.0) + 0.5) & 16u) != 0u;

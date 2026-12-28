@@ -173,28 +173,29 @@ void Game::drawRoute(const std::function<vec2(vec2)>& place, vec2 c, float r, fl
     // Shared by the rotating minimap and full map, even without GPS.
     // Ring = maximum range. Colour comes from the actual occlusion test.
     const auto& reports = traffic.reports;
+    const bool hunted = wantedStars > 0; // the rings say how far to get: of no use to anyone not being looked for
     auto ring = [&](vec3 pos, float range, bool sees) {
         vec2 center = place(vec2(pos.x, pos.z));
         float radius = glm::length(place(vec2(pos.x+range, pos.z))-center);
         if (r > 0 && glm::length(center-c) > r+radius) return;
-        vec4 color = sees ? vec4(1,0.2f,0.18f,0.95f) : vec4(0.12f,0.74f,1,0.75f);
+        vec4 color = sees ? vec4(1,0.2f,0.18f,0.70f) : vec4(0.12f,0.74f,1,0.38f);
         vec2 prev = center + vec2(radius,0);
         for (int i=1; i<=32; ++i) {
             float angle = i * (2.f*PI/32.f);
             vec2 next = center + radius*vec2(std::cos(angle),std::sin(angle));
             vec2 a = prev-c, b = next-c;
-            if (r <= 0 || clipToCircle(a,b,r)) strip(a+c,b+c,(sees ? 1.45f : 0.95f)*ui::scale(),color);
+            if (r <= 0 || clipToCircle(a,b,r)) strip(a+c,b+c,(sees ? 0.95f : 0.60f)*ui::scale(),color);
             prev = next;
         }
         if (r <= 0) ui::circle(center.x,center.y,3*ui::scale(),color);
     };
-    for (auto& u : units) if (u.car && u.inCar>0) {
+    for (auto& u : units) if (hunted && u.car && u.inCar>0) {
         auto id = u.car->bodyId().GetIndexAndSequenceNumber();
         ring(u.car->position(),dispatch::cruiser,
              std::find(reports.seeingCars.begin(),reports.seeingCars.end(),id)!=reports.seeingCars.end());
     }
     for (auto& p : peds.peds) {
-        if (p.cop && p.alive() && p.state != Ped::Down) ring(p.pos,dispatch::foot,p.seenTimer>0);
+        if (hunted && p.cop && p.alive() && p.state != Ped::Down) ring(p.pos,dispatch::foot,p.seenTimer>0);
         if (reports.caller && p.id == reports.caller) {
             vec2 at = place(vec2(p.pos.x,p.pos.z));
             if (r <= 0 || glm::length(at-c) < r-8*ui::scale())
@@ -238,18 +239,83 @@ void Game::drawTurnPanel(float x, float y, float w) const {
     ui::triangle(tip, tip - dir * u * 0.55f + n * u * 0.42f, tip - dir * u * 0.55f - n * u * 0.42f, ink);
 }
 
-// The big map: a pointer moved by the right stick, or a click or a tap, picks where to go.
+namespace {
+using LT = LandmarkType;
+struct Sort { const char* name; std::vector<LT> types; int workshops; }; // workshops: a bit for each kind of garage it takes in
+const Sort SORTS[] = {
+    {"Everything", {}, 0},
+    {"Garages", {LT::Garage}, 15},
+    {"Cars", {LT::CarDealer, LT::Garage}, 8},
+    {"Guns", {LT::GunShop}, 0},
+    {"Health", {LT::Hospital, LT::Pharmacy}, 0},
+    {"Gas", {LT::GasStation}, 0},
+    {"Food and drink", {LT::Store, LT::Burger, LT::Diner, LT::Bar}, 0},
+    {"Clothes and style", {LT::Clothes, LT::Sneakers, LT::Hats, LT::Barber, LT::Tattoo}, 0},
+    {"Police and fire", {LT::Police, LT::Fire}, 0},
+    {"Places", {LT::Safehouse, LT::Nightclub, LT::Motel, LT::Bank, LT::Construction, LT::Docks, LT::Mansion, LT::Airstrip}, 0}};
+constexpr int SORT_N = (int)std::size(SORTS);
+}
+bool Game::onMap(const Landmark& l) const {
+    const Sort& c = SORTS[nav.sort];
+    if (!nav.sort) return true;
+    return std::find(c.types.begin(), c.types.end(), l.type) != c.types.end() && (l.type != LT::Garage || (c.workshops >> l.garage & 1));
+}
+// Where the big map and the list beside it are, and the places of the chosen sort, nearest first.
+Game::MapPage Game::mapPage() const {
+    MapPage m; const vec2 sc = ui::screen(); const float s = ui::scale();
+    m.size = std::min(sc.x, sc.y) * 0.9f; m.y = (sc.y - m.size) * 0.5f; m.x = (sc.x - m.size) * 0.5f;
+    if (m.x < 372 * s) m.x = std::max(10 * s, sc.x - m.size - 372 * s);
+    m.lx = m.x + m.size + 22 * s; m.lw = std::min(400 * s, sc.x - m.lx - 12 * s); m.ly = m.y; m.row = 34 * s;
+    const vec3 p = current ? current->position() : player.position();
+    if (nav.sort) for (size_t i = 0; i < world.data.landmarks.size(); i++) { const Landmark& l = world.data.landmarks[i]; if (onMap(l)) m.near_.push_back({glm::length(vec2(l.pos.x - p.x, l.pos.z - p.z)), (int)i}); }
+    std::sort(m.near_.begin(), m.near_.end());
+    m.listY = m.ly + 44 * s + SORT_N * m.row + 16 * s; m.rows = std::min((int)m.near_.size(), (int)((m.y + m.size - m.listY - 40 * s) / m.row));
+    return m;
+}
+
+void Game::drawMapList(const MapPage& m) const {
+    const float s = ui::scale(); const vec4 white(1, 1, 1, 0.95f), soft(0.72f, 0.75f, 0.82f, 0.95f), pink(1, 0.4f, 0.7f, 1);
+    ui::rect(m.lx - 10 * s, m.ly, m.lw + 10 * s, m.size, vec4(0.02f, 0.02f, 0.05f, 0.72f));
+    ui::text(m.lx + 4 * s, m.ly + 12 * s, "PORT SOLACE", 20 * s, pink);
+    const float y0 = m.ly + 44 * s;
+    for (int i = 0; i < SORT_N; i++) {
+        int n = 0; for (auto& l : world.data.landmarks) { const Sort& c = SORTS[i]; n += !i || (std::find(c.types.begin(), c.types.end(), l.type) != c.types.end() && (l.type != LT::Garage || (c.workshops >> l.garage & 1))); }
+        const float y = y0 + i * m.row; const bool on = i == nav.sort;
+        if (on) ui::rect(m.lx - 4 * s, y, m.lw - 2 * s, m.row - 3 * s, vec4(1, 0.4f, 0.7f, 0.32f));
+        ui::text(m.lx + 6 * s, y + 7 * s, SORTS[i].name, 17 * s, on ? white : soft);
+        ui::text(m.lx + m.lw - 14 * s, y + 7 * s, std::to_string(n).c_str(), 17 * s, soft, 2);
+    }
+    if (!nav.sort) { ui::text(m.lx + 6 * s, m.listY, "Pick a kind to see the nearest", 14 * s, soft); return; }
+    for (int i = 0; i < m.rows; i++) {
+        const Landmark& l = world.data.landmarks[m.near_[i].second]; const float y = m.listY + i * m.row;
+        const bool there = nav.picked && glm::length(nav.dest - vec2(l.pos.x, l.pos.z)) < 1.f;
+        if (there) ui::rect(m.lx - 4 * s, y - 4 * s, m.lw - 2 * s, m.row - 3 * s, vec4(ROUTE, 0.28f));
+        ui::circle(m.lx + 12 * s, y + 9 * s, 6 * s, vec4(l.color, 1));
+        const std::string far_ = howFar(m.near_[i].first); const float room = m.lw - 54 * s - ui::textWidth(far_.c_str(), 14 * s), size = 15 * s * std::min(1.f, room / std::max(ui::textWidth(l.name.c_str(), 15 * s), 1.f));
+        ui::text(m.lx + 28 * s, y + 2 * s + (15 * s - size) * 0.5f, l.name.c_str(), size, white);
+        ui::text(m.lx + m.lw - 14 * s, y + 2 * s, far_.c_str(), 14 * s, soft, 2);
+    }
+}
+
+// The big map: a pointer moved by the right stick, or a click or a tap, picks where to go. Up and down go through the kinds of place.
 void Game::updateMapPointer(float dt) {
-    vec2 sc = ui::screen(); float size = std::min(sc.x, sc.y) * 0.9f; vec2 o((sc.x - size) * 0.5f, (sc.y - size) * 0.5f);
     Actions& a = input->a;
+    if (a.menuUp || a.menuDown) { nav.sort = (nav.sort + (a.menuUp ? SORT_N - 1 : 1)) % SORT_N; nav.pointing = false; }
+    const MapPage m = mapPage(); const float size = m.size; const vec2 o(m.x, m.y);
     vec2 look = a.lookStick;
     if (glm::length(look) > 0.12f) { nav.pointer = glm::clamp(nav.pointer + vec2(look.x, look.y) * (glm::length(look) * dt * 0.55f), vec2(0), vec2(1)); nav.pointing = true; }
     bool pick = nav.pointing && input->lastDevice == InputDevice::Gamepad && a.confirm;
+    auto go = [&](int i) { const vec3& p = world.data.landmarks[m.near_[i].second].pos; setDestination(vec2(p.x, p.z)); };
+    if (!nav.pointing && nav.sort && !m.near_.empty() && a.confirm) go(0); // the nearest of them
     if (a.pointerPressed && size > 1) {
-        vec2 p = (a.pointerPos - o) / size;
+        vec2 q = a.pointerPos, p = (q - o) / size;
         if (p.x >= 0 && p.y >= 0 && p.x <= 1 && p.y <= 1) { nav.pointer = p; pick = true; }
+        else if (q.x > m.lx - 10 * ui::scale() && q.x < m.lx + m.lw && q.y >= m.ly && q.y <= m.ly + size) {
+            const int c = (int)std::floor((q.y - m.ly - 44 * ui::scale()) / m.row), l = (int)std::floor((q.y - m.listY + 6 * ui::scale()) / m.row);
+            if (c >= 0 && c < SORT_N) nav.sort = c; else if (l >= 0 && l < m.rows) go(l);
+        }
         else if (input->lastDevice == InputDevice::Touch) showMap = false; // a tap beside the map closes it
     }
     if (pick) setDestination(nav.pointer * (2 * WORLD_HALF) - WORLD_HALF);
-    a.lookStick = vec2(0); a.lookDelta = vec2(0); a.jumpPressed = a.firePressed = a.fire = false;
+    a.lookStick = vec2(0); a.lookDelta = vec2(0); a.jumpPressed = a.firePressed = a.fire = false; a.menuUp = a.menuDown = false;
 }

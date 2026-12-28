@@ -138,7 +138,7 @@ void Weather::rebuildMap(float dt) {
             float r = rainAt(p), c = cloudAt(p), s = stormAt(p);
             float& w = wet[y * MAP_N + x];
             if (r > 0.03f) w += r * rowDt / 35.f;                           // soaked after ~half a minute of downpour
-            else w -= rowDt * (sunny ? (1.f - c * 0.6f) / 130.f : 1.f / 260.f); // dries in a few minutes of sun
+            else w -= rowDt * (sunny ? (1.f - c * 0.35f) / 80.f : 1.f / 150.f); // dries in a minute or two of daylight
             w = saturate(w);
             uint8_t* px = &map[(y * MAP_N + x) * 4];
             px[0] = (uint8_t)(c * 255.f + 0.5f);
