@@ -74,8 +74,18 @@ struct Jolts {
     void step(float dt);
 };
 
+// A shot going through whoever fires it. The gun jumps back into the hands and its muzzle rises, all in a twentieth of a second;
+// the shoulders and the knees take it up a moment later and are longer about letting it go.
+struct Kick {
+    enum { Back, Up, Side, Body, Twist, N };      // metres, then radians
+    float a[N]{}, v[N]{};
+    void shoot(int weapon, float side);           // side: -1..1, where this one throws the muzzle
+    void step(float dt);
+};
+
 struct HumanPose {
     Jolts jolts;
+    Kick kick;
     float slack[2]{};     // 0..1 the left / right arm hangs useless
     float fold = 0;       // 0..1 doubled over a wound in the belly
     bool noHead = false;  // seen through their own eyes
@@ -92,10 +102,10 @@ struct HumanPose {
     // smoothed by advance()
     vec2 move{0};         // velocity in the body frame (x = left, y = forward)
     vec2 accel{0};        // leaning into speed changes
+    vec2 carry{0}, carryV{0}; // radians the trunk is left behind by a change of pace, or carried on past a stop
     float bank = 0;       // leaning into turns
     float lastYaw = 0; bool hasYaw = false;
     float land = 0, wasAir = 0; // knees absorb a landing
-    float recoil = 0;     // 1 at the shot, decays
     float hit = 0;        // flinch, decays
     vec2 shove{0};        // knocked off balance that way (body frame, like move), about 0..1, decays
     float wound = 0; uint8_t woundAt = 0; // 0..1 a hand pressed to where it hurts: 0 belly, 1 ribs, 2 shoulder, 3 thigh, 4 arm
@@ -112,6 +122,7 @@ struct HumanPose {
     float lead = 0;       // the head and shoulders turn before the hips do
     float tired = 0;      // 0..1 out of breath
     float reload = -1;    // 0..1 while reloading
+    float tuck = 0;       // 0..1 no room for the barrel: gun drawn in to the chest, muzzle up
     float cover = 0;      // 0..1 tucked in behind something
     uint8_t coverKind = 0; float coverSide = 1; // 0 sat against a low wall, 1 back flat to a high one, 2 kneeling behind a car, 3 at a corner or doorway; the side to look out (1 left)
     float lookYaw = 0, lookPitch = 0; // head, relative to the body
@@ -153,6 +164,7 @@ void riseBlend(const BonePose& lying, float fall, BonePose& bp);
 void risePose(HumanPose& pose, float fall);
 // Where the gun's muzzle is in world space for this pose.
 vec3 humanMuzzle(const mat4& root, const Skeleton& sk, const HumanPose& p);
+float muzzleLength(int weapon);
 float muzzleLength(int weapon);
 float strideLength(float speed);
 float dutyFactor(float speed);

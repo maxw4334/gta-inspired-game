@@ -273,7 +273,7 @@ void World::knockLamp(Physics& p, int i, vec3 vel) {
     vel.y = 0;
     float s = std::min(glm::length(vel), 30.f); vec3 d = vel / std::max(glm::length(vel), 0.1f);
     // struck near the foot: the bottom goes with the car and the top is left behind
-    FallenLamp f{i, p.addFallingPost(l.pos + vec3(0, 0.15f, 0), l.height(), d * s * 0.42f + vec3(0, 1.f + s * 0.05f, 0), glm::cross(d, vec3(0, 1, 0)) * std::min(s * 0.13f, 2.8f)), vec3(0), vec3(0), quat(1, 0, 0, 0), quat(1, 0, 0, 0)};
+    FallenLamp f{i, p.addFallingPost(l.pos + vec3(0, 0.15f, 0), l.height(), d * s * 0.42f + vec3(0, 1.f + s * 0.05f, 0), glm::cross(d, vec3(0, 1, 0)) * std::min(s * 0.13f, 2.8f), l.thin()), vec3(0), vec3(0), quat(1, 0, 0, 0), quat(1, 0, 0, 0)};
     p.bodyPose(f.body, f.p, f.q); f.prevP = f.p; f.prevQ = f.q;
     l.fallen = 1;
     fallen.push_back(f);

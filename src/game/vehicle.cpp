@@ -222,6 +222,7 @@ static void torqueCurve(int kind, LinearCurve& c) {
     c.Clear();
     for (int i = 0; i < 6; i++) c.AddPoint(i * 0.2f, TORQUE[kind][i]);
 }
+static float pullAt(int kind, float revs) { const float x = clampf(revs, 0.f, 1.f) * 5.f; const int i = std::min((int)x, 4); return lerpf(TORQUE[kind][i], TORQUE[kind][i + 1], x - i); }
 // What the engine gives near the top of its revs, in watts: the drag is set against this.
 static float topPower(const VehicleDef& d) { return d.torque * lerpf(TORQUE[d.engine][4], TORQUE[d.engine][5], 0.25f) * d.maxRpm * 0.85f / 9.55f; }
 
@@ -315,7 +316,7 @@ void Vehicle::buildDrive() {
         w->mMaxBrakeTorque = 60000.f; // always enough: the pedal works through the tyre's share of grip, below
         // Sideways grip builds with the slip angle, peaks, then falls away gently: past the peak the car is sliding.
         // The rear peaks sooner and holds a touch more, which keeps the car settled until it is provoked.
-        float peak = front ? 6.0f : 5.5f, mu = d.grip * (front ? 1.f : d.rearGrip);
+        float peak = front ? 8.0f : 7.2f, mu = d.grip * (front ? 1.f : d.rearGrip);
         w->mLateralFriction.Clear();
         w->mLateralFriction.AddPoint(0, 0); w->mLateralFriction.AddPoint(peak * 0.5f, (front ? 0.73f : 0.68f) * mu); w->mLateralFriction.AddPoint(peak, mu);
         w->mLateralFriction.AddPoint(peak * 2.2f, 0.95f * mu); w->mLateralFriction.AddPoint(35, 0.82f * mu); w->mLateralFriction.AddPoint(90, 0.78f * mu);
@@ -377,9 +378,11 @@ void Vehicle::buildDrive() {
             if (held > 0) { outLong = outLat = 0; return; } // moved by hand: the tyres only carry it
             float wheelK = gripScale * wheelGrip[i];
             outLong = longFriction * suspImpulse * (braking ? lerpf(1.f, wheelK, 0.6f) : wheelK); // the pedal still works in the rain
-            float used = std::fabs(constraint->GetWheel(i)->GetLongitudinalLambda()) / std::max(outLong, 1e-3f);
+            if (direct && !braking && drives(i)) outLong = 0; // drive() has pushed already
+            float used = outLong > 0 ? std::fabs(constraint->GetWheel(i)->GetLongitudinalLambda()) / std::max(outLong, 1e-3f) : 0.f;
+            used = std::max(used, driveUse[i]);
             float left = std::sqrt(std::max(0.f, 1.f - used * used));
-            float keep = i < 2 ? (braking ? brakeTurn : 0.88f) : (handbrakeOn ? 0.30f : braking ? 0.88f : def.tailGrip);
+            float keep = i < 2 ? (braking ? brakeTurn : 0.88f) : (handbrakeOn ? 0.30f : braking ? 0.82f : def.tailGrip);
             if (i >= 2 && !handbrakeOn && !braking && longSlip < 0.12f) keep = std::max(keep, 0.85f); // tail only goes once the wheels spin up
             outLat = latFriction * suspImpulse * wheelK * bite * std::max(left, keep);
         });
@@ -415,6 +418,34 @@ void Vehicle::setInput(const VehicleInput& in, float dt) {
     float heavy = std::pow(clampf(1400.f / def.mass, 0.4f, 1.1f), 0.35f); // big ones answer more slowly
     float rate = heavy * (std::fabs(target) < std::fabs(steerSmoothed) || target * steerSmoothed < 0 ? lerpf(10.f, 8.f, k) : lerpf(8.f, 4.4f, k));
     steerSmoothed += clampf(target - steerSmoothed, -rate * dt, rate * dt);
+}
+
+bool Vehicle::drives(int i) const { return !((def.drive == "fwd" && i >= 2) || (def.drive == "rwd" && i < 2)); }
+
+// The engine's pull, put down where each driven tyre meets the road and never more than that tyre can hold. Pushing down there,
+// below the middle of the car, is what sits it back on its springs.
+void Vehicle::drive(float pedal) {
+    auto& bi = phys.bodies();
+    float grip[4] = {}, all = 0;
+    for (int i = 0; i < 4; i++) {
+        driveUse[i] = 0;
+        if (!drives(i) || !constraint->GetWheel(i)->HasContact()) continue;
+        all += grip[i] = std::max(0.f, constraint->GetWheel(i)->GetSuspensionLambda()) * 60.f * def.grip * gripScale * wheelGrip[i];
+    }
+    // More than they can hold: the tame ones chirp and are reined in, the muscle car lights its rear tyres up and they push less
+    const float want = enginePull * std::fabs(pedal), over = all > 1.f ? want / all : 2.f, wild = saturate((0.80f - def.tailGrip) / 0.2f);
+    const float spin = over > 1.f ? std::min(over - 1.f, 1.2f) * lerpf(1.2f, 9.f, wild) : 0.f;
+    treadSpin += (spin - treadSpin) * expDecay(spin > treadSpin ? 7.f : 9.f, 1.f / 60.f);
+    if (all <= 1.f || pedal == 0) return;
+    const float put = std::min(want, all * lerpf(0.96f, 0.86f, wild * saturate(treadSpin / 3.f)));
+    for (int i = 0; i < 4; i++) {
+        if (grip[i] <= 0) continue;
+        const float f = put * grip[i] / all;
+        driveUse[i] = f / grip[i];
+        vec3 along = fromJ(static_cast<WheelWV*>(constraint->GetWheel(i))->GetContactLongitudinal());
+        bi.AddForce(body, toJ(along * (pedal > 0 ? f : -f)), constraint->GetWheel(i)->GetContactPosition());
+    }
+    bi.ActivateBody(body);
 }
 
 // The gearbox: changes on road speed and throttle, so it kicks down when you floor it, holds a gear while pulling, and
@@ -455,6 +486,18 @@ void Vehicle::shiftGears(float forwardIn, float dt) {
         c->GetEngine().SetCurrentRPM(clampf(std::max(revs(gearNow), def.maxRpm * (0.18f + 0.2f * thr)), 900.f, def.maxRpm));
     }
 
+    // Everybody else is driven by the engine, but not through the library's clutch and the spin of the wheels: at sixty steps a
+    // second a tyre that pulls at all looks to it like a tyre that skids, and after braking the revs climb from idle first. The
+    // engine turns with the road and its pull goes in at the tyres (drive()). Only a car with power to spare is let loose.
+    if (!eased && gearNow != 0 && !handbrakeOn) {
+        const float ratio = gearNow > 0 ? t.mGearRatios[gearNow - 1] : 3.2f, turning = road / def.wheelRadius * 9.55f * finalDrive * ratio;
+        const float at = clampf(std::max(turning, def.maxRpm * (0.16f + 0.26f * thr)), 900.f, def.maxRpm);
+        enginePull = turning > def.maxRpm * 1.02f ? 0.f : def.torque * pullAt(def.engine, at / def.maxRpm) * ratio * finalDrive / def.wheelRadius * (shiftTime > 0.08f ? 0.f : 1.f - shiftTime / 0.16f);
+        t.Set(gearNow, 0.f);
+        c->GetEngine().SetCurrentRPM(clampf(at + treadSpin / def.wheelRadius * 9.55f * finalDrive * ratio, 900.f, def.maxRpm));
+        direct = true;
+    } else direct = false;
+
     // for the ears and the dial: a flare pulling away, then up with the road, and beyond it only while the tyres spin
     float r = rpm(), wheel = gearNow == 0 ? 0.f : road / def.wheelRadius * 9.55f * finalDrive * (gearNow > 0 ? t.mGearRatios[gearNow - 1] : 3.2f);
     float want = std::max(wheel, std::min(r, thr > 0.01f ? def.maxRpm * (0.26f + 0.24f * thr) : 900.f));
@@ -466,7 +509,7 @@ void Vehicle::shiftGears(float forwardIn, float dt) {
 // The most the front wheels turn at this speed: what the tyres can use and no more. Past that a car just ploughs on.
 float Vehicle::steerLimit() const {
     float v = std::max(std::fabs(forwardSpeed()), 1.f);
-    float useful = std::atan(def.wheelbase * def.grip * biteAt(v) * gripScale * 9.81f / (v * v)) + lerpf(0.105f, 0.060f, saturate((v - 14.f) / 24.f)); // a little past the peak in town, hardly at speed
+    float useful = std::atan(def.wheelbase * def.grip * biteAt(v) * gripScale * 9.81f / (v * v)) + lerpf(0.135f, 0.085f, saturate((v - 14.f) / 24.f)); // a little past the peak in town, hardly at speed
     return std::min(def.maxSteer, useful);
 }
 
@@ -525,7 +568,8 @@ void Vehicle::prePhysics(float dt) {
     shiftGears(forwardIn, dt);
     // Traction help: no more pull than the driven tyres can put down, going by the weight on them right now. Tame cars
     // stay just inside it; the muscle car is let well past, so it can light up its rear tyres.
-    if (forwardIn != 0) {
+    if (direct) drive(forwardIn); else { treadSpin = 0; for (float& u : driveUse) u = 0; }
+    if (forwardIn != 0 && !direct) {
         float load = 0;
         for (int i = 0; i < 4; i++)
             if (!((def.drive == "fwd" && i >= 2) || (def.drive == "rwd" && i < 2)) && constraint->GetWheel(i)->HasContact())
@@ -556,6 +600,10 @@ void Vehicle::prePhysics(float dt) {
         float acc = (want - w) * lerpf(def.stability * lerpf(3.2f, 4.f, saturate((spd - 12.f) / 25.f)), 0.35f, drift);
         if (playerDriving && !input.handbrake)
             acc *= driver_assist::yawAssist(steerSmoothed, slide);
+        // The front tyres have to swing the weight round by themselves: helping with that is what makes a car turn as if it had
+        // none. The help is for bringing it back, once it turns more than it was asked to.
+        static const float into = getenv("BK_TURNIN") ? (float)atof(getenv("BK_TURNIN")) : 0.30f;
+        if (playerDriving && !input.handbrake && want * w >= 0 && std::fabs(want) > std::fabs(w)) acc *= into;
         if (input.handbrake) acc = (-steerSmoothed * 2.1f * saturate((spd - 3.f) / 7.f) - w) * 2.2f; // swings round at a steady rate
         float hold = input.handbrake ? 1.35f : lerpf(0.14f, 0.7f, drift); // slide angle allowed before the tail is held
         float over = std::max(0.f, std::fabs(slide) - hold) * (slide > 0 ? 1.f : -1.f);
@@ -644,14 +692,28 @@ void Vehicle::postPhysics() {
     lastImpact = glm::length(v - lastVel) * 60.f / 9.81f; // in g
     lastShove = glm::length(vec2(v.x - lastVel.x, v.z - lastVel.z)) * 60.f / 9.81f; // along the ground: a kerb throws a car up, a crash throws it aside
     blowNext = std::max(blowNext, lastImpact);
+    { // A kerb met head on is a step a hand high: tyre and spring fold over it. Taken as a hard edge it throws the whole car up
+      // instead. The speed upward that one step may add is held to what the road's own climb accounts for, ramps included.
+        const vec3 up = curRot * vec3(0, 1, 0);
+        climb += (clampf(v.y, -4.f, 9.f) - climb) * expDecay(9.f, 1.f / 60.f);
+        const float gain = v.y - lastVel.y;
+        if (tumble <= 0 && !wrecked && up.y > 0.7f && lastShove < 25.f && gain > 0.30f && lastVel.y > -2.2f) kerbed = 0.30f;
+        if (kerbed > 0) {
+            kerbed -= 1.f / 60.f;
+            const float most = std::max(climb, lastVel.y) + 0.10f;
+            if (v.y > most && v.y > 0.45f) { v.y = std::max(most, 0.45f); phys.bodies().SetLinearVelocity(body, toJ(v)); }
+            vec3 w = glm::conjugate(curRot) * fromJ(phys.bodies().GetAngularVelocity(body));
+            if (w.x < -0.55f) { w.x = -0.55f; phys.bodies().SetAngularVelocity(body, toJ(curRot * w)); } // and the nose
+        }
+    }
     { // the body rocks on its springs: nose down under the brakes and back again at the stop, leaning out of corners
         vec3 acc = glm::conjugate(curRot) * ((v - lastVel) * 60.f);
         float soft = clampf(std::pow(1.35f / def.suspFreq, 2.f), 0.4f, 1.25f) * (wrecked ? 0.f : 1.f);
-        vec2 want = vec2(-clampf(acc.z, -13.f, 9.f) * 0.0024f, clampf(acc.x, -19.f, 19.f) * 0.0040f) * soft; // pitch (+ nose down), roll
+        vec2 want = vec2(-clampf(acc.z, -13.f, 11.f) * 0.0034f, clampf(acc.x, -19.f, 19.f) * 0.0046f) * soft; // pitch (+ nose down), roll
         const float w = 2.f * PI * 1.25f, z = 0.30f, h = 1.f / 60.f;
         swayPrev = sway;
         swayRate += ((want - sway) * w * w - swayRate * 2.f * z * w) * h;
-        sway = glm::clamp(sway + swayRate * h, vec2(-0.055f, -0.075f), vec2(0.055f, 0.075f));
+        sway = glm::clamp(sway + swayRate * h, vec2(-0.062f, -0.085f), vec2(0.062f, 0.085f));
     }
     lastVel = v;
     mat4 bodyInv = glm::inverse(glm::translate(mat4(1.f), curPos) * glm::mat4_cast(curRot));
@@ -667,6 +729,7 @@ void Vehicle::postPhysics() {
         auto* w = static_cast<WheelWV*>(constraint->GetWheel(i));
         if (pedal > 0 && !(handbrakeOn && i >= 2) && w->HasContact()) // the library stops a braked wheel dead; anti-lock brakes keep it turning, a little behind the road
             w->SetAngularVelocity(forwardSpeed() / def.wheelRadius * (1.f - 0.19f * pedal * pedal));
+        else if (direct && drives(i)) w->SetAngularVelocity((forwardSpeed() + (appliedReverse ? -treadSpin : treadSpin)) / def.wheelRadius);
         WheelState& ws = wheels[i];
         ws.contact = w->HasContact();
         float len = w->GetSuspensionLength();

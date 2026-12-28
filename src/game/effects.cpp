@@ -24,10 +24,22 @@ void Effects::destroy(Renderer& r) {
 }
 
 void Effects::muzzle(vec3 pos, vec3 dir, float size) {
-    for (int i = 0; i < 3; i++)
-        add({pos + dir * (0.08f * i * size), dir * 2.f, vec3(1.f, 0.75f, 0.3f), 0.05f, 0.05f, 0.16f * size * (1.f - 0.25f * i), 0, 6.f, 0, 0, true});
-    lights.push_back({pos + dir * 0.3f, vec3(0.95f, 0.62f, 0.30f) * size, 6.f * size, 0.05f, 0.05f});
-    add({pos + dir * 0.2f, dir * 0.6f + vec3(0, 0.3f, 0), vec3(0.6f), 0.6f, 0.6f, 0.08f, 0.35f, 0, -0.2f, 1.5f, true});
+    flashes.push_back({pos, dir, size, 0.f, rng.range(0.f, PI)});
+    lights.push_back({pos + dir * 0.35f, vec3(2.6f, 1.55f, 0.65f) * size, 9.f * std::sqrt(size), 0.075f, 0.075f});
+    for (int i = 0, n = 2 + (int)(4.f * size); i < n; i++) { // grains still burning
+        const float life = rng.range(0.06f, 0.16f);
+        add({pos + dir * 0.05f, dir * rng.range(5.f, 13.f) + vec3(rng.range(-1.f, 1.f), rng.range(-0.8f, 1.2f), rng.range(-1.f, 1.f)) * 1.8f, vec3(1.f, 0.72f, 0.32f), life, life, 0.012f, 0, 7.f, 6.f, 5.f, false});
+    }
+    for (int i = 0; i < 3; i++) { // smoke: thrown forward, stopped at once, hanging
+        const float life = rng.range(0.45f, 0.9f);
+        Particle p{pos + dir * (0.10f + 0.12f * i), dir * rng.range(1.5f, 4.f) * size + vec3(rng.range(-0.3f, 0.3f), rng.range(0.1f, 0.5f), rng.range(-0.3f, 0.3f)), vec3(0.72f), life, life, 0.07f * size, 0.55f * size, 0, -0.25f, 5.f, true};
+        p.density = 0.32f; add(p);
+    }
+}
+
+void Effects::casing(vec3 at, vec3 out, vec3 vel, bool shell) {
+    Particle p{at + out * 0.03f + vec3(0, 0.05f, 0), vel + out * rng.range(1.5f, 2.6f) + vec3(rng.range(-0.3f, 0.3f), rng.range(1.2f, 2.1f), rng.range(-0.3f, 0.3f)), shell ? vec3(0.62f, 0.10f, 0.08f) : vec3(0.86f, 0.66f, 0.28f), 9.f, 9.f, shell ? 0.045f : 0.028f, 0, 0, 9.8f, 0.2f, false};
+    p.chip = true; add(p);
 }
 
 void Effects::tracer(vec3 a, vec3 b) { tracers.push_back({a, b, 0.05f}); }
@@ -100,13 +112,17 @@ void Effects::steam(vec3 pos, vec3 vel, float amount) {
 
 void Effects::skid(uint64_t key, vec3 at, vec3 n, float width, float amount) {
     auto it = pens.find(key);
-    if (amount <= 0.02f) { if (it != pens.end()) pens.erase(it); return; }
+    if (amount <= 0.02f) { // lifted, but not for a single step's lapse: that is what left broken dashes
+        if (it != pens.end() && ((it->second.alpha -= 0.12f) <= 0.05f)) pens.erase(it);
+        return;
+    }
     at += n * 0.022f;
     if (it == pens.end()) { pens[key] = {at, 0.f, tick}; return; } // marks fade in from where the slide starts
     Pen& p = it->second;
     p.tick = tick;
     float d = glm::length(at - p.last);
-    if (d < 0.30f) return;
+    if (d < 0.22f) return;
+    if (d < 1.2f) { at = glm::mix(p.last, at, 0.80f); d = glm::length(at - p.last); } // smooths out a tyre that chatters from side to side
     float alpha = std::min(amount, p.alpha + 0.35f);
     if (d < 4.f) {
         Mark m{p.last, at, n, width, std::min(0.92f, alpha * 1.15f), 0.f};
@@ -163,6 +179,8 @@ void Effects::update(float dt) {
     parts.erase(std::remove_if(parts.begin(), parts.end(), [](const Particle& p) { return p.life <= 0; }), parts.end());
     for (auto& t : tracers) t.life -= dt;
     tracers.erase(std::remove_if(tracers.begin(), tracers.end(), [](const Tracer& t) { return t.life <= 0; }), tracers.end());
+    for (auto& f : flashes) f.age += dt;
+    flashes.erase(std::remove_if(flashes.begin(), flashes.end(), [](const Flash& f) { return f.age > 0.058f; }), flashes.end());
     for (auto& l : lights) l.life -= dt;
     lights.erase(std::remove_if(lights.begin(), lights.end(), [](const Light& l) { return l.life <= 0; }), lights.end());
     for (auto& f : fires) {
@@ -232,12 +250,33 @@ void Effects::render(Renderer& r, GpuMesh* cube, dvec3 cam) const {
         inst.params.x = p.emissive * fade;
         r.draw(p.sphere ? sphereMesh : cube, inst, false);
     }
+    for (auto& f : flashes) { // a tongue of flame out of the barrel, a ragged star round it and a white heart
+        const vec3 to = c - f.pos; const float away = glm::length(to), k = 1.f - 0.55f * saturate(f.age / 0.058f);
+        if (away > 220.f || away < 1e-3f) continue;
+        const vec3 z = to / away;
+        auto blade = [&](vec3 along, float len, float wide, vec3 col, float glow, float start) {
+            vec3 side = glm::cross(z, along); const float l = glm::length(side);
+            side = l > 0.05f ? side / l : glm::normalize(glm::cross(z, vec3(0.3f, 1, 0.2f)));
+            mat4 b(vec4(side * wide, 0), vec4(along * len, 0), vec4(z * wide, 0), vec4(f.pos + along * (len * start), 1));
+            InstanceData i = makeInstance(b, cam); i.color = vec4(glm::pow(col, vec3(2.2f)), 0.95f); i.params = vec4(glow * k, 0, 0, std::fmod(f.roll * 3.1f, 1.f));
+            r.drawTrans(puffMesh, i);
+        };
+        const float s = f.size * (0.75f + 0.25f * k);
+        blade(f.dir, 0.95f * s, 0.30f * s, vec3(1.f, 0.62f, 0.22f), 9.f, 0.36f);
+        blade(f.dir, 0.55f * s, 0.17f * s, vec3(1.f, 0.90f, 0.62f), 16.f, 0.32f);
+        const vec3 x = glm::normalize(glm::cross(f.dir, std::fabs(f.dir.y) < 0.9f ? vec3(0, 1, 0) : vec3(1, 0, 0))), y = glm::cross(x, f.dir);
+        for (int i = 0; i < 5; i++) {
+            const float a = f.roll + i * 2.f * PI / 5.f, out = 0.75f + 0.35f * std::sin(f.roll * 9.f + i * 2.3f);
+            blade(glm::normalize((x * std::cos(a) + y * std::sin(a)) * 0.85f + f.dir * 0.45f), 0.44f * s * out, 0.12f * s, vec3(1.f, 0.66f, 0.26f), 8.f, 0.40f);
+        }
+        blade(vec3(0, 1, 0), 0.24f * s, 0.24f * s, vec3(1.f, 0.88f, 0.60f), 14.f, 0.f);
+    }
     for (auto& mk : marks) {
         if (glm::length(mk.b - c) > 110.f) continue;
         vec3 d = mk.b - mk.a;
         float len = glm::length(d);
         vec3 z = d / std::max(len, 1e-3f), x = glm::normalize(glm::cross(mk.n, z));
-        mat4 b(vec4(x * mk.w, 0), vec4(mk.n, 0), vec4(z * (len + 0.02f), 0), vec4((mk.a + mk.b) * 0.5f, 1));
+        mat4 b(vec4(x * mk.w, 0), vec4(mk.n, 0), vec4(z * (len + std::min(0.05f, mk.w * 0.2f)), 0), vec4((mk.a + mk.b) * 0.5f, 1));
         InstanceData mi = makeInstance(b, cam);
         mi.color = vec4(1, 1, 1, mk.alpha * saturate((75.f - mk.age) / 15.f));
         r.drawTrans(markMesh, mi);
@@ -249,13 +288,14 @@ void Effects::render(Renderer& r, GpuMesh* cube, dvec3 cam) const {
         vec3 dir = d / len;
         // a short bright streak travelling along the shot path
         float k = 1.f - t.life / 0.05f;
-        float segLen = std::min(len, 4.f);
-        vec3 mid = t.a + dir * (segLen * 0.5f + (len - segLen) * k);
+        float segLen = std::min(len * 0.5f, 2.6f), from = std::min(1.5f, len * 0.25f); // clear of the barrel
+        vec3 mid = t.a + dir * (from + segLen * 0.5f + (len - segLen - from) * k);
+        const float thin = clampf(0.0011f * glm::length(mid - c), 0.006f, 0.030f); // a hair of light, however near it passes
         quat q(vec3(0, 0, 1), dir);
-        mat4 m = glm::translate(mat4(1.f), mid) * glm::mat4_cast(q) * glm::scale(mat4(1.f), vec3(0.03f, 0.03f, segLen));
+        mat4 m = glm::translate(mat4(1.f), mid) * glm::mat4_cast(q) * glm::scale(mat4(1.f), vec3(thin, thin, segLen));
         InstanceData inst = makeInstance(m, cam);
         inst.color = vec4(1.f, 0.85f, 0.5f, 1);
-        inst.params.x = 8.f;
+        inst.params.x = 4.5f;
         r.draw(cube, inst, false);
     }
 }

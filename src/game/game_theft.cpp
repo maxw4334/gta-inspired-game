@@ -294,6 +294,10 @@ bool Game::cineCamera(vec3& want, vec3& f, float& fov) {
     const vec3 from = c.shot == 3 ? want : at + vec3(0, 0.6f, 0), d = (c.shot == 3 ? at + vec3(0, 0.6f, 0) : want) - from; const float l = glm::length(d);
     const RayHit h = physics.castRay(from, d / l, l, true);
     if (c.shot == 3) c.hidden = h.hit ? c.hidden + frameDt : 0; else if (h.hit && h.fraction * l < l - 0.05f) want = from + d * std::max(0.25f, h.fraction - 0.12f / l);
+    for (auto& e : vehicles) if (e.v.get() != current) { // traffic in the lens: on to the next view
+        const vec3 q = glm::conjugate(e.v->rotation()) * (want - e.v->position()), s = e.v->def.size * 0.5f + vec3(0.6f);
+        if (std::fabs(q.x) < s.x && std::fabs(q.y) < s.y && std::fabs(q.z) < s.z) { c.left = 0; break; }
+    }
     const vec3 aim = glm::normalize(look - want);
     f = aim; return true;
 }

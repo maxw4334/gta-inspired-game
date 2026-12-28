@@ -49,6 +49,8 @@ void Game::takeCover() {
     if (cover.on) { leaveCover(); return; }
     const Actions& a = input->a;
     const vec3 at = player.position();
+    // Strolling past with empty hands and nobody after them, a press is a slip of the thumb: it used to drop them to a knee for a beat.
+    if (wantedStars == 0 && violence <= 0 && arsenal.current == W_FIST && glm::length(a.move) > 0.3f) return;
     float want = camYaw;
     if (glm::length(a.move) > 0.3f) want = camYaw - std::atan2(a.move.x, a.move.y); // toward where they are heading
     CoverHit best; float bs = 1e9f;
@@ -128,7 +130,7 @@ void Game::updateCover(float dt) {
     if (cover.on && cover.car) { bool there = false; for (auto& e : vehicles) there |= e.v.get() == cover.car; if (!there || cover.car->speed() > 1.5f || cover.car->burnTimer >= 0) leaveCover(); }
     HumanPose& p = player.pose;
     const bool aim = aimingNow() && arsenal.current != W_FIST, tucked = cover.on && !cover.entering && !aim;
-    cover.blend += ((tucked ? 1.f : 0.f) - cover.blend) * expDecay(tucked ? 9.f : 13.f, dt);
+    cover.blend += ((tucked ? 1.f : 0.f) - cover.blend) * expDecay(tucked ? 8.f : 9.f, dt);
     if (cover.blend < 0.005f) cover.blend = 0;
     if (cover.on) { p.coverKind = cover.car ? 2 : !cover.high ? 0 : cover.edge ? 3 : 1; p.coverSide = (float)cover.side; cover.kind = p.coverKind; }
     p.cover = cover.blend;

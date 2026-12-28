@@ -15,6 +15,7 @@ public:
     bool light(vec3& pos, vec3& color, float& radius) const;
 
     void muzzle(vec3 pos, vec3 dir, float size);
+    void casing(vec3 at, vec3 out, vec3 vel, bool shell);
     void tracer(vec3 a, vec3 b);
     void impact(vec3 pos, vec3 normal, bool metal);
     void blood(vec3 pos, vec3 dir);
@@ -39,6 +40,8 @@ private:
         bool chip = false; float floor = -1e9f;   // flat bit that bounces on the ground
     };
     struct Tracer { vec3 a, b; float life; };
+    struct Flash { vec3 pos, dir; float size, age, roll; };
+    std::vector<Flash> flashes;
     struct Light { vec3 pos, color; float radius, life, maxLife; };
     struct Fire { vec3 pos; float life, size, emit; };
     std::vector<Particle> parts;

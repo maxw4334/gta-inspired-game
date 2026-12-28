@@ -126,7 +126,11 @@ void groundFloor(BuildCtx& b, const Wall& w, vec3 col, vec3 trim, Rng& q, bool s
             w.box(b.c.front, c, 3.62f, 0.12f, hw, 0.38f, 0.10f, back);
             letters(t, w, name, c, 3.40f, 0.235f, 0.42f, ink, lit ? MatParams(MAT_NEON, 0, 0, (uint8_t)q.next()) : MatParams());
         }
-        if (look > 1) awning(b.c.front, w, c, hw, 3.12f, ac);
+        if (look > 1) {
+            awning(b.c.front, w, c, hw, 3.12f, ac);
+            const vec3 lo = w.at(c - hw, 2.20f, 0.f), hi = w.at(c + hw, 3.12f, 1.25f); // so the camera stays out from under it
+            b.c.boxes.push_back({(lo + hi) * 0.5f, glm::abs(hi - lo) * 0.5f});
+        }
         if (q.chance(0.22f)) { // a small sign that sticks out over the pavement, read from both sides
             float at = c + hw + 0.25f;
             w.box(t, at, 3.0f, 0.62f, 0.05f, 0.42f, 0.55f, back);

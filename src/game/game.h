@@ -89,6 +89,8 @@ private:
     Effects effects;
     Arsenal arsenal;
     float playerHealth = 100, playerArmor = 0;
+    bool heldShot = false; // the trigger is pulled, the gun still on its way up
+    float bloom = 0;        // the crosshair spreading with each shot
     float aimBlend = 0, fireHold = 0, shake = 0, hitMarker = 0, hurtFlash = 0, playerHitCooldown = 0;
     float wastedTimer = -1;
     struct Grenade { vec3 pos, vel; float fuse, spin; };
@@ -442,7 +444,7 @@ private:
     CameraView cam;
     float fovBoost = 0;
     float chaseCompression = 0;
-    const Vehicle* camCar = nullptr; float camFwd = 0, camSurge = 0; // driving camera: last car, speed and smoothed acceleration
+    const Vehicle* camCar = nullptr; float camFwd = 0, camSurge = 0, camSlide = 0, camLift = 0; // driving camera: last car, speed and smoothed acceleration
 
     // state
     float hour = 18.2f;

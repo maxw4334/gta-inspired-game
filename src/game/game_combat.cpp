@@ -149,7 +149,8 @@ void Game::fireWeapon() {
     fireHold = 0.8f;
     violence = 5.f;
     vec3 ppos = player.position();
-    vec3 fwd = glm::normalize(cam.forward);
+    static const bool watched = getenv("BK_BODYCAM") != nullptr; // debug: the camera is not where the aim is
+    vec3 fwd = watched ? vec3(std::sin(camYaw) * std::cos(camPitch), std::sin(camPitch), std::cos(camYaw) * std::cos(camPitch)) : glm::normalize(cam.forward);
 
     if (w == W_FIST) {
         player.pose.punch = 0.001f; player.pose.punchArm ^= 1;
@@ -184,7 +185,7 @@ void Game::fireWeapon() {
     }
 
     arsenal.clip[w]--;
-    player.pose.recoil = 1.f;
+    bloom = std::min(1.6f, bloom + (w == W_SHOTGUN ? 1.2f : w == W_PISTOL ? 0.55f : 0.30f));
     bool moving = glm::length(vec2(player.velocity.x, player.velocity.z)) > 1.f;
     float spread = d.spread * (aimBlend > 0.6f ? 1.f : 2.5f) * (moving ? 1.6f : 1.f);
     vec3 camP(cam.pos);
@@ -236,6 +237,8 @@ void Game::fireWeapon() {
         if (k == 0 || aiRng.chance(0.4f)) effects.tracer(muzzle, point);
     }
     effects.muzzle(muzzle, glm::normalize(firstPoint - muzzle), w == W_SHOTGUN ? 1.6f : (w == W_PISTOL ? 0.8f : 1.1f));
+    effects.casing(muzzle - fwd * muzzleLength(w), sx, player.velocity, w == W_SHOTGUN);
+    player.pose.kick.shoot(w, aiRng.range(-1.f, 1.f)); // through the hands, the shoulders and the knees
     if (crimeCooldown <= 0) { reportCrime(4.f, 1, ppos); crimeCooldown = 1.5f; } // shots fired
     peds.alarm(ppos, 45.f);
     for (auto& e : vehicles)
@@ -289,7 +292,7 @@ void Game::updateCombat(float dt) {
     effects.update(dt);
     hitMarker = std::max(0.f, hitMarker - dt);
     hurtFlash = std::max(0.f, hurtFlash - dt * 1.5f);
-    shake *= std::exp(-6.f * dt);
+    shake *= std::exp(-6.f * dt); bloom *= std::exp(-7.f * dt);
     fireHold = std::max(0.f, fireHold - dt);
     playerHitCooldown -= dt;
     if (player.pose.punch > 0) { player.pose.punch += dt * 3.f; if (player.pose.punch >= 1.f) player.pose.punch = 0; }
@@ -310,13 +313,26 @@ void Game::updateCombat(float dt) {
         if (a.reloadPressed) arsenal.startReload();
         const WeaponDef& d = arsenal.def();
         bool trigger = d.automatic ? a.fire : a.firePressed;
-        if (trigger) fireWeapon();
+        // From the hip the gun comes up first, and the shot goes off as it arrives.
+        const bool gun = arsenal.current != W_FIST && arsenal.current != W_GRENADE;
+        if (gun && aimBlend < 0.62f && (trigger || heldShot) && arsenal.reloadTimer <= 0) { heldShot = true; fireHold = std::max(fireHold, 0.8f); }
+        else if (trigger || heldShot) { heldShot = false; fireWeapon(); }
     }
+    static const bool reloads = getenv("BK_RELOAD") != nullptr; if (reloads && gameTime > 2.5 && gameTime - dt <= 2.5) { arsenal.clip[arsenal.current] = 1; arsenal.startReload(); } // debug
     bool aiming = aimingNow();
-    aimBlend += ((aiming ? 1.f : 0.f) - aimBlend) * expDecay(12.f, dt);
+    aimBlend += ((aiming ? 1.f : 0.f) - aimBlend) * expDecay(heldShot ? 22.f : aiming ? 13.f : 8.f, dt);
     player.pose.aim = (arsenal.current == W_FIST || arsenal.current == W_GRENADE) ? 0.f : aimBlend;
-    player.pose.aimPitch = camPitch;
+    player.pose.aimPitch = camPitch - arsenal.recoil.pitch.offset; // the muzzle's own jump is in the pose
     player.pose.weapon = arsenal.current;
+    { // too close to something for the length of the barrel
+        float want = 0;
+        if (player.pose.aim > 0.05f && !cover.on) {
+            const vec3 way(std::sin(player.yaw), 0, std::cos(player.yaw)); const float need = 0.50f + muzzleLength(arsenal.current);
+            const RayHit h = physics.castRay(player.position() + vec3(0, 1.4f, 0), way, need, false, player.innerBody());
+            if (h.hit && (physics.bodies().GetMotionType(h.body) == JPH::EMotionType::Static || vehicleForBody(h.body))) want = saturate((1.f - h.fraction) * 2.2f);
+        }
+        player.pose.tuck += (want * (1.f - 0.8f * saturate(fireHold)) - player.pose.tuck) * expDecay(11.f, dt);
+    }
     player.pose.twoHanded = arsenal.def().twoHanded;
     player.pose.reload = arsenal.reloadTimer > 0 && arsenal.def().reload > 0 ? 1.f - arsenal.reloadTimer / arsenal.def().reload : -1.f;
     {
@@ -438,7 +454,7 @@ void Game::drawCombatHud(float W, float H, float s) {
         bool show = aimBlend > 0.3f || (arsenal.current != W_FIST && fireHold > 0);
         if (show && arsenal.current != W_FIST) {
             float cx = W * 0.5f, cy = H * 0.5f;
-            float gap = (7.f + arsenal.def().spread * (aimBlend > 0.6f ? 1.f : 2.5f) * 900.f) * s;
+            float gap = (7.f + arsenal.def().spread * (aimBlend > 0.6f ? 1.f : 2.5f) * 900.f + 26.f * bloom) * s;
             vec4 c = hitMarker > 0 ? vec4(1, 0.25f, 0.25f, 1.f) : vec4(1, 1, 1, 0.95f);
             float t = std::max(2.f, 3.f * s), l = 12.f * s;
             vec4 sh(0, 0, 0, 0.5f);

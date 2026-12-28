@@ -87,6 +87,28 @@ void Jolts::step(float dt) {
     if (most < 0.004f) *this = Jolts();
 }
 
+void Kick::shoot(int w, float side) {
+    //                                 back   up     side   body   twist
+    static const float P[][N] = {{0.055f, 0.300f, 0.040f, 0.070f, 0.060f},   // pistol
+                                 {0.024f, 0.045f, 0.014f, 0.030f, 0.020f},   // smg
+                                 {0.095f, 0.230f, 0.030f, 0.190f, 0.170f},   // shotgun
+                                 {0.040f, 0.060f, 0.014f, 0.050f, 0.045f}};  // rifle
+    const float* p = P[w == W_SMG ? 1 : w == W_SHOTGUN ? 2 : w == W_RIFLE ? 3 : 0];
+    for (int i = 0; i < N; i++) v[i] += p[i] * (i == Side ? side : 1.f) * (i < Body ? 34.f : 13.f) * 1.85f;
+}
+
+void Kick::step(float dt) {
+    static const float MOST[N] = {0.11f, 0.42f, 0.10f, 0.26f, 0.24f};
+    for (float left = std::min(dt, 0.1f); left > 0; left -= 1.f / 240.f) {
+        const float h = std::min(left, 1.f / 240.f);
+        for (int i = 0; i < N; i++) {
+            const float w = i < Body ? 34.f : 13.f, z = i < Body ? 0.62f : 0.55f;
+            v[i] += (-a[i] * w * w - v[i] * 2.f * z * w) * h; a[i] += v[i] * h;
+            if (std::fabs(a[i]) > MOST[i]) { a[i] = std::copysign(MOST[i], a[i]); v[i] *= 0.4f; }
+        }
+    }
+}
+
 // Turns the bones first..last about a joint.
 static void swingBones(BonePose& o, int first, int last, vec3 about, vec3 a, float k = 1.f) {
     const float l = glm::length(a) * k;
@@ -112,7 +134,7 @@ static void applyJolts(const Jolts& j, BonePose& o) {
 
 void HumanPose::advance(float dt, vec3 vel, float yaw) {
     if (dt <= 0) return;
-    jolts.step(dt);
+    jolts.step(dt); kick.step(dt);
     vec2 f(std::sin(yaw), std::cos(yaw));
     vec2 v(vel.x, vel.z);
     vec2 local(v.x * f.y - v.y * f.x, glm::dot(v, f));
@@ -123,6 +145,17 @@ void HumanPose::advance(float dt, vec3 vel, float yaw) {
     speed = glm::length(move);
     vec2 acc = (move - before) / dt;
     accel += (glm::clamp(acc, vec2(-9.f), vec2(9.f)) - accel) * expDecay(7.f, dt);
+    // The trunk has a will of its own: left behind when the legs set off, it catches up; when they stop, it goes on for a moment
+    // and has to be brought back over the feet.
+    {
+        const vec2 push = glm::clamp(acc, vec2(-16.f), vec2(13.f)) * vec2(0.022f, 0.027f);
+        const float w = 9.5f, z = 0.42f;
+        for (float left = std::min(dt, 0.1f); left > 0; left -= 1.f / 120.f) {
+            const float h = std::min(left, 1.f / 120.f);
+            carryV += ((push - carry) * w * w - carryV * 2.f * z * w) * h; carry += carryV * h;
+        }
+        carry = glm::clamp(carry, vec2(-0.24f, -0.26f), vec2(0.24f, 0.30f));
+    }
     phase += std::min(hs, 9.f) * dt * 2.f * PI / (strideLength(speed) * stride); // the ground actually covered, so planted feet stay put
     if (phase > 2000.f * PI) phase -= 2000.f * PI;
     float turn = hasYaw ? clampf(wrapAngle(yaw - lastYaw) / dt, -5.f, 5.f) : 0.f;
@@ -131,7 +164,6 @@ void HumanPose::advance(float dt, vec3 vel, float yaw) {
     if (wasAir > 0.55f && airborne < wasAir - 1e-4f) land = std::max(land, 1.f);
     wasAir = airborne;
     land *= std::exp(-7.f * dt);
-    recoil *= std::exp(-16.f * dt);
     hit *= std::exp(-7.f * dt);
     shove *= std::exp(-3.2f * dt);
     lead += (clampf(turn * 0.20f, -0.65f, 0.65f) - lead) * expDecay(turn * lead < 0 || std::fabs(turn) < 0.3f ? 4.f : 11.f, dt);
@@ -176,7 +208,7 @@ void FootPlanter::step(const Skeleton& sk, HumanPose& p, vec3 pos, float yaw, fl
     for (int i = 0; i < 2; i++) {
         if (go) lift[i] = -1;
         if (lift[i] >= 0) { // stepping on the spot
-            lift[i] = std::min(1.f, lift[i] + dt / (0.27f - 0.11f * saturate(std::max(std::fabs(offYaw[0]), std::fabs(offYaw[1])) * 2.5f - 1.f)));
+            lift[i] = std::min(1.f, lift[i] + dt / (0.25f - 0.11f * saturate(std::max(std::fabs(offYaw[0]), std::fabs(offYaw[1])) * 2.5f - 1.f)));
             const float k = 1.f - smoothstepf(0.12f, 0.92f, lift[i]);
             off[i] = off0[i] * k; offYaw[i] = yaw0[i] * k; on[i] = false;
             if (lift[i] >= 1.f) lift[i] = -1;
@@ -196,7 +228,7 @@ void FootPlanter::step(const Skeleton& sk, HumanPose& p, vec3 pos, float yaw, fl
     if (!go && lift[0] < 0 && lift[1] < 0) { // feet too far from where they belong: one is picked up and put down
         auto need = [&](int i) { return glm::length(off[i]) / (0.075f * scale) + std::fabs(offYaw[i]) / 0.42f; };
         const int i = need(0) > need(1) ? 0 : 1;
-        if (need(i) > 1.f && rest > 0.05f) { lift[i] = 0; off0[i] = off[i]; yaw0[i] = offYaw[i]; }
+        if (need(i) > 1.f) { lift[i] = 0; off0[i] = off[i]; yaw0[i] = offYaw[i]; }
     }
     float want = 0;
     const float reach = (sk.thigh + sk.shin) * 0.9965f;
@@ -307,10 +339,14 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
     auto own = [&](float k) { float x = std::sin(p.seed * 12.9898f + k * 78.233f) * 43758.5453f; return x - std::floor(x); };
     const float slouch = lerpf(-0.03f, 0.13f, own(1) * own(1)), swagger = lerpf(0.75f, 1.35f, own(2)), rest = lerpf(0.55f, 1.f, own(3));
     float sway = (fem ? 1.5f : 1.f) * swagger;
+    // a gun raised: down into the knees, one shoulder to it, chin to the sights
+    const bool longGun = p.weapon == W_SHOTGUN || p.weapon == W_RIFLE || p.weapon == W_SMG;
+    const float hasGun = p.weapon >= W_PISTOL && p.weapon <= W_RIFLE ? 1.f : 0.f, aim = p.aim * hasGun;
+    const float steady = aim * (1 - cr) * (1 - air) * (1 - saturate(p.seat)) * (1 - 0.7f * run);
     // standing: the weight is on one leg (+1 left) and moves over to the other every few seconds
     const float loose = idle * (1 - cr) * (1 - p.aim) * (1 - saturate(p.seat)) * (1 - 0.6f * saturate(p.handsUp));
     const float onLeg = clampf(3.2f * std::sin(t * 2.f * PI / lerpf(13.f, 24.f, own(4)) + own(5) * 6.f), -1.f, 1.f), weight = onLeg * (1.5f - 0.5f * onLeg * onLeg) * rest * loose;
-    const float off = std::min(glm::length(p.shove), 1.2f), brake = m * saturate(-p.accel.y / 7.f) * (dir.y > 0 ? 1.f : 0.f);
+    const float off = std::min(glm::length(p.shove), 1.2f), brake = m * saturate(-p.accel.y / 6.f) * (dir.y > 0 ? 1.f : 0.f);
 
     // ---- where the feet go. On the ground a foot stays put while the body passes over it; in the air it is carried by the
     // hip and knee: heel up behind, knee driven through, shin swinging out ahead.
@@ -337,10 +373,10 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
     }
 
     // ---- pelvis
-    float bob = m * (walk * 0.010f - run * 0.022f) * std::cos(2 * mid);
+    float bob = m * (walk * 0.011f - run * 0.030f) * std::cos(2 * mid);
     // walking, the knee gives under the weight: the hips glide along instead of vaulting over a stiff leg
     float drop = 0.004f + m * (lerpf(0.018f, 0.072f, run) + 0.034f * smoothstepf(0.7f, 2.f, v) * (1 - run)) + idle * 0.006f;
-    float shift = weight * 0.050f - std::cos(mid) * 0.027f * m * walk * sway;
+    float shift = weight * 0.050f - std::cos(mid) * (0.030f * walk + 0.014f * run) * m * sway;
     vec3 pel(shift, sk.pelvisY - drop + bob - cr * 0.43f - p.land * 0.15f, -cr * 0.05f);
     // Never higher than the leg on the ground can reach (a foot in the air is let off by how far it is from landing).
     {
@@ -371,6 +407,8 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
     const float sore = p.limp > 0 ? p.limp * m * std::max(0.f, std::cos(mid) * (p.woundSide > 0 ? -1.f : 1.f)) : 0.f; // weight on the bad leg
     pel.y -= 0.075f * sore + 0.075f * p.fold + 0.055f * p.stoop;
     pel.y -= p.sink;
+    pel.y -= 0.085f * steady + (0.16f * p.kick.a[Kick::Body] + 0.02f * p.kick.a[Kick::Up]) * (1 - saturate(p.seat)); // the knees give
+    pel.z -= 0.24f * p.kick.a[Kick::Body] * (1 - saturate(p.seat));
     if (p.seat > 0) pel = vec3(0, sk.pelvisY - sk.hipY, 0);
     for (auto& f : foot) {
         if (f.down) continue;
@@ -387,7 +425,7 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
             float e = w * w * (3 - 2 * w);
             auto hump = [&](float peak) { float k = std::sin(PI * std::pow(w, std::log(0.5f) / std::log(peak))); return k * k; };
             float th = lerpf(q0.x, q1.x, e) + hump(0.66f) * lerpf(0.10f, lerpf(0.34f, 0.56f, spr), run);
-            float kn = lerpf(q0.y, q1.y, e) + hump(0.40f) * lerpf(0.52f, lerpf(1.40f, 1.62f, spr), run);
+            float kn = lerpf(q0.y, q1.y, e) + hump(0.40f) * lerpf(0.52f, lerpf(1.62f, 1.78f, spr), run);
             f.along = sk.thigh * std::sin(th) + sk.shin * std::sin(th - kn);
             f.up = hipH - sk.thigh * std::cos(th) - sk.shin * std::cos(th - kn);
             float free = kn - th + 0.30f * (1 - w);                  // foot hangs off the shin, toes trailing at first
@@ -401,25 +439,22 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
             f.along = a.x; f.up = a.y + hump * lerpf(0.06f, 0.2f, run);
         }
     }
-    float yawP = m * std::cos(ph) * lerpf(0.13f, 0.17f, run) * (back > 0 ? -1.f : 1.f);
+    float yawP = m * std::cos(ph) * lerpf(0.15f, 0.19f, run) * (back > 0 ? -1.f : 1.f);
     float rollP = -m * std::cos(mid) * lerpf(0.045f, 0.03f, run) * sway + weight * 0.075f;
-    float leanF = m * (0.025f + run * 0.23f + spr * 0.18f) * dir.y + clampf(p.accel.y * 0.026f, -0.20f, 0.24f) + p.shove.y * 0.34f;
-    float leanS = clampf(p.accel.x * 0.02f, -0.15f, 0.15f) + p.bank + p.shove.x * 0.30f + 0.27f * sore * (p.woundSide > 0 ? 1.f : -1.f);
+    float leanF = m * (0.025f + run * 0.23f + spr * 0.18f) * dir.y + p.carry.y + p.shove.y * 0.34f + 0.13f * steady;
+    float leanS = p.carry.x + p.bank + p.shove.x * 0.30f + 0.27f * sore * (p.woundSide > 0 ? 1.f : -1.f);
     if (p.woundAt == 2 || p.woundAt == 4) leanS += 0.30f * p.stoop * (p.woundSide > 0 ? 1.f : -1.f); // curled round the bad shoulder
     float breathe = std::sin(t * 1.7f) * (1 - p.tired) + 3.4f * p.tired * std::sin(t * 4.3f);
     float bend = cr * 0.55f + p.land * 0.22f + air * 0.08f;
     quat qPel = ry(yawP) * rz(rollP - leanS * 0.5f) * rx(leanF * 0.5f + bend * 0.4f + p.fold * 0.22f + p.stoop * (p.woundAt == 3 ? 0.32f : 0.26f));
     // aiming turns the shoulders: a long gun side-on, a pistol square
-    bool longGun = p.weapon == W_SHOTGUN || p.weapon == W_RIFLE || p.weapon == W_SMG;
-    float hasGun = p.weapon >= W_PISTOL && p.weapon <= W_RIFLE ? 1.f : 0.f;
-    float aim = p.aim * hasGun;
     float punchK = p.punch > 0 ? std::sin(saturate(p.punch * 1.15f) * PI) : 0.f;
     float guard = p.punch > 0 ? smoothstepf(0.f, 0.15f, p.punch) * (1 - smoothstepf(0.75f, 1.f, p.punch)) : 0.f;
     bool throwing = p.weapon == W_GRENADE;
     float ps = throwing || p.punchArm == 0 ? -1.f : 1.f; // which side punches
-    float yawC = -yawP * lerpf(1.5f, 2.0f, run) + (longGun ? -0.42f * aim : 0.f) - ps * punchK * 0.55f + p.hit * 0.55f * p.hitTwist + p.lead * 0.45f * (1 - aim) + weight * 0.05f;
-    float pitchC = leanF * 0.25f + bend * 0.35f + breathe * 0.008f - aim * p.aimPitch * 0.22f - p.hit * 0.22f + punchK * 0.10f - p.recoil * 0.05f * aim + slouch * (1 - aim) * (1 - run) + p.tired * 0.16f * loose + p.wound * 0.20f * (1 - aim) + p.fold * 0.42f + p.stoop * (p.woundAt == 3 ? 0.42f : 0.38f);
-    quat qSp = qPel * ry(yawC * 0.45f) * rx(leanF * 0.25f + bend * 0.35f) * rz((-rollP * 0.8f - leanS * 0.25f));
+    float yawC = -yawP * lerpf(1.7f, 2.45f, run) * (1 - 0.6f * aim) + (longGun ? -0.52f : -0.20f) * aim - p.kick.a[Kick::Twist] * aim - ps * punchK * 0.55f + p.hit * 0.55f * p.hitTwist + p.lead * 0.45f * (1 - aim) + weight * 0.05f;
+    float pitchC = leanF * 0.25f + bend * 0.35f + breathe * lerpf(0.008f, 0.016f, loose) - aim * p.aimPitch * 0.22f - p.hit * 0.22f + punchK * 0.10f - p.kick.a[Kick::Body] * 0.55f + 0.05f * aim + slouch * (1 - aim) * (1 - run) + p.tired * 0.16f * loose + p.wound * 0.20f * (1 - aim) + p.fold * 0.42f + p.stoop * (p.woundAt == 3 ? 0.42f : 0.38f);
+    quat qSp = qPel * ry(yawC * 0.45f) * rx(leanF * 0.25f + bend * 0.35f - p.kick.a[Kick::Body] * 0.45f) * rz((-rollP * 0.8f - leanS * 0.25f));
     quat qCh = qSp * ry(yawC * 0.55f) * rx(pitchC) * rz(-rollP * 0.6f);
     if (p.seat > 0) { // leaning back in the seat, swaying with the car
         qPel = rx(-0.34f); qSp = rz(-leanS * 0.4f) * rx(-0.26f); qCh = rz(-leanS * 0.7f) * ry(-p.steer * 0.06f) * rx(-0.12f + breathe * 0.008f);
@@ -450,9 +485,10 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
 
     // ---- head: steadier than the body, looks where it is told
     float glance = idle * (1 - aim) * 0.5f * std::sin(t * 0.21f + 1.3f) * smoothstepf(0.2f, 0.7f, std::sin(t * 0.47f));
-    float ly = clampf(p.lookYaw + glance + p.lead * (1 - aim), -1.2f, 1.2f), lp = p.lookPitch + aim * p.aimPitch * 0.75f;
+    float ly = clampf(p.lookYaw + glance + p.lead * (1 - aim), -1.2f, 1.2f), lp = p.lookPitch * (1 - aim) + aim * (p.aimPitch * 0.75f - 0.05f) + p.kick.a[Kick::Body] * 0.55f;
     if (p.trait == 1 && aim < 0.1f && run < 0.5f) lp -= 0.42f * (1 - air);
-    quat qLook = ry(ly) * rx(-lp + m * run * 0.15f + p.dive * -1.1f + slouch * 0.5f * (1 - aim)) * rz((own(7) - 0.5f) * 0.10f * (1 - aim) - weight * 0.05f + -0.25f * leanS + (longGun ? 0.10f * aim : 0.f));
+    if (p.reload >= 0 && hasGun > 0) lp -= 0.42f * smoothstepf(0.04f, 0.20f, p.reload) * (1 - smoothstepf(0.55f, 0.75f, p.reload)); // a look down at what the hands are doing
+    quat qLook = ry(ly - yawP * 0.35f * (1 - aim)) * rx(-lp + m * run * 0.12f - m * lerpf(0.012f, 0.030f, run) * std::cos(2 * mid - 0.9f) + p.carry.y * 0.35f + p.dive * -1.1f + slouch * 0.5f * (1 - aim)) * rz((own(7) - 0.5f) * 0.10f * (1 - aim) - weight * 0.05f + -0.25f * leanS + (longGun ? 0.10f * aim : 0.f));
     if (gnd > 0) qLook = glm::slerp(qLook, fours ? rx(0.75f) : rx(0.30f), gnd);
     quat qHead = glm::slerp(qCh, qLook, 0.86f);
     quat qNeck = glm::slerp(qCh, qHead, 0.45f);
@@ -469,13 +505,13 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
         float slideX = dir.y < 0 ? 0.5f : 1.f; // walking backwards the foot rolls the other way
         vec3 gait(s * width + dir.x * ft.along * slideX, ft.up, dir.y * ft.along);
         vec3 stand = standAt(i);
-        float standPitch = 0, footYaw = s * lerpf(0.12f + 0.14f * own(8) + 0.22f * saturate(-s * weight), 0.06f, m);
+        float standPitch = 0, footYaw = s * lerpf(0.12f + 0.14f * own(8) + 0.22f * saturate(-s * weight) + (i ? 0.42f : -0.05f) * steady, 0.06f, m);
         // crouch: right foot planted ahead, left knee down with the heel up
         vec3 low = i ? vec3(-0.13f, h, 0.24f) : vec3(0.12f, h + 0.085f, -0.24f);
         float lowPitch = i ? 0.f : 0.85f;
         stand = mixv(stand, low, cr); standPitch = lowPitch * cr;
         // feet spread to brace while aiming
-        if (aim > 0) stand = mixv(stand, i ? vec3(-0.15f, h, -0.10f) : vec3(0.13f, h, 0.14f), aim * (1 - cr));
+        if (aim > 0) stand = mixv(stand, i ? vec3(-0.175f, h, -0.19f) : vec3(0.125f, h, 0.21f), aim * (1 - cr));
         vec3 ankle = mixv(stand, gait, m);
         float fp = lerpf(standPitch, pitch, m);
         if (const float held = (1 - air) * (1 - p.dive) * (1 - gnd) * (p.seat > 0 ? 0.f : 1.f); held > 0) { ankle += p.plant[i] * held; footYaw += p.plantYaw[i] * held; }
@@ -535,17 +571,21 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
         float s = i ? -1.f : 1.f;
         int A = i ? B_CLAV_R : B_CLAV_L;
         float lift = air * 0.12f + p.dive * 0.4f + p.handsUp * 0.25f;
-        if (longGun) lift += (i ? 0.03f : 0.05f) * aim;
+        lift += (longGun ? (i ? 0.10f : 0.07f) : 0.09f) * aim;
         const float sw = std::cos(ph - 0.25f) * (i ? -1.f : 1.f); // the shoulder goes with the arm: forward and a little down, back and up
         quat qCl = qCh * rz(s * (lift - m * 0.05f * sw)) * ry(-s * m * lerpf(0.10f, 0.14f, run) * sw * (1 - aim));
         B[A] = {B[B_CHEST].p + qCh * rel(A, B_CHEST), qCl};
         shoulder[i] = B[A].p + qCl * rel(A + 1, A);
         float swingPhase = std::cos(ph - 0.25f) * (i ? -1.f : 1.f);
-        float amp = lerpf(lerpf(0.40f * swagger, 0.62f, run), 0.86f, spr) * (p.trait == 2 ? 1.3f : 1.f) * (dir.y < 0 ? 0.6f : 1.f);
+        // no two arms swing alike, nor two steps
+        const float mine = (i ? lerpf(0.78f, 1.12f, own(14)) : lerpf(0.78f, 1.12f, own(15))) * (1.f + 0.13f * std::sin(t * (i ? 0.61f : 0.47f) + s));
+        float amp = lerpf(lerpf(0.42f * swagger * mine, 0.60f * lerpf(1.f, mine, 0.5f), run), 0.88f, spr) * (p.trait == 2 ? 1.3f : 1.f) * (dir.y < 0 ? 0.6f : 1.f);
         if (hasGun && !longGun && i) amp *= 0.55f;
         float a = m * (swingPhase * amp + walk * 0.05f - run * 0.12f) + idle * 0.03f * std::sin(t * 0.9f + s) + 0.03f + 0.05f * slouch * 10.f * (1 - m) * own(9 + i);
-        float e = 0.14f + 0.16f * own(11 + i) + m * (walk * (0.20f + 0.15f * swingPhase) + run * (1.15f + 0.22f * swingPhase));
-        float out = 0.13f + m * lerpf(0.03f, 0.09f, run) + (fem ? -0.02f : 0.f);
+        // the elbow gives a beat after the shoulder: the forearm is thrown, not carried
+        const float whip = std::cos(ph - 0.25f - lerpf(0.75f, 0.35f, run)) * (i ? -1.f : 1.f);
+        float e = 0.18f + 0.18f * own(11 + i) + m * (walk * (0.26f + 0.20f * whip) + run * (1.44f + 0.30f * whip));
+        float out = 0.13f + m * lerpf(0.03f, 0.13f, run) + (fem ? -0.02f : 0.f);
         float in = m * run * (0.04f + 0.34f * smoothstepf(-0.2f, 0.9f, swingPhase)); // across the chest in front, straight back behind
         curl[i] = lerpf(0.42f, 1.15f, m * run);
         if (off > 0.02f) { a += off * (0.35f + 0.6f * std::sin(t * 10.f + s * 1.3f)); out += off * 0.75f; e += off * 0.5f; curl[i] = lerpf(curl[i], 0.15f, saturate(off)); } // arms out for balance
@@ -603,19 +643,26 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
     vec3 headP = B[B_HEAD].p;
     vec3 chestP = B[B_CHEST].p;
     float rl = p.reload >= 0 ? smoothstepf(0.f, 0.18f, p.reload) * (1 - smoothstepf(0.82f, 1.f, p.reload)) : 0.f;
+    // the magazine goes home with a slap, then the slide is let go
+    const float pop = p.reload >= 0 ? std::exp(-std::pow((p.reload - 0.62f) / 0.025f, 2.f)) + 0.7f * std::exp(-std::pow((p.reload - 0.80f) / 0.022f, 2.f)) : 0.f;
     Xf gun;
     if (hasGun > 0) {
         quat aimQ = rx(-p.aimPitch);
-        aimQ = aimQ * rx(-p.recoil * (longGun ? 0.05f : 0.20f));
+        aimQ = aimQ * ry(p.kick.a[Kick::Side] + 0.006f * std::sin(t * 1.3f) * aim) * rx(-p.kick.a[Kick::Up] + 0.006f * std::sin(t * 1.9f + 1.f) * aim); // it jumps, and it is never quite still
+        const float jump = p.kick.a[Kick::Back], rise = p.kick.a[Kick::Up];
         if (longGun) {
             vec3 stock = shoulder[1] + vec3(0.045f, 0.035f, 0.02f);
-            Xf aimed{stock + aimQ * vec3(0.f, 0.0f, 0.27f - 0.035f * p.recoil), aimQ};
+            Xf aimed{stock + aimQ * vec3(0.f, 0.05f * rise, 0.27f - 0.75f * jump), aimQ};
             // low ready, muzzle down across the body; swings with the shoulders
             quat rq = qCh * ry(0.95f) * rx(0.55f) * rz(-0.25f);
             Xf ready{chestP + qCh * vec3(-0.10f, -0.05f + 0.01f * std::sin(ph * 2) * m, 0.27f), rq};
             if (cv > 0 && ck != 2) { ready.p = mixv(ready.p, chestP + qCh * vec3(-0.07f, -0.06f + (ck == 3 ? 0.05f : 0.f), 0.25f), cv); ready.q = glm::slerp(ready.q, qCh * ry(0.25f) * rx(-1.10f), cv); } // upright in front of the chest
             gun = {mixv(ready.p, aimed.p, aim), glm::slerp(ready.q, aimed.q, aim)};
-            gun.q = gun.q * rz(0.35f * rl) * rx(-0.15f * rl);
+            if (rl > 0) { // out of the shoulder, stock under the arm, turned over so the well can be seen
+                const Xf work{chestP + qCh * vec3(-0.09f, 0.03f + 0.02f * pop, 0.29f), qCh * ry(0.42f) * rx(-0.30f - 0.16f * pop) * rz(0.55f)};
+                gun = {mixv(gun.p, work.p, rl), glm::slerp(gun.q, work.q, rl)};
+            }
+            if (p.tuck > 0) { const Xf in{chestP + qCh * vec3(-0.08f, -0.02f, 0.24f), qCh * ry(0.30f) * rx(-0.95f)}; gun = {mixv(gun.p, in.p, p.tuck * aim), glm::slerp(gun.q, in.q, p.tuck * aim)}; }
             blend(1, gun.p + gun.q * vec3(0, -0.012f, -0.088f), gun.q * handRot(-1, vec3(0.02f, -0.30f, 1), vec3(1, 0, 0)), vec3(-0.75f, -0.8f, -0.35f), 1.f);
             vec3 fore = p.weapon == W_SMG ? vec3(0, -0.035f, 0.20f) : vec3(0, -0.03f, 0.30f);
             vec3 fd = glm::normalize(vec3(-0.75f, 0.25f, 0.55f)), pn = vec3(-0.2f, 1, 0);
@@ -623,12 +670,16 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
             blend(0, lw, gun.q * handRot(1, fd, pn), vec3(0.35f, -1, 0.05f), 1.f);
             curl[0] = 0.95f; curl[1] = 1.35f;
         } else {
-            Xf aimed{headP + vec3(-0.015f, 0.015f, 0) + aimQ * vec3(0, -0.055f, 0.57f - 0.06f * p.recoil), aimQ};
+            Xf aimed{headP + vec3(-0.015f, 0.010f, 0) + aimQ * vec3(0, -0.050f + 0.20f * rise, 0.52f - 1.15f * jump), aimQ};
             Xf low; // hangs from the right hand
             low.q = handQ[1] * rx(PI * 0.5f);
             low.p = wrist[1] + handQ[1] * vec3(0, -0.088f, 0.012f);
-            aimed.q = aimed.q * rz(0.3f * rl); aimed.p.y -= 0.06f * rl;
-            float k = std::max(aim, rl * 0.8f);
+            if (rl > 0) { // in to the chest, canted, muzzle up a little
+                const Xf work{chestP + qCh * vec3(-0.055f, 0.13f + 0.02f * pop, 0.30f), qCh * ry(0.38f) * rx(-0.38f - 0.20f * pop) * rz(0.60f)};
+                aimed = {mixv(aimed.p, work.p, rl), glm::slerp(aimed.q, work.q, rl)};
+            }
+            if (p.tuck > 0) { const Xf in{chestP + qCh * vec3(-0.03f, 0.12f, 0.24f), qCh * rx(-0.95f)}; aimed = {mixv(aimed.p, in.p, p.tuck), glm::slerp(aimed.q, in.q, p.tuck)}; }
+            float k = std::max(aim, rl);
             if (cv > 0 && ck != 2) { // both hands on it, muzzle up: by the cheek at a corner, before the chest otherwise
                 Xf hide{chestP + qCh * vec3(ck == 3 ? cs * 0.05f - 0.02f : -0.02f, ck == 3 ? 0.13f : 0.02f, 0.25f), qCh * rx(-1.20f)};
                 const float hk = cv * (1 - aim) * (1 - rl);
@@ -640,10 +691,12 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
             curl[1] = 1.35f; curl[0] = lerpf(curl[0], 1.2f, k);
         }
         if (rl > 0) { // left hand: down to the belt for a magazine and back up
-            float trip = std::sin(saturate((p.reload - 0.15f) / 0.6f) * PI);
+            const float down = smoothstepf(0.14f, 0.34f, p.reload) * (1 - smoothstepf(0.42f, 0.60f, p.reload)), trip = down, rack = smoothstepf(0.65f, 0.72f, p.reload) * (1 - smoothstepf(0.80f, 0.88f, p.reload)), pull = smoothstepf(0.72f, 0.785f, p.reload);
             vec3 belt = B[B_PELVIS].p + qPel * vec3(0.17f, 0.10f, 0.10f);
             vec3 mag = gun.p + gun.q * vec3(0.0f, -0.17f, p.weapon == W_PISTOL ? -0.05f : 0.06f);
-            blend(0, mixv(mag, belt, trip), glm::slerp(gun.q * handRot(1, vec3(-0.3f, 1, 0.2f), vec3(-1, 0, 0)), qPel * handRot(1, vec3(0, -1, 0.1f), vec3(-1, 0, 0)), trip), vec3(0.6f, -0.7f, -0.6f), rl);
+            const vec3 arc = qPel * vec3(0.10f, 0.f, 0.07f) * (4.f * trip * (1 - trip)); // swings round the hip, not through it
+            const vec3 slide = gun.p + gun.q * vec3(0.035f, 0.085f, (p.weapon == W_PISTOL ? 0.03f : 0.12f) - 0.09f * pull);
+            blend(0, mixv(mixv(mag, belt, trip) + arc, slide, rack), glm::slerp(gun.q * handRot(1, vec3(-0.3f, 1, 0.2f), vec3(-1, 0, 0)), qPel * handRot(1, vec3(0, -1, 0.1f), vec3(-1, 0, 0)), trip), vec3(0.6f, -0.7f, -0.6f), rl);
         }
     } else {
         gun.q = handQ[1] * rx(PI * 0.5f);

@@ -155,6 +155,26 @@ void runDriveTest(Physics& phys, const VehicleLibrary& lib, const std::string& w
                 if (result.done) stop = result.metres;
             }
         } // -1 denotes unavailable/unfinished; never report a slower stop as 60-0.
+        // Out of the brakes and back on it: slowed for a corner from speed, then floored. How soon it pulls, and how hard.
+        for (float to : {8.f, 14.f, 20.f}) {
+            Rig r(phys, d);
+            if (!r.reach(std::min(40.f, d.topSpeed * 0.72f), 45)) continue;
+            while (r.v->speed() > to) r.step({0, 1, 0, false});
+            const float low = r.v->speed(); float bite = -1, t5 = -1, t10 = -1, least = low; int shifts = 0, was = r.v->gear();
+            float before = low;
+            for (int i = 0; i < drive_metrics::steps(9.f, DT) && t10 < 0; i++) {
+                r.step({1, 0, 0, false});
+                const float t = (i + 1) * DT, v = r.v->speed();
+                least = std::min(least, v);
+                if (bite < 0 && (v - before) / DT > 2.f) bite = t; // pulling at a fifth of a g
+                before = v;
+                if (t5 < 0 && v > low + 5.f) t5 = t;
+                if (t10 < 0 && v > low + 10.f) t10 = t;
+                shifts += r.v->gear() != was; was = r.v->gear();
+                if (getenv("BK_EXIT_TRACE") && i % 6 == 0) LOGI("DRIVE exit t=%.2f v %.2f gear %d rpm %.0f slide %.2f", t, v, r.v->gear(), r.v->rpm(), r.v->tireSlip());
+            }
+            LOGI("DRIVE    exit %-7s braked to %2.0f mph: pulls after %.2fs, +11 mph in %.2fs, +22 mph in %.2fs, %d shifts", d.id.c_str(), low * 2.237f, bite, t5, t10, shifts);
+        }
         LOGI("DRIVE %-7s 0-60 %.1fs 0-100 %.1fs top %.0f mph | 60-0 %.0f m | squat %.1f dive %.1f deg", d.id.c_str(), t60, t100, top * 2.237f, stop, squat, dive);
         // full lock at several speeds: how hard it turns, how quickly it answers, how much it leans and slides
         for (float spd : {8.f, 15.f, 25.f, 38.f}) {
@@ -227,6 +247,20 @@ void runDriveTest(Physics& phys, const VehicleLibrary& lib, const std::string& w
             float lean = 0, knock = 0; for (float t = 0; t < 2.5f; t += DT) { r.step({0.2f, 0, t < 1.f ? 1.f : 0.f, false}); knock = std::max(knock, r.v->lastImpact); lean = std::max(lean, glm::degrees(std::acos(clampf((r.v->rotation() * vec3(0, 1, 0)).y, -1.f, 1.f)))); }
             phys.bodies().RemoveBody(kerb); phys.bodies().DestroyBody(kerb);
             LOGI("DRIVE    kerb %2.0f mph: leans %.0f deg, knock %.0f g%s", in * 2.237f, lean, knock, lean > 60.f ? "  ROLLED" : "");
+        }
+        for (float in : {6.f, 10.f, 15.f, 24.f}) { // straight up onto a pavement: how far does the nose jump?
+            float nose = 0, air = 0, hop = 0;
+            for (float throttle : {0.f, 1.f}) {
+                Rig r(phys, d); if (!r.reach(in, 40)) continue;
+                vec3 at = r.v->position() + r.v->forward() * (in * 0.5f + 12.f + d.size.z * 0.5f);
+                JPH::BodyCreationSettings k(new JPH::BoxShape(JPH::Vec3(9.f, 0.09f, 12.f)), JPH::RVec3(at.x, PAD_Y + 0.09f, at.z), Quat::sIdentity(), JPH::EMotionType::Static, Layers::NON_MOVING);
+                JPH::BodyID kerb = phys.bodies().CreateAndAddBody(k, JPH::EActivation::DontActivate);
+                const float y0 = r.v->position().y; float off = 0;
+                for (float t = 0; t < 2.f; t += DT) { r.step({throttle, 0, 0, false}); nose = std::max(nose, r.pitchDeg()); hop = std::max(hop, r.v->position().y - y0 - 0.18f); off += r.v->wheel(0).contact || r.v->wheel(1).contact ? 0.f : DT; }
+                air = std::max(air, off);
+                phys.bodies().RemoveBody(kerb); phys.bodies().DestroyBody(kerb);
+            }
+            LOGI("DRIVE    kerb head on %2.0f mph: nose up %.1f deg, front wheels in the air %.2fs, body hops %.2f m", in * 2.237f, nose, air, hop);
         }
         } // kerbsOnly
         // One side up onto a sidewalk and off again, at shallow and steep angles, straight, steering into it and steering away.

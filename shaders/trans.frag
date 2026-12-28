@@ -59,7 +59,7 @@ void main() {
         return;
     } else if (vParams.x == MAT_SKID) {
         float across = 1.0 - smoothstep(0.55, 1.0, abs(vUV.x));
-        float tread = 0.8 + 0.2 * step(0.5, fract(vUV.x * 2.5 + 0.25));
+        float tread = 0.9 + 0.1 * step(0.5, fract(vUV.x * 2.5 + 0.25));
         a = vColor.a * across * tread * (0.8 + 0.4 * noise2(world.xz * 9.0));
         a *= 1.0 - smoothstep(60.0, 110.0, length(vRel));
         col = vec3(0.012) * a * (g.ambientSky.rgb + sun);

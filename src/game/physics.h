@@ -13,7 +13,8 @@ constexpr JPH::ObjectLayer NON_MOVING = 0;
 constexpr JPH::ObjectLayer MOVING = 1;
 constexpr JPH::ObjectLayer RAGDOLL = 2; // limp bodies: hit the world and cars, not each other or people on foot
 constexpr JPH::ObjectLayer PERSON = 3;  // the player's body
-constexpr JPH::ObjectLayer NUM = 4;
+constexpr JPH::ObjectLayer LITTER = 4;  // a sign knocked flat: lies on the ground, and nothing trips over it
+constexpr JPH::ObjectLayer NUM = 5;
 }
 
 inline JPH::Vec3 toJ(vec3 v) { return JPH::Vec3(v.x, v.y, v.z); }
@@ -41,7 +42,7 @@ public:
     void addHeightfield(const std::vector<float>& h, int n, float origin, float step);
     void addStaticBoxes(const std::vector<CollisionBox>& boxes);
     JPH::BodyID addPost(vec3 center, vec3 half);             // a street lamp standing
-    JPH::BodyID addFallingPost(vec3 foot, float height, vec3 vel, vec3 spin); // and one knocked down
+    JPH::BodyID addFallingPost(vec3 foot, float height, vec3 vel, vec3 spin, bool light = false); // and one knocked down
     void removeBody(JPH::BodyID id);
     void bodyPose(JPH::BodyID id, vec3& p, quat& q);
 

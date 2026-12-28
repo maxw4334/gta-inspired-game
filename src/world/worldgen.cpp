@@ -1946,6 +1946,44 @@ ChunkData& WorldData::chunkAt(float x, float z) {
     return chunks[cz][cx];
 }
 
+// Cars go in and out of a workshop: between its door and the road nothing may stand, lamp, tree, sign or parked car.
+void clearGarageEntrances(Gen& g) {
+    WorldData& w = g.w; const bool tell = getenv("BK_GARAGE_CLEAR") != nullptr;
+    for (auto& l : w.landmarks) {
+        if (l.type != LandmarkType::Garage) continue;
+        const float z0 = l.pos.z - 1.6f; float z1 = z0 + 4.f;
+        while (z1 < z0 + 26.f && !onRoad(g, vec2(l.pos.x, z1), 0.f)) z1 += 0.5f;
+        const bool street = z1 < z0 + 26.f; const float kerb = z1; z1 += 3.f; // and the lane beside the kerb, where cars park
+        auto in = [&](float x, float z, float pad = 0.f) { return z > z0 && z < z1 + pad && std::fabs(x - l.pos.x) < lerpf(5.5f, 9.f, saturate((z - z0) / std::max(kerb - z0, 1.f))) + pad; };
+        int trees = 0, posts = 0, other = 0, cars = 0;
+        for (auto& row : w.chunks) for (auto& ch : row) {
+            for (size_t i = 0; i < ch.plants.size();) {
+                const vec3 p = ch.plants[i].pos;
+                if (!in(p.x, p.z)) { i++; continue; }
+                ch.plants.erase(ch.plants.begin() + i); trees++;
+                std::erase_if(ch.boxes, [&](const CollisionBox& b) { return std::fabs(b.center.x - p.x) < 0.05f && std::fabs(b.center.z - p.z) < 0.05f; });
+                auto& ix = ch.detail.idx; // and the pit it stood in
+                auto pit = [&](uint32_t v) { const auto& q = ch.detail.verts[v].pos; return std::fabs(q[0] - p.x) < 1.1f && std::fabs(q[2] - p.z) < 1.1f && std::fabs(q[1] - p.y) < 0.06f; };
+                size_t to = 0;
+                for (size_t k = 0; k + 2 < ix.size(); k += 3) if (!(pit(ix[k]) && pit(ix[k + 1]) && pit(ix[k + 2]))) { for (int j = 0; j < 3; j++) ix[to + j] = ix[k + j]; to += 3; }
+                ix.resize(to);
+            }
+            for (size_t i = 0; i < ch.lamps.size();) {
+                const vec3 p = ch.lamps[i].pos;
+                if (ch.lamps[i].node >= 0 || !in(p.x, p.z)) { i++; continue; }
+                ch.lamps.erase(ch.lamps.begin() + i); posts++;
+                std::erase_if(ch.boxes, [&](const CollisionBox& b) { return b.half.x < 0.4f && b.half.z < 0.4f && std::fabs(b.center.x - p.x) < 0.25f && std::fabs(b.center.z - p.z) < 0.25f; });
+            }
+            if (tell) for (auto& b : ch.boxes)
+                if (b.half.y > 0.2f && b.center.y + b.half.y > l.pos.y + 0.3f && b.center.y - b.half.y < l.pos.y + 3.f && b.center.z + b.half.z > z0 + 0.6f && b.center.z - b.half.z < z1 && b.center.x + b.half.x > l.pos.x - 5.f && b.center.x - b.half.x < l.pos.x + 5.f) {
+                    other++; LOGI("  still there: box %.1f,%.1f,%.1f half %.1f,%.1f,%.1f", b.center.x, b.center.y, b.center.z, b.half.x, b.half.y, b.half.z);
+                }
+        }
+        for (size_t i = 0; i < w.parking.size();) if (in(w.parking[i].pos.x, w.parking[i].pos.z, 1.5f)) { w.parking.erase(w.parking.begin() + i); cars++; } else i++;
+        if (tell) LOGI("garage %s at %.1f,%.1f: %s %.1f m off; took away %d trees, %d posts, %d parked cars; %d other things", l.name.c_str(), l.pos.x, l.pos.z, street ? "road" : "NO ROAD in front,", kerb - z0, trees, posts, cars, other);
+    }
+}
+
 void generateWorld(WorldData& w, uint32_t seed) {
     Gen g(w, seed);
     w.height.resize(HM_N * HM_N);
@@ -2522,6 +2560,7 @@ void generateWorld(WorldData& w, uint32_t seed) {
         LOGI("heightAt %.2f", w.heightAt(q.x, q.y));
     }
     if (getenv("BK_SEAMS")) checkSeams(g);
+    clearGarageEntrances(g);
     buildMinimap(g);
     w.nodeEdges.assign(w.nodes.size(), {});
     for (size_t i = 0; i < w.edges.size(); i++) { w.nodeEdges[w.edges[i].a].push_back((int)i); w.nodeEdges[w.edges[i].b].push_back((int)i); }

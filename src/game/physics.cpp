@@ -22,6 +22,7 @@ class ObjectLayerPairFilterImpl final : public ObjectLayerPairFilter {
 public:
     bool ShouldCollide(ObjectLayer a, ObjectLayer b) const override {
         if (a == Layers::NON_MOVING) return b != Layers::NON_MOVING;
+        if (a == Layers::LITTER || b == Layers::LITTER) return b == Layers::NON_MOVING;
         if (a == Layers::RAGDOLL) return b == Layers::NON_MOVING || b == Layers::MOVING;
         if (b == Layers::RAGDOLL) return a == Layers::MOVING;
         return true;
@@ -140,9 +141,9 @@ BodyID Physics::addPost(vec3 center, vec3 half) {
     return bodies().CreateAndAddBody(bs, EActivation::DontActivate);
 }
 
-BodyID Physics::addFallingPost(vec3 foot, float height, vec3 vel, vec3 spin) {
-    BodyCreationSettings bs(new CapsuleShape(height * 0.5f - 0.12f, 0.11f), toJR(foot + vec3(0, height * 0.5f, 0)), Quat::sIdentity(), EMotionType::Dynamic, Layers::RAGDOLL);
-    bs.mOverrideMassProperties = EOverrideMassProperties::CalculateInertia; bs.mMassPropertiesOverride.mMass = 110.f;
+BodyID Physics::addFallingPost(vec3 foot, float height, vec3 vel, vec3 spin, bool light) {
+    BodyCreationSettings bs(new CapsuleShape(height * 0.5f - 0.12f, light ? 0.05f : 0.11f), toJR(foot + vec3(0, height * 0.5f, 0)), Quat::sIdentity(), EMotionType::Dynamic, light ? Layers::LITTER : Layers::RAGDOLL);
+    bs.mOverrideMassProperties = EOverrideMassProperties::CalculateInertia; bs.mMassPropertiesOverride.mMass = light ? 18.f : 110.f;
     bs.mFriction = 0.7f; bs.mRestitution = 0.15f; bs.mAngularDamping = 0.35f;
     BodyID id = bodies().CreateAndAddBody(bs, EActivation::Activate);
     bodies().SetLinearAndAngularVelocity(id, toJ(vel), toJ(spin));
@@ -166,7 +167,7 @@ public:
 namespace {
 class NoRagdolls final : public ObjectLayerFilter {
 public:
-    bool ShouldCollide(ObjectLayer l) const override { return l != Layers::RAGDOLL; }
+    bool ShouldCollide(ObjectLayer l) const override { return l != Layers::RAGDOLL && l != Layers::LITTER; }
 };
 }
 

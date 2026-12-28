@@ -677,7 +677,6 @@ void Game::copShoot(Ped& c, float dist, float dt) {
     bool rifle = c.weapon == W_RIFLE, smg = c.weapon == W_SMG || rifle;
     c.fireTimer = rifle ? aiRng.range(0.22f, 0.55f) : (smg ? aiRng.range(0.18f, 0.4f) : aiRng.range(0.7f, 1.3f));
     if (c.gang && smg) c.fireTimer = c.rounds % 4 ? aiRng.range(0.09f, 0.13f) : aiRng.range(0.7f, 1.4f); // bursts
-    c.pose.recoil = 1.f;
     HumanPose hold = c.pose;
     hold.aim = 1; hold.weapon = c.weapon;
     vec3 muzzle = humanMuzzle(glm::scale(glm::rotate(glm::translate(mat4(1.f), c.pos), c.yaw, vec3(0, 1, 0)), vec3(c.scale)), skeleton(c.outfit.female), hold);
@@ -704,7 +703,7 @@ void Game::copShoot(Ped& c, float dist, float dt) {
         if (h.hit) { point = h.point; bulletHit(point, h.normal, vehicleForBody(h.body) != nullptr); }
         else point = muzzle + dir * 60.f;
     }
-    effects.muzzle(muzzle, dir, 0.8f);
+    effects.muzzle(muzzle, dir, 0.8f); c.pose.kick.shoot(c.weapon, aiRng.range(-1.f, 1.f));
     effects.tracer(muzzle, point);
     peds.alarm(c.pos, 30.f);
     shotSound(rifle ? 4 : (smg ? 2 : 1), muzzle);

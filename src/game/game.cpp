@@ -510,7 +510,7 @@ void Game::fixedStep(float dt) {
         for (int i = 0; i < 4; i++) {
             const WheelState& w = v.wheel(i);
             float s = w.contact ? w.slide : 0.f;
-            if (!v.offRoad) effects.skid((uint64_t)(uintptr_t)&v * 4 + i, w.point, w.normal, v.def.wheelWidth * 0.9f, s > 0.2f ? saturate((s - 0.1f) * (wet ? 0.35f : 0.9f)) : 0.f);
+            if (!v.offRoad) effects.skid((uint64_t)(uintptr_t)&v * 4 + i, w.point, w.normal, v.def.wheelWidth * 0.9f, s > 0.2f && v.speed() > 2.5f ? saturate((s - 0.1f) * (wet ? 0.35f : 0.9f)) * smoothstepf(2.5f, 6.f, v.speed()) : 0.f); // a car shuffled about at walking pace leaves none
             float roll = v.offRoad ? saturate((v.speed() - 6.f) / 20.f) * 0.5f : 0.f;
             float puff = std::max(v.offRoad ? s : saturate((w.heat - 0.22f) * 1.5f) * s * (wet ? 0.15f : 1.f), roll);
             if (w.contact && puff > 0.05f && aiRng.chance(dt * (5.f + 17.f * puff))) effects.tyreSmoke(w.point, v.velocity(), puff, v.offRoad);
@@ -827,6 +827,7 @@ void Game::update(float dt) {
 
 void Game::updateCamera(float dt) {
     const Actions& a = input->a;
+    cam.up = vec3(0, 1, 0);
     rearView = current && a.lookBehind && transfer.remaining <= 0 && wastedTimer < 0 && bustedTimer < 0;
     float rearYaw = 0, rearPitch = 0;
     if (!current || current != camCar || firstPerson || rearView || garage.open) chaseCompression = 0;
@@ -849,10 +850,13 @@ void Game::updateCamera(float dt) {
         vec3 vel = current->velocity();
         // how hard the car is speeding up or braking, smoothed: the camera hangs back, then catches up
         float fwd = current->forwardSpeed();
-        if (camCar != current) { camCar = current; camFwd = fwd; camSurge = 0; }
+        if (camCar != current) { camCar = current; camFwd = fwd; camSurge = camSlide = 0; }
         float acc = dt > 1e-5f ? clampf((fwd - camFwd) / dt, -14.f, 10.f) : 0.f;
         camFwd = fwd;
         camSurge += (acc - camSurge) * expDecay(3.f, dt);
+        // and to the side: in a corner the picture keeps to the old line for a moment while the car leans away along the new one
+        const float across = dt > 1e-5f ? clampf(current->yawRate() * fwd, -15.f, 15.f) : 0.f; // + = to the left
+        camSlide += (across - camSlide) * expDecay(2.6f, dt);
         if (lookIdle > 1.0f && spd > 2.f) {
             // in a slide, look between where the nose points and where the car is actually going
             float target = carYaw;
@@ -872,6 +876,7 @@ void Game::updateCamera(float dt) {
         }
         const float len = current->def.size.z; // close: the car fills a quarter of the picture at rest and a fifth at 60 mph, seen from just over its roof
         pivot = p + vec3(0, current->def.size.y * 0.5f + lerpf(0.22f, 0.72f, away), 0);
+        if (!rearView && !firstPerson) pivot -= vec3(std::cos(camYaw), 0, -std::sin(camYaw)) * (camSlide * lerpf(0.030f, 0.042f, away));
         dist = lerpf(len + 1.6f, len * 1.75f + 0.5f, away) + saturate(spd / 50.f) * 0.9f + camSurge * lerpf(0.07f, 0.095f, away);
         fovBoost += (saturate((spd - 10.f) / 45.f) * 0.24f - fovBoost) * expDecay(2.f, dt);
         // a little shudder from rough ground and from real speed
@@ -984,9 +989,30 @@ void Game::updateCamera(float dt) {
         if (Ped* q = peds.find(who); q && testFrame % 60 == 0) LOGI("follow %u t=%.1f state %d at %.1f,%.1f going %.2f may %.2f halt %.1f health %.0f unsteady %.2f stoop %.2f down %.1f", who, gameTime, (int)q->state, q->pos.x, q->pos.z, glm::length(vec2(q->vel.x, q->vel.z)), injuryState(*q).maxSpeed, q->halt, q->health, q->unsteady, q->pose.stoop, q->timer);
         if (Ped* q = peds.find(who)) { const float a = q->yaw + round * PI / 180.f; const vec3 at = q->pos + vec3(0, 0.8f, 0); want = at + vec3(std::sin(a), 0.35f, std::cos(a)) * 3.f; f = at - want; }
     }
+    if (!shot && !garage.open && !firstPerson && opts.lineup <= 0) { // not inside another car, nor the swing of a door: it goes over the top
+        float up = 0;
+        for (auto& e : vehicles) {
+            const Vehicle& v = *e.v; if (e.v.get() == current && transfer.remaining <= 0) continue;
+            const vec3 l = glm::conjugate(v.interpRotation(alpha)) * (want - v.interpPosition(alpha)), h = v.def.size * 0.5f; const float side = transfer.remaining > 0 ? 1.1f : 0.35f;
+            const float in = std::min({h.x + side - std::fabs(l.x), h.z + 0.35f - std::fabs(l.z), 0.35f}); // 0 at the edge: no jump
+            if (in > 0 && l.y < h.y + 0.45f && l.y > -h.y - 0.5f) up = std::max(up, (h.y + 0.45f - l.y) * smoothstepf(0.f, 0.35f, in));
+        }
+        camLift += (up - camLift) * expDecay(up > camLift ? 14.f : 4.f, dt);
+        if (camLift > 0.01f) { want.y += camLift; f = glm::normalize(f - vec3(0, camLift * 0.16f, 0)); }
+    } else camLift = 0;
+    if (static const char* e = getenv("BK_BODYCAM"); e && !current) { // debug: watch the player from this many degrees round from the front, this far off and this high; the aim is unchanged
+        float deg = 90, off = 3, high = 1.1f; sscanf(e, "%f,%f,%f", &deg, &off, &high);
+        const float a2 = player.yaw + deg * PI / 180.f; const vec3 at = player.interpPosition(alpha) + vec3(0, 0.95f, 0);
+        want = at + vec3(std::sin(a2) * off, high - 0.95f, std::cos(a2) * off); f = at - want;
+    }
     cam.pos = dvec3(want);
     cam.forward = glm::normalize(f);
     cam.fovY = 0.96f + fovBoost - 0.22f * aimBlend;
+    { // a shot: the picture is knocked back and a little askew, and settles with the shoulders
+        const Kick& k = player.pose.kick; const float on = !current && wastedTimer < 0 ? 1.f : 0.f;
+        cam.fovY += on * k.a[Kick::Back] * 0.45f; cam.pos -= dvec3(cam.forward * (on * k.a[Kick::Back] * 0.7f));
+        cam.up = glm::normalize(vec3(0, 1, 0) + right * (on * (k.a[Kick::Side] * 0.35f + k.a[Kick::Twist] * 0.05f)));
+    }
     cam.nearZ = 0.15f;
     if (shot) { cam.fovY = shotFov; cam.nearZ = 0.08f; }
     if (garageInside()) { cam.fovY = 1.02f; cam.nearZ = 0.05f; }

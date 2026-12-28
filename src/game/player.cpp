@@ -32,7 +32,8 @@ HumanPose Player::poseAt(float a) const {
     HumanPose p = pose;
     const HumanPose& q = prevPose;
     if (p.phase >= q.phase && p.phase - q.phase < 1.5f) p.phase = lerpf(q.phase, p.phase, a);
-    p.move = glm::mix(q.move, p.move, a); p.accel = glm::mix(q.accel, p.accel, a);
+    p.move = glm::mix(q.move, p.move, a); p.accel = glm::mix(q.accel, p.accel, a); p.carry = glm::mix(q.carry, p.carry, a);
+    for (int i = 0; i < Kick::N; i++) p.kick.a[i] = lerpf(q.kick.a[i], p.kick.a[i], a);
     p.bank = lerpf(q.bank, p.bank, a); p.airborne = lerpf(q.airborne, p.airborne, a); p.land = lerpf(q.land, p.land, a);
     p.time = lerpf(q.time, p.time, a); p.sink = lerpf(q.sink, p.sink, a);
     for (int i = 0; i < 2; i++) { p.plant[i] = glm::mix(q.plant[i], p.plant[i], a); p.plantYaw[i] = lerpf(q.plantYaw[i], p.plantYaw[i], a); }
@@ -86,8 +87,10 @@ void Player::fixedUpdate(float dt, vec2 move, bool sprint, bool jump, bool straf
     vec3 cur = fromJ(character->GetLinearVelocity());
     vec3 horiz = vec3(cur.x, 0, cur.z);
     // a body has weight: it takes a couple of steps to get going and to pull up
-    vec3 push = (desired - horiz) * saturate((grounded ? 14.f : 3.f) * dt);
-    const float most = (glm::dot(desired, desired) > glm::dot(horiz, horiz) ? 12.f : 15.f) * dt;
+    // Off the stick he runs it out: the harder part of the braking first, then the last step or two at walking pace.
+    const bool stopping = glm::dot(desired, desired) < 0.04f; const float going = glm::length(horiz);
+    vec3 push = (desired - horiz) * saturate((!grounded ? 3.f : stopping ? 7.5f : 13.f) * dt);
+    const float most = (glm::dot(desired, desired) > glm::dot(horiz, horiz) ? 10.5f : stopping ? lerpf(5.0f, 11.f, saturate((going - 0.8f) / 4.f)) : 14.f) * dt;
     if (float l = glm::length(push); l > most) push *= most / l;
     horiz += push;
     if (grounded) {
@@ -114,6 +117,7 @@ void Player::fixedUpdate(float dt, vec2 move, bool sprint, bool jump, bool straf
     pose.time += dt; pose.girth = girthOf(outfit);
     // from the ground covered, not the speed asked for: legs stop when a wall does the stopping
     vec3 went = (curPos - prevPos) / dt;
+    pose.stride += ((stopping && going > 0.05f ? lerpf(0.42f, 1.f, saturate((going - 0.6f) / 3.f)) : 1.f) - pose.stride) * expDecay(12.f, dt); // pulling up, the steps get short and quick
     pose.advance(dt, glm::length(vec2(went.x, went.z)) < 12.f ? went : velocity, yaw);
     feet.step(skeleton(outfit.female), pose, curPos, yaw, dt);
     // fell out of the world (e.g. into deep water): put back on land is handled by the game

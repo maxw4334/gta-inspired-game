@@ -167,7 +167,7 @@ public:
     float sideTimer = 0;        // resting on its side
     // Sideways the tyres hold more than their figure at street speeds, less so the faster it goes: a block's corner is
     // 15 m across, and real grip would mean taking every one of them at a crawl.
-    static float biteAt(float v) { return lerpf(1.36f, 1.12f, saturate((v - 14.f) / 26.f)) + 0.20f * smoothstepf(5.f, 10.f, v) * (1.f - smoothstepf(17.f, 28.f, v)); } // extra through town corners
+    static float biteAt(float v) { return lerpf(1.32f, 1.04f, saturate((v - 14.f) / 26.f)) + 0.18f * smoothstepf(5.f, 10.f, v) * (1.f - smoothstepf(17.f, 28.f, v)); } // extra through town corners
     float bite = 1.f, brakeTurn = 0.88f, held = 0, lastShove = 0;
     float gripScale = 1.f;    // < 1 on wet roads and loose ground
     float wheelGrip[4] = {1, 1, 1, 1}; // the same for each wheel, for the player's car: two wheels on the grass pull it round
@@ -213,11 +213,17 @@ private:
     void shiftGears(float forwardIn, float dt);
     float revsShown = 900;
     bool eased = false;       // pushed along directly this step (gentle)
+    bool direct = false;      // the engine's pull goes in at the tyres
+    float treadSpin = 0;      // m/s the driven tyres turn faster than the road goes by
+    float enginePull = 0, driveUse[4]{};   // newtons at full throttle; the share of each tyre's grip that driving takes
+    bool drives(int i) const;
+    void drive(float pedal);
     int gearNow = 1; float shiftWait = 0, shiftTime = 0, thrSmooth = 0, finalDrive = 3.4f;
     WheelState wheels[4];
     vec3 prevPos{0}, curPos{0};
     quat prevRot{1, 0, 0, 0}, curRot{1, 0, 0, 0};
     vec3 lastVel{0};
+    float climb = 0, kerbed = 0; // how fast the road is taking it up; seconds since a kerb
     float blowNext = 0, thumpNext = 0, wheelLen[4]{};
     vec2 sway{0}, swayPrev{0}, swayRate{0}; // extra pitch and roll of the body, radians
     float pedal = 0;           // brake pedal now, 0..1
