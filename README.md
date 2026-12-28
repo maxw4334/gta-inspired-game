@@ -9,7 +9,16 @@ This is a personal test project and is not distributed.
 | ![Aerial](docs/aerial.jpg) | ![Night](docs/night.jpg) |
 | ![Coral Keys](docs/keys.jpg) | ![Touch controls](docs/touchcar.jpg) |
 
-## Status: Milestone 3 (heat) and first missions
+## Status: version 0.34.0
+
+Latest changes:
+- **0.34:** bullets hit body parts, with wounds that last (a leg hit trips a runner and leaves a limp, a headshot kills); cheaper, smoother shadows on phones; calmer cars over kerbs; roomier garage menu; targets match their names.
+- **0.33:** drive-in garages of four kinds at eight places, spoilers and underglow, a big map sorted by kind of place, one performance overlay for every platform.
+- **0.32:** crimes go through a 911 call and dispatch, tackles can be fought off, radio plays WAV, MP3 and FLAC, separate volumes, job retry.
+- **0.31:** saves where you are, cover, bailing out of moving cars, locks, alarms and trackers on parked cars.
+- **0.30:** Fresh Coat Auto workshop: performance parts, paint, wheels, tint, owned cars.
+
+Next: two-stage car theft with a vehicle status card, and a cinematic camera with auto drive.
 
 Working now:
 - **World:** a procedural 4×4 km map (seed 1337).
@@ -25,7 +34,7 @@ Working now:
 - **Physics:** Jolt.
   - Wheeled vehicles with suspension, anti-roll bars, an automatic gearbox and a handbrake.
   - A character controller for walking, sprinting and jumping.
-- **Vehicles:** nine data-driven models in `data/vehicles.json`, all procedurally modelled: sedan, sports, muscle, SUV, pickup, van, taxi, police and the SWAT van.
+- **Vehicles:** nineteen data-driven models in `data/vehicles.json`, all procedurally modelled, from sedans, sports cars and an SUV to a box truck, police cars and the SWAT van.
   - Curved bodies with panel gaps, trim, lamps and number plates; see-through windows over a full interior (seats, dash, steering wheel, mirrors), and a different wheel for each kind of car.
   - The driver and passengers are visible: hands turn the wheel, and officers ride in police cars. A carjacked driver is the same person who gets out and runs.
   - Brake, tail, reversing and headlamps; traffic signals before turning. Paint has a clear coat that reflects the sky. Burnt-out cars are matt and lose their glass.
@@ -54,7 +63,7 @@ Working now:
   - Mercy General Hospital: treatment.
   - The Rusty Pelican on the keys: food and drink.
   - Sunset Motors: cars delivered to the curb.
-  - Fresh Coat: drive up slowly to be repaired and resprayed for $150.
+  - Garages: Fresh Coat Auto (everything), Apex Motorworks (performance), Afterglow Customs (looks) and Low Tide Salvage (trackers, stolen cars). Drive in, preview parts on the car, drive out.
 - **Wanted levels and police:** a 1–5 star system.
   - Crimes need a witness: an officer or patrol car with line of sight, or a bystander nearby. Assaults, gunfire, hitting people with a car, carjacking, ramming police and attacking officers all raise heat, and killing a cop jumps straight to 3 stars.
   - Police units spawn out of sight and route to the player over the road graph with sirens and flashing light bars. They ram getaway cars, and officers get out to chase on foot.
@@ -73,7 +82,7 @@ Working now:
   - Jobs rotate through the places so the same location and type don't repeat back to back. Enemy crews fight from cover like the police.
   - Big jobs: after three jobs for a contact, their light turns pink and they offer a three-part job with a large payout (Marlon's Night Shift, Vee's Closing Time, Dutch's The Vault Job).
   - Objective line, timer, minimap blips and MISSION PASSED / FAILED screens; dying or being arrested fails the job.
-- **Saved progress:** money, armor, weapons, outfit, time of day and jobs done are saved after jobs and purchases and on exit. Pause menu → New game starts over.
+- **Saved progress:** the game resumes at the same place, in the same car, with an autosave and three slots. Pause menu → New game starts over.
 - **Car handling:** a low centre of mass and a roll stabiliser keep cars on their wheels in hard turns, but a heavy hit or a ramp can still roll them all the way over. A car stuck on its side tips back onto its wheels, and the underside is fully modelled.
 - **HUD:** minimap, full map, clock, money, weather, speedometer, district names, a pause menu (V-Sync, frame pacing, FPS limit, weather) and a performance overlay with a frame-time graph (F3 / D-pad left).
 - **Graphics settings** (pause menu → Graphics settings, saved between launches): anti-aliasing (off, FXAA, MSAA 2×/4×/8×), render scale (0.5–2.0), shadow quality (off to ultra), view distance, field of view, bloom and vignette. Texture filtering isn't offered because surfaces are shaded procedurally rather than from image textures, so there is nothing for it to filter.
@@ -97,7 +106,9 @@ Working now:
 | Pause | Esc or P | Start | Options | PAUSE |
 | Aim (on foot) | Right mouse | LT | L2 | AIM (toggle) |
 | Fire / punch | Left mouse | RT | R2 | FIRE |
-| Next / previous weapon | Mouse wheel, 1–6 | RB / LB | R1 / L1 | GUN |
+| Next weapon | Mouse wheel, 1–6 | LB | L1 | GUN |
+| Take cover / leave it | Q | RB | R1 | COVER |
+| Radio (in a car) | J | B | Circle | RADIO |
 | Reload | R | B | Circle | — |
 | Shop at a counter | F or E | Y | Triangle | ENTER |
 | Buy / leave (shop menu) | Enter / Esc | A / B | Cross / Circle | Tap an item / Leave |
@@ -187,7 +198,7 @@ Debug environment variables print traces to the log: `BK_MISSION_TRACE`, `BK_POL
   - still to do: safehouses.
 - **M5 – Story and polish:**
   - done: contacts and six procedural job types across the map's places, three-part big jobs, saved progress, a graphics settings menu;
-  - still to do: a written story arc with cutscenes, boats with buoyancy, radio.
+  - still to do: a written story arc with cutscenes, boats with buoyancy.
 
 ## Layout
 

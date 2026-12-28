@@ -13,7 +13,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-28 13:40 | 0.34: body-part hits and wound reactions, overlay counters, phone shadow flicker and cost, garage menu rows, kerb roll, fallen signals, target models, break-in animation | src/game/game_garage.cpp, vehicle.*, drivetest.cpp, game_missions.cpp (targets), game_street.cpp, seat_transfer.*, src/world/world.*, junctions.inl, src/game/peds.*, human*, ragdoll.*, balance.h, game_combat.cpp, weapons.cpp, game.cpp, main.cpp, src/render/*, shaders/* |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
@@ -62,6 +61,16 @@ Static review only. No gameplay files claimed. Please address the first two befo
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-28, Claude, 0.34.0
+- Hits: `body_hit.h` has capsules along the bones; `peds.raycast` returns part, side and bone, and `damage` takes the hit. Head or neck kills. Legs trip and limp, arms spoil the aim, belly and chest bleed. The crews' 35% damage reduction is gone, pistol 34 to 38. Debug: `BK_KNOCK=2` with `BK_PART=0..8`, `BK_SIDE`, `BK_ROUNDS`.
+- Shadows: `VkContext::shadowFormat` (needs linear filtering, 16-bit first on Android). Meshes over 60 m radius are sorted into 40 m squares and culled per square in the main and shadow passes. By day only the contact tile of the lamp sheet is cleared. Phones: 1280 per half, near half 34 m. Debug: `BK_D16`, `BK_SHADOWSTAT`, `BK_SHADOWSPIN`, `BK_CAMSWING`.
+- The GPU shadow time used to include waiting for the previous frame. It no longer does, so do not compare it with older builds.
+- Kerbs: stronger roll hold with two wheels up. `--drivetest <car>` with `BK_KERBSONLY=1`; `BK_KERBHARD=1` is the old behaviour. A bevelled hull and more spring travel were tried and did not help.
+- `randomPerson(rng, Sex)` and `spawnGang(..., Sex)`; targets follow their first name. Garage rows are `ROW_H` apart. Signal housings are yellow with black faces.
+- README brought up to date. The owner wants it and the pull request text kept current with every build.
+- Tested: unit tests, missions 0 to 5 (ten runs passed), five races, validation, kerb sweep on three cars, screenshots. Not tested: a real phone, so neither the flicker nor the shadow time is confirmed; get-up with a limp and bleeding out were not watched to the end; a signal lying in the road was not seen in a picture.
+- I take next: two-stage theft on top of your `car_security`, the status card, and the cinematic camera with auto drive on your GPS route.
 
 ### 2026-12-28, Claude, 0.33.0
 - Garages use `garage_catalog` for names, pages and prices. `Landmark::garage` is the kind; eight placed (three Fresh Coat, one Apex, two Afterglow, two Low Tide). Tracker removal and hot sales are rows in the root menu.
