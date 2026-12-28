@@ -1,4 +1,5 @@
 #include "game/peds.h"
+#include "game/pace.h"
 #include "game/ped_recovery.h"
 #include "game/vehicle.h"
 #include "game/footnav.h"
@@ -145,7 +146,7 @@ void PedSystem::startFlee(Ped& p, vec3 from) {
     vec3 away = p.pos - from; away.y = 0;
     if (glm::length(away) < 0.1f) away = vec3(rng.range(-1, 1), 0, rng.range(-1, 1));
     away = glm::normalize(away);
-    p.vel = away * rng.range(4.8f, 6.2f);
+    p.vel = away * rng.range(pace::FLEE_LOW, pace::FLEE_HIGH);
 }
 
 void PedSystem::cower(Ped& p, vec3 from, float time) {
@@ -182,7 +183,7 @@ void PedSystem::spawnAround(vec3 pp, vec3 camPos, vec3 camFwd) {
         if (spawnMin > 20.f && dist < 90.f && glm::dot(rel / dist, camFwd) > 0.55f) continue;
         p.corner = (k + p.dir) & 3;
         p.target = b;
-        p.speed = rng.range(1.05f, 1.6f);
+        p.speed = rng.range(0.95f, 1.42f);
         p.scale = rng.range(0.90f, 1.10f);
         p.outfit = cast(rng);
         p.pose.phase = rng.range(0, 6.28f);
@@ -195,7 +196,7 @@ void PedSystem::spawnAround(vec3 pp, vec3 camPos, vec3 camFwd) {
             float t = rng.f();
             static const int force = getenv("BK_TEMPER") ? atoi(getenv("BK_TEMPER")) : -1; // debug: everyone alike
             p.temper = force >= 0 ? (Ped::Temper)force : t < (rough ? 0.16f : 0.07f) ? Ped::Armed : t < (rough ? 0.45f : 0.25f) ? Ped::Brave : t < 0.55f ? Ped::Timid : Ped::Runner;
-            p.react = rng.range(0.25f, 0.8f);
+            p.react = rng.range(0.45f, 1.3f);
         }
         vec2 d = b - a;
         p.yaw = std::atan2(d.x, d.y);
@@ -204,7 +205,7 @@ void PedSystem::spawnAround(vec3 pp, vec3 camPos, vec3 camFwd) {
         int beat = 0;
         for (auto& o : peds) if (o.cop && o.unit < 0 && o.alive()) beat++;
         static const bool none = getenv("BK_NOBEAT") != nullptr; if (none) beat = 1000; // debug: nobody on patrol
-        if (beat < (l.district == District::Downtown ? 3 : 2) && rng.chance(0.09f)) { dressCop(p); p.speed = 1.25f; }
+        if (beat < (l.district == District::Downtown ? 3 : 2) && rng.chance(0.09f)) { dressCop(p); p.speed = 1.12f; }
         Rng social(p.id + 0x5ba134u);
         p.social.phase = social.range(0.f, 23.f);
         if (!p.cop && (int)peds.size() + 2 <= maxPeds && social.chance(0.26f) &&
@@ -228,7 +229,7 @@ void PedSystem::spawnAround(vec3 pp, vec3 camPos, vec3 camFwd) {
                 other.pose.seed = social.range(0.f, 10.f);
                 other.pose.time = social.range(0.f, 10.f);
                 other.hasCash = social.chance(0.8f);
-                other.react = social.range(0.25f, 0.8f);
+                other.react = social.range(0.45f, 1.3f);
                 other.social.phoneUser = false;
                 peds.push_back(other);
             }
@@ -782,9 +783,9 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
             float d = glm::length(vec2(to.x, to.z));
             bool phone = p.calling >= 0, close = d < 9.f;
             float up = phone ? 0.f : 1.f, low = phone ? 0.f : close ? 0.15f : 0.85f;
-            p.pose.handsUp += (up - p.pose.handsUp) * expDecay(8.f, dt);
-            p.pose.crouch += (low - p.pose.crouch) * expDecay(6.f, dt);
-            if (d > 0.3f) p.yaw += wrapAngle(std::atan2(to.x, to.z) + (phone ? PI : 0.f) - p.yaw) * expDecay(7.f, dt);
+            p.pose.handsUp += (up - p.pose.handsUp) * expDecay(5.f, dt);
+            p.pose.crouch += (low - p.pose.crouch) * expDecay(4.f, dt);
+            if (d > 0.3f) p.yaw += wrapAngle(std::atan2(to.x, to.z) + (phone ? PI : 0.f) - p.yaw) * expDecay(4.5f, dt);
             float g = groundAt(p);
             p.pos.y += (g - p.pos.y) * saturate(dt * 15.f);
             p.vel = vec3(0);
@@ -798,8 +799,8 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
             // move toward the goal the police logic set, steering around walls
             vec3 to = p.goal - p.pos; to.y = 0;
             float d = glm::length(to);
-            float spd = p.copMove == 1 ? 5.4f : (p.copMove == 2 ? 1.5f : (p.copMove == 3 ? 7.1f : 0.f));
-            spd = hurtPace(p, spd * 0.89f);
+            float spd = p.copMove == 1 ? pace::COP_RUN : (p.copMove == 2 ? pace::COP_WALK : (p.copMove == 3 ? pace::COP_SPRINT : 0.f));
+            spd = hurtPace(p, spd);
             if (p.diveT >= 0) {
                 // tackle: a flat lunge, a slide along the ground, then back up
                 p.diveT += dt;
@@ -814,7 +815,10 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
                 if (p.diveT > 1.95f) { p.diveT = -1; p.dive = 0; }
                 spd = 0;
             }
-            if (spd > 0 && d > 0.6f) {
+            if (p.diveT >= 0) p.going = 0;
+            else if (p.going < 0.1f) p.heading = p.yaw;
+            const bool under = spd > 0 && d > 0.6f; const float whole = d;
+            if (under) {
                 // straight there if nothing is in the way, otherwise along a path round it
                 p.repath -= dt;
                 if (p.repath <= 0) {
@@ -853,17 +857,30 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
                 p.timer -= dt;
                 vec3 mv = p.timer > 0 ? vec3(p.vel.x, 0, p.vel.z) : dir * spd;
                 if (glm::length(mv) > 0.01f) mv = glm::normalize(mv) * std::min(spd, d / std::max(dt, 1e-4f));
-                if (!arrived) p.pos += mv * dt;
+                // Weight: up to speed over a second and a half, round in an arc, slower through a sharp turn, easing off as they get there.
+                float off = 0; const float l = glm::length(mv);
+                if (l > 0.01f && !arrived) {
+                    const float to_ = std::atan2(mv.x, mv.z); off = wrapAngle(to_ - p.heading);
+                    if (p.timer > 0 || p.going < 0.4f) { p.heading = to_; off = 0; } else p.heading += clampf(off, -pace::COP_TURN * dt, pace::COP_TURN * dt);
+                }
+                const float aim_ = arrived ? 0.f : std::min({spd, std::sqrt(2.f * 4.f * std::max(0.f, whole - 0.45f)) + 0.5f, spd * (1.f - 0.8f * saturate((std::fabs(off) - 0.5f) / 1.2f))});
+                p.going += clampf(aim_ - p.going, -pace::COP_STOP * dt, pace::COP_OFF * dt);
+                p.pos += vec3(std::sin(p.heading), 0, std::cos(p.heading)) * std::min(p.going * dt, d);
+            } else if (p.going > 0) { // and a step or two to pull up
+                p.going = std::max(0.f, p.going - pace::COP_STOP * dt);
+                const vec3 on(std::sin(p.heading), 0, std::cos(p.heading));
+                if (p.going > 0.3f && phys->castRay(p.pos + vec3(0, 0.9f, 0), on, 0.55f, true).hit) p.going = 0;
+                p.pos += on * (p.going * dt);
             }
             float g = groundAt(p);
             p.pos.y += (g - p.pos.y) * saturate(dt * 15.f);
             if (p.diveT < 0) p.vel = (p.pos - prev) / std::max(dt, 1e-4f);
-            p.pose.crouch += (p.crouch - p.pose.crouch) * saturate(dt * 9.f);
-            p.pose.aim += ((p.aiming && p.numb[1] <= 0 && p.breath <= 0.6f ? 1.f : 0.f) - p.pose.aim) * expDecay(6.f, dt);
+            p.pose.crouch += (p.crouch - p.pose.crouch) * saturate(dt * 4.5f);
+            p.pose.aim += ((p.aiming && p.numb[1] <= 0 && p.breath <= 0.6f ? 1.f : 0.f) - p.pose.aim) * saturate(dt * 4.5f);
             p.pose.weapon = p.weapon;
             p.pose.twoHanded = p.weapon == 2 || p.weapon == 4;
             { vec3 t = pp - p.pos; p.pose.aimPitch = clampf(std::atan2(t.y, std::max(glm::length(vec2(t.x, t.z)), 0.5f)), -0.7f, 0.7f); }
-            if (p.aiming) p.yaw += wrapAngle(p.aimYaw - p.yaw) * expDecay(8.f, dt);
+            if (p.aiming) p.yaw += clampf(wrapAngle(p.aimYaw - p.yaw) * expDecay(8.f, dt), -pace::BODY_TURN * dt, pace::BODY_TURN * dt);
         } else if (p.state == Ped::Flee) {
             p.panic -= dt; p.fledFor += dt;
             p.probe -= dt;
@@ -878,8 +895,8 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
                     }
                 }
             }
-            float full = glm::length(vec2(p.vel.x, p.vel.z)), top = hurtPace(p, full * 0.9f); // up to speed over a second or so
-            p.going += clampf(top - p.going, -9.f * dt, 5.3f * dt);
+            float full = glm::length(vec2(p.vel.x, p.vel.z)), top = hurtPace(p, full); // up to speed over a second or so
+            p.going += clampf(top - p.going, -8.f * dt, pace::FLEE_OFF * dt);
             if (const bool legs = std::max(p.lame[0], p.lame[1]) > 0.15f; legs || p.pain > 0.2f) { // can't keep it up: stop, hold it, go on
                 p.dragged += dt;
                 if (p.halt > 0) { p.halt -= dt; if (p.halt <= 0) p.haltIn = legs ? rng.range(2.2f, 4.2f) : rng.range(4.f, 7.f); }
@@ -913,7 +930,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
             float d = glm::length(to);
             if (d < 0.35f) { buddy = nullptr; p.companion = 0; nextTarget(p); }
             else {
-                float pace = p.speed * 0.91f;
+                float pace = p.speed;
                 if ((buddy || p.social.phoneUser) && ped_social::calm(p) && steady(p)) {
                     auto clear = [&](const Ped& w) {
                         vec2 start = cornerPos(world->sidewalks[w.loop], w.corner - w.dir, w.laneOff);
@@ -925,7 +942,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
                     chatting = p.social.tick(dt, buddy != nullptr, clear(p) && (!buddy || clear(*buddy)));
                     if (buddy) {
                         vec2 delta(buddy->pos.x - p.pos.x, buddy->pos.z - p.pos.z);
-                        pace = ped_social::pace(p.speed * 0.91f, glm::dot(delta, to / d));
+                        pace = ped_social::pace(p.speed, glm::dot(delta, to / d));
                         if (chatting && p.going < 0.2f)
                             p.yaw += wrapAngle(std::atan2(delta.x, delta.y) - p.yaw) * expDecay(5.f, dt);
                     }
@@ -938,7 +955,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
                     else { held = true; pace = 0; p.yaw += wrapAngle(std::atan2(p.waitDir.x, p.waitDir.y) - p.yaw) * expDecay(5.f, dt); }
                 }
                 if (p.state != Ped::Cross) p.crossing = false;
-                if (p.crossing) pace = std::max(pace * 1.2f, 1.75f); // the lights won't wait
+                if (p.crossing) pace = std::max(pace * 1.15f, 1.55f); // the lights won't wait
                 if (p.state == Ped::Cross && !held)
                     for (auto& o : obs) { // look before stepping out in front of a car; already in its way: run
                         vec2 ov(o.vel.x, o.vel.z), rel(p.pos.x - o.pos.x, p.pos.z - o.pos.z);
@@ -950,11 +967,11 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
                         vec2 dir = to / d;
                         float closing = -(dir.x * ov.y - dir.y * ov.x) * (lat > 0 ? 1.f : -1.f);
                         float edge = o.half.x + 0.5f;
-                        if (std::fabs(lat) < edge) { pace = 4.6f; break; }
+                        if (std::fabs(lat) < edge) { pace = 3.8f; break; }
                         if (closing > 0.2f && std::fabs(lat) < edge + 3.f) { pace = 0; break; }
                     }
                 pace = hurtPace(p, pace); if (p.pain > 0.2f) pace = std::min(pace, 1.f);
-                p.going += clampf(pace - p.going, -5.f * dt, 2.7f * dt);
+                p.going += clampf(pace - p.going, -4.f * dt, 2.2f * dt);
                 if (glm::dot(p.stumble, p.stumble) > 0.2f || p.wallK > 0.3f) p.going = 0;
                 vec2 step = to / d * std::min(d, p.going * dt);
                 p.pos.x += step.x; p.pos.z += step.y;
@@ -979,9 +996,9 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
             float l = glm::length(d);
             if (l < 0.72f && l > 0.01f && glm::dot(p.stumble, p.stumble) < 0.3f) { // barged into: a stumble, or flat on their back if he was sprinting
                 float in = (d.x * ppVel.x + d.y * ppVel.z) / l;
-                if (in > 3.f) {
+                if (in > 2.8f) {
                     vec3 away = vec3(d.x / l, 0, d.y / l) * (in * 0.42f);
-                    if (in > 6.f && !p.swat && rng.chance(0.4f)) { p.threat = pp; topple(p, away); continue; }
+                    if (in > 5.f && !p.swat && rng.chance(0.4f)) { p.threat = pp; topple(p, away); continue; }
                     stagger(p, away);
                 }
             }
@@ -1003,7 +1020,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
         float hs = glm::length(mv) / std::max(dt, 1e-4f);
         if (hs > 0.2f && !offBalance && !(p.state == Ped::Police && (p.aiming || p.diveT >= 0))) {
             float ty = std::atan2(mv.x, mv.z);
-            p.yaw += wrapAngle(ty - p.yaw) * expDecay(10.f, dt);
+            p.yaw += clampf(wrapAngle(ty - p.yaw) * expDecay(8.f, dt), -pace::BODY_TURN * dt, pace::BODY_TURN * dt);
         }
         p.pose.dive = p.dive;
         p.pose.advance(dt, p.diveT >= 0 ? vec3(0) : mv / std::max(dt, 1e-4f), p.yaw);
@@ -1024,7 +1041,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
             if (chatting && ((p.social.phase < 1.8f) == (p.id < buddy->id)))
                 wantP = 0.10f * std::sin(p.social.phase * 9.f);
         }
-        p.pose.lookYaw += (want - p.pose.lookYaw) * expDecay(5.f, dt);
+        p.pose.lookYaw += (want - p.pose.lookYaw) * expDecay(3.5f, dt);
         p.pose.lookPitch += (wantP - p.pose.lookPitch) * expDecay(5.f, dt);
     }
     // ped–ped separation (cheap n^2; n is small)

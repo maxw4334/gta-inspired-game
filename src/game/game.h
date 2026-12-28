@@ -100,9 +100,9 @@ private:
     std::vector<Grenade> grenades;
     bool aimingNow() const;
     bool swimEntry = true; float fallSpeed = 0; // for the splash going in
-    struct AimLock { uint32_t id = 0; float age = 0, held = 0, gone = 0, hidden = 0; vec2 nudge{0}; bool flicked = false; } aimLock; // game_aim.cpp
+    struct AimLock { uint32_t id = 0, last = 0; float age = 0, held = 0, gone = 0, hidden = 0; vec2 turning{0}, was{0}, going{0}; float letGo = 0; vec2 nudge{0}; bool flicked = false; } aimLock; // game_aim.cpp
     bool isThreat(const Ped& p) const;
-    uint32_t pickTarget(float side);
+    uint32_t pickTarget(float side, bool threatsAhead = false);
     bool steerAim(float dt); // true: the view is being held on somebody
     void updateCombat(float dt);
     void fireWeapon();
@@ -226,6 +226,7 @@ private:
     bool heliRaycast(vec3 from, vec3 dir, float maxDist, float& dist) const;
     void damageHeli(float dmg);
     int wantedStars = 0;
+    int starsDue = 0; float starGap = 0; // more stars on their way, and the wait until the next
     float wantedHeat = 0, unseenTime = 0, unitSpawnTimer = 0, losTimer = 0, crimeCooldown = 0, ramCooldown = 0; bool wantedSpotted = false;
     float bustTimer = 0, bustedTimer = -1;
     bool officerSees = false; float sightHold = 0; // what the last look found; a blink of cover is not losing them
@@ -446,6 +447,7 @@ private:
     float streamTimer = 0;
 
     // camera
+    vec3 camTrail{0}; vec2 lookEase{0}; float aimRise = 0;
     float camYaw = 0, camPitch = -0.15f, camDist = 4.2f, lookIdle = 0;
     bool firstPerson = false;
     bool rearView = false; // rendered view can differ from the selected camera

@@ -53,6 +53,7 @@ struct Ped {
     bool struck = false; Bone struckBone = B_CHEST; vec3 struckAt{0}, struckBy{0}; // passed on to the limp body
     bool upright = false;         // state Dead, but still on their feet for a few steps
     vec3 wall{0}; float wallK = 0; // hands out against what they are thrown at
+    float heading = 0, settle = 0; // officers and crews: the way they are running, and how long they still take stock before doing anything
     float going = 0;              // walking pace right now: people take a step or two to get up to speed or stop
     float runOver = 0;            // cooldown between being driven over
     vec3 body[3] = {};            // pelvis, chest, head while down (for hits and the blood)

@@ -1,5 +1,6 @@
 #include <cstring>
 #include "game/game.h"
+#include "game/pace.h"
 #include "game/chase_camera.h"
 #include "game/car_damage.h"
 #include "game/sky.h"
@@ -281,7 +282,7 @@ void Game::enterVehicle(Vehicle* v) {
                 Ped& driver = peds.peds.back();
                 driver.witness = true; oustedId = driver.id;
                 if (getenv("BK_STREET_TRACE")) LOGI("street %.2f: carjack %s at %.1f %.1f, player %.1f %.1f", gameTime, v->def.id.c_str(), v->position().x, v->position().z, player.position().x, player.position().z);
-                if (boardTime > 0) { driver.transfer = SeatTransfer::make(*v, transfer.side, driver.pos, driver.yaw, false, 0.75f);
+                if (boardTime > 0) { driver.transfer = SeatTransfer::make(*v, transfer.side, driver.pos, driver.yaw, false, 1.05f);
                     driver.transfer.hold = transfer.walk + 0.16f; driver.transfer.remaining = driver.transfer.duration += driver.transfer.hold; // once the door is open
                     driver.transfer.threshold -= v->forward() * 0.95f; // out toward the back, past whoever is pulling them out
                     driver.pos = vec3(driver.transfer.threshold.x, driver.pos.y, driver.transfer.threshold.z); }
@@ -466,7 +467,7 @@ void Game::fixedStep(float dt) {
                 jumpQueued = false;
                 // Invert the walk/run input curve so the collision controller
                 // follows the swimmer's glide rather than a full running stride.
-                float stick = swim.speed < 2.2f ? swim.speed/4.4f : 0.5f+(swim.speed-2.2f)/4.6f;
+                float stick = pace::stickFor(swim.speed);
                 mv = vec2(swim.vx,swim.vz)*(stick/std::max(0.001f,swim.speed));
             }
         } else swim = {};
@@ -730,13 +731,13 @@ void Game::update(float dt) {
             bool driver = false;
             for (auto& e : vehicles) if (e.v.get() == v && e.ai && e.ai->enabled) driver = true;
             if (animate && entering) {
-                transfer = SeatTransfer::make(*v, side, from, facing, true, 1.f, driver ? 0.62f : 0.f);
+                transfer = SeatTransfer::make(*v, side, from, facing, true, pace::SEAT, driver ? 0.62f : 0.f);
                 if (side == 1) transfer.slideOver(v->rotation() * vec3(v->def.seat.x * 2.f, 0, 0), 0.45f);
                 boardTime = transfer.duration;
             }
             if (entering) enterVehicle(v); else exitVehicle(side);
             boardTime = 0;
-            if (animate && !entering && !current) { transfer = SeatTransfer::make(*v, side, player.position(), facing, false, wantedStars > 0 ? 0.62f : 1.f); if (side == 1) transfer.slideOver(v->rotation() * vec3(v->def.seat.x * 2.f, 0, 0), 0.40f); player.teleport(transfer.threshold, player.yaw); player.velocity = vec3(0); exitCar = v; }
+            if (animate && !entering && !current) { transfer = SeatTransfer::make(*v, side, player.position(), facing, false, wantedStars > 0 ? pace::SEAT_HURRY : pace::SEAT); if (side == 1) transfer.slideOver(v->rotation() * vec3(v->def.seat.x * 2.f, 0, 0), 0.40f); player.teleport(transfer.threshold, player.yaw); player.velocity = vec3(0); exitCar = v; }
         }
     }
     left:;
@@ -917,8 +918,10 @@ void Game::updateCamera(float dt) {
     bool lookInput = glm::length(a.lookDelta) > 0.0001f || glm::length(a.lookStick) > 0.05f;
     if (!rearView) {
         if (!steerAim(dt)) {
-            camYaw -= a.lookDelta.x + a.lookStick.x * input->stickLookSpeed * dt;
-            camPitch -= a.lookDelta.y + a.lookStick.y * input->stickLookSpeed * 0.7f * dt;
+            const float slow = current ? 1.f : lerpf(0.88f, 0.55f, aimBlend); // finer with a gun up
+            lookEase += (a.lookStick - lookEase) * expDecay(glm::length(a.lookStick) > glm::length(lookEase) ? 9.f : 16.f, dt); // the view has weight as well, and stops sooner than it starts
+            camYaw -= a.lookDelta.x + lookEase.x * input->stickLookSpeed * slow * dt;
+            camPitch -= a.lookDelta.y + lookEase.y * input->stickLookSpeed * 0.7f * slow * dt;
         }
     } else lookInput = false;
     camPitch = clampf(camPitch, -1.3f, 0.9f);
@@ -926,7 +929,7 @@ void Game::updateCamera(float dt) {
     if (!current && !firstPerson && !rearView && !cover.on && aimBlend < 0.05f && wastedTimer < 0 && lookIdle > 0.5f && input->lastDevice != InputDevice::KeyboardMouse) {
         // One thumb is enough to get about: while he goes round a corner the view comes round after him, but not when he is coming towards it.
         const vec2 v(player.velocity.x, player.velocity.z); const float sp = glm::length(v), off = wrapAngle(std::atan2(v.x, v.y) - camYaw);
-        const float want = std::sin(off) * smoothstepf(0.8f, 4.5f, sp) * 1.5f * smoothstepf(0.5f, 1.1f, lookIdle);
+        const float want = std::sin(off) * smoothstepf(0.8f, 3.5f, sp) * 1.1f * smoothstepf(0.5f, 1.1f, lookIdle);
         if (sp > 0.8f && std::fabs(off) < 2.5f) camYaw += want * dt;
     }
 
@@ -996,6 +999,11 @@ void Game::updateCamera(float dt) {
         p.y -= swim.sink;
         if (BonePose bp; playerRag > 0 && ragdolls.pose(playerRag, alpha, bp)) p = bp.b[B_PELVIS].p - vec3(0, 0.75f, 0);
         else if (tumble.lying) p.y += tumble.low * smoothstepf(0.f, 1.f, tumble.fall);
+        { // the view hangs back a little as he sets off and drifts on a little as he stops; close on him with a gun up
+            const vec3 gap = p - camTrail; if (glm::length(gap) > 3.f || opts.camFixed) camTrail = p;
+            else camTrail += vec3(gap.x, 0, gap.z) * expDecay(lerpf(9.f, 22.f, aimBlend), dt) + vec3(0, gap.y * expDecay(14.f, dt), 0);
+            if (!firstPerson) p = camTrail;
+        }
         pivot = p + vec3(0, 1.55f + 0.08f * aimBlend - (cover.kind == 0 || cover.kind == 2 ? 0.38f : 0.f) * cover.blend, 0);
         dist = lerpf(camDist, 2.15f, aimBlend);
         fovBoost += (0.f - fovBoost) * expDecay(2.f, dt);

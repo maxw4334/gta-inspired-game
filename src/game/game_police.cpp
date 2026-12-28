@@ -6,6 +6,7 @@
 // player at 1-2 stars. Breaking line of sight with every officer for long enough loses the cops, as does a
 // Fresh Coat they didn't see you enter.
 #include "game/game.h"
+#include "game/pace.h"
 #include "game/injury_ai.h"
 #include "game/stop_rules.h"
 #include "game/police_search.h"
@@ -188,7 +189,7 @@ void Game::copCombat(Ped& c, float d, vec3 pp, float dt) {
         c.copMove = dc > 3.f ? 3 : 1;
         c.crouch = dc < 2.5f ? 0.6f : 0.f; // dip as he slides in
         c.aiming = false;
-        if (dc < 0.7f) { c.tactic = TacHide; c.tacticTimer = aiRng.range(0.5f, 1.2f); c.coverSearch = 0.4f; }
+        if (dc < 0.7f) { c.tactic = TacHide; c.tacticTimer = aiRng.range(0.9f, 1.9f); c.coverSearch = 0.4f; }
         else if (c.tacticTimer <= 0) { c.tactic = TacNone; c.coverSearch = 0.5f; }
         break;
     case TacHide:
@@ -201,7 +202,7 @@ void Game::copCombat(Ped& c, float d, vec3 pp, float dt) {
             c.coverSearch = 0.5f;
             if (coverSight(pp + vec3(0, 1.45f, 0), c.cover + vec3(0, 0.95f, 0))) { c.tactic = TacNone; c.coverSearch = 0; break; }
         }
-        if (c.tacticTimer <= 0) { c.tactic = TacPeek; c.tacticTimer = aiRng.range(1.5f, 2.6f); }
+        if (c.tacticTimer <= 0) { c.tactic = TacPeek; c.tacticTimer = aiRng.range(2.2f, 3.6f); }
         break;
     case TacPeek: {
         float dk = glm::length(vec2(c.pos.x - c.peek.x, c.pos.z - c.peek.z));
@@ -212,7 +213,7 @@ void Game::copCombat(Ped& c, float d, vec3 pp, float dt) {
         if (dk < 0.6f) copShoot(c, d, dt);
         if (c.tacticTimer <= 0) {
             c.coverCycles++;
-            c.tactic = TacHide; c.tacticTimer = aiRng.range(0.9f, 1.8f);
+            c.tactic = TacHide; c.tacticTimer = aiRng.range(1.4f, 2.8f);
             // after a few volleys, leapfrog to cover nearer the player
             if (c.coverCycles >= 2 + (int)(c.id % 3)) { c.tactic = TacNone; c.coverSearch = 0; }
         }
@@ -339,7 +340,10 @@ void Game::reportCrime(float heat, int minStars, vec3 at, bool copMustSee) {
     wantedHeat += heat;
     int stars = std::max(wantedStars, minStars);
     for (int s = 5; s >= 1; s--) if (wantedHeat >= STAR_HEAT[s]) { stars = std::max(stars, s); break; }
-    wantedStars = std::min(stars, 5);
+    // From the second star on they come one at a time, some seconds apart, however much he does at once.
+    starsDue = std::max(starsDue, std::min(stars, 5));
+    if (before == 0) { wantedStars = starsDue; starGap = pace::STAR_GAP; }
+    else if (starsDue > before && starGap <= 0) { wantedStars = before + 1; starGap = pace::STAR_GAP; }
     if (wantedStars > 0 && before == 0) { lastSeenPos = at; unseenTime = 0; unitSpawnTimer = 1.f; wantedSpotted = false; }
     if (wantedStars > before) wantedHeat = std::max(wantedHeat, STAR_HEAT[wantedStars]);
     if (witnessed) {
@@ -363,7 +367,7 @@ void Game::forceWanted(int stars, vec3 at) {
 
 void Game::clearWanted(const char* msg) {
     if (wantedStars > 0 && msg) showToast(msg, 3.f);
-    wantedStars = 0; wantedHeat = 0; unseenTime = 0; bustTimer = 0;
+    wantedStars = 0; starsDue = 0; wantedHeat = 0; unseenTime = 0; bustTimer = 0;
     for (auto& u : units) if (u.mode == PoliceUnit::Chase) u.mode = PoliceUnit::Leave;
 }
 
@@ -675,7 +679,7 @@ void Game::copShoot(Ped& c, float dist, float dt) {
         c.rounds--;
     }
     bool rifle = c.weapon == W_RIFLE, smg = c.weapon == W_SMG || rifle;
-    c.fireTimer = rifle ? aiRng.range(0.22f, 0.55f) : (smg ? aiRng.range(0.18f, 0.4f) : aiRng.range(0.7f, 1.3f));
+    c.fireTimer = rifle ? aiRng.range(0.22f, 0.55f) : (smg ? aiRng.range(0.18f, 0.4f) : aiRng.range(0.95f, 1.8f));
     if (c.gang && smg) c.fireTimer = c.rounds % 4 ? aiRng.range(0.09f, 0.13f) : aiRng.range(0.7f, 1.4f); // bursts
     HumanPose hold = c.pose;
     hold.aim = 1; hold.weapon = c.weapon;
@@ -763,6 +767,8 @@ void Game::updatePolice(float dt) {
         }
     }
 
+    starGap = std::max(0.f, starGap - dt);
+    if (wantedStars > 0 && starsDue > wantedStars && starGap <= 0) { wantedStars++; starGap = pace::STAR_GAP; wantedHeat = std::max(wantedHeat, STAR_HEAT[wantedStars]); }
     // ---- can any officer see the player?
     losTimer -= dt;
     if (losTimer <= 0) {
@@ -812,7 +818,7 @@ void Game::updatePolice(float dt) {
     unitSpawnTimer -= dt;
     if (wantedStars > 0 && active < want && unitSpawnTimer <= 0) {
         bool swat = wantedStars >= 5 && swats < (traffic.maxCars >= 20 ? 2 : 1); // 5 stars: armoured vans first
-        unitSpawnTimer = spawnPoliceUnit(pp, swat) ? 3.5f : 0.3f;
+        unitSpawnTimer = spawnPoliceUnit(pp, swat) ? pace::UNIT_GAP : 0.3f;
     }
     updateBeat(dt);
     // roadblocks from 3 stars when the player is making a run for it in a car
@@ -872,10 +878,10 @@ void Game::updatePolice(float dt) {
             if (wantedStars == 0 || past > 25.f || (!current && bd < 30.f) || bd > 240.f || u.blockTimer > 70.f || !u.car) u.block = false;
         }
         auto animateSeat = [&](Ped& officer, int k, bool entering, vec3 door) {
-            officer.transfer = SeatTransfer::make(*u.car, k, officer.pos, officer.yaw, entering, 0.72f + (k & 1) * 0.07f);
+            officer.transfer = SeatTransfer::make(*u.car, k, officer.pos, officer.yaw, entering, pace::SEAT_COP + (k & 1) * 0.22f);
             if (!entering) officer.pos = vec3(officer.transfer.threshold.x, officer.pos.y, officer.transfer.threshold.z);
             officer.copMove = 0;
-            officer.aiming = false;
+            officer.aiming = false; officer.settle = aiRng.range(0.45f, 1.1f);
         };
         // doors: open while someone is getting in or out, and left standing open while they are busy
         if (u.car && u.mode != PoliceUnit::Chase)
@@ -893,7 +899,7 @@ void Game::updatePolice(float dt) {
             bool slowTarget = !current || current->speed() < 4.f;
             if (street_motion::deploy(d, u.car->speed() - 1.6f, slowTarget, copsSeePlayer)) for (int k = 0; k < std::min(u.seats, 2); k++) u.car->openDoor(k, true); // hand on the door before it has stopped
             if (street_motion::deploy(d, u.car->speed(), slowTarget, copsSeePlayer)) u.exitDelay += dt; else u.exitDelay = 0;
-            if (u.exitDelay >= 0.065f) {
+            if (u.exitDelay >= 0.45f) {
                 u.exitDelay = 0;
                 for (int k = 0; k < u.seats; k++) {
                     vec3 side = u.car->rotation() * vec3((k & 1 ? -1.f : 1.f) * (u.car->def.size.x * 0.5f + 0.7f), 0, (k < 2 ? 0.3f : -1.6f) * (k & 1 ? 0.8f : 1.f));
@@ -926,6 +932,11 @@ void Game::updatePolice(float dt) {
                 continue;
             }
             if (u.pulling) continue; // at a traffic stop: game_road.cpp has them
+            if (c->settle > 0 && wantedStars > 0) { // out of the car: a look at what there is, the gun up if it calls for that, and only then off
+                c->settle -= dt; c->copMove = 0; c->tactic = TacNone; c->aimYaw = std::atan2(pp.x - c->pos.x, pp.z - c->pos.z); c->aiming = wantedStars >= 3 || armedSeen > 0;
+                if (!c->aiming) c->yaw += wrapAngle(c->aimYaw - c->yaw) * expDecay(5.f, dt);
+                continue;
+            }
             auto wounds = injury_ai::read(*c);
             injury_ai::Movement<Ped> movement{*c, wounds};
             if (injury_ai::disengage(*c, wounds, pp, false)) continue;
@@ -980,7 +991,7 @@ void Game::updatePolice(float dt) {
                     if (glm::length(aim) > 0.05f) {
                         aim = glm::normalize(aim);
                         c->yaw = std::atan2(aim.x, aim.z);
-                        c->vel = aim * 8.8f;
+                        c->vel = aim * pace::DIVE;
                         c->diveT = 0; c->dive = 0;
                         c->tackleCooldown = 3.5f;
                         c->copMove = 0;

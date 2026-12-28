@@ -1,5 +1,6 @@
 // Combat: weapons, grenades, explosions, vehicle damage, player health and death.
 #include "game/game.h"
+#include "game/pace.h"
 #include "core/settings.h"
 #include "game/car_damage.h"
 #include "render/ui.h"
@@ -301,7 +302,7 @@ void Game::updateCombat(float dt) {
     shake *= std::exp(-6.f * dt); bloom *= std::exp(-7.f * dt);
     fireHold = std::max(0.f, fireHold - dt);
     playerHitCooldown -= dt;
-    if (player.pose.punch > 0) { player.pose.punch += dt * 3.f; if (player.pose.punch >= 1.f) player.pose.punch = 0; }
+    if (player.pose.punch > 0) { player.pose.punch += dt * 2.2f; if (player.pose.punch >= 1.f) player.pose.punch = 0; }
 
     if (wastedTimer >= 0) {
         wastedTimer -= dt;
@@ -326,7 +327,7 @@ void Game::updateCombat(float dt) {
     }
     static const bool reloads = getenv("BK_RELOAD") != nullptr; if (reloads && gameTime > 2.5 && gameTime - dt <= 2.5) { arsenal.clip[arsenal.current] = 1; arsenal.startReload(); } // debug
     bool aiming = aimingNow();
-    aimBlend += ((aiming ? 1.f : 0.f) - aimBlend) * expDecay(heldShot ? 15.f : aiming ? 8.5f : 6.f, dt);
+    pace::ease(aimBlend, aimRise, aiming ? 1.f : 0.f, heldShot ? 15.f : aiming ? 9.5f : 7.f, dt); aimBlend = saturate(aimBlend); // the gun and the view come up together, from rest and into rest
     player.pose.aim = (arsenal.current == W_FIST || arsenal.current == W_GRENADE) ? 0.f : aimBlend;
     player.pose.aimPitch = camPitch - arsenal.recoil.pitch.offset; // the muzzle's own jump is in the pose
     player.pose.weapon = swim.active ? (int)W_FIST : arsenal.current;

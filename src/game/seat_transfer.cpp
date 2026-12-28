@@ -1,6 +1,7 @@
 // Getting in and out of cars: walk round to the door, take the handle, fold into the seat, pull the door shut.
 #include "game/human.h"
 #include "game/vehicle.h"
+#include "game/pace.h"
 
 namespace {
 constexpr float REACH = 0.32f, SIT = 0.56f, PULL = 0.24f;      // getting in: hand to handle, into the seat, door shut
@@ -31,7 +32,7 @@ SeatTransfer SeatTransfer::make(const Vehicle& car, int place, vec3 from, float 
         }
         s.path[s.points++] = s.threshold;
         for (int i = 1; i < s.points; i++) s.walk += glm::length(s.path[i] - s.path[i - 1]);
-        s.walk = s.walk < 0.25f ? 0.f : std::max(0.16f, s.walk / 5.2f);
+        s.walk = s.walk < 0.25f ? 0.f : std::max(0.16f, s.walk / pace::TO_DOOR);
         s.duration = s.walk + (REACH + wait + SIT + PULL) * quick;
     } else s.duration = (PUSH + STAND + AWAY) * quick;
     s.remaining = s.duration;

@@ -160,7 +160,7 @@ void Mover::step(HumanPose& pose, vec2 want, float turnRate, Style style, float 
         float q[DIM]{}; vec2 p(0), go = pose.move; float yaw = 0, turn = clampf(turnRate, -5.f, 5.f); int a = 0;
         // the library walks and runs at people's paces; past those the nearest is quickened
         for (int i = 1; i <= AHEAD[2]; i++) {
-            go += (want - go) * (1.f - std::exp(-6.f / FPS)); yaw += turn / FPS; turn *= 0.90f;
+            go += (want - go) * (1.f - std::exp(-4.5f / FPS)); yaw += turn / FPS; turn *= 0.90f;
             const float c = std::cos(yaw), sn = std::sin(yaw); p += vec2(go.x * c + go.y * sn, go.y * c - go.x * sn) / FPS;
             if (i == AHEAD[a]) { q[a * 2] = p.x; q[a * 2 + 1] = p.y; q[6 + a * 2] = sn; q[7 + a * 2] = c; a++; }
         }

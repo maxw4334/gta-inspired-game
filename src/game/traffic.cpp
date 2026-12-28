@@ -227,7 +227,7 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
 
     // ---- speed
     const RoadEdge& E = world->edges[ai.edge];
-    float limit = roadSpeed(E) * ai.cruise * (path ? 1.f : 0.90f);
+    float limit = roadSpeed(E) * ai.cruise * (path ? 1.f : 0.88f);
     if (ai.caution > 0) { ai.caution -= dt; limit *= 0.62f; }
     ai.blockedByPlayer = false;
     float toEnd = len - s;
@@ -386,7 +386,7 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
     float err = limit - fwdSpd;
     if (err > 0) {
         // nobody spins their wheels leaving the lights, except the ones who mean to
-        const float foot = ai.temper == DriverAI::Hurried ? 0.7f : ai.temper == DriverAI::Hothead ? 0.6f : 0.45f;
+        const float foot = ai.temper == DriverAI::Hurried ? 0.7f : ai.temper == DriverAI::Hothead ? 0.55f : 0.36f;
         throttle = clampf(err * 0.35f, 0.f, ai.panic ? 0.9f : std::min(0.8f, foot + std::max(0.f, fwdSpd) * 0.05f));
     }
     else brake = clampf(-err * 0.45f, 0.f, 1.f);

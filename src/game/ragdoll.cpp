@@ -86,6 +86,7 @@ int Ragdolls::spawn(const BonePose& bp, vec3 pos, quat rq, float s, bool female,
         bs.mFriction = 0.85f; bs.mRestitution = 0.02f;
         bs.mLinearDamping = 0.12f; bs.mAngularDamping = 0.45f;
         bs.mMaxLinearVelocity = 45.f; bs.mMaxAngularVelocity = 22.f;
+        if (d->slump > 0) bs.mGravityFactor = 0.80f; // legs that give way still hold some of it: people sink, they are not dropped
         // the kick lands on the upper body, so people fold and turn instead of sliding off like a plank
         float share = i == P_CHEST ? 1.f : i == P_HEAD ? 0.68f : i == P_PELVIS ? 0.24f :
                       i >= P_THIGH_L ? 0.06f : 0.38f;
@@ -95,8 +96,8 @@ int Ragdolls::spawn(const BonePose& bp, vec3 pos, quat rq, float s, bool female,
             if (d->manner == 3 && (i == P_CHEST || i == P_HEAD || i == P_PELVIS)) bs.mAngularVelocity = Vec3(0, (d->id & 4 ? 3.2f : -3.2f), 0);
             if (i == P_UARM_L || i == P_FARM_L || i == P_UARM_R || i == P_FARM_R) initial.y -= 1.2f;
             bool left = (d->id & 1) != 0;
-            if (i == P_PELVIS) initial.y -= 1.55f;
-            if (i == P_CHEST) initial.y -= 0.75f;
+            if (i == P_PELVIS) initial.y -= 0.6f;
+            if (i == P_CHEST) initial.y -= 0.2f;
             if (i == P_THIGH_L || i == P_THIGH_R) {
                 float bend = ((i == P_THIGH_L) == left) ? 1.25f : 0.45f;
                 initial += rq * vec3(0, -0.65f, bend);
