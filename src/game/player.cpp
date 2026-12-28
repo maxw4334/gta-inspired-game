@@ -128,6 +128,7 @@ void Player::fixedUpdate(float dt, vec2 move, bool sprint, bool jump, bool straf
         const float turn = wrapAngle(yaw - yawWas) / dt; yawWas = yaw;
         const mocap::Style how = pose.limp > 0.3f ? (pose.woundSide > 0 ? mocap::LimpL : mocap::LimpR) : mocap::Street;
         mover.step(pose, vec2(glm::dot(w, lf), glm::dot(w, fw)), std::fabs(turn) < 12.f ? turn : 0.f, how, pose.airborne > 0.5f || pose.seat > 0 ? 0.f : 1.f, dt, 12.f);
+        if (static const bool tell = getenv("BK_MOCAP_TRACE") != nullptr; tell) LOGI("mocap take %d frame %.1f cost %.2f jumps %d speed %.2f want %.2f reach %.2f k %.2f down %d", mover.take(), mover.frame(), mover.cost, mover.jumps, pose.speed, glm::length(w), pose.mo.reach, pose.mo.k, pose.mo.down);
     }
     feet.step(skeleton(outfit.female), pose, curPos, yaw, dt);
     // fell out of the world (e.g. into deep water): put back on land is handled by the game

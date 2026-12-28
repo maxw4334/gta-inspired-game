@@ -522,7 +522,7 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
     quat qHead = glm::slerp(qCh, qLook, 0.86f);
     quat qNeck = glm::slerp(qCh, qHead, 0.45f);
     if (mkU > 0) { // as recorded, turned to what there is to look at
-        const quat look = ry(ly) * rx(-lp + slouch * 0.3f), nk = qCh * p.mo.q[3], hd = nk * p.mo.q[4], level = glm::slerp(hd, qLook, 0.35f);
+        const quat look = ry(ly) * rx(-lp + slouch * 0.3f), nk = qCh * p.mo.q[3], hd = nk * p.mo.q[4], level = glm::slerp(hd, qLook, 0.35f + 0.3f * idle);
         qHead = glm::slerp(qHead, look * glm::conjugate(ry(ly * 0.35f) * rx(-lp * 0.35f)) * level, mkU); qNeck = glm::slerp(qNeck, glm::slerp(nk, qHead, 0.35f), mkU);
     }
     B[B_NECK] = {B[B_CHEST].p + qCh * rel(B_NECK, B_CHEST), qNeck};

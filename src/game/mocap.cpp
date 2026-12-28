@@ -103,12 +103,14 @@ bool load() {
     return true;
 }
 
-static float costOf(int f, const float* q, float best) {
+static float costOf(int f, const float* q, float best, float feet) {
     const float* x = &lib.feat[(size_t)f * DIM]; float s = 0;
     for (int i = 0; i < 12; i++) { const float d = x[i] - q[i]; s += d * d; }
     if (s >= best) return s;
-    for (int i = 12; i < DIM; i++) { const float d = x[i] - q[i]; s += d * d; }
-    return s;
+    float a = 0;
+    for (int i = 12; i < 24; i++) { const float d = x[i] - q[i]; a += d * d; }
+    for (int i = 24; i < DIM; i++) { const float d = x[i] - q[i]; s += d * d; }
+    return s + a * feet;
 }
 
 void Mover::jump(int to, HumanPose& pose) {
@@ -163,10 +165,14 @@ void Mover::step(HumanPose& pose, vec2 want, float turnRate, Style style, float 
         q[27] = still ? -1.f : 0.f;
         if (cur >= 0) { const float* x0 = &lib.feat[(size_t)cur * DIM]; for (int c = 12; c < 24; c++) q[c] = x0[c]; q[25] = x0[25]; }
         else for (int c = 12; c < 24; c++) q[c] = 0;
+        const float feetK = still ? 0.12f : glm::length(want) < 0.1f ? lerpf(0.15f, 0.7f, saturate(speed / 3.f)) : 1.f; // at rest: over to standing, wherever the feet were left
         float best = 1e9f; int to = -1;
-        if (cur >= 0 && !ended && lib.takes[takeNow].style == style) { best = costOf(cur, q, 1e9f) * 0.82f - (still ? 1.2f : 0.12f); } // staying put is worth something
+        if (cur >= 0 && !ended && lib.takes[takeNow].style == style) { Sample s; read(cur, s); best = costOf(cur, q, 1e9f, feetK) * 0.82f - (still && s.down == 3 && glm::length(s.go) < 0.12f ? 1.2f : still ? 0.f : 0.12f); } // staying put is worth something
         const float stay = best;
-        for (int f : lib.pick[style]) { const float c = costOf(f, q, best); if (c < best) { best = c; to = f; } }
+        for (int f : lib.pick[style]) {
+            if (cur >= 0 && f > cur - 25 && f <= cur + 3 && lib.of[f] == takeNow && !lib.takes[takeNow].loop) continue; // not the same moment over again
+            const float c = costOf(f, q, best, feetK); if (c < best) { best = c; to = f; }
+        }
         cost = best;
         if (to >= 0 && (cur < 0 || ended || since > 0.12f || best < stay * 0.5f)) {
             const bool sameSpot = cur >= 0 && lib.of[to] == takeNow && std::abs(to - cur) < 5 && !ended;

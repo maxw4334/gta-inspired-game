@@ -86,6 +86,12 @@ def take(job):
     off = np.stack([hip[:, 0] - root[:, 0], hip[:, 1], hip[:, 2] - root[:, 1]], 1); off = qrot(inv, off)
     d = np.zeros((n, 3)); d[1:, [0, 2]] = np.diff(root, axis=0); d[0] = d[1]; d = qrot(inv, d); turn = np.zeros(n); turn[1:] = np.diff(yaw); turn[0] = turn[1]
     arms = np.minimum(*[-qrot(Q[i], np.broadcast_to(np.array([0, -1, 0], np.float32), (n, 3)))[:, 1] for i in (6, 10)])  # 1 hanging, 0 straight out
+    nodded = [(0, 0)]
+    if (src == "S" and name[:7] != "OnPhone") or name[:3] in ("069", "104", "016", "038", "139"):  # everybody looks ahead: what is left of how the head was rigged comes off neck and head alike
+        look = qrot(Q[4], np.broadcast_to(np.array([0, 0, 1], np.float32), (n, 3))); nod = -np.degrees(np.arcsin(np.clip(look[:, 1], -1, 1))); nods = np.median(nod) - 2.0
+        tilt = np.median(np.degrees(np.arcsin(np.clip(qrot(Q[4], np.broadcast_to(np.array([1, 0, 0], np.float32), (n, 3)))[:, 1], -1, 1))))
+        for i, k in ((3, 0.5), (4, 1.0)): Q[i] = qmul(Q[i], np.broadcast_to(qmul(axis("Z", np.array([-tilt * k]))[0], axis("X", np.array([-nods * k]))[0]), Q[i].shape))
+        nodded.append((nods, tilt))
     con = np.zeros(n, np.uint8)
     for b, side in enumerate("LR"):
         foot, toe = P["foot" + side], P["toe" + side]
@@ -102,12 +108,12 @@ def take(job):
     q = np.stack(local, 1); q /= np.linalg.norm(q, axis=2, keepdims=True)
     v = np.linalg.norm(d[:, [0, 2]], axis=1) * FPS
     label = f"{src} {name:18s} {STYLES[style]:8s}"
-    note = f"{label} {n / FPS:5.1f}s speed {np.percentile(v, 10):.2f} {np.median(v):.2f} {np.percentile(v, 95):.2f}  scale {s:.3f} hip {np.median(off[:, 1]):.3f} down {np.mean(con & 1):.2f} {np.mean(con >> 1 & 1):.2f}"
+    note = f"{label} {n / FPS:5.1f}s speed {np.percentile(v, 10):.2f} {np.median(v):.2f} {np.percentile(v, 95):.2f}  scale {s:.3f} hip {np.median(off[:, 1]):.3f} down {np.mean(con & 1):.2f} {np.mean(con >> 1 & 1):.2f} head {nodded[-1][0]:.0f} {nodded[-1][1]:.0f}"
     parts = [(0, n)]
     if src == "S":  # the recordings open and close with a walk to the mark and a pose with the arms out
         fine = arms > 0.2
         if name.endswith("_ID"): fine &= smooth(v[:, None], 4.0)[:, 0] < 0.14
-        edge = np.flatnonzero(np.diff(np.concatenate([[0], fine.astype(int), [0]]))); parts = [(x + 4, y - 4) for x, y in zip(edge[::2], edge[1::2]) if y - x > 60]
+        edge = np.flatnonzero(np.diff(np.concatenate([[0], fine.astype(int), [0]]))); parts = [(x + 4, y - 4) for x, y in zip(edge[::2], edge[1::2]) if y - x > (150 if name.endswith("_ID") else 60)]
     out = [(style, 0, *encode(*[x[i:j] for x in (q, off, d, turn, con)]), note + f"  frames {i}-{j}") for i, j in parts] if keep else []
     if loop:
         best = cycle(q, off, d, con, v)
@@ -190,7 +196,7 @@ def main():
     for i in (3, 4, 5, 6, 7, 9, 11, 15, 16, 17, 18, 19, 20): add("C", f"127_{i:02d}", "street", loop=i in (6, 7))
     for i in (2, 3, 5, 6, 7, 8): add("C", f"128_{i:02d}", "street")
     for i in (1, 2, 3, 4): add("C", f"143_{i:02d}", "street", loop=i == 1)
-    for i in (6, 8, 9, 10, 53, 54, 55, 56, 57): add("C", f"104_{i:02d}", "street")
+    for i in (6, 8, 9, 10, 56, 57): add("C", f"104_{i:02d}", "street")
     add("C", "104_04", "street")
     for i in (1, 2, 3): add("C", f"141_{i:02d}", "street")
     add("C", "139_13", "street")
