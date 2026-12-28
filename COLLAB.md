@@ -14,6 +14,8 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
 
+| GPT | 2026-12-28 | Player gear selection and steering assists only, no motor or Jolt changes | src/game/vehicle.cpp, src/game/driver_assist.h, tests/driver_assist.cpp |
+
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
 - **Requested by the owner for later:** electric vehicles and player-engaged auto drive. Defer implementation until the core driving pass. Suggested EV work: distinct instant torque, single-speed drivetrains, optional regenerative braking, motor and road sound; suggested auto drive: follow an existing navigation waypoint on public roads, obey signals and traffic, stop at the destination, cancel immediately on manual input. Details to be tuned with the owner.
