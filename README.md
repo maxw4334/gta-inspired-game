@@ -9,9 +9,10 @@ This is a personal test project and is not distributed.
 | ![Aerial](docs/aerial.jpg) | ![Night](docs/night.jpg) |
 | ![Coral Keys](docs/keys.jpg) | ![Touch controls](docs/touchcar.jpg) |
 
-## Status: version 0.35.0
+## Status: version 0.36.0
 
 Latest changes:
+- **0.36:** cars pull the moment the brakes come off and move with more weight; every shot goes through the hands, shoulders and knees, with a real muzzle flash; reloads worked by hand; running, stopping and turning with weight; all garage entrances kept clear.
 - **0.35:** wounds that last (a leg hit hobbles, clutches it and gives out); two-stage car theft with a Slim Jim or a smashed window, then the ignition; a status card for the car; Auto Drive along the GPS route with a cinematic camera; people walk on while they call the police.
 - **0.34.1 (Android):** shadows no longer flicker when the camera moves.
 - **0.34:** bullets hit body parts, with wounds that last (a leg hit trips a runner and leaves a limp, a headshot kills); cheaper, smoother shadows on phones; calmer cars over kerbs; roomier garage menu; targets match their names.

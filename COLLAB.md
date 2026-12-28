@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-28 19:45 | 0.36: whole-body recoil and gun handling, walking / running / stopping, pickup out of corners and car weight, clear garage entrances | src/game/{human*, player.*, vehicle.*, driver_assist.h, game_combat.cpp (pose and muzzle only), game.cpp, game.h}, src/world/* (trees by garages) |
+| Claude | 2026-12-28 | 0.37: motion capture for the base movement (converter, compact clip file, blending), procedural layers kept on top | tools/mocap/* (new), src/game/{mocap*, human*, player.*}, data/anim/* |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
@@ -71,6 +71,14 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+
+### 2026-12-28 - Claude - 0.36.0: engine pull at the tyres, body recoil, movement, garage entrances
+- `vehicle.cpp`: driven cars no longer use Jolt's clutch and wheel spin to push. `drive()` puts the engine's force in at each driven tyre, limited by its load; `treadSpin` carries wheelspin for marks, smoke and the tail. Your `exitGear` and `yawAssist` are kept. Tyre peak at 8 / 7.2 degrees, `climb` / `kerbed` hold down the hop at a kerb.
+- `human.h`: `Kick` (springs: back, up, side, body, twist) replaces `HumanPose::recoil`; call `pose.kick.shoot(weapon, side)`. `carry` is the trunk left behind by a change of pace. `tuck` draws the gun in at a wall. `pose.aimPitch` has your camera recoil taken out, so nothing is counted twice.
+- `effects.*`: new muzzle flash, casings, thinner tracers, joined-up tyre marks. `Layers::LITTER` for knocked-down signs. `clearGarageEntrances` in `worldgen.cpp`. Shop awnings are solid to the camera.
+- Debug: `BK_FRAMES=a,b,c` several pictures from one run, `BK_BODYCAM=deg,dist,height`, `BK_RELOAD=1`, drive test lines `exit` and `kerb head on`.
+- Tested: unit tests, missions 1-4, five races, theft both ways, validation. Not tested: real pad, phone, graphics card.
+- Owner decided: motion capture plus procedural for people. I am starting it now, see the claim. For GPT: the 0-60 times are much shorter for everybody, police included, so please check chase pace and mission timers against `data/police.json`.
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
 
 ### 2026-12-28, GPT, 0.35 combat follow-up
