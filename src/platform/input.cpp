@@ -190,7 +190,7 @@ void Input::handleEvent(const SDL_Event& e, int sw, int sh) {
         }
         for (auto& b : buttons()) {
             vec2 c = buttonPos(b, (float)sw, (float)sh);
-            if (glm::length(p - c) < b.radius * sh * 1.25f && !b.held) { b.held = true; b.pressed = true; b.finger = e.tfinger.fingerID; return; }
+            if (glm::length(p - c) < b.radius * sh * 1.25f && !b.held) { b.held = true; b.pressed = true; b.finger = e.tfinger.fingerID; b.last = p; b.looks = false; return; }
         }
         if (p.x < sw * 0.42f && !stickActive) { stickActive = true; stickFinger = e.tfinger.fingerID; stickOrigin = stickPos = p; }
         else if (!lookActive) { lookActive = true; lookFinger = e.tfinger.fingerID; lookLast = p; }
@@ -204,9 +204,13 @@ void Input::handleEvent(const SDL_Event& e, int sw, int sh) {
             float maxR = sh * 0.12f;
             vec2 d = stickPos - stickOrigin;
             // floating stick: drag the origin along if the thumb goes far past the rim
-            if (glm::length(d) > maxR * 1.6f) stickOrigin = stickPos - glm::normalize(d) * maxR * 1.6f;
+            if (glm::length(d) > maxR * 1.3f) stickOrigin = stickPos - glm::normalize(d) * maxR * 1.3f;
         }
         if (lookActive && e.tfinger.fingerID == lookFinger) { touchLookDelta += p - lookLast; lookLast = p; }
+        if (touchCtx == TouchContext::OnFoot) for (auto& b : footButtons) if (b.held && b.finger == e.tfinger.fingerID) {
+            if (!b.looks && glm::length(p - b.last) > sh * 0.018f) { b.looks = true; b.last = p; } // a press is never quite still
+            if (b.looks) { touchLookDelta += p - b.last; b.last = p; }
+        }
         break;
     }
     case SDL_EVENT_FINGER_UP:
@@ -303,11 +307,14 @@ void Input::finalize(float dt) {
             if (glm::length(d) > 1) d = glm::normalize(d);
             vec2 mv(d.x, -d.y);
             mv = radialDeadzone(mv, 0.08f);
+            if (touchCtx == TouchContext::OnFoot) { // a slow walk near the middle, a jog from two thirds out
+                const float l = glm::length(mv); if (l > 1e-3f) mv *= std::min(1.f, l * 1.5f) / l;
+            }
             n.move = mv;
             if (touchCtx == TouchContext::Vehicle)
                 n.steer = driving_input::stick((stickPos.x - stickOrigin.x) / maxR);
             // pushing the stick to the outer rim sprints
-            if (touchCtx == TouchContext::OnFoot && glm::length(stickPos - stickOrigin) > maxR * 1.15f) n.sprint = true;
+            if (touchCtx == TouchContext::OnFoot && glm::length(stickPos - stickOrigin) > maxR * 1.12f) n.sprint = true;
         }
         n.lookDelta += touchLookDelta * (0.0045f * 1080.f / touchHeight);
         auto held = [&](const char* l) { auto* b = findButton(l); return b && b->held; };

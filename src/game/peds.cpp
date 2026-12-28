@@ -432,15 +432,15 @@ void PedSystem::damage(int idx, float amount, vec3 impulse, const body_hit::Hit*
         else {
             static const float LEGS[] = {0, 0, 0.14f, 0.26f, 0.34f, 0.34f, 0.08f, 0.40f, 0.34f}, PUSH[] = {1, 1, 1.2f, 1.6f, 1.2f, 1.3f, 0.6f, 0.6f, 0.35f};
             p.unsteady = std::min(0.95f, p.unsteady + LEGS[part] * std::min(force, 1.2f) * bulk);
-            stagger(p, flat * PUSH[part]);
+            stagger(p, flat * PUSH[part] * 1.45f);
             // the part itself goes with the bullet
             Jolts& j = p.pose.jolts; const vec3 turn = glm::cross(shot->lever, b) * (force * bulk);
             switch (part) {
             case Head: case Neck: j.knock(Jolts::Head, turn * 110.f); break;
             case Arm: j.knock(side ? Jolts::ArmR : Jolts::ArmL, turn * 70.f); j.knock(Jolts::Chest, vec3(0, turn.y * 6.f, 0)); break;
             case Thigh: case Shin: j.knock(side ? Jolts::LegR : Jolts::LegL, turn * 26.f); break;
-            case Shoulder: j.knock(Jolts::Chest, turn * 30.f); j.knock(side ? Jolts::ArmR : Jolts::ArmL, glm::cross(vec3(0, -0.2f, 0), b) * (45.f * force * bulk)); break;
-            default: j.knock(Jolts::Chest, turn * (part == Hips ? 8.f : 26.f)); break;
+            case Shoulder: j.knock(Jolts::Chest, turn * 52.f); j.knock(side ? Jolts::ArmR : Jolts::ArmL, glm::cross(vec3(0, -0.2f, 0), b) * (45.f * force * bulk)); break;
+            default: j.knock(Jolts::Chest, turn * (part == Hips ? 14.f : 46.f)); break;
             }
             float into = (inv * flat).z > 0 ? 1.f : -1.f, wide = part == Shoulder || part == Arm ? 1.f : 0.6f;
             p.spin += -shot->side * into * 2.2f * wide * bulk; p.pose.hitTwist = -shot->side * into * wide;
@@ -478,12 +478,12 @@ void PedSystem::damage(int idx, float amount, vec3 impulse, const body_hit::Hit*
     if (p.health <= 0 || (!shot && (amount > 75.f || glm::length(impulse) > 6.5f))) {
         // blasts and cars bowl people over. A bullet has to take their legs first (reel), even one that kills, unless it was the head
         if (wasUp) { p.fallYaw = std::atan2(impulse.x, impulse.z); p.vel = p.vel * 0.7f + vec3(0, std::max(impulse.y * 0.3f, 0.f), 0); }
-        const bool walks = shot && wasUp && !head && !leg(part) && p.health <= 0 && p.diveT < 0 && glm::length(impulse) < 4.f && rng.chance(0.85f);
+        const bool walks = shot && wasUp && !head && !leg(part) && p.health <= 0 && p.diveT < 0 && glm::length(impulse) < 4.f && rng.chance(0.40f); // most go down where the bullet sends them
         if (p.health <= 0) died(p); else { p.state = Ped::Down; p.timer = 0; }
         if (walks) { p.upright = true; p.vel = vec3(0); p.unsteady = rng.range(0.15f, 0.55f); } // how many steps they have left in them
         else {
             p.lights = head; if (wasUp) struck();
-            p.kick += shot ? impulse * (head ? 0.45f : 0.8f) : impulse; falls.push_back(p.pos);
+            p.kick += shot ? impulse * (head ? 0.7f : 1.9f) : impulse; falls.push_back(p.pos);
             p.balance.stop();
             p.diveT = -1; p.dive = 0; p.pose.crouch = 0; p.crouch = 0;
         }
@@ -510,6 +510,12 @@ void PedSystem::stagger(Ped& p, vec3 v) {
     if (p.swat) v *= 0.6f;
     p.balance.shove(vec2(v.x, v.z));
     p.stumble = vec3(p.balance.v.x, 0, p.balance.v.y);
+}
+
+// Out of steps: over the way they were going, never straight down onto the knees.
+static vec3 giveOut(const Ped& p) {
+    const float l = glm::length(p.stumble); const vec3 way = l > 0.1f ? p.stumble / l : vec3(std::sin(p.yaw), 0, std::cos(p.yaw));
+    return way * std::max(l, 1.35f);
 }
 
 // Past saving: over they go, awake or not.
@@ -700,7 +706,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
                     p.pose.advance(dt, mv / std::max(dt, 1e-4f), p.yaw);
                     continue;
                 }
-                topple(p, p.stumble);
+                topple(p, giveOut(p));
             }
             p.feet.reset(p.pose);
             p.pose.move = vec2(0); p.pose.speed = 0; p.pose.aim = 0; p.pose.airborne = 0;
@@ -983,7 +989,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
         }
         if (p.balance.on && p.diveT < 0) { // the feet have only one thing to do
             p.pos.x = prev.x; p.pos.z = prev.z; p.yaw = prevYaw; p.going = 0;
-            if (!reel(p, dt)) { topple(p, p.stumble); continue; }
+            if (!reel(p, dt)) { topple(p, giveOut(p)); continue; }
         } else { p.balance.stop(); p.stumble = vec3(0); p.pose.stride += (1.f - p.pose.stride) * expDecay(6.f, dt); }
         p.unsteady = std::max(0.f, p.unsteady - (p.balance.on ? 0.f : 0.14f) * dt);
         ouch(p, dt);
@@ -1079,7 +1085,7 @@ void PedSystem::render(Renderer& r, GpuMesh* cube, dvec3 cam, float alpha) const
             mat4 m = glm::translate(mat4(1.f), vec3(p.body[1].x, gy, p.body[1].z)) * glm::rotate(mat4(1.f), p.pose.seed, vec3(0, 1, 0)) *
                      glm::scale(mat4(1.f), vec3(0.2f + 0.45f * std::sqrt(k)));
             InstanceData inst = makeInstance(m, cam);
-            inst.color = vec4(0.10f, 0.004f, 0.004f, 1);
+            inst.color = vec4(0.050f, 0.002f, 0.002f, 1);
             inst.params.y = MAT_PAINT + 1; // glossy
             r.draw(poolMesh(), inst, false);
         }

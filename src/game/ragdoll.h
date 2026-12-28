@@ -39,6 +39,7 @@ private:
         bool tensed = false;
         std::vector<JPH::Constraint*> bends;     // knees and elbows, driven while the body gives way
         float slump = 0;                         // seconds left of giving way; after that it is only weight
+        vec3 push{0};                            // the way they were knocked: they go down that way
         float settle = 0;                        // then the legs slide out
         float life = 0; bool alive = false;      // muscle left: hands go out to break the fall, thrown bodies curl up, the hurt hold themselves
         vec3 surface{0}; bool near_ = false;     // what they are about to hit, felt for a few times a second

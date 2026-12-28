@@ -45,7 +45,7 @@ void main() {
     vec3 R = reflect(-V, n);
     R.y = abs(R.y);
     float fres = 0.02 + 0.98 * pow(1.0 - max(dot(n, V), 0.0), 5.0);
-    vec3 refl = skyColor(R, false);
+    vec3 refl = skyWithClouds(R);
     col = mix(col, refl, fres * 0.9);
     // sun glitter
     vec3 H = normalize(g.sunDir.xyz + V);

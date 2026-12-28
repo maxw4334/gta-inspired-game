@@ -247,10 +247,10 @@ void Game::fireWeapon() {
     if (w == W_SHOTGUN && arsenal.clip[w] > 0) later(0.32f, Sfx::Rack, muzzle, 0.8f); // pump the next one in
     // Peak elevation (radians), recovery rate and grip feedback per shot.
     struct Response { float peak, rate, low, high; int ms; };
-    const Response response = w == W_SHOTGUN ? Response{0.100f, 15.f, 0.72f, 0.46f, 130} :
-                              w == W_RIFLE   ? Response{0.035f, 21.f, 0.34f, 0.42f, 65} :
+    const Response response = w == W_SHOTGUN ? Response{0.115f, 13.f, 0.72f, 0.46f, 130} :
+                              w == W_RIFLE   ? Response{0.038f, 19.f, 0.34f, 0.42f, 65} :
                               w == W_SMG     ? Response{0.021f, 24.f, 0.18f, 0.31f, 42} :
-                                               Response{0.052f, 23.f, 0.36f, 0.46f, 75};
+                                               Response{0.060f, 17.f, 0.42f, 0.55f, 80};
     float peak = response.peak * lerpf(1.f, 0.74f, aimBlend) * (moving ? 1.12f : 1.f);
     arsenal.recoil.fire(peak, response.rate, aiRng.range(-0.18f, 0.18f));
     input->rumble(response.low, response.high, response.ms);

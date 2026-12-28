@@ -33,6 +33,7 @@ struct TouchButton {
     float radius; // fraction of screen height
     bool held = false, pressed = false;
     SDL_FingerID finger = 0;
+    vec2 last{0}; bool looks = false; // a thumb that slides off its button turns the view
 };
 
 class Input {

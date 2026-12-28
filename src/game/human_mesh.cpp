@@ -743,7 +743,7 @@ void initHumans(Renderer& r, bool lowEnd) {
     for (int w = 1; w < W_COUNT; w++) { MeshBuilder mb; buildWeapon(w, mb); L.weapons[w] = r.createMesh(mb); }
     {
         MeshBuilder mb;
-        const int N = 28;
+        const int N = 72;
         uint32_t c = mb.vertex(vec3(0, 0.012f, 0), vec3(0, 1, 0), vec3(1), vec2(0), MatParams(MAT_PAINT)), prev = 0, f = 0;
         for (int i = 0; i <= N; i++) {
             float a = i * 2 * PI / N, rr = 0.80f + 0.13f * std::sin(a * 3 + 1.f) + 0.08f * std::sin(a * 5 + 2.f) + 0.04f * std::sin(a * 9);

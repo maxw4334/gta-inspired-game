@@ -52,7 +52,7 @@ Lighting computeLighting(float hours, float clouds, float rain, float storm) {
     Lighting L;
     // Sun path: rises in the east (+x), sets in the west (-x), tilted toward the south (+z).
     float ang = (hours - 6.f) / 24.f * 2.f * PI;          // 0 at 6:00 (horizon), PI/2 at noon
-    vec3 sun = glm::normalize(vec3(std::cos(ang), std::sin(ang), 0.35f));
+    vec3 sun = glm::normalize(vec3(std::cos(ang), std::sin(ang), 0.75f)); // about fifty degrees up at noon: high enough for a bright day, low enough to be seen and to throw shadows
     vec3 moon = glm::normalize(vec3(-std::cos(ang + 0.3f), -std::sin(ang + 0.3f), -0.25f));
     L.sunDir = sun;
     L.moonDir = moon;

@@ -89,7 +89,12 @@ bool load() {
         for (int i = 0; i < 2; i++) { const vec3 a = foot[f * 2 + i], u = (foot[g * 2 + i] - foot[from * 2 + i]) * FPS; for (int c = 0; c < 3; c++) { x[12 + i * 3 + c] = a[c]; x[18 + i * 3 + c] = u[c]; } }
         const uint8_t* r = lib.rec + (size_t)f * REC + MOCAP_JOINTS * 6;
         x[24] = i16(r + 6) * 0.0001f * FPS; x[25] = (hip[g].y - hip[from].y) * FPS; x[26] = i16(r + 8) * 0.0001f * FPS;
-        const bool near_ = !t.loop && f - (int)t.first + 5 > (int)t.count; // nothing left to play
+        bool low = false; // a crouched turn off a sports field answers no flick of the stick
+        if (t.style == Street) {
+            const float v = std::hypot(x[24], x[26]), least = v < 0.3f ? 0.875f : v < 2.f ? 0.860f : 0.800f;
+            for (int i = 0, k; i <= 12 && !low; i += 3) { later(f, i, k); low = hip[k].y < least; }
+        }
+        const bool near_ = low || !t.loop && f - (int)t.first + 5 > (int)t.count; // nothing left to play
         if (!near_) lib.pick[t.style].push_back(f);
     }
     // each group of numbers on the scale of its own spread, so that metres, radians and metres a second can be added up

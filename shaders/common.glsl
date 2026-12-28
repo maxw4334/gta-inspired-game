@@ -38,6 +38,8 @@ layout(set = 0, binding = 0, std140) uniform Globals {
     vec4 glintPos[8];   // lamps mirrored in wet streets, camera-relative
     vec4 glintCol[8];
     vec4 shadeInfo;     // xy = corner of the shade grid, camera-relative, z = squares per metre, w = lamps in glintPos
+    vec4 dome;          // from where the picture of the clouds was taken to where we are now, among the clouds; w = which half holds it
+    vec4 domeWork;      // the one being drawn: xz among the clouds, y height it is seen from
     uvec4 shade[576];   // 48 x 48 squares: up to six lamps (+1, four bits each) whose shadows fall there; top bit: something stands there
 } g;
 
@@ -60,6 +62,7 @@ layout(set = 0, binding = 5) uniform sampler2D weatherMap; // r cloud cover, g r
 layout(set = 0, binding = 7) uniform sampler2D noiseMap;   // 256x256 random values, repeating
 layout(set = 0, binding = 11) uniform sampler2D nightMap; // rgb lamplight (square roots), a the height it lies at
 layout(set = 0, binding = 12) uniform sampler2DShadow localMap; // shadows of single lights, 4 x 3 (renderer.cpp)
+layout(set = 0, binding = 13) uniform sampler2D cloudDome;  // the clouds as seen from here, all round (dome.frag): two pictures side by side
 layout(set = 0, binding = 8) uniform sampler2D cloudMap;   // how much sun gets through the clouds, drawn each frame (cloud.frag)
 
 float hash12(vec2 p) {
@@ -100,12 +103,13 @@ vec3 skyColor(vec3 dir, bool withSun) {
     float mu = max(dot(dir, sd), 0.0), mu2 = mu * mu, mu8 = mu2 * mu2; mu8 *= mu8;
     // Mie forward glow around the sun, stronger near the horizon (sunsets).
     float mu64 = mu8 * mu8; mu64 *= mu64; mu64 *= mu64;
-    float glow = mu8 * 0.6 + mu64 * 1.2;
+    float glow = (mu8 * 0.6 + mu64 * 1.2) * (1.0 - 0.85 * g.cloudInfo.w);
     float lowSun = 1.0 - clamp(sd.y * 2.5, 0.0, 1.0);
     col += g.sunColor.rgb * glow * (0.15 + 0.5 * lowSun) * clamp(1.0 - abs(y) * 0.8, 0.0, 1.0) * g.sunDir.w;
     if (withSun) {
-        float disk = smoothstep(0.99955, 0.99975, mu);
-        col += g.sunColor.rgb * disk * 40.0;
+        float disk = smoothstep(0.99940, 0.99962, mu);
+        float a = length(dir - sd); // and the air alight around it
+        col += g.sunColor.rgb * (disk * 40.0 + (2.4 * exp(-a * 34.0) + 0.42 * exp(-a * 7.0)) * g.sunDir.w * (1.0 - 0.85 * g.cloudInfo.w));
     }
     }
     // Moon + stars at night.
@@ -135,11 +139,26 @@ float cloudNoise(vec2 worldXZ) {
     vec2 p = (worldXZ - g.cloudInfo.xy) / 1300.0;
     return noise2(p) * 0.5 + noise2(p * 2.13 + 3.1) * 0.27 + noise2(p * 4.7 + 7.7) * 0.15 + noise2(p * 10.9 + 1.3) * 0.08;
 }
+float cloudEdge(float cover) { return 0.665 - 0.58 * cover * mix(0.62, 1.0, cover); } // a fine day has a scatter of them, never an empty sky
 float cloudDensityN(float n, float cover) {
-    float th = 1.02 - cover * 1.1;
-    return smoothstep(th - 0.12, th + 0.16, n);
+    float th = cloudEdge(cover);
+    return smoothstep(th - 0.02, th + 0.16, n);
 }
 float cloudDensity(vec2 worldXZ, float cover) { return cloudDensityN(cloudNoise(worldXZ), cover); }
+
+// The whole sky on a disc: straight up in the middle, the horizon round the edge, where most of the room is.
+vec2 domeAt(vec3 dir) {
+    float r = 1.0 - pow(clamp(asin(clamp(dir.y, 0.0, 1.0)) * 0.63662, 0.0, 1.0), 0.7);
+    return dir.xz / max(length(dir.xz), 1e-5) * r;
+}
+// Colour of the clouds that way (already dimmed by how much of them there is), and how much they hide.
+vec4 cloudsAt(vec3 dir) {
+    if (dir.y <= 0.004) return vec4(0.0);
+    vec3 p = dir * ((CLOUD_H + 260.0 - g.camPos.y) / dir.y) + g.dome.xyz; // the picture is a moment old: look where that bit of cloud was then
+    vec2 q = clamp(domeAt(normalize(p)) * 0.5 + 0.5, 0.002, 0.998);
+    return textureLod(cloudDome, vec2((q.x + g.dome.w) * 0.5, q.y), 0.0);
+}
+vec3 skyWithClouds(vec3 dir) { vec3 c = skyColor(dir, false); vec4 k = cloudsAt(dir); return c * (1.0 - k.a) + k.rgb; }
 
 // Cloud shadows: the same cloud field the sky draws, looked up along the sun ray. It is worked out once per frame into a
 // small map around the camera (at ground height) and only read here.

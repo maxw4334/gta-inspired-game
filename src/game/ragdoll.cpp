@@ -58,6 +58,7 @@ int Ragdolls::spawn(const BonePose& bp, vec3 pos, quat rq, float s, bool female,
     if (out) d->life = 0;
     d->manner = d->id % 4; // 0 on the spot, 1 back onto the seat, 2 forward onto the knees, 3 twisting to one side
     d->slump = glm::length(vel) < 7.f && glm::length(kick) < 6.f ? 0.55f : 0.f;
+    if (vec3 way(kick.x + vel.x * 0.6f, 0, kick.z + vel.z * 0.6f); d->slump > 0 && glm::length(way) > 0.9f) { d->push = way; d->slump = 0.30f; } // carried over by it, no kneeling first
     Xf w[BONE_COUNT];
     for (int i = 0; i < BONE_COUNT; i++) w[i] = {pos + rq * (bp.b[i].p * s), glm::normalize(rq * bp.b[i].q)};
     BodyInterface& bi = phys->bodies();
@@ -299,8 +300,9 @@ void Ragdolls::postStep(float dt) {
             // the hips drop out from under the shoulders one way or another
             vec3 fwd = d.cur[P_PELVIS].q * vec3(0, 0, 1); fwd.y = 0; fwd = glm::length(fwd) > 0.1f ? glm::normalize(fwd) : vec3(0, 0, 1);
             static const float HIP[4] = {-40, -170, 60, 10}, TOP[4] = {90, 60, 170, 60};
-            bi.AddForce(d.body[P_PELVIS], toJ(fwd * (HIP[d.manner] * k) - vec3(0, 160.f * k, 0)));
-            bi.AddForce(d.body[P_CHEST], toJ(fwd * (TOP[d.manner] * k)));
+            const float own = glm::length(d.push) > 0 ? 0.15f : 1.f;
+            bi.AddForce(d.body[P_PELVIS], toJ(fwd * (HIP[d.manner] * k * own) - vec3(0, 160.f * k, 0) - d.push * (45.f * k)));
+            bi.AddForce(d.body[P_CHEST], toJ(fwd * (TOP[d.manner] * k * own) + d.push * (130.f * k)));
             if (d.slump <= 0) { // down: the legs slide out from under them instead of staying folded
                 d.settle = 0.9f;
                 for (size_t k = 0; k < d.bends.size(); k++) {

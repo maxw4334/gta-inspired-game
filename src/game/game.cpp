@@ -839,6 +839,12 @@ void Game::updateCamera(float dt) {
     } else lookInput = false;
     camPitch = clampf(camPitch, -1.3f, 0.9f);
     lookIdle = lookInput ? 0.f : lookIdle + dt;
+    if (!current && !firstPerson && !rearView && !cover.on && aimBlend < 0.05f && wastedTimer < 0 && lookIdle > 0.5f && input->lastDevice != InputDevice::KeyboardMouse) {
+        // One thumb is enough to get about: while he goes round a corner the view comes round after him, but not when he is coming towards it.
+        const vec2 v(player.velocity.x, player.velocity.z); const float sp = glm::length(v), off = wrapAngle(std::atan2(v.x, v.y) - camYaw);
+        const float want = std::sin(off) * smoothstepf(0.8f, 4.5f, sp) * 1.5f * smoothstepf(0.5f, 1.1f, lookIdle);
+        if (sp > 0.8f && std::fabs(off) < 2.5f) camYaw += want * dt;
+    }
 
     vec3 pivot; float dist; vec3 ignoreFwd(0);
     if (current) {
@@ -905,7 +911,7 @@ void Game::updateCamera(float dt) {
         if (BonePose bp; playerRag > 0 && ragdolls.pose(playerRag, alpha, bp)) p = bp.b[B_PELVIS].p - vec3(0, 0.75f, 0);
         else if (tumble.lying) p.y += tumble.low * smoothstepf(0.f, 1.f, tumble.fall);
         pivot = p + vec3(0, 1.55f + 0.08f * aimBlend - (cover.kind == 0 || cover.kind == 2 ? 0.38f : 0.f) * cover.blend, 0);
-        dist = lerpf(camDist, 2.5f, aimBlend);
+        dist = lerpf(camDist, 2.15f, aimBlend);
         fovBoost += (0.f - fovBoost) * expDecay(2.f, dt);
         if (firstPerson && wastedTimer < 0 && !tumble.down) {
             vec3 eye = p + vec3(0, 1.68f, 0) + vec3(std::sin(player.yaw), 0, std::cos(player.yaw)) * 0.12f;
@@ -921,7 +927,7 @@ void Game::updateCamera(float dt) {
     float viewPitch = rearView ? rearPitch : camPitch;
     vec3 f(std::sin(viewYaw) * std::cos(viewPitch), std::sin(viewPitch), std::cos(viewYaw) * std::cos(viewPitch));
     vec3 right = glm::normalize(glm::cross(f, vec3(0, 1, 0)));
-    if (!current) pivot += right * lerpf(0.35f, 0.62f, std::max(aimBlend, cover.blend * 0.8f)) * cover.shoulder; // over-the-shoulder
+    if (!current) pivot += right * lerpf(0.35f, 0.76f, std::max(aimBlend, cover.blend * 0.8f)) * cover.shoulder; // over-the-shoulder
     vec3 want;
     RayHit h = physics.castRay(pivot, -f, dist + 0.3f, true);
     float clearDist = h.hit ? std::max(0.4f, h.fraction * (dist + 0.3f) - 0.3f) : dist;
@@ -1011,8 +1017,8 @@ void Game::updateCamera(float dt) {
     cam.fovY = 0.96f + fovBoost - 0.22f * aimBlend;
     { // a shot: the picture is knocked back and a little askew, and settles with the shoulders
         const Kick& k = player.pose.kick; const float on = !current && wastedTimer < 0 ? 1.f : 0.f;
-        cam.fovY += on * k.a[Kick::Back] * 0.45f; cam.pos -= dvec3(cam.forward * (on * k.a[Kick::Back] * 0.7f));
-        cam.up = glm::normalize(vec3(0, 1, 0) + right * (on * (k.a[Kick::Side] * 0.35f + k.a[Kick::Twist] * 0.05f)));
+        cam.fovY += on * k.a[Kick::Back] * 0.7f; cam.pos -= dvec3(cam.forward * (on * k.a[Kick::Back] * 1.3f));
+        cam.up = glm::normalize(vec3(0, 1, 0) + right * (on * (k.a[Kick::Side] * 0.5f + k.a[Kick::Twist] * 0.10f)));
     }
     cam.nearZ = 0.15f;
     if (shot) { cam.fovY = shotFov; cam.nearZ = 0.08f; }

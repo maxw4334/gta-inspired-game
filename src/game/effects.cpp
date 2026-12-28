@@ -25,7 +25,7 @@ void Effects::destroy(Renderer& r) {
 
 void Effects::muzzle(vec3 pos, vec3 dir, float size) {
     flashes.push_back({pos, dir, size, 0.f, rng.range(0.f, PI)});
-    lights.push_back({pos + dir * 0.35f, vec3(2.6f, 1.55f, 0.65f) * size, 9.f * std::sqrt(size), 0.075f, 0.075f});
+    lights.push_back({pos + dir * 0.35f, vec3(4.2f, 2.9f, 1.5f) * size, 12.f * std::sqrt(size), 0.085f, 0.085f});
     for (int i = 0, n = 2 + (int)(4.f * size); i < n; i++) { // grains still burning
         const float life = rng.range(0.06f, 0.16f);
         add({pos + dir * 0.05f, dir * rng.range(5.f, 13.f) + vec3(rng.range(-1.f, 1.f), rng.range(-0.8f, 1.2f), rng.range(-1.f, 1.f)) * 1.8f, vec3(1.f, 0.72f, 0.32f), life, life, 0.012f, 0, 7.f, 6.f, 5.f, false});
@@ -62,9 +62,13 @@ void Effects::impact(vec3 pos, vec3 n, bool metal) {
 }
 
 void Effects::blood(vec3 pos, vec3 dir) {
-    for (int i = 0; i < 7; i++) {
+    for (int i = 0; i < 4; i++) { // a puff of it hanging where the bullet went in
+        Particle p{pos - dir * 0.04f, -dir * rng.range(0.4f, 1.3f) + vec3(rng.range(-0.4f, 0.4f), rng.range(0.f, 0.5f), rng.range(-0.4f, 0.4f)), vec3(0.36f, 0.03f, 0.03f), 0.28f, 0.28f, 0.05f, 0.45f, 0, 1.f, 4.f, true};
+        p.density = 0.5f; add(p);
+    }
+    for (int i = 0; i < 9; i++) {
         vec3 v = dir * rng.range(1.f, 3.f) + vec3(rng.range(-1, 1), rng.range(0, 2), rng.range(-1, 1));
-        add({pos, v, vec3(0.45f, 0.02f, 0.02f), 0.5f, 0.5f, rng.range(0.04f, 0.08f), 0, 0, 9.8f, 1.f, true});
+        add({pos, v, vec3(0.34f, 0.015f, 0.015f), 0.5f, 0.5f, rng.range(0.015f, 0.035f), 0, 0, 9.8f, 1.f, true});
     }
 }
 
@@ -185,7 +189,7 @@ void Effects::update(float dt) {
     for (auto& t : tracers) t.life -= dt;
     tracers.erase(std::remove_if(tracers.begin(), tracers.end(), [](const Tracer& t) { return t.life <= 0; }), tracers.end());
     for (auto& f : flashes) f.age += dt;
-    flashes.erase(std::remove_if(flashes.begin(), flashes.end(), [](const Flash& f) { return f.age > 0.058f; }), flashes.end());
+    flashes.erase(std::remove_if(flashes.begin(), flashes.end(), [](const Flash& f) { return f.age > 0.036f; }), flashes.end());
     for (auto& l : lights) l.life -= dt;
     lights.erase(std::remove_if(lights.begin(), lights.end(), [](const Light& l) { return l.life <= 0; }), lights.end());
     for (auto& f : fires) {
@@ -256,7 +260,7 @@ void Effects::render(Renderer& r, GpuMesh* cube, dvec3 cam) const {
         r.draw(p.sphere ? sphereMesh : cube, inst, false);
     }
     for (auto& f : flashes) { // a tongue of flame out of the barrel, a ragged star round it and a white heart
-        const vec3 to = c - f.pos; const float away = glm::length(to), k = 1.f - 0.55f * saturate(f.age / 0.058f);
+        const vec3 to = c - f.pos; const float away = glm::length(to), k = 1.f - 0.55f * saturate(f.age / 0.036f);
         if (away > 220.f || away < 1e-3f) continue;
         const vec3 z = to / away;
         auto blade = [&](vec3 along, float len, float wide, vec3 col, float glow, float start) {
@@ -267,14 +271,14 @@ void Effects::render(Renderer& r, GpuMesh* cube, dvec3 cam) const {
             r.drawTrans(puffMesh, i);
         };
         const float s = f.size * (0.75f + 0.25f * k);
-        blade(f.dir, 0.95f * s, 0.30f * s, vec3(1.f, 0.62f, 0.22f), 9.f, 0.36f);
-        blade(f.dir, 0.55f * s, 0.17f * s, vec3(1.f, 0.90f, 0.62f), 16.f, 0.32f);
+        blade(f.dir, 0.70f * s, 0.17f * s, vec3(1.f, 0.70f, 0.34f), 8.f, 0.36f);
+        blade(f.dir, 0.42f * s, 0.11f * s, vec3(1.f, 0.94f, 0.78f), 18.f, 0.32f);
         const vec3 x = glm::normalize(glm::cross(f.dir, std::fabs(f.dir.y) < 0.9f ? vec3(0, 1, 0) : vec3(1, 0, 0))), y = glm::cross(x, f.dir);
         for (int i = 0; i < 5; i++) {
             const float a = f.roll + i * 2.f * PI / 5.f, out = 0.75f + 0.35f * std::sin(f.roll * 9.f + i * 2.3f);
-            blade(glm::normalize((x * std::cos(a) + y * std::sin(a)) * 0.85f + f.dir * 0.45f), 0.44f * s * out, 0.12f * s, vec3(1.f, 0.66f, 0.26f), 8.f, 0.40f);
+            blade(glm::normalize((x * std::cos(a) + y * std::sin(a)) * 0.85f + f.dir * 0.45f), 0.24f * s * out, 0.055f * s, vec3(1.f, 0.76f, 0.42f), 7.f, 0.40f);
         }
-        blade(vec3(0, 1, 0), 0.24f * s, 0.24f * s, vec3(1.f, 0.88f, 0.60f), 14.f, 0.f);
+        blade(vec3(0, 1, 0), 0.15f * s, 0.15f * s, vec3(1.f, 0.93f, 0.76f), 18.f, 0.f);
     }
     for (auto& mk : marks) {
         if (glm::length(mk.b - c) > 110.f) continue;

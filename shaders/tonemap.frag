@@ -4,8 +4,9 @@ layout(set = 0, binding = 3) uniform sampler2D hdrImage;
 // x = exposure, y = vignette strength, z = time, w = flags (bit 0: FXAA, bit 1: bloom)
 layout(set = 0, binding = 9) uniform sampler2D bloomImage;
 // area: the part of the image in use (xy; the render scale can change without new images) and its last texel centre (zw)
-layout(push_constant) uniform PC { vec4 params; vec4 area; vec4 turn; vec4 screen; } pc;
+layout(push_constant) uniform PC { vec4 params; vec4 area; vec4 turn; vec4 screen; vec4 sun; } pc;
 layout(location = 0) in vec2 vUV;
+layout(location = 1) flat in float vSun;
 layout(location = 0) out vec4 outColor;
 
 #include "output.glsl"
@@ -63,10 +64,17 @@ void main() {
     int flags = int(pc.params.w + 0.5);
     vec3 hdr = texture(hdrImage, min(uv, pc.area.zw)).rgb, base = grade(hdr), c = base;
     if ((flags & 1) != 0) c = fxaa(uv, px, hdr, base);
+    vec3 glare = vec3(0.0);
+    if (vSun > 0.002) { // the sun in the lens: a veil over the picture, a bright heart and a few soft rays
+        vec2 s = (vUV - pc.sun.xy) * vec2(pc.sun.w, 1.0); float r = length(s), a = atan(s.y, s.x);
+        float rays = pow(abs(cos(a * 3.0 + 0.4)), 24.0) * 0.55 + pow(abs(cos(a * 4.0 + 1.3)), 40.0) * 0.35;
+        glare = vec3(1.0, 0.90, 0.74) * (vSun / max(pc.params.x, 0.1) * (0.16 * exp(-r * 1.9) + 0.75 * exp(-r * 11.0) + rays * 0.50 * exp(-r * 6.5)));
+        c += max(grade(hdr + glare) - base, vec3(0.0));
+    }
     if ((flags & 2) != 0) {
         vec3 glow = texture(bloomImage, uv).rgb; // bright parts of the picture, blurred at a quarter of its size
         if (glow.r + glow.g + glow.b > 0.004) {
-            c += max(grade(hdr + glow * 0.45) - base, vec3(0.0));
+            c += max(grade(hdr + glare + glow * 0.45) - grade(hdr + glare), vec3(0.0));
         }
     }
     vec2 d = vUV - 0.5;

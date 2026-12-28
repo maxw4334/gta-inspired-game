@@ -78,12 +78,12 @@ void Player::fixedUpdate(float dt, vec2 move, bool sprint, bool jump, bool straf
         if (!strafe) {
             // The faster he goes the wider he turns: at a run he goes where he faces, slowing down to come about.
             float off = wrapAngle(std::atan2(d.x, d.y) - yaw), pace = saturate((glm::length(vec2(velocity.x, velocity.z)) - 2.f) / 5.f);
-            float most = lerpf(8.5f, 4.8f, pace) * dt;
-            yaw += clampf(off * expDecay(12.f, dt), -most, most);
+            float most = lerpf(15.f, 10.f, pace) * dt; // the thumb is obeyed at once; the body makes it look heavy, not the controls
+            yaw += clampf(off * expDecay(16.f, dt), -most, most);
             if (grounded) {
-                float left = wrapAngle(std::atan2(d.x, d.y) - yaw), k = saturate(0.55f + pace * 2.f); // steps round rather than sliding sideways
+                float left = wrapAngle(std::atan2(d.x, d.y) - yaw), k = saturate(0.35f + pace * 0.75f); // steps round rather than sliding sideways
                 vec2 way = glm::mix(d, vec2(std::sin(yaw), std::cos(yaw)), k);
-                desired = vec3(way.x, 0, way.y) * speed * (1.f - lerpf(0.85f, 0.62f, pace) * k * saturate((std::fabs(left) - 0.5f) / 1.6f));
+                desired = vec3(way.x, 0, way.y) * speed * (1.f - lerpf(0.45f, 0.60f, pace) * k * saturate((std::fabs(left) - 0.9f) / 1.6f));
             }
         }
     }
@@ -94,8 +94,8 @@ void Player::fixedUpdate(float dt, vec2 move, bool sprint, bool jump, bool straf
     // a body has weight: it takes a couple of steps to get going and to pull up
     // Off the stick he runs it out: the harder part of the braking first, then the last step or two at walking pace.
     const bool stopping = glm::dot(desired, desired) < 0.04f; const float going = glm::length(horiz);
-    vec3 push = (desired - horiz) * saturate((!grounded ? 3.f : stopping ? 7.5f : 13.f) * dt);
-    const float most = (glm::dot(desired, desired) > glm::dot(horiz, horiz) ? 10.5f : stopping ? lerpf(5.0f, 11.f, saturate((going - 0.8f) / 4.f)) : 14.f) * dt;
+    vec3 push = (desired - horiz) * saturate((!grounded ? 3.f : stopping ? 8.5f : 15.f) * dt);
+    const float most = (glm::dot(desired, desired) > glm::dot(horiz, horiz) ? 17.f : stopping ? lerpf(5.0f, 11.f, saturate((going - 0.8f) / 4.f)) : 20.f) * dt;
     if (float l = glm::length(push); l > most) push *= most / l;
     horiz += push;
     if (grounded) {
@@ -128,7 +128,7 @@ void Player::fixedUpdate(float dt, vec2 move, bool sprint, bool jump, bool straf
         const vec2 lf(std::cos(yaw), -std::sin(yaw)), fw(std::sin(yaw), std::cos(yaw)), w(desired.x, desired.z);
         const float turn = wrapAngle(yaw - yawWas) / dt; yawWas = yaw;
         const mocap::Style how = pose.limp > 0.3f ? (pose.woundSide > 0 ? mocap::LimpL : mocap::LimpR) : mocap::Street;
-        mover.step(pose, vec2(glm::dot(w, lf), glm::dot(w, fw)), std::fabs(turn) < 12.f ? turn : 0.f, how, pose.airborne > 0.5f || pose.seat > 0 ? 0.f : 1.f, dt, 12.f);
+        mover.step(pose, vec2(glm::dot(w, lf), glm::dot(w, fw)), clampf(turn, -2.6f, 2.6f) * (1.f - 0.5f * saturate(std::fabs(turn) / 8.f)), how, pose.airborne > 0.5f || pose.seat > 0 ? 0.f : 1.f, dt, 12.f);
         if (static const bool tell = getenv("BK_MOCAP_TRACE") != nullptr; tell) LOGI("mocap take %d frame %.1f cost %.2f jumps %d speed %.2f want %.2f reach %.2f k %.2f down %d", mover.take(), mover.frame(), mover.cost, mover.jumps, pose.speed, glm::length(w), pose.mo.reach, pose.mo.k, pose.mo.down);
     }
     feet.step(skeleton(outfit.female), pose, curPos, yaw, dt);

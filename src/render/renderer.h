@@ -163,7 +163,7 @@ private:
     VkPipeline meshPipe = VK_NULL_HANDLE, skinPipe = VK_NULL_HANDLE, skinShadowPipe = VK_NULL_HANDLE, shadowPipe = VK_NULL_HANDLE, skyPipe = VK_NULL_HANDLE,
                waterPipe = VK_NULL_HANDLE, waterCutPipe = VK_NULL_HANDLE, tonemapPipe = VK_NULL_HANDLE, uiPipe = VK_NULL_HANDLE,
                rainPipe = VK_NULL_HANDLE, transPipe = VK_NULL_HANDLE, meshSolidPipe = VK_NULL_HANDLE, skinSolidPipe = VK_NULL_HANDLE,
-               cloudPipe = VK_NULL_HANDLE, bloomPrePipe = VK_NULL_HANDLE, bloomXPipe = VK_NULL_HANDLE, bloomYPipe = VK_NULL_HANDLE;
+               cloudPipe = VK_NULL_HANDLE, domePipe = VK_NULL_HANDLE, bloomPrePipe = VK_NULL_HANDLE, bloomXPipe = VK_NULL_HANDLE, bloomYPipe = VK_NULL_HANDLE;
     VkPipelineLayout rainLayout = VK_NULL_HANDLE, skinShadowLayout = VK_NULL_HANDLE;
     VkSampler linearClamp = VK_NULL_HANDLE, shadowSampler = VK_NULL_HANDLE, linearRepeat = VK_NULL_HANDLE;
 
@@ -179,7 +179,8 @@ private:
     std::vector<SkinItem> skinItems, skinShadowItems;
     size_t instanceCapacity = 0, uiCapacity = 0;
 
-    Image hdr, hdrMsaa, depth, shadowMap, localMap, heightTex, nightTex, mapTex, weatherTex, noiseTex, cloudTex, bloomTex[2];
+    Image hdr, hdrMsaa, depth, shadowMap, localMap, heightTex, nightTex, mapTex, weatherTex, noiseTex, cloudTex, domeTex, bloomTex[2];
+    struct { dvec3 from[2]{}; int half = 0, strip = -1; vec3 sun{0}; float cover = -1; bool drawn = false; } dome; // which picture of the clouds is shown, and how far the next one has got
     float liveScale = 1.f, scaleTimer = 0; double scaleGpu = 0, scaleFrame = 0; int scaleFrames = 0;
     VkQueryPool queries = VK_NULL_HANDLE; bool queryUsed[FRAMES_IN_FLIGHT]{};
     struct Cascade { mat4 vp{1.f}; dvec3 cam{0}, mid{0}; bool valid = false; } cascades[2]; // as last drawn

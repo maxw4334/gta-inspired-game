@@ -570,7 +570,7 @@ void main() {
 #ifdef CHARACTER
     vec3 refl = skyColor(R, false) * spec * (fres * 0.35 + 0.02) * ao; // skin and cloth aren't mirrors
 #else
-    vec3 refl = spec > 0.0 && (mat != MAT_PAINT || cabin) ? (fine || spec > 0.15 ? skyColor(R, false) : mix(g.fogColor.rgb, g.skyZenith.rgb, clamp(R.y * 1.6, 0.0, 1.0))) * shine : vec3(0.0); // tar and plaster on a phone: two colours of sky are plenty
+    vec3 refl = spec > 0.0 && (mat != MAT_PAINT || cabin) ? (fine && spec > 0.15 ? skyWithClouds(R) : fine || spec > 0.15 ? skyColor(R, false) : mix(g.fogColor.rgb, g.skyZenith.rgb, clamp(R.y * 1.6, 0.0, 1.0))) * shine : vec3(0.0); // tar and plaster on a phone: two colours of sky are plenty
     if (cabin) refl = mix(refl, vec3(dot(refl, vec3(0.30, 0.59, 0.11))), 0.55) * (indoor ? 0.45 : 1.0); // through the windows, not straight from the sky
     if (room && mat == MAT_SIDEWALK && n.y > 0.5) refl += lampsHere * (0.035 + fres * 0.5);
     bool burnt = (uint(max(vInst.w, 0.0) + 0.5) & 16u) != 0u;
@@ -581,7 +581,7 @@ void main() {
         vec3 ground = (g.ambientGround.rgb * 0.8 + g.sunColor.rgb * g.sunDir.w * max(g.sunDir.y, 0.0) * 0.16) * vec3(0.75, 0.74, 0.72);
         float line = smoothstep(-0.04, 0.10, R.y);
         // a darker band where buildings and trees stand against the sky
-        vec3 env = mix(ground, skyColor(vec3(R.x, max(R.y, 0.03), R.z), false) * mix(0.55, 1.0, smoothstep(0.05, 0.45, R.y)), line);
+        vec3 env = mix(ground, skyWithClouds(vec3(R.x, max(R.y, 0.03), R.z)) * mix(0.55, 1.0, smoothstep(0.05, 0.45, R.y)), line);
         if (room) env = mix(vec3(0.05), vec3(0.30, 0.28, 0.25), smoothstep(-0.2, 0.4, R.y)) / max(g.ambientSky.w, 0.2) + lampsHere * 1.6;
         refl = env * coat * mix(0.4, 1.0, ao) * (1.0 - worn);
         if (ndl > 0.0) specular += (1.0 - worn) * g.sunColor.rgb * pow(max(dot(n, H), 0.0), 900.0) * 18.0 * sh * g.sunDir.w * ndl;
@@ -590,7 +590,7 @@ void main() {
         R = n; // the mesh says where it looks
         float az = atan(R.x, R.z) * 9.0, cell = floor(az), high = 0.03 + 0.15 * hash12(vec2(cell, 7.0)) * step(0.25, hash12(vec2(cell, 3.0)));
         vec3 day = g.ambientSky.rgb * 0.5 + g.sunColor.rgb * g.sunDir.w * max(g.sunDir.y, 0.0) * 0.20;
-        refl = skyColor(R, false);
+        refl = skyWithClouds(R);
         if (R.y < high && R.y > 0.0) {
             vec2 w = vec2(fract(az) * 7.0, R.y * 60.0); float pane = step(0.35, fract(w.x)) * step(0.45, fract(w.y));
             refl = day * mix(vec3(0.42, 0.40, 0.37), vec3(0.22, 0.24, 0.27), pane) * (0.7 + 0.5 * hash12(vec2(cell, 11.0)));

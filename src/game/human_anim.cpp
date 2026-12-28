@@ -67,14 +67,14 @@ float dutyFactor(float v) {
 }
 
 void Jolts::knock(Which w, vec3 spin) {
-    static const float MOST[N] = {9.f, 15.f, 17.f, 17.f, 10.f, 10.f};
+    static const float MOST[N] = {14.f, 19.f, 20.f, 20.f, 13.f, 13.f};
     v[w] += spin; live = true;
     if (float l = glm::length(v[w]); l > MOST[w]) v[w] *= MOST[w] / l;
 }
 
 void Jolts::step(float dt) {
     if (!live) return;
-    static const float STIFF[N] = {11.f, 15.f, 9.f, 9.f, 13.f, 13.f}, DAMP[N] = {0.55f, 0.45f, 0.50f, 0.50f, 0.65f, 0.65f}, FAR_[N] = {0.60f, 0.70f, 1.25f, 1.25f, 0.55f, 0.55f};
+    static const float STIFF[N] = {11.f, 15.f, 9.f, 9.f, 13.f, 13.f}, DAMP[N] = {0.55f, 0.45f, 0.50f, 0.50f, 0.65f, 0.65f}, FAR_[N] = {0.75f, 0.70f, 1.25f, 1.25f, 0.55f, 0.55f};
     float most = 0;
     for (float left = std::min(dt, 0.1f); left > 0; left -= 1.f / 120.f) {
         const float h = std::min(left, 1.f / 120.f);
@@ -89,20 +89,20 @@ void Jolts::step(float dt) {
 
 void Kick::shoot(int w, float side) {
     //                                 back   up     side   body   twist
-    static const float P[][N] = {{0.055f, 0.300f, 0.040f, 0.070f, 0.060f},   // pistol
-                                 {0.024f, 0.045f, 0.014f, 0.030f, 0.020f},   // smg
-                                 {0.095f, 0.230f, 0.030f, 0.190f, 0.170f},   // shotgun
-                                 {0.040f, 0.060f, 0.014f, 0.050f, 0.045f}};  // rifle
+    static const float P[][N] = {{0.075f, 0.460f, 0.055f, 0.200f, 0.170f},   // pistol
+                                 {0.028f, 0.055f, 0.018f, 0.040f, 0.030f},   // smg
+                                 {0.110f, 0.320f, 0.035f, 0.260f, 0.230f},   // shotgun
+                                 {0.055f, 0.100f, 0.020f, 0.095f, 0.080f}};  // rifle
     const float* p = P[w == W_SMG ? 1 : w == W_SHOTGUN ? 2 : w == W_RIFLE ? 3 : 0];
     for (int i = 0; i < N; i++) v[i] += p[i] * (i == Side ? side : 1.f) * (i < Body ? 34.f : 13.f) * 1.85f;
 }
 
 void Kick::step(float dt) {
-    static const float MOST[N] = {0.11f, 0.42f, 0.10f, 0.26f, 0.24f};
+    static const float MOST[N] = {0.12f, 0.55f, 0.11f, 0.30f, 0.28f};
     for (float left = std::min(dt, 0.1f); left > 0; left -= 1.f / 240.f) {
         const float h = std::min(left, 1.f / 240.f);
         for (int i = 0; i < N; i++) {
-            const float w = i < Body ? 34.f : 13.f, z = i < Body ? 0.62f : 0.55f;
+            const bool back = i < Body && a[i] * v[i] < 0; const float w = back ? 13.f : i < Body ? 34.f : 13.f, z = back ? 0.95f : i < Body ? 0.62f : 0.55f; // thrown up in an instant, brought down by the arms
             v[i] += (-a[i] * w * w - v[i] * 2.f * z * w) * h; a[i] += v[i] * h;
             if (std::fabs(a[i]) > MOST[i]) { a[i] = std::copysign(MOST[i], a[i]); v[i] *= 0.4f; }
         }
@@ -724,7 +724,7 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
             blend(0, lw, gun.q * handRot(1, fd, pn), vec3(0.35f, -1, 0.05f), 1.f);
             curl[0] = 0.95f; curl[1] = 1.35f;
         } else {
-            Xf aimed{headP + vec3(-0.015f, 0.010f, 0) + aimQ * vec3(0, -0.050f + 0.20f * rise, 0.52f - 1.15f * jump), aimQ};
+            Xf aimed{headP + vec3(-0.015f, 0.010f, 0) + aimQ * vec3(0, -0.050f + 0.34f * rise, 0.52f - 1.15f * jump), aimQ};
             Xf low; // hangs from the right hand
             low.q = handQ[1] * rx(PI * 0.5f);
             low.p = wrist[1] + handQ[1] * vec3(0, -0.088f, 0.012f);

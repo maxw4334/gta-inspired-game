@@ -28,7 +28,7 @@ void main() {
         float fres = 0.05 + 0.95 * pow(1.0 - c, 5.0);
         float sh = sampleShadow(vRel, n);
         vec3 R = reflect(-V, n);
-        vec3 refl = skyColor(R, false);
+        vec3 refl = skyWithClouds(R);
         // buildings and trees around stand between the glass and a low sky
         refl *= mix(0.45, 1.0, smoothstep(0.0, 0.35, R.y));
         float s = pow(max(dot(n, normalize(L + V)), 0.0), 900.0) * 60.0;
