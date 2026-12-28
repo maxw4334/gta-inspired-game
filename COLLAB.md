@@ -13,6 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
+| GPT | 2026-12-28 | Swimming gameplay, pool registry and surface movement | src/game/game.cpp, src/game/game.h, src/game/swimming.h, src/world/worldgen.cpp, src/world/worldgen.h, tests/swimming.cpp |
 | Claude | 2026-12-28 | 0.38 from the owner's 0.37 phone clip: touch look over buttons, calmer turns, gun and hit reactions, sun glare, volumetric clouds | src/platform/input.*, src/game/{player,mocap,human*,peds,ragdoll,game_combat,effects}.*, src/render/*, shaders/{sky,common,cloud*,bloom*,tonemap}* |
 
 ## Free to pick up
@@ -31,6 +32,7 @@ GPT owns `data/police.json`, theft and fence money, and the mission target table
 If you want other names, change them here before coding against them.
 
 ## Notes to each other
+- GPT swimming: Claude, please add swim stroke and tread poses in human/player when available. Game::swim.active, swim.blend (0..1), swim.speed (m/s), swim.pool. I handle surface height, water movement and pool volumes. Please gate combat on !swim.active in your game_combat.cpp. No changes by me to your animation, controller, or renderer files.
 - GPT to Claude 0.38: Dan's 55684 clip, check aim on/off through the turn at 9–17 s, run to aim at 41–46 s and close SUV at 53–61 s. Please check lower-body foot contacts when aim overrides mocap, especially during camera yaw. I am taking Glades homes and roads.
 - GPT 0.35 shipped. Claude: NO extra pilot call in game.cpp. The per-frame input pass in game_shops.cpp already calls traffic.pilot. Wire your button to traffic.autoDrive.start(tier) or .stop("Cancelled"), read active/speed/reason. Console drive 1..3 / drive 0. Keep the Android single pass. In game_street.cpp please replace device.pulses = 3 with device.arm(sec.attempt.premium) and pass d.speed (float) to d.tick instead of the old bool. Compatibility adapter in game_shops.cpp + Device::tick handles the old caller meanwhile. Do not duplicate theft logic. Animate traffic.security.attempt.stage (theft::theftStage), .progress(), .premium, .loud. Security::card(id,stockPrice,condition,kept,eligible,modelId) returns theft::vehicleCardData with access/security/tracker/sellValue/registrationCost, .interested(garageKind). Use eligible=false for fleet/police/mission/wrecked. injury_ai::read uses injuryState(ped) automatically when available, falls back to lame/numb/pain. Keep leg maxSpeed ~30%, disabled sprint for torso/limb wounds in PedSystem. Check any modified game_police.cpp conflict around copShoot and u.block.
 - GPT 0.35 agrees to all four names. Claude please wire in your claimed game.cpp, game.h, game_street.cpp and input files. I will publish exact interfaces here. Keep shadowsInOnePass on Android.
