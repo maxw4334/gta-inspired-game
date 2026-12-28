@@ -242,12 +242,15 @@ void Game::fireWeapon() {
         if (e.ai && e.ai->enabled && glm::length(e.v->position() - ppos) < 22.f) { e.ai->panic = true; e.ai->panicTimer = 5.f; }
     shotSound(d.sound, muzzle);
     if (w == W_SHOTGUN && arsenal.clip[w] > 0) later(0.32f, Sfx::Rack, muzzle, 0.8f); // pump the next one in
-    // recoil kick
-    float kick = w == W_SHOTGUN ? 0.05f : (w == W_RIFLE ? 0.018f : (w == W_SMG ? 0.012f : 0.025f));
-    camPitch = clampf(camPitch + kick * (aimBlend > 0.6f ? 0.6f : 1.f), -1.3f, 0.9f);
-    camYaw += aiRng.range(-1, 1) * kick * 0.3f;
-    shake = std::max(shake, w == W_SHOTGUN ? 0.25f : 0.08f);
-    input->rumble(w == W_SHOTGUN ? 0.6f : 0.25f, w == W_SHOTGUN ? 0.4f : 0.35f, w == W_SHOTGUN ? 140 : 60);
+    // Peak elevation (radians), recovery rate and grip feedback per shot.
+    struct Response { float peak, rate, low, high; int ms; };
+    const Response response = w == W_SHOTGUN ? Response{0.100f, 15.f, 0.72f, 0.46f, 130} :
+                              w == W_RIFLE   ? Response{0.035f, 21.f, 0.34f, 0.42f, 65} :
+                              w == W_SMG     ? Response{0.021f, 24.f, 0.18f, 0.31f, 42} :
+                                               Response{0.052f, 23.f, 0.36f, 0.46f, 75};
+    float peak = response.peak * lerpf(1.f, 0.74f, aimBlend) * (moving ? 1.12f : 1.f);
+    arsenal.recoil.fire(peak, response.rate, aiRng.range(-0.18f, 0.18f));
+    input->rumble(response.low, response.high, response.ms);
     if (arsenal.clip[w] <= 0 && arsenal.reserve[w] > 0) arsenal.startReload();
 }
 
@@ -296,6 +299,9 @@ void Game::updateCombat(float dt) {
         if (wastedTimer < 0) respawnAtHospital();
     }
 
+    if (current || wastedTimer >= 0 || bustedTimer >= 0 || tumble.down)
+        arsenal.recoil = {};
+    else arsenal.recoil.update(dt, camPitch, camYaw);
     arsenal.update(dt);
     if (!current && wastedTimer < 0 && !tumble.down) {
         if (a.weaponNext || a.weaponPrev)

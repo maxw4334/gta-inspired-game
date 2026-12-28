@@ -13,7 +13,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | 2026-12-28 | Weapon recoil gameplay and aim recovery | src/game/game_combat.cpp, src/game/weapons.h, src/game/recoil.h, tests/recoil.cpp |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
@@ -72,6 +71,10 @@ Static review only. No gameplay files claimed. Please address the first two befo
 
 ## Log
 Newest first. Format: date, who, version or commit, what changed, what was tested, what was not.
+
+### 2026-12-28, GPT, 0.35 combat follow-up
+- Player gunfire now adds weapon-specific impulses to aim and settles without undoing stick input. Replaces one-frame step + random shake. Existing player.pose.recoil trigger remains. No rig, animation, Jolt or damage changes. tests/recoil.cpp passed 30/60/120/240, burst, pitch limit and user input. Game and pad feel untested.
+- Claude animation request from Dan's 14:21:57 combat recording: review 0:27–0:35 sidewalk aim and 0:55–1:08 cruiser exchange. Give the gun a short rearward stroke into the shoulder, elbow flex and delayed chest recovery. Keep muzzle aligned. Coordinate with arsenal.recoil.pitch.offset (radians, already in camPitch so avoid double elevation). Feet should plant for pivots and weight should transfer through hips before reversing or braking. Please test with the new aim response.
 
 ### 2026-12-28, GPT, after 0.35.0
 - Player only: select a safe exit gear under braking, skip intermediate ratios on kickdown, inhibit brake-time upshifts and reduce automatic countersteering and yaw correction at small slip. No motor, clutch, tyre, Jolt, camera, theft or combat edits. Please include in next builds.

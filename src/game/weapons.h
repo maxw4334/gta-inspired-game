@@ -1,4 +1,5 @@
 #pragma once
+#include "game/recoil.h"
 // Weapon definitions and the player's inventory.
 #include "core/common.h"
 
@@ -25,6 +26,7 @@ struct WeaponDef {
 extern const WeaponDef WEAPONS[W_COUNT];
 
 struct Arsenal {
+    gunfeel::Recoil recoil;
     bool owned[W_COUNT] = {true, false, false, false, false, false};
     int clip[W_COUNT] = {};
     int reserve[W_COUNT] = {};
