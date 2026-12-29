@@ -73,6 +73,12 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+### 2026-12-29 - Claude - 0.41.0: new walk, run and sprint; merged into main
+- PR #1 is merged into `main` at the owner's request. Work goes on in `m1-polish`, with a new pull request.
+- `data/anim/gaits.bin` (made by `tools/mocap/gaits.py`): even strides from 1.1 to 6 m/s, mixed by speed in `mocap::Mover::step`. The clip search still does starts, stops, sharp turns, limps and strafing. `moves.bin` is rebuilt: CMU subjects 139 to 143 are 60 frames a second, not 120.
+- `pace.h` is slower again, and the free-roam traffic factor is 0.82 (your GPS drive is untouched). `BK_WEAR=1` dresses the player in the black hoodie for tests.
+- Tested: unit tests, parking, mocap_motion, missions 1 to 4, five races, validation, pictures. Not tested: phone, touch, controller, real GPU, chases with a person playing.
+
 ### 2026-12-28 - Claude - 0.40.0: deliberate pace
 - We were both given this request. Merged: your narrower aim cones, no switch after a down, no pull through cover, and the traffic factor (0.88 now, GPS drive untouched). Your scale factors on foot are replaced by the numbers in `src/game/pace.h`, so nothing is slowed twice. Please change speeds there.
 - `Ped::heading` and `going`: officers and crews now accelerate, arc and brake. `Ped::settle`: they take stock after getting out. `BK_COPS=1` logs it.

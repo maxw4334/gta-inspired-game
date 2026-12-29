@@ -24,10 +24,13 @@ public:
     void reset() { live = false; }
     float cost = 0;      // of the last pick
     int jumps = 0;       // since the start
-    int take() const { return at < 0 ? -1 : takeNow; }
+    int take() const { return steady ? -2 : at < 0 ? -1 : takeNow; } // -2: in the even stride
     float frame() const { return at; }
 private:
     void jump(int to, HumanPose& pose);
+    void carryOver(const Sample& s, const Sample& next, float dt); // what the change leaves over, to be worked off
+    void show(const Sample& s, HumanPose& pose, float speed, float wantRate, float wantReach, float dt);
+    bool steady = false; float stride = 0, goes = 0; // going along evenly: how far through the stride (0..1), at what speed
     bool live = false; float at = -1; int takeNow = -1; float wait = 0, since = 0; Style was = Street;
     vec3 x[MOCAP_JOINTS]{}, v[MOCAP_JOINTS]{}, hx{0}, hv{0}; // what is still left of where the last clip had each joint, and how fast
     Sample last, before; bool history = false; float lastDt = 0;

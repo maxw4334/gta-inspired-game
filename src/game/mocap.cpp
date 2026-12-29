@@ -12,6 +12,10 @@ struct Lib {
     std::vector<float> feat; float mean[DIM]{}, scale[DIM]{}; int n = 0;
     std::vector<int> pick[STYLES]; // frames a search may land on
 } lib;
+// Even strides from a stroll to a sprint, each the average of many (tools/mocap/gaits.py). In between, two are mixed.
+constexpr int BEAT = 32;
+struct Gait { float v, T; Sample f[BEAT]; };
+std::vector<Gait> gaits;
 
 inline int16_t i16(const uint8_t* p) { int16_t v; std::memcpy(&v, p, 2); return v; }
 inline quat unpack(const uint8_t* p) {
@@ -64,6 +68,34 @@ void pathOf(int f, float* out) {
 }
 }
 
+static void loadGaits() {
+    std::string raw; uint32_t head[3];
+    if (!loadGameFile("data/anim/gaits.bin", raw) || raw.size() < 16 || std::memcmp(raw.data(), "GAI1", 4)) { LOGE("mocap: no even strides"); return; }
+    std::memcpy(head, raw.data() + 4, 12); constexpr size_t FR = (MOCAP_JOINTS * 4 + 4) * 4;
+    if (head[0] < 2 || head[0] > 16 || head[1] != BEAT || head[2] != MOCAP_JOINTS || raw.size() != 16 + head[0] * (8 + BEAT * FR)) { LOGE("mocap: strides are the wrong size"); return; }
+    const char* p = raw.data() + 16; gaits.resize(head[0]);
+    for (auto& g : gaits) {
+        std::memcpy(&g.v, p, 4); std::memcpy(&g.T, p + 4, 4); p += 8;
+        for (auto& s : g.f) {
+            float x[MOCAP_JOINTS * 4 + 4]; std::memcpy(x, p, FR); p += FR;
+            for (int i = 0; i < MOCAP_JOINTS; i++) s.q[i] = glm::normalize(quat(x[i * 4], x[i * 4 + 1], x[i * 4 + 2], x[i * 4 + 3]));
+            const float* e = x + MOCAP_JOINTS * 4; s.hip = vec3(e[0], e[1], e[2]); s.down = (uint8_t)e[3]; s.go = vec2(0, g.v);
+        }
+    }
+}
+static quat near4(quat a, quat b, float k) { if (glm::dot(a, b) < 0) b = -b; return glm::normalize(a * (1 - k) + b * k); }
+static float strideAt(float v, Sample* s, float at) { // seconds a stride takes at that speed, and the body that far into it
+    int i = 0; while (i + 2 < (int)gaits.size() && v > gaits[i + 1].v) i++;
+    const Gait &a = gaits[i], &b = gaits[i + 1]; const float k = saturate((v - a.v) / (b.v - a.v));
+    if (s) {
+        const float f = (at - std::floor(at)) * BEAT; const int m = std::min((int)f, BEAT - 1), n = (m + 1) % BEAT; const float r = f - m;
+        for (int j = 0; j < MOCAP_JOINTS; j++) s->q[j] = near4(near4(a.f[m].q[j], a.f[n].q[j], r), near4(b.f[m].q[j], b.f[n].q[j], r), k);
+        s->hip = glm::mix(glm::mix(a.f[m].hip, a.f[n].hip, r), glm::mix(b.f[m].hip, b.f[n].hip, r), k);
+        s->down = (k < 0.5f ? a : b).f[r < 0.5f ? m : n].down; s->go = vec2(0, v); s->turn = 0;
+    }
+    return lerpf(a.v * a.T, b.v * b.T, k) / std::max(clampf(v, a.v * 0.8f, b.v * 1.15f), 0.3f);
+}
+
 bool loaded() { return lib.n > 0; }
 int frames() { return lib.n; }
 
@@ -103,7 +135,7 @@ bool load() {
     for (int c = 0; c < DIM; c++) lib.scale[c] = WEIGHT[c] / std::max(0.02f, std::sqrt(var[GROUP[c]] / count[GROUP[c]]));
     for (int f = 0; f < n; f++) for (int c = 0; c < DIM; c++) { float& x = lib.feat[(size_t)f * DIM + c]; x = (x - lib.mean[c]) * lib.scale[c]; }
     for (int f = 0; f < n; f++) { const Take& t = lib.takes[lib.of[f]]; const float left = float(t.first + t.count - f); lib.feat[(size_t)f * DIM + 27] = t.loop ? 0.f : 0.8f * std::sqrt(std::max(0.f, 1.f - left / 35.f)); } // about to run out
-    lib.n = n;
+    lib.n = n; loadGaits();
     LOGI("mocap: %d frames in %d takes, %.1f minutes", n, (int)lib.takes.size(), n / FPS / 60.f);
     return true;
 }
@@ -118,19 +150,43 @@ static float costOf(int f, const float* q, float best, float feet) {
     return s + a * feet;
 }
 
-void Mover::jump(int to, HumanPose& pose) {
-    Sample s; read(to, s); vec3 a[MOCAP_JOINTS]; (void)pose;
-    if (history) {
-        Sample n; int g; later(to, 1, g); read(g, n); const float dt = std::max(lastDt, 1e-3f);
-        for (int i = 0; i < MOCAP_JOINTS; i++) { // where it is now, and how fast it moves, against where the new clip has it
-            const quat now = last.q[i], inv = glm::conjugate(s.q[i]);
-            a[i] = toVec(inv * now);
-            const vec3 mine = toVec(glm::conjugate(before.q[i]) * now) / dt, its = toVec(inv * n.q[i]) * FPS;
-            x[i] = a[i]; v[i] = glm::clamp(mine - its, vec3(-14.f), vec3(14.f));
-        }
-        hx = last.hip - s.hip; hv = glm::clamp((last.hip - before.hip) / dt - (n.hip - s.hip) * FPS, vec3(-2.f), vec3(2.f));
+void Mover::carryOver(const Sample& s, const Sample& n, float step) {
+    if (!history) return;
+    const float dt = std::max(lastDt, 1e-3f);
+    for (int i = 0; i < MOCAP_JOINTS; i++) { // where it is now, and how fast it moves, against where the new clip has it
+        const quat now = last.q[i], inv = glm::conjugate(s.q[i]);
+        x[i] = toVec(inv * now);
+        const vec3 mine = toVec(glm::conjugate(before.q[i]) * now) / dt, its = toVec(inv * n.q[i]) / step;
+        v[i] = glm::clamp(mine - its, vec3(-14.f), vec3(14.f));
     }
+    hx = last.hip - s.hip; hv = glm::clamp((last.hip - before.hip) / dt - (n.hip - s.hip) / step, vec3(-2.f), vec3(2.f));
+}
+
+void Mover::jump(int to, HumanPose& pose) {
+    Sample s, n; int g; (void)pose; read(to, s); later(to, 1, g); read(g, n); carryOver(s, n, 1.f / FPS);
     at = (float)to; takeNow = lib.of[to]; since = 0; jumps++;
+}
+
+// The pose of the clip, plus what is left of the one before; and the clip's direction against the real one.
+void Mover::show(const Sample& s, HumanPose& pose, float speed, float wantRate, float wantReach, float dt) {
+    Captured& mo = pose.mo; Sample out = s;
+    const float w = 13.f, e = std::exp(-w * dt); // critically damped: nine tenths gone in 0.3 s
+    for (int i = 0; i < MOCAP_JOINTS; i++) {
+        const vec3 j = v[i] + x[i] * w; x[i] = (x[i] + j * dt) * e; v[i] = (v[i] - j * w * dt) * e;
+        out.q[i] = glm::normalize(s.q[i] * toQuat(x[i]));
+    }
+    { const vec3 j = hv + hx * w; hx = (hx + j * dt) * e; hv = (hv - j * w * dt) * e; out.hip = s.hip + hx; }
+    before = history ? last : out; last = out; history = true; lastDt = dt;
+    const float its = glm::length(s.go), ease = expDecay(9.f, dt);
+    rate += (wantRate - rate) * ease; reach += (wantReach - reach) * ease;
+    const float turnBy = its > 0.3f && speed > 0.3f ? clampf(wrapAngle(std::atan2(pose.move.x, pose.move.y) - std::atan2(s.go.x, s.go.y)), -0.9f, 0.9f) : 0.f;
+    side += (turnBy - side) * ease;
+    for (int i = 0; i < MOCAP_JOINTS; i++) mo.q[i] = out.q[i];
+    mo.hip = out.hip;
+    if (const uint8_t landed = s.down & ~mo.down & 3; landed && speed > 0.3f) { // the gait's clock runs with the feet: whatever is still timed by it keeps step
+        mo.strikes++; pose.phase += wrapAngle((landed & 2 ? 0.f : PI) - pose.phase) * 0.7f;
+    }
+    mo.down = s.down; mo.reach = reach; mo.side = side;
 }
 
 void Mover::step(HumanPose& pose, vec2 want, float turnRate, Style style, float k, float dt, float hz) {
@@ -139,11 +195,33 @@ void Mover::step(HumanPose& pose, vec2 want, float turnRate, Style style, float 
     if (k <= 0 && mo.k <= 0) { live = false; history = false; return; }
     mo.k += clampf(k - mo.k, -dt * 5.f, dt * 5.f);
     if (dt <= 0) return;
-    if (!live) { live = true; at = -1; history = false; wait = 0; for (int i = 0; i < MOCAP_JOINTS; i++) x[i] = v[i] = vec3(0); hx = hv = vec3(0); rate = reach = 1; side = 0; }
+    if (!live) { live = true; at = -1; history = false; wait = 0; for (int i = 0; i < MOCAP_JOINTS; i++) x[i] = v[i] = vec3(0); hx = hv = vec3(0); rate = reach = 1; side = 0; steady = false; }
     const float speed = glm::length(pose.move);
     if (style != Street && std::max(speed, glm::length(want)) > (style == LimpL || style == LimpR ? 2.4f : style == Rushed ? 3.2f : 1.9f)) style = Street;
     if (style != was) { was = style; wait = 0; }
     if (glm::length(want) > 0.5f && speed < 0.3f) wait = std::min(wait, 0.03f); // off at once
+    // ---- going along: one even stride, slower or quicker, no searching about. Setting off, pulling up and turning sharply stay with the clips.
+    if (!gaits.empty()) {
+        const float far_ = glm::length(want), off = speed > 0.3f ? std::fabs(std::atan2(pose.move.x, pose.move.y)) : 3.f, aim_ = far_ > 0.3f ? std::fabs(std::atan2(want.x, want.y)) : 3.f, spin = std::fabs(turnRate);
+        const bool keep = style == Street && (steady ? speed > 0.8f && far_ > 0.6f && far_ > speed * 0.45f && off < 0.75f && aim_ < 1.1f && spin < 3.2f
+                                                     : speed > 1.0f && far_ > 0.9f && far_ > speed * 0.6f && off < 0.45f && aim_ < 0.6f && spin < 1.8f && history && since > 0.12f);
+        if (keep && !steady) { // in on the foot he is on
+            vec3 a[2], b[2], c[2]; feet(last, a); feet(before, b); float best = 1e9f; goes = speed; const float T = strideAt(goes, nullptr, 0), dt0 = std::max(lastDt, 1e-3f);
+            for (int i = 0; i < BEAT; i++) {
+                Sample s, n; strideAt(goes, &s, i / (float)BEAT); strideAt(goes, &n, (i + 1) / (float)BEAT); vec3 d[2]; feet(s, c); feet(n, d); float cost_ = 0;
+                for (int k2 = 0; k2 < 2; k2++) { const vec3 p = c[k2] - a[k2], u = ((d[k2] - c[k2]) * (BEAT / T) - (a[k2] - b[k2]) / dt0) * 0.12f; cost_ += glm::dot(p, p) + glm::dot(u, u); }
+                if (cost_ < best) { best = cost_; stride = i / (float)BEAT; }
+            }
+            Sample s, n; strideAt(goes, &s, stride); strideAt(goes, &n, stride + 1.f / BEAT); carryOver(s, n, T / BEAT); jumps++;
+        }
+        if (!keep && steady) { at = -1; wait = 0; since = 0; }
+        steady = keep;
+        if (steady) {
+            goes += (speed - goes) * expDecay(8.f, dt); since += dt;
+            const float T = strideAt(goes, nullptr, 0); stride += dt / T; stride -= std::floor(stride);
+            Sample s; strideAt(goes, &s, stride); show(s, pose, speed, 1.f, clampf(speed / std::max(goes, 0.3f), 0.8f, 1.2f), dt); return;
+        }
+    }
     // ---- on in the clip, quicker or slower as the ground goes by
     bool ended = at < 0;
     if (!ended) {
@@ -169,7 +247,10 @@ void Mover::step(HumanPose& pose, vec2 want, float turnRate, Style style, float 
         for (int c = 0; c < DIM; c++) q[c] = (q[c] - lib.mean[c]) * lib.scale[c];
         q[27] = still ? -1.f : 0.f;
         if (cur >= 0) { const float* x0 = &lib.feat[(size_t)cur * DIM]; for (int c = 12; c < 24; c++) q[c] = x0[c]; q[25] = x0[25]; }
-        else for (int c = 12; c < 24; c++) q[c] = 0;
+        else if (history) { // out of the even stride: from the feet as they are
+            vec3 a2[2], b2[2]; feet(last, a2); feet(before, b2); const float d2 = std::max(lastDt, 1e-3f);
+            for (int i = 0; i < 2; i++) for (int c = 0; c < 3; c++) { const int f0 = 12 + i * 3 + c, f1 = f0 + 6; q[f0] = (a2[i][c] - lib.mean[f0]) * lib.scale[f0]; q[f1] = ((a2[i][c] - b2[i][c]) / d2 - lib.mean[f1]) * lib.scale[f1]; }
+        } else for (int c = 12; c < 24; c++) q[c] = 0;
         const float feetK = still ? 0.12f : glm::length(want) < 0.1f ? lerpf(0.15f, 0.7f, saturate(speed / 3.f)) : 1.f; // at rest: over to standing, wherever the feet were left
         float best = 1e9f; int to = -1;
         if (cur >= 0 && !ended && lib.takes[takeNow].style == style) { Sample s; read(cur, s); best = costOf(cur, q, 1e9f, feetK) * 0.82f - (still && s.down == 3 && glm::length(s.go) < 0.12f ? 1.2f : still ? 0.f : 0.12f); } // staying put is worth something
@@ -185,26 +266,9 @@ void Mover::step(HumanPose& pose, vec2 want, float turnRate, Style style, float 
         }
         if (at < 0) return;
     }
-    // ---- the pose there, plus what is left of the one before
-    Sample s; readAt(at, takeNow, s); Sample out = s;
-    const float w = 13.f, e = std::exp(-w * dt); // critically damped: nine tenths gone in 0.3 s
-    for (int i = 0; i < MOCAP_JOINTS; i++) {
-        const vec3 j = v[i] + x[i] * w; x[i] = (x[i] + j * dt) * e; v[i] = (v[i] - j * w * dt) * e;
-        out.q[i] = glm::normalize(s.q[i] * toQuat(x[i]));
-    }
-    { const vec3 j = hv + hx * w; hx = (hx + j * dt) * e; hv = (hv - j * w * dt) * e; out.hip = s.hip + hx; }
-    before = history ? last : out; last = out; history = true; lastDt = dt;
-    // ---- the clip's pace against the real one: partly quicker feet, the rest longer steps; and its direction
+    // ---- the clip's pace against the real one: partly quicker feet, the rest longer steps
+    Sample s; readAt(at, takeNow, s);
     const float its = glm::length(s.go), ratio = its > 0.25f && speed > 0.15f ? clampf(speed / its, 0.4f, 2.6f) : 1.f, r = clampf(std::pow(ratio, 0.45f), 0.72f, 1.24f);
-    const float ease = expDecay(9.f, dt);
-    rate += ((speed < 0.15f && its > 0.3f ? 1.3f : r) - rate) * ease; reach += ((speed < 0.15f ? (its > 0.3f ? 0.3f : 1.f) : clampf(ratio / r, 0.45f, 2.0f)) - reach) * ease;
-    const float turnBy = its > 0.3f && speed > 0.3f ? clampf(wrapAngle(std::atan2(pose.move.x, pose.move.y) - std::atan2(s.go.x, s.go.y)), -0.9f, 0.9f) : 0.f;
-    side += (turnBy - side) * ease;
-    for (int i = 0; i < MOCAP_JOINTS; i++) mo.q[i] = out.q[i];
-    mo.hip = out.hip;
-    if (const uint8_t landed = s.down & ~mo.down & 3; landed && speed > 0.3f) { // the gait's clock runs with the feet: whatever is still timed by it keeps step
-        mo.strikes++; pose.phase += wrapAngle((landed & 2 ? 0.f : PI) - pose.phase) * 0.7f;
-    }
-    mo.down = s.down; mo.reach = reach; mo.side = side;
+    show(s, pose, speed, speed < 0.15f && its > 0.3f ? 1.3f : r, speed < 0.15f ? (its > 0.3f ? 0.3f : 1.f) : clampf(ratio / r, 0.45f, 2.0f), dt);
 }
 }

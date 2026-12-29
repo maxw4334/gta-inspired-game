@@ -472,7 +472,7 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
     const float mkL = mk * lerpf(1.f, m, aim), mkU = mk * (1 - aim) * (1 - guard); // legs, trunk and arms
     quat legQ[2][3], moQ[3]; vec3 moAnkle[2];
     if (mk > 0) {
-        const float upright = p.carry.y + p.shove.y * 0.34f + 0.10f * spr; // the clips lean into a run already, only not at a flat-out sprint
+        const float upright = p.carry.y + p.shove.y * 0.34f ; // the clips lean into a run already
         const quat lay = rz(-leanS * 0.5f) * rx(upright * 0.5f + bend * 0.4f + p.fold * 0.22f + p.stoop * (p.woundAt == 3 ? 0.32f : 0.26f) + 0.06f * steady);
         moQ[0] = lay * p.mo.q[0];
         moQ[1] = moQ[0] * rx(upright * 0.25f + bend * 0.35f) * rz(-leanS * 0.25f) * ry(p.lead * 0.2f) * p.mo.q[1];
@@ -507,7 +507,7 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
     // it), the hips left behind when he swings round with a gun up, and never quite still while he stands and aims
     if (const float on = (1 - air) * (1 - p.dive) * (1 - gnd) * (1 - saturate(p.seat)) * (1 - p.cover) * (1 - p.swim); on > 0.01f) {
         const quat own_ = glm::conjugate(qPel) * qCh; const float sgn = own_.w < 0 ? -2.f : 2.f;
-        float yawX = clampf(sgn * std::atan2(own_.y, std::fabs(own_.w)), -0.6f, 0.6f) * 0.60f * m * (1 - aim), rollX = clampf(sgn * std::atan2(own_.z, std::fabs(own_.w)), -0.4f, 0.4f) * 0.70f * m * (1 - aim);
+        float yawX = clampf(sgn * std::atan2(own_.y, std::fabs(own_.w)), -0.6f, 0.6f) * lerpf(0.30f, 0.60f, run) * m * (1 - aim), rollX = clampf(sgn * std::atan2(own_.z, std::fabs(own_.w)), -0.4f, 0.4f) * 0.70f * m * (1 - aim);
         float pitchX = m * run * 0.050f * std::cos(2 * mid + 0.6f) * (1 - 0.5f * aim);
         if (aim > 0) {
             const quat rec = p.mo.q[1] * p.mo.q[2]; const float rs = rec.w < 0 ? -2.f : 2.f; // what the walk under it does to the shoulders

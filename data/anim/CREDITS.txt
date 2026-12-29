@@ -1,3 +1,4 @@
+gaits.bin is made by tools/mocap/gaits.py from the Carnegie Mellon recordings below: strides averaged, mirrored and made livelier.
 moves.bin is made by tools/mocap/convert.py from two motion capture collections, retargeted to the game's skeleton, cut, looped and resampled:
 
 100STYLE dataset, by Ian Mason, Sebastian Starke and Taku Komura

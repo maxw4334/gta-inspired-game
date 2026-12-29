@@ -19,9 +19,9 @@ int main(int argc, char** argv) {
     printf("loaded in %.0f ms\n", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
     struct Run { const char* name; mocap::Style style; std::vector<Leg> legs; } runs[] = {
         {"stand", mocap::Street, {{8, {0, 0}, 0}}}, {"stroll 1.4", mocap::Street, {{1, {0, 0}, 0}, {8, {0, 1.4f}, -99}}}, {"walk 2.2", mocap::Street, {{8, {0, 2.2f}, -99}}},
-        {"jog 4.5", mocap::Street, {{1, {0, 0}, 0}, {8, {0, 4.5f}, -99}}}, {"sprint 7.6", mocap::Street, {{8, {0, 7.6f}, -99}}},
-        {"start stop", mocap::Street, {{2, {0, 4.5f}, -99}, {1.5f, {0, 0}, 0}, {2, {0, 7.6f}, -99}, {2, {0, 0}, 0}, {2, {0, 1.4f}, -99}, {2, {0, 0}, 0}}},
-        {"zigzag 4.5", mocap::Street, {{1.5f, {0, 4.5f}, -99}, {1.5f, {4.5f, 0}, -99}, {1.5f, {0, 4.5f}, -99}, {1.5f, {-4.5f, 0}, -99}, {1.5f, {0, -4.5f}, -99}}},
+        {"jog 3.5", mocap::Street, {{1, {0, 0}, 0}, {8, {0, 3.5f}, -99}}}, {"sprint 5.9", mocap::Street, {{8, {0, 5.9f}, -99}}},
+        {"start stop", mocap::Street, {{2, {0, 3.5f}, -99}, {1.5f, {0, 0}, 0}, {2, {0, 5.9f}, -99}, {2, {0, 0}, 0}, {2, {0, 1.4f}, -99}, {2, {0, 0}, 0}}},
+        {"zigzag 3.5", mocap::Street, {{1.5f, {0, 3.5f}, -99}, {1.5f, {3.5f, 0}, -99}, {1.5f, {0, 3.5f}, -99}, {1.5f, {-3.5f, 0}, -99}, {1.5f, {0, -3.5f}, -99}}},
         {"turn on the spot", mocap::Street, {{1, {0, 0}, 0}, {2, {0, 0}, 1.5f}, {1, {0, 0}, 0}, {2, {0, 0}, -2.5f}}},
         {"strafe left 2.4", mocap::Street, {{6, {2.4f, 0}, 0}}}, {"strafe right 1.5", mocap::Street, {{6, {-1.5f, 0}, 0}}}, {"backwards 2.0", mocap::Street, {{6, {0, -2.0f}, 0}}}, {"diagonal 2.4", mocap::Street, {{6, {1.7f, 1.7f}, 0}}},
         {"limp 1.0", mocap::LimpL, {{6, {0, 1.0f}, -99}}}, {"limp 1.7", mocap::LimpR, {{6, {0, 1.7f}, -99}}}, {"phone 1.3", mocap::Phone, {{6, {0, 1.3f}, -99}}}, {"pockets 1.3", mocap::Pockets, {{6, {0, 1.3f}, -99}}}, {"rushed 1.7", mocap::Rushed, {{6, {0, 1.7f}, -99}}}};
