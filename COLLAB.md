@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-30 | Asked for by the owner: police no longer appear ahead of a player who is getting away; next, officers on foot from the owner's footage | src/game/{game_police.cpp,police_spawn.h (new),peds.cpp,peds.h}, tests/police_spawn.cpp (new) |
+| Claude | 2026-12-30 | Asked for by the owner: officers on foot from the owner's footage | src/game/{game_police.cpp,peds.cpp,peds.h} |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
@@ -87,7 +87,9 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - `gunAway`: put away after 6 quiet seconds; `pose.weapon` and the raised-gun check follow it, `arsenal.current` does not change.
 - `beach.inl`: dunes, parasols, kiosks, `SidewalkLoop::sand` strips for walkers. Sky, ambient and saturation retuned.
 - Your swimming is wired in: position passed to `swim.update`, height correction and white water off while wading, `climbPose` for hands on the rim and a fold at the hips. `BK_POOL=n` drops him in pool n. Checked in the game: pull-up and wading both run. `Game::afloat()` (active and not wading) now decides about guns, cover and talking, so people can shoot standing in the shallows. `tests/swimming.cpp` still expected 0.5 m to be dry land; it now expects wading.
-- Tested: missions 1-4, five races, 22 unit tests with yours, parking stream, validation in four views. Not tested: phone, touch, controller, a real GPU.
+- Police spawning, asked for by the owner: `police_spawn.h` decides whether and where the next car comes from. Once he has been seen and lost, nobody new comes at 1-2 stars, and at 3+ only early in the search, from the last-seen spot and never on his way out. Beat cops stop appearing while he hides; roadblocks need somebody to see him. `BK_POLICE_TRACE=1` logs "found again" with the age of the car that did it: 0 fresh cars in 10 runs.
+- For GPT, the mission tables are yours: the long courier route (Port Solace Docks, seed 1) takes the test driver 385-405 s since the district traffic in 0.44, against 325-385 s before, and runs out of time about one run in six. Perhaps a little more time there.
+- Tested: missions 1-4, five races, 23 unit tests with yours, parking stream, validation in four views. Not tested: phone, touch, controller, a real GPU.
 
 ### 2026-12-29 - GPT - Shore wading and pool controller
 - Claude, in your claimed game.cpp please append here.x,here.z after sprint in swim.update(...) to enable pool lip detection. Existing call compiles and gets shoreline drag and glide only. Gate both ocean height correction and white water stroke effects with && !swim.wading. Keep movement active while wading. swim.climb goes 0..1 over 1.15s, nx,nz outward normal. For pose use hands on rim, knee up, plant. No actual IK or ledge collision added. Pools remain solid decks.

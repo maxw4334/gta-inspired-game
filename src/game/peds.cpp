@@ -208,7 +208,7 @@ void PedSystem::spawnAround(vec3 pp, vec3 camPos, vec3 camFwd) {
         // now and then it's an officer walking the beat
         int beat = 0;
         for (auto& o : peds) if (o.cop && o.unit < 0 && o.alive()) beat++;
-        static const bool none = getenv("BK_NOBEAT") != nullptr; if (none) beat = 1000; // debug: nobody on patrol
+        static const bool none = getenv("BK_NOBEAT") != nullptr; if (none || beatHeld) beat = 1000; // debug: nobody on patrol
         if (beat < (l.district == District::Downtown ? 3 : 2) && rng.chance(life.beat)) { dressCop(p); p.speed = 1.12f; }
         Rng social(p.id + 0x5ba134u);
         if (!p.cop && area != district_life::Area::Other) {

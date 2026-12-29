@@ -1,5 +1,6 @@
 #pragma once
 #include <map>
+#include "game/police_spawn.h"
 #include "game/race_line.h"
 #include "game/race_timing.h"
 #include "render/renderer.h"
@@ -228,7 +229,7 @@ private:
         int inCar = 2;                       // officers still in the car
         enum Mode { Chase, OnFoot, Leave } mode = Chase;
         std::vector<vec2> route; size_t routeAt = 0; float routeTimer = 0;
-        float stuck = 0, reverse = 0, exitDelay = 0;
+        float stuck = 0, reverse = 0, exitDelay = 0, age = 0;
         vec3 wander{0}; float wanderTimer = 0;
         vec3 search{0}; float searchTimer = -1; // sweeping the roads around the last-seen point (<0: not yet)
         int weapon = 1;
@@ -267,6 +268,7 @@ private:
     void chaseBot(float dt); // debug
     void policeDrive(PoliceUnit& u, float dt, VehicleInput& vi);
     void copShoot(Ped& cop, float dist, float dt);
+    police_spawn::Ask policeAsk(vec3 pp) const;
     bool spawnPoliceUnit(vec3 pp, bool swat = false, bool patrol = false);
     void updateBeat(float dt);          // foot and car patrols, officers joining and leaving the chase
     float patrolTimer = 6.f;
