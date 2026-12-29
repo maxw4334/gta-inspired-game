@@ -222,7 +222,7 @@ float shirtFolds(vec3 p, out float valley) {
     }
     float hang = pow(0.5 + 0.5 * sin(p.x * 48.0 + warp * 6.0 + y * 5.0 * sign(p.x)), 4.0) * smoothstep(1.34, 1.10, y) * 0.40; // straight down to the hem
     r = (r + hang) * part * trunk; valley = clamp(0.55 - r, 0.0, 0.55) * clamp(abs(tw) + abs(side) + 0.35, 0.0, 1.0) * trunk;
-    return r * 0.0075;
+    return r * 0.0100;
 }
 
 void shadeCharacter(uint mat, float camDist, inout vec3 albedo, inout vec3 n, inout float spec, inout float gloss, inout float ao, inout vec3 sss, inout float sheen) {
@@ -263,6 +263,7 @@ void shadeCharacter(uint mat, float camDist, inout vec3 albedo, inout vec3 n, in
         if (style == 1u) { spec = 0.08; albedo = mix(albedo, albedo * 0.9, 0.5); }
     } else if (mat == 12u) {
         spec = 0.03; gloss = 10.0; sheen = 0.35;
+        albedo += 0.030 * exp(-dot(albedo, vec3(0.33)) * 28.0); // no cloth is as black as paint: without this a dark top shows none of its shape
         // soft folds; cloth gathers at the waist, elbows and knees
         float w = n3(vec3(p.x * 9.0, p.y * 15.0, p.z * 9.0) + vInst.w * 11.0) - 0.5;
         float w2 = n3(vec3(p.x * 26.0 + p.y * 14.0, p.y * 30.0 - p.x * 9.0, p.z * 24.0)) - 0.5;

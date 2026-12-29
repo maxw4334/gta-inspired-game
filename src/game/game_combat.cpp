@@ -347,6 +347,7 @@ void Game::updateCombat(float dt) {
         BonePose bp; solveHuman(skeleton(player.outfit.female), player.pose, bp);
         effects.magazine(player.position() + glm::angleAxis(player.yaw, vec3(0, 1, 0)) * (bp.gun.p + bp.gun.q * vec3(0, -0.14f, arsenal.current == W_PISTOL ? -0.05f : 0.06f)), player.velocity);
     }
+    if (static const char* wear = getenv("BK_WEAR"); wear) { auto& o = player.outfit; o.top = TOP_HOODIE; o.shirt = rgb(0x222226); o.shirt2 = rgb(0xf0f0f0); o.pants = rgb(0x3a4a6a); o.shoes = rgb(0xc02020); o.looks.loose = 0; } // debug: the hoodie
     if (static const char* hp = getenv("BK_HEALTH"); hp && gameTime > 0.5) playerHealth = (float)atof(hp); // debug
     { // nearly done for: a limp, and no running, until patched up
         const float bad = playerHealth < 28.f && wastedTimer < 0 ? 1.f : 0.f; HumanPose& o = player.pose;

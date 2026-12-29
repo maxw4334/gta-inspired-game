@@ -38,6 +38,7 @@ JOINTS = [
 class Bvh(Clip):  # a CMU file: 120 a second, first frame is the T-pose
     def __init__(self, path, step=4):
         names, parents, offsets, ch, dt, data = parse(open(path, errors="replace").read())
+        if 139 <= int(os.path.basename(os.path.dirname(path))) <= 143: step, dt = step // 2, dt * 2  # filmed at 60 a second, whatever the file says: nobody takes 330 steps a minute
         self.names, self.parents, self.offsets, self.fps = names, parents, offsets * 100.0 * 0.056444, 1.0 / (dt * step)
         data = np.concatenate([data[:1], data[2::step]]); n = self.n = len(data); col = 0; self.q, self.p = [], []
         for j, cs in enumerate(ch):
@@ -143,7 +144,7 @@ def cycle(q, off, d, con, v):
     return Q, mix(off), D, np.zeros(length), con[seg].copy(), e
 
 
-ONE_STEP = {"143_01"}  # flat out, over in less than two strides: one step and its mirror image
+ONE_STEP = set()  # flat out, over in less than two strides: one step and its mirror image
 SWAP = [0, 1, 2, 3, 4, 9, 10, 11, 12, 5, 6, 7, 8, 17, 18, 19, 20, 13, 14, 15, 16]
 
 
