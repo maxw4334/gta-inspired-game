@@ -40,7 +40,7 @@ bool Game::steerAim(float dt) {
     AimLock& A = aimLock; Actions a = input->a;
     if (test) { const float t = (float)gameTime - (float)atof(test); if (t > 1.6f && t < 1.75f) a.lookStick = vec2(1, 0); else if (t > 2.6f && t < 2.75f) a.lookStick = vec2(-1, 0); else if (t > 3.2f && t < 3.6f) a.lookStick = vec2(0, -0.5f); } // a flick right, one left, then up to the head
     const bool gun = arsenal.current >= W_PISTOL && arsenal.current <= W_RIFLE;
-    if (current || rearView || swim.active || tumble.down || !gun || !aimingNow() || g_settings.aimAssist == 0 || (input->lastDevice == InputDevice::KeyboardMouse && !test)) { A = {}; return false; }
+    if (current || rearView || afloat() || tumble.down || !gun || !aimingNow() || g_settings.aimAssist == 0 || (input->lastDevice == InputDevice::KeyboardMouse && !test)) { A = {}; return false; }
     A.held += dt; A.letGo = std::max(0.f, A.letGo - dt);
     Ped* p = A.id ? peds.find(A.id) : nullptr;
     if (A.id && (!p || !p->alive() || p->state == Ped::Down)) { // done with that one: the view stays where the shot landed (GPT)

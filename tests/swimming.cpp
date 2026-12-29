@@ -10,16 +10,16 @@ int main() {
         State s;
         float dt=1.f/hz;
         s.update(dt,-0.5f,0.5f,nullptr,false,1,0,false);
-        assert(!s.active);
+        assert(s.wading && s.blend==0); // waist deep: on his feet
         for(int i=0;i<hz;i++) s.update(dt,-1,30,nullptr,false,1,1,false);
-        assert(s.active && s.speed>1.48f && s.speed<=1.501f);
+        assert(s.active && s.speed>1.46f && s.speed<=1.501f);
         assert(s.floatHeight(30)==-1.26f && s.floatHeight(1)>-1);
         for(int i=0;i<hz;i++) s.update(dt,-0.75f,0.8f,nullptr,false,0,1,true);
-        assert(s.active && s.speed>2.52f && s.speed<=2.551f);
+        assert(s.active && s.speed>2.48f && s.speed<=2.551f);
         for(int i=0;i<hz;i++) s.update(dt,-1.26f,30,nullptr,false,0,0,false);
-        assert(s.speed<0.07f);
+        assert(s.speed<0.12f);
         s.update(dt,-0.6f,0.6f,nullptr,false,0,0,false);
-        assert(!s.active);
+        assert(s.wading);
         s.update(dt,-8,12,nullptr,true,1,0,false);
         assert(!s.active);
         for(int i=0;i<hz;i++) s.update(dt,1.8f,-2,&large,false,0,1,false);

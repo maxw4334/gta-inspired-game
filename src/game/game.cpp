@@ -482,7 +482,7 @@ void Game::fixedStep(float dt) {
             }
             if (swim.active) {
                 if (cover.on) leaveCover();
-                sprint = strafe = false;
+                sprint = false; strafe = strafe && swim.wading;
                 jumpQueued = false;
                 // Invert the walk/run input curve so the collision controller
                 // follows the swimmer's glide rather than a full running stride.
@@ -716,7 +716,7 @@ void Game::update(float dt) {
     }
     frameDt = dt; updateGarageMenu(dt);
     updateCarCard(dt); updateCine(dt);
-    if (swim.active && !current) {
+    if (afloat() && !current) {
         auto& action = input->a;
         action.aim = action.fire = action.firePressed = action.coverPressed = false;
     }
@@ -734,7 +734,7 @@ void Game::update(float dt) {
         if (t > v[1] && t < v[2]) input->a.aim = true;
         if (t > v[5] && t < v[6]) input->a.move = vec2(v[3], v[4]);
     }
-    if (!swim.active && a.coverPressed && !current && wastedTimer < 0 && bustedTimer < 0 && transfer.remaining <= 0 && !tumble.down) { takeCover(); if (getenv("BK_COVER")) LOGI("cover %d kind high=%d car=%d at %.1f %.1f", cover.on, cover.high, cover.car != nullptr, cover.home.x, cover.home.z); }
+    if (!afloat() && a.coverPressed && !current && wastedTimer < 0 && bustedTimer < 0 && transfer.remaining <= 0 && !tumble.down) { takeCover(); if (getenv("BK_COVER")) LOGI("cover %d kind high=%d car=%d at %.1f %.1f", cover.on, cover.high, cover.car != nullptr, cover.home.x, cover.home.z); }
     if (a.jumpPressed) jumpQueued = true;
     if (a.enterExitPressed && wastedTimer < 0) {
         int shop = current ? -1 : counterNear(player.position());
@@ -770,7 +770,7 @@ void Game::update(float dt) {
     if (steps == 5) accumulator = 0;
     alpha = accumulator / FIXED_DT;
     for (auto& e : vehicles) e.v->newFrame();
-    if (swim.active && !current) {
+    if (afloat() && !current) {
         Actions& waterInput = input->a;
         waterInput.fire = waterInput.firePressed = waterInput.aim = waterInput.coverPressed = false;
         heldShot = false; fireHold = 0;

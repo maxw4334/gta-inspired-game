@@ -17,7 +17,7 @@ void Game::updateFuel(float dt) {
     pump.dark = std::max(0.f, pump.dark - dt * 1.6f);
     if (!current || current->wrecked) { pump.busy = 0; return; }
     Vehicle& v = *current; const Actions& a = input->a;
-    if (g_settings.fuel && !racing() && v.occupied) {
+    if (g_settings.fuel && !racing() && !mission.active && v.occupied) {
         const float was = v.fuel, load = 0.22f + 0.95f * v.throttleAmount() * saturate(v.engineRevs() / v.def.maxRpm + 0.25f);
         v.fuel = std::max(0.f, v.fuel - dt / TANK_SECONDS * load * clampf(v.def.mass / 1500.f, 0.8f, 1.6f));
         if (was > 0.12f && v.fuel <= 0.12f) showToast("Low on gas", 3.f);

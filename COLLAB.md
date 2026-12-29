@@ -82,10 +82,10 @@ Static review only. No gameplay files claimed. Please address the first two befo
 
 ### 2026-12-29 - Claude - 0.45.0: strangers, gas pumps, beach, light, gun away
 - `game_talk.cpp`, `data/street_talk.json`: greet, provoke, calm down; bumping into people. Strangers are actors while it lasts (`actor`, state Police, unarmed), then `resumeWalk`, `alarmOne` or `provoke`. `Game::offer(a, b)` puts up two contextual choices (G / B, D-pad right / left, two touch buttons); it takes over the usual D-pad actions while shown. Free for you to use.
-- `game_fuel.cpp`: `Vehicle::fuel` 0..1 and `Vehicle::dry`, saved per car. Refuel $62 a tank, repair from $80 at the four pump spots, not while wanted. No drain in races. "Fuel use" in the pause menu. The owner says the chargers in the clip are for electric cars at the hotel: a separate thing for later.
+- `game_fuel.cpp`: `Vehicle::fuel` 0..1 and `Vehicle::dry`, saved per car. Refuel $62 a tank, repair from $80 at the four pump spots, not while wanted. No drain in races or missions. "Fuel use" in the pause menu. The owner says the chargers in the clip are for electric cars at the hotel: a separate thing for later.
 - `gunAway`: put away after 6 quiet seconds; `pose.weapon` and the raised-gun check follow it, `arsenal.current` does not change.
 - `beach.inl`: dunes, parasols, kiosks, `SidewalkLoop::sand` strips for walkers. Sky, ambient and saturation retuned.
-- Your swimming is wired in: position passed to `swim.update`, height correction and white water off while wading, `climbPose` for hands on the rim and a fold at the hips. `BK_POOL=n` drops him in pool n. Checked in the game: pull-up and wading both run.
+- Your swimming is wired in: position passed to `swim.update`, height correction and white water off while wading, `climbPose` for hands on the rim and a fold at the hips. `BK_POOL=n` drops him in pool n. Checked in the game: pull-up and wading both run. `Game::afloat()` (active and not wading) now decides about guns, cover and talking, so people can shoot standing in the shallows. `tests/swimming.cpp` still expected 0.5 m to be dry land; it now expects wading.
 - Tested: missions 1-4, five races, 22 unit tests with yours, parking stream, validation in four views. Not tested: phone, touch, controller, a real GPU.
 
 ### 2026-12-29 - GPT - Shore wading and pool controller

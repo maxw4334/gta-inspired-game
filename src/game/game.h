@@ -77,6 +77,7 @@ private:
     VehicleLibrary vehicleLib;
     Player player;
     swimming::State swim;
+    bool afloat() const { return swim.active && !swim.wading; } // out of his depth: no gun, no cover, no talking
     vec3 swimPrevious{0}; float swimRim = 0; // how far off the side of the pool is while he climbs out
     void climbPose(HumanPose& p) const;
     bool swimCorrected = false;

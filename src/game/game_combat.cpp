@@ -334,7 +334,7 @@ void Game::updateCombat(float dt) {
     pace::ease(aimBlend, aimRise, aiming ? 1.f : 0.f, heldShot ? 15.f : aiming ? 9.5f : 7.f, dt); aimBlend = saturate(aimBlend); // the gun and the view come up together, from rest and into rest
     player.pose.aim = (arsenal.current == W_FIST || arsenal.current == W_GRENADE) ? 0.f : aimBlend;
     player.pose.aimPitch = camPitch - arsenal.recoil.pitch.offset; // the muzzle's own jump is in the pose
-    player.pose.weapon = swim.active || gunAway ? (int)W_FIST : arsenal.current;
+    player.pose.weapon = afloat() || gunAway ? (int)W_FIST : arsenal.current;
     { // too close to something for the length of the barrel
         float want = 0;
         if (player.pose.aim > 0.05f && !cover.on) {
@@ -360,7 +360,7 @@ void Game::updateCombat(float dt) {
     }
     {
         auto& pose = player.pose;
-        const bool freeLook = !current && !cover.on && !swim.active && !tumble.down &&
+        const bool freeLook = !current && !cover.on && !afloat() && !tumble.down &&
             !grapple.on && transfer.remaining <= 0 && !traffic.security.attempt.active &&
             wastedTimer < 0 && bustedTimer < 0;
         const float mag = freeLook ? glm::length(a.move) : 0.f;
@@ -386,7 +386,7 @@ void Game::updateCombat(float dt) {
         using namespace shop_loot;
         auto& sec = traffic.security;
         auto& job = sec.shop;
-        const bool onFoot = !current && !tumble.down && !grapple.on && !swim.active && wastedTimer < 0 && bustedTimer < 0 && !mission.active && shopOpen < 0;
+        const bool onFoot = !current && !tumble.down && !grapple.on && !afloat() && wastedTimer < 0 && bustedTimer < 0 && !mission.active && shopOpen < 0;
         const bool aimed = onFoot && arsenal.current >= W_PISTOL && arsenal.current <= W_RIFLE && a.aim && player.pose.aim > .55f;
         const int lm = aimed ? counterNear(player.position()) : -1;
         const auto& shops = world.data.landmarks;
