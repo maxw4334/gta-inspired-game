@@ -1,4 +1,5 @@
 #include "game/peds.h"
+#include "game/district_life.h"
 #include "game/pace.h"
 #include "game/ped_recovery.h"
 #include "game/vehicle.h"
@@ -168,7 +169,10 @@ void PedSystem::spawnAround(vec3 pp, vec3 camPos, vec3 camFwd) {
     for (int tries = 0; tries < 4 && (int)peds.size() < maxPeds; tries++) {
         int li = cand[rng.next() % cand.size()];
         auto& l = world->sidewalks[li];
-        if (!rng.chance(densityFor(l.district))) continue;
+        const vec2 mid = (l.mn+l.mx)*.5f;
+        const auto area = district_life::area(l.district,mid.x,mid.y);
+        const auto life = district_life::at(area,localHour);
+        if (!rng.chance(area == district_life::Area::Other ? densityFor(l.district) : life.foot)) continue;
         Ped p;
         p.loop = li;
         p.dir = rng.chance(0.5f) ? 1 : -1;
@@ -188,11 +192,11 @@ void PedSystem::spawnAround(vec3 pp, vec3 camPos, vec3 camFwd) {
         p.outfit = cast(rng);
         p.pose.phase = rng.range(0, 6.28f);
         p.pose.time = rng.range(0, 10); p.pose.seed = rng.range(0, 10);
-        if (rng.chance(0.14f)) p.social.phoneUser = true; else if (rng.chance(0.2f)) p.pose.trait = 2; else if (rng.chance(0.12f)) p.pose.trait = 3; else if (rng.chance(0.22f)) p.pose.trait = 4;
+        if (rng.chance(life.phone)) p.social.phoneUser = true; else if (rng.chance(0.2f)) p.pose.trait = 2; else if (rng.chance(0.12f)) p.pose.trait = 3; else if (rng.chance(0.22f)) p.pose.trait = 4;
         if (p.outfit.female) p.scale *= 0.94f;
         p.hasCash = rng.chance(0.8f);
         {
-            bool rough = l.district == District::Industrial || l.district == District::Port || l.district == District::Glades;
+            bool rough = l.district == District::Industrial || l.district == District::Port || area == district_life::Area::Marsh;
             float t = rng.f();
             static const int force = getenv("BK_TEMPER") ? atoi(getenv("BK_TEMPER")) : -1; // debug: everyone alike
             p.temper = force >= 0 ? (Ped::Temper)force : t < (rough ? 0.16f : 0.07f) ? Ped::Armed : t < (rough ? 0.45f : 0.25f) ? Ped::Brave : t < 0.55f ? Ped::Timid : Ped::Runner;
@@ -205,10 +209,19 @@ void PedSystem::spawnAround(vec3 pp, vec3 camPos, vec3 camFwd) {
         int beat = 0;
         for (auto& o : peds) if (o.cop && o.unit < 0 && o.alive()) beat++;
         static const bool none = getenv("BK_NOBEAT") != nullptr; if (none) beat = 1000; // debug: nobody on patrol
-        if (beat < (l.district == District::Downtown ? 3 : 2) && rng.chance(0.09f)) { dressCop(p); p.speed = 1.12f; }
+        if (beat < (l.district == District::Downtown ? 3 : 2) && rng.chance(life.beat)) { dressCop(p); p.speed = 1.12f; }
         Rng social(p.id + 0x5ba134u);
+        if (!p.cop && area != district_life::Area::Other) {
+            if (area == district_life::Area::Marsh) p.speed *= .84f;
+            if (!p.social.phoneUser && social.chance(life.jog)) {
+                p.speed = social.range(2.15f,2.9f);
+                p.pose.trait = 2;
+            } else if (area == district_life::Area::Core && p.social.phoneUser) {
+                p.pose.trait = 1;
+            }
+        }
         p.social.phase = social.range(0.f, 23.f);
-        if (!p.cop && (int)peds.size() + 2 <= maxPeds && social.chance(0.26f) &&
+        if (!p.cop && p.speed < 2.f && (int)peds.size() + 2 <= maxPeds && social.chance(life.pairs) &&
             glm::length(q - a) > 6.f && glm::length(b - q) > 6.f) {
             Ped other = p;
             other.laneOff = ped_social::secondLane(p.laneOff);

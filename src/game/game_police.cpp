@@ -6,6 +6,7 @@
 // player at 1-2 stars. Breaking line of sight with every officer for long enough loses the cops, as does a
 // Fresh Coat they didn't see you enter.
 #include "game/game.h"
+#include "game/district_life.h"
 #include "game/pace.h"
 #include "game/injury_ai.h"
 #include "game/stop_rules.h"
@@ -321,6 +322,9 @@ void Game::reportCrime(float heat, int minStars, vec3 at, bool copMustSee) {
                 if (p.cop || p.gang || p.hostile || p.actor || p.transfer.remaining > 0 || !p.alive() || p.state == Ped::Down ||
                     glm::length(p.pos - at) >= dispatch::witness ||
                     !lineOfSight(p.pos + vec3(0,1.6f,0), at + vec3(0,1.2f,0))) continue;
+                // Stable willingness for repeat reports of the same event. Do not reroll every frame.
+                const auto area = district_life::area(world.data.districtAt(at.x,at.z),at.x,at.z);
+                if ((p.id*2654435761u >> 16) % 100 >= 100.f*district_life::at(area,hour).calls) continue;
                 reports.caller = p.id;
                 reports.incident = at;
                 break;
@@ -345,7 +349,7 @@ void Game::reportCrime(float heat, int minStars, vec3 at, bool copMustSee) {
     starsDue = std::max(starsDue, std::min(stars, 5));
     if (before == 0) { wantedStars = starsDue; starGap = pace::STAR_GAP; }
     else if (starsDue > before && starGap <= 0) { wantedStars = before + 1; starGap = pace::STAR_GAP; }
-    if (wantedStars > 0 && before == 0) { lastSeenPos = at; unseenTime = 0; unitSpawnTimer = 1.f; wantedSpotted = false; }
+    if (wantedStars > 0 && before == 0) { lastSeenPos = at; unseenTime = 0; unitSpawnTimer = district_life::at(district_life::area(world.data.districtAt(at.x,at.z),at.x,at.z),hour).dispatch; wantedSpotted = false; }
     if (wantedStars > before) wantedHeat = std::max(wantedHeat, STAR_HEAT[wantedStars]);
     if (witnessed) {
         if (!copsSeePlayer)
@@ -363,7 +367,7 @@ void Game::forceWanted(int stars, vec3 at) {
     int before = wantedStars;
     wantedStars = std::max(wantedStars, std::min(stars, 5));
     wantedHeat = std::max(wantedHeat, STAR_HEAT[wantedStars]);
-    if (before == 0 && wantedStars > 0) { lastSeenPos = at; unseenTime = 0; unitSpawnTimer = 1.f; wantedSpotted = false; }
+    if (before == 0 && wantedStars > 0) { lastSeenPos = at; unseenTime = 0; unitSpawnTimer = district_life::at(district_life::area(world.data.districtAt(at.x,at.z),at.x,at.z),hour).dispatch; wantedSpotted = false; }
 }
 
 void Game::clearWanted(const char* msg) {
@@ -395,8 +399,8 @@ void Game::policeCarTaken(Vehicle* v) {
 
 bool Game::spawnPoliceUnit(vec3 pp, bool swat, bool patrol) {
     vec3 pos; float yaw; DriverAI dummy;
-    if (!traffic.pickSpawn(pp, vec3(cam.pos), cam.forward, 70.f, 160.f, aiRng, pos, yaw, dummy) &&
-        !traffic.pickSpawn(pp, vec3(cam.pos), cam.forward, 60.f, 240.f, aiRng, pos, yaw, dummy)) return false;
+    if (!traffic.pickSpawn(pp, vec3(cam.pos), cam.forward, 70.f, 160.f, aiRng, pos, yaw, dummy, false) &&
+        !traffic.pickSpawn(pp, vec3(cam.pos), cam.forward, 60.f, 240.f, aiRng, pos, yaw, dummy, false)) return false;
     // face the way that leads to the player (the lane direction may point away; a cop car doesn't care)
     {
         std::vector<vec2> r = findRoute(vec2(pos.x, pos.z), vec2(pp.x, pp.z));
@@ -421,7 +425,11 @@ bool Game::spawnPoliceUnit(vec3 pp, bool swat, bool patrol) {
     u.car = v;
     u.weapon = wantedStars >= 4 ? W_SMG : W_PISTOL;
     if (swat) { u.swat = true; u.seats = u.inCar = 4; u.weapon = W_RIFLE; }
-    if (patrol) { u.patrol = true; u.mode = PoliceUnit::Leave; u.cruise = 11.f; }
+    if (patrol) {
+        const auto area = district_life::area(world.data.districtAt(pp.x,pp.z),pp.x,pp.z);
+        u.patrol = true; u.mode = PoliceUnit::Leave;
+        u.cruise = area == district_life::Area::Core ? 13.f : area == district_life::Area::Marsh ? 8.f : 11.f;
+    }
     if (swat) LOGI("SWAT van sent from %.0f,%.0f", pos.x, pos.z);
     units.push_back(std::move(u));
     return true;
@@ -439,7 +447,8 @@ void Game::updateBeat(float dt) {
         patrolTimer = 8.f;
         bool any = false;
         for (auto& u : units) any |= u.patrol && u.car;
-        if (!any && wantedStars == 0 && aiRng.chance(0.45f)) spawnPoliceUnit(pp, false, true);
+        const auto area = district_life::area(world.data.districtAt(pp.x,pp.z),pp.x,pp.z);
+        if (!any && wantedStars == 0 && aiRng.chance(district_life::at(area,hour).patrol)) spawnPoliceUnit(pp, false, true);
     }
     for (auto& c : peds.peds) {
         if (!c.cop || !c.alive() || c.state == Ped::Down || c.state == Ped::Flee) continue;
@@ -988,7 +997,8 @@ void Game::updatePolice(float dt) {
     unitSpawnTimer -= dt;
     if (wantedStars > 0 && active < want && unitSpawnTimer <= 0) {
         bool swat = wantedStars >= 5 && swats < (traffic.maxCars >= 20 ? 2 : 1); // 5 stars: armoured vans first
-        unitSpawnTimer = spawnPoliceUnit(pp, swat) ? pace::UNIT_GAP : 0.3f;
+        const auto area = district_life::area(world.data.districtAt(lastSeenPos.x,lastSeenPos.z),lastSeenPos.x,lastSeenPos.z);
+        unitSpawnTimer = spawnPoliceUnit(pp, swat) ? pace::UNIT_GAP * district_life::at(area,hour).dispatch : 0.3f;
     }
     updateBeat(dt);
     // roadblocks from 3 stars when the player is making a run for it in a car

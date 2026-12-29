@@ -15,6 +15,7 @@ struct DriverAI {
     int from = -1, to = -1;   // current edge, travelling from node `from` to node `to`
     int edge = -1;
     int nextEdge = -1, nextTo = -1;
+    bool cautiousStop = false;
     float cruise = 12.f;      // personal speed preference multiplier applied to the road limit
     float stuck = 0, wait = 0;
     bool panic = false;       // floor it (after being shot at / crashed into)
@@ -67,17 +68,18 @@ public:
     TrafficLane lane(int e, int from, int k = 1) const;
     int lanes(int e) const { return world->edges[e].width >= 16.f && world->edges[e].type != RoadType::Dirt ? 2 : 1; }
     // Choose a spawn spot: an edge + direction on a lane between rMin..rMax from p and out of view. Returns false if none.
-    bool pickSpawn(vec3 p, vec3 camPos, vec3 camFwd, float rMin, float rMax, Rng& rng, vec3& pos, float& yaw, DriverAI& ai) const;
+    bool pickSpawn(vec3 p, vec3 camPos, vec3 camFwd, float rMin, float rMax, Rng& rng, vec3& pos, float& yaw, DriverAI& ai, bool civilian = true) const;
     // One fixed step of driving; writes throttle/brake/steer.
     void drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBody>& bodies, float dt, Rng& rng, float& throttle, float& brake, float& steer, const std::vector<vec2>* path = nullptr, size_t at = 0);
     // Take up the lane closest to where the car is, going the way it points.
     void join(const Vehicle& v, DriverAI& ai) const;
+    float localHour = 18.2f;
     int maxCars = 20;
     // police cars running with sirens this frame (traffic pulls over for them)
     std::vector<TrafficBody> sirens;
     void newStep(float dt) { clock += dt; for (auto& t : turns) t.left -= dt; turns.erase(std::remove_if(turns.begin(), turns.end(), [](const Turn& t) { return t.left <= 0; }), turns.end()); }
     float clock = 0;                                 // as World::clock: the lights go by it
-    static void character(DriverAI& ai, Rng& rng);   // makes up a driver
+    static void character(DriverAI& ai, Rng& rng, District district = District::Ocean, float hour = 12.f, float x = 0, float z = 0);   // makes up a driver
     float roadSpeed(const RoadEdge& e) const;        // what people do on it
 
 private:

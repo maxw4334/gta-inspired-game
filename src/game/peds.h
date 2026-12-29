@@ -136,6 +136,7 @@ public:
     std::vector<vec3> falls; // people who went down since the last look (for sounds)
     // people the player's car hit / killed this frame (for the wanted level)
     int runOverByPlayer = 0, runOverKilled = 0, copsRunOver = 0;
+    float localHour = 18.2f;
     float spawnMin = 45.f;              // closest spawn distance (debug: --crowd brings it in)
     std::vector<Ped> peds;
     std::vector<Pickup> pickups;

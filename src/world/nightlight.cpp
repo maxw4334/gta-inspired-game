@@ -79,11 +79,12 @@ std::vector<uint32_t> bakeNightLight(const WorldData& w) {
         }
     for (auto& [k, g] : glows) {
         vec3 at = g.at / g.weight; float up = at.y - std::max(height(at.x, at.z), WATER_LEVEL);
-        if (up > 16.f || up < -1.f) continue;
+        if (up > 16.f || up < -1.f || w.tunnel.covered(at)) continue; // the lamps under the bay light nothing up here
         vec2 n(g.normal.x, g.normal.z); float nl = glm::length(n); if (nl > 1e-4f) n /= nl;
         bool down = std::fabs(g.normal.y) > nl;
         float h2 = up * up + 3.f;
         vec3 col = glm::min(g.sum, vec3(6.f)) * 1.9f;
+        if (float s = w.tunnel.along({at.x, at.z}); s >= 0 && at.y < 2.f) col = vec3(1.f, 0.86f, 0.66f) * std::max(col.x, std::max(col.y, col.z)) * 0.6f; // red and green lane signals don't dye the portal
         c.splat(vec2(at.x, at.z), 18.f, col, [=](float d, vec2 dir) { return (down ? 1.f : 0.12f + 0.88f * std::max(0.f, glm::dot(dir, n))) / (d * d + h2); });
     }
     // Colours are stored as square roots of what they are; the fourth value is the height the light lies at.

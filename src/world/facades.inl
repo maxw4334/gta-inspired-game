@@ -63,6 +63,15 @@ const char* const SHOPS[6][6] = {
     {"ELECTRONICS", "PHONES", "ARCADE", "HI-FI", "CAMERAS", "GAME VAULT"},                       // screens
     {"GALLERY", "RECORDS", "FRAMES", "TATTOO", "TRAVEL", "REALTY"},                              // pictures on white walls
     {"LAUNDRY", "BARBER", "DENTIST", "NAILS", "COPY SHOP", "OPTICIAN"}};                         // machines and mirrors
+const char* const SHOPS_BRAVA[6][6] = { // the island dresses for the evening: same trades, other names
+    {"CORAL ROOM", "LINEN & SALT", "BRAVA SWIM", "MAREA MODA", "PALMA HATS", "SANDALIA"},
+    {"ISLAND RUM CO", "MANGO MARKET", "CIGARROS", "REEF & TACKLE", "SUN APOTHECARY", "FLORES"},
+    {"BAR NEPTUNO", "CASA OSTRA", "CEVICHE 88", "THE LIME HOUSE", "GELATO MIRO", "CAFE CORAL"},
+    {"CLUB AZURA", "NEON LAGOON", "JUKEBOX", "SALON DISCO", "KARAOKE KAI", "VELVET TIDE"},
+    {"GALERIA SOL", "DECO PRINTS", "PEARL DIVER", "ISLA TATTOO", "BOAT CHARTERS", "VINYL BAY"},
+    {"BRISA SPA", "CORTE BARBER", "SHELL NAILS", "SURF WAX", "SUNSET SALON", "LA LAVANDA"}};
+const uint32_t PAL_BRAVA[] = {0xe8735a, 0x2fa8a0, 0xf0a83c, 0xe98aa0, 0x3f8fb0, 0xf2c878, 0xd85a4a};       // coral, turquoise, amber, rose
+const uint32_t NEON_BRAVA[] = {0xff7a5c, 0x3ce0d0, 0xffb040, 0xff6aa8};
 inline int shopTrade(int bay, uint8_t seed) { return (bay * 5 + bay / 3 * 2 + seed) % 6; } // the same sum as in the shader
 const char* const HOTELS[] = {"THE CORALINE", "HOTEL AZUL", "SEAGRASS", "THE FLAMENCO", "TIDEWATER", "HOTEL MARLIN", "PALMERA", "THE LAGUNA", "SUNDIAL", "HOTEL MIRA"};
 const char* const FIRMS[] = {"CALUSA", "ORBEX", "GULFCO", "MERIDIAN", "TIDELINE", "NOVAPORT", "HALCYON", "SOLACE LIFE", "BRICKELL & ROWE", "ARGENT", "KEYSTAR", "PELICAN AIR"};
@@ -107,11 +116,33 @@ void awning(MeshBuilder& m, const Wall& w, float u, float hw, float top, vec3 co
     m.addQuad(w.at(u - hw, top - 0.01f, 0.03f), w.at(u + hw, top - 0.01f, 0.03f), w.at(u + hw, top - drop - 0.01f, out), w.at(u - hw, top - drop - 0.01f, out), col * 0.5f, MatParams()); // from below
 }
 
+// A barrel of canvas over a window: a quarter circle out from the wall, with half-round ends.
+void archAwning(MeshBuilder& m, const Wall& w, float u, float hw, float top, vec3 col) {
+    const float R = 1.05f, foot = top - 0.92f; const int S = 5; const vec3 pale = rgb(0xf4ead8);
+    for (int i = 0; i < S; i++) {
+        const float a = PI * 0.5f * i / S, b = PI * 0.5f * (i + 1) / S;
+        const float o0 = R * std::cos(a), v0 = foot + 0.92f * std::sin(a), o1 = R * std::cos(b), v1 = foot + 0.92f * std::sin(b);
+        m.addQuad(w.at(u - hw, v0, o0), w.at(u + hw, v0, o0), w.at(u + hw, v1, o1 + 0.02f), w.at(u - hw, v1, o1 + 0.02f), i == 0 ? pale : col * (0.86f + 0.05f * i), MatParams());
+        for (float s : {-1.f, 1.f}) { // the ends, a fan of thin slices
+            const vec3 c = w.at(u + s * hw, foot, 0.02f), p = w.at(u + s * hw, v0, o0), q = w.at(u + s * hw, v1, o1);
+            if (s > 0) m.addQuad(c, p, q, c, col * 0.8f, MatParams()); else m.addQuad(c, q, p, c, col * 0.8f, MatParams());
+        }
+    }
+    w.quad(m, u - hw, u + hw, foot - 0.16f, foot, R, col * 0.95f, MatParams());
+    m.addQuad(w.at(u - hw, foot, 0.03f), w.at(u + hw, foot, 0.03f), w.at(u + hw, foot, R), w.at(u - hw, foot, R), col * 0.5f, MatParams());
+}
+
 // Shops, doors and signs along the pavement. The shader paints a pane in every 6 m bay from the left end of the wall.
 void groundFloor(BuildCtx& b, const Wall& w, vec3 col, vec3 trim, Rng& q, bool shops, uint8_t seed) {
     MeshBuilder& t = b.c.trim;
     int bays = std::max(1, (int)(w.len / 6.f)), door = q.irange(0, bays - 1);
-    w.box(b.c.front, w.len * 0.5f, 0.28f, 0.03f, w.len * 0.5f, 0.28f, 0.05f, trim * 0.62f); // plinth
+    const bool brava = b.d == District::Brava;
+    w.box(b.c.front, w.len * 0.5f, 0.28f, 0.03f, w.len * 0.5f, 0.28f, 0.05f, brava ? rgb(PAL_BRAVA[seed % 7]) * 0.8f : trim * 0.62f); // plinth
+    if (brava && shops) { // three thin lines run round the front above the shops, the top one lit after dark
+        const vec3 line = rgb(NEON_BRAVA[seed % 4]);
+        for (int k = 0; k < 2; k++) w.box(b.c.front, w.len * 0.5f, 4.12f + k * 0.16f, 0.05f, w.len * 0.5f, 0.035f, 0.06f, rgb(PAL_BRAVA[(seed + 1) % 7]));
+        w.box(b.c.front, w.len * 0.5f, 4.48f, 0.07f, w.len * 0.5f, 0.05f, 0.06f, line, MatParams(MAT_NEON, 0, 0, seed));
+    }
     for (int i = 0; i < bays; i++) {
         float c = std::min(i * 6.f + 3.f, w.len - 1.6f);
         if (i == door) { entrance(b, w, c, trim, q, false); continue; }
@@ -120,14 +151,16 @@ void groundFloor(BuildCtx& b, const Wall& w, vec3 col, vec3 trim, Rng& q, bool s
         for (float s : {-1.f, 0.f, 1.f}) w.box(t, c + s * hw, 1.8f, 0.04f, 0.05f, 1.2f, 0.05f, rgb(0x34363a), MatParams(MAT_PAINT)); // window bars
         vec3 ac = pick(q, PAL_AWNING);
         bool lit = q.chance(0.45f); int look = q.irange(0, 5);
-        const char* name = pickName(q, SHOPS[shopTrade(i, seed)]);
+        const char* name = pickName(q, brava ? SHOPS_BRAVA[shopTrade(i, seed)] : SHOPS[shopTrade(i, seed)]);
+        if (brava) ac = rgb(PAL_BRAVA[(seed + i * 3) % 7]); // colours by the house, not by the draw, so the draws stay the same
         vec3 back = lit ? rgb(0x1c1e22) : ac, ink = lit ? pick(q, PAL_NEON) : rgb(0xf0e8d6);
+        if (brava) { if (lit) ink = rgb(NEON_BRAVA[(seed + i) % 4]); back = lit ? rgb(0x223438) : ac; }
         if (look < 5) {
             w.box(b.c.front, c, 3.62f, 0.12f, hw, 0.38f, 0.10f, back);
             letters(t, w, name, c, 3.40f, 0.235f, 0.42f, ink, lit ? MatParams(MAT_NEON, 0, 0, (uint8_t)q.next()) : MatParams());
         }
         if (look > 1) {
-            awning(b.c.front, w, c, hw, 3.12f, ac);
+            if (brava && look != 3) archAwning(b.c.front, w, c, hw, 3.12f, ac); else awning(b.c.front, w, c, hw, 3.12f, ac);
             const vec3 lo = w.at(c - hw, 2.20f, 0.f), hi = w.at(c + hw, 3.12f, 1.25f); // so the camera stays out from under it
             b.c.boxes.push_back({(lo + hi) * 0.5f, glm::abs(hi - lo) * 0.5f});
         }

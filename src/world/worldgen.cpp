@@ -1157,16 +1157,16 @@ void buildLandmark(BuildCtx& b, vec2 mn, vec2 mx, LandmarkType t, vec2& outMn, v
         }
     } else {
     // big emissive sign bars on all four faces near the top
-    b.c.main.addBox(vec3(c.x, top - 1.2f, a.y - 0.15f), vec3(h.x * 0.6f, 0.6f, 0.12f), sign, MatParams(MAT_NEON, 0, 0, 7));
+    b.c.main.addBox(vec3(c.x, top - 1.2f, a.y - 0.15f), vec3(h.x * 0.6f, 0.07f, 0.12f), sign, MatParams(MAT_NEON, 0, 0, 7));
     if (t == LandmarkType::Garage) { // its name in lights
         Wall wl = wallOf(a, z, b.y + 0.15f, 0); std::string name = GARAGE_NAMES[kind]; for (char& ch : name) ch = (char)toupper(ch); const float cap = std::min(0.95f, wl.len * 0.82f / (name.size() * 0.93f));
         wl.box(b.c.front, wl.len * 0.5f, 5.75f, 0.14f, wl.len * 0.44f, 0.85f, 0.12f, rgb(0x16191c));
         wl.box(b.c.main, wl.len * 0.5f, 4.98f, 0.22f, wl.len * 0.44f, 0.03f, 0.03f, sign, MatParams(MAT_NEON, 0, 0, 7));
         letters(b.c.main, wl, name.c_str(), wl.len * 0.5f, 5.75f - cap * 0.5f, 0.275f, cap, sign, MatParams(MAT_NEON, 0, 0, 7));
     } else
-    b.c.main.addBox(vec3(c.x, top - 1.2f, z.y + 0.15f), vec3(h.x * 0.6f, 0.6f, 0.12f), sign, MatParams(MAT_NEON, 0, 0, 7));
-    b.c.main.addBox(vec3(a.x - 0.15f, top - 1.2f, c.y), vec3(0.12f, 0.6f, h.y * 0.6f), sign, MatParams(MAT_NEON, 0, 0, 7));
-    b.c.main.addBox(vec3(z.x + 0.15f, top - 1.2f, c.y), vec3(0.12f, 0.6f, h.y * 0.6f), sign, MatParams(MAT_NEON, 0, 0, 7));
+    b.c.main.addBox(vec3(c.x, top - 1.2f, z.y + 0.15f), vec3(h.x * 0.6f, 0.07f, 0.12f), sign, MatParams(MAT_NEON, 0, 0, 7));
+    b.c.main.addBox(vec3(a.x - 0.15f, top - 1.2f, c.y), vec3(0.12f, 0.07f, h.y * 0.6f), sign, MatParams(MAT_NEON, 0, 0, 7));
+    b.c.main.addBox(vec3(z.x + 0.15f, top - 1.2f, c.y), vec3(0.12f, 0.07f, h.y * 0.6f), sign, MatParams(MAT_NEON, 0, 0, 7));
     }
     if (t == LandmarkType::Hospital) { // red cross on the roof
         b.c.main.addBox(vec3(c.x, top + 0.1f, c.y), vec3(4, 0.1f, 1.2f), sign, MatParams(MAT_NEON));
@@ -1578,7 +1578,9 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
                 }
                 return false;
             };
-            for (float s : {-1.f, 1.f}) {
+            const auto& tn = g.w.tunnel; const float ta = e.tunnel ? tn.along(p0) : 0, tb = e.tunnel ? tn.along(p1) : 0;
+            const bool bore = e.tunnel && std::min(ta, tb) > tn.cut - 0.5f && std::max(ta, tb) < tn.len - tn.cut + 0.5f; // buildTunnel puts a walkway there instead
+            if (!bore) for (float s : {-1.f, 1.f}) {
                 int n = std::max(1, (int)std::ceil(plen / 0.5f)), start = -1;
                 for (int k = 0; k <= n; k++) {
                     bool open = k == n || joined(glm::mix(p0, p1, (k + 0.5f) / n) + side * (s * (hw + 0.3f)));

@@ -438,6 +438,28 @@ void main() {
             albedo *= 1.0 + k * 0.42 * (noise2(vec2(turn * 34.0, vUV.y * 3.1)) - 0.5); // fibres
         }
         albedo *= 0.86 + 0.28 * noise2(vec2(vLocal.x + world.x * 0.13, world.y * 0.9)); // weather and lichen
+    } else if (mat == MAT_DEFAULT && vParams.z >= 30u && vParams.z <= 33u) { // the lining of the tunnel (world/islands.inl): vUV = metres along, metres up
+        float k = 1.0 - smoothstep(14.0, 55.0, camDist), px = 0.004 + camDist * 0.0016; uint st = vParams.z; vec2 q = vUV;
+        float streak = noise2(vec2(q.x * 2.3, q.y * 0.28)) * 0.6 + noise2(vec2(q.x * 0.37, q.y * 0.6) + 5.0) * 0.4; // dirt runs down
+        if (st == 31u) { // glazed tiles, washed now and then: dull at the foot, streaked from the top, a course of turquoise
+            vec2 c = q / vec2(0.30, 0.15); vec2 f = abs(fract(c) - 0.5);
+            float band = step(abs(q.y - 2.62), 0.15);
+            albedo = mix(albedo, vec3(0.10, 0.36, 0.36), band);
+            albedo *= 1.0 + 0.10 * k * (hash12(floor(c)) - 0.5);
+            albedo *= 1.0 - 0.40 * k * smoothstep(0.5 - 0.02 - px * 2.0, 0.5, max(f.x, f.y));
+            float foul = clamp(0.62 * exp(-(q.y - 0.9) * 2.2) + 0.50 * smoothstep(0.42, 0.85, streak) * smoothstep(1.2, 3.2, q.y) + 0.12, 0.0, 1.0);
+            albedo = mix(albedo, albedo * vec3(0.40, 0.37, 0.32), foul);
+            albedo *= 1.0 - 0.45 * (1.0 - smoothstep(0.02, 0.02 + px, abs(fract(q.x / 5.0) - 0.5) * 5.0)) ; // joint between panels
+            spec = 0.45 * (1.0 - 0.7 * foul); gloss = 60.0;
+        } else if (st == 30u) { // the walkway's face: rubber marks, and stripes along its edge
+            float stripe = step(0.5, fract((q.x + q.y) / 0.9)), edge = step(0.70, q.y);
+            albedo = mix(albedo, mix(vec3(0.045), vec3(0.62, 0.44, 0.06), stripe), edge * (0.75 + 0.25 * streak));
+            albedo *= 0.62 + 0.5 * streak; albedo *= 1.0 - 0.55 * smoothstep(0.55, 0.75, noise2(vec2(q.x * 0.22, q.y * 9.0))) * (1.0 - edge);
+        } else { // bare concrete, blackest in the crown where the exhaust collects
+            float soot = st == 33u ? 0.50 + 0.22 * noise2(vec2(q.x * 0.21, q.y * 1.1)) + 0.10 * cos(q.y * 1.7) : smoothstep(2.8, 5.0, q.y) * (0.40 + 0.35 * streak);
+            albedo *= 1.0 - clamp(soot, 0.0, 0.85); albedo *= 0.88 + 0.24 * noise2(q * 1.7);
+            if (st == 33u) albedo *= 1.0 - 0.30 * k * (1.0 - smoothstep(0.01, 0.01 + px, abs(fract(q.x / 2.5) - 0.5) * 2.5)); // shuttering
+        }
     } else if (mat == MAT_DEFAULT && vParams.z >= 20u && vParams.z <= 24u) { // houses and yards (world/neighborhood.inl)
         float a = abs(n.x) > abs(n.z) ? world.z : world.x, k = 1.0 - smoothstep(18.0, 60.0, camDist), px = 0.004 + camDist * 0.0014; uint st = vParams.z;
         float dirt = noise2(vec2(a * 0.7, world.y * 0.45) + 3.0) * 0.65 + noise2(vec2(a * 5.0, world.y * 0.8)) * 0.35; // rain draws it downwards
@@ -584,7 +606,16 @@ void main() {
             lampsHere = vec3(1.0, 0.98, 0.94) * smoothstep(0.14 + soft, 0.14 - soft * 0.5, abs(abs(h.x) - 2.2)) * smoothstep(4.4 + soft, 4.4 - soft, abs(h.y - 0.4)) * 2.6 / max(g.ambientSky.w, 0.2);
         }
     }
-    if (tube > g.tunnelInfo.y) amb *= 0.86 + 0.14 * cos((tube - g.tunnelInfo.y) * 0.6283 - 2.5); // pools of light under the lamps, every 10 m
+    // The road under the bay goes from daylight to lamplight by degrees: bright lamps and what the mouth lets in, then less, then pools under single lamps.
+    float deep = tube - g.tunnelInfo.y, dayIn = 0.0; bool bore = deep > 0.0;
+    if (bore) {
+        dayIn = exp(-deep / 17.0) * (1.0 - night);
+        float full = 1.0 - smoothstep(35.0, 95.0, deep);
+        amb *= mix(0.72 + 0.20 * cos(deep * 0.6283 - 3.1416), 0.84 + 0.46 * (1.0 - night), full);
+        amb = mix(amb, amb * vec3(1.04, 0.98, 0.86), 1.0 - full);
+        amb *= mix(0.72, 1.0, smoothstep(0.0, 14.0, deep));
+        amb += (g.ambientSky.rgb * 0.55 + g.ambientGround.rgb * 0.45) * dayIn * ao;
+    } else if (deep > -16.0 && tube >= 0.0 && world.y < -1.0) amb += vec3(1.0, 0.95, 0.86) * 0.16 / max(g.ambientSky.w, 0.2) * exp(deep / 7.0) * ao; // the first lamps spill out over the ramp
     if (cabin) amb = mix(amb, (g.ambientSky.rgb * 0.6 + g.ambientGround.rgb * 0.4) * ao, 0.45) * 1.7 + g.sunColor.rgb * g.sunDir.w * max(L.y, 0.0) * 0.05 * ao + vec3(0.046, 0.045, 0.048) * night; // daylight bounces around in there; the dials' glow at night
     if (cabin) amb = mix(amb, vec3(dot(amb, vec3(0.30, 0.59, 0.11))), 0.45); // and loses the blue of the sky on the way
     // Sky reflection for glossy surfaces
@@ -598,6 +629,17 @@ void main() {
     vec3 refl = skyColor(R, false) * spec * (fres * 0.35 + 0.02) * ao; // skin and cloth aren't mirrors
 #else
     vec3 refl = spec > 0.0 && (mat != MAT_PAINT || cabin) ? (fine && spec > 0.15 ? skyWithClouds(R) : fine || spec > 0.15 ? skyColor(R, false) : mix(g.fogColor.rgb, g.skyZenith.rgb, clamp(R.y * 1.6, 0.0, 1.0))) * shine : vec3(0.0); // tar and plaster on a phone: two colours of sky are plenty
+    vec3 boreEnv = vec3(0.0); // what is mirrored under the bay: the sooty crown, its two rows of lamps, and daylight near the mouths
+    if (bore) {
+        vec2 td = (g.tunnel.zw - g.tunnel.xy) / g.tunnelInfo.z, r2 = vRel.xz - g.tunnel.xy, ts = vec2(-td.y, td.x);
+        float road = max(-5.6 - deep * 0.075, -12.5), up_ = max(R.y, 0.02), l = dot(r2, ts) + dot(R.xz, ts) * max(road + 5.3 - world.y, 0.1) / up_;
+        float soft = mat == MAT_PAINT ? 0.10 : 0.9, warm = 1.0 - smoothstep(35.0, 95.0, deep);
+        float strip = smoothstep(0.20 + soft, 0.20, abs(abs(l) - 3.4)) * smoothstep(0.02, 0.10, R.y);
+        float along = dot(r2, td) + dot(R.xz, td) * max(road + 5.3 - world.y, 0.1) / up_; along = min(along, g.tunnelInfo.z - along) - g.tunnelInfo.y;
+        strip *= mix(smoothstep(3.0 + soft, 2.0 - soft * 0.5, abs(fract(along / 10.0) - 0.5) * 10.0), 1.0, warm);
+        boreEnv = (vec3(0.055, 0.052, 0.047) + mix(vec3(1.0, 0.86, 0.64), vec3(1.0, 0.96, 0.88), warm) * strip * (mat == MAT_PAINT ? 1.9 : 0.8)) / max(g.ambientSky.w, 0.2) + g.fogColor.rgb * dayIn * 0.5;
+        refl = boreEnv * (ground_ ? (0.010 + 0.30 * fres) * smoothstep(0.30, 0.75, noise2(world.xz * 0.35) * 0.7 + noise2(world.xz * 1.9) * 0.3) : min(spec, 0.6) * (0.10 + 0.6 * fres)); // the road is damp in patches: it always seeps a little
+    }
     if (cabin) refl = mix(refl, vec3(dot(refl, vec3(0.30, 0.59, 0.11))), 0.55) * (indoor ? 0.45 : 1.0); // through the windows, not straight from the sky
     if (room && mat == MAT_SIDEWALK && n.y > 0.5) refl += lampsHere * (0.035 + fres * 0.5);
     bool burnt = (uint(max(vInst.w, 0.0) + 0.5) & 16u) != 0u;
@@ -610,6 +652,7 @@ void main() {
         // a darker band where buildings and trees stand against the sky
         vec3 env = mix(ground, skyWithClouds(vec3(R.x, max(R.y, 0.03), R.z)) * mix(0.55, 1.0, smoothstep(0.05, 0.45, R.y)), line);
         if (room) env = mix(vec3(0.05), vec3(0.30, 0.28, 0.25), smoothstep(-0.2, 0.4, R.y)) / max(g.ambientSky.w, 0.2) + lampsHere * 1.6;
+        if (bore) env = mix(vec3(0.03) / max(g.ambientSky.w, 0.2), boreEnv, smoothstep(-0.05, 0.10, R.y));
         refl = env * coat * mix(0.4, 1.0, ao) * (1.0 - worn);
         if (ndl > 0.0) specular += (1.0 - worn) * g.sunColor.rgb * pow(max(dot(n, H), 0.0), 900.0) * 18.0 * sh * g.sunDir.w * ndl;
     }
@@ -714,5 +757,11 @@ void main() {
     vec3 col = albedo * (sunLight + moonLight + amb + head + street + pointLightAt(vRel, n)) + specular + refl + emissive;
     if (g.weatherInfo2.z > 0.5) { outColor = vec4(vec3(kept * contact) * 0.12, 1.0); return; }
     col = applyFog(col, vRel, -V);
+#ifndef CHARACTER
+    if (bore && !cabin) { // fumes: the far end is seen through them, lit by the lamps and, near a mouth, by the day
+        float len = length(vRel), f = 1.0 - exp(-max(len - 6.0, 0.0) * 0.0042);
+        col = mix(col, vec3(0.115, 0.104, 0.086) / max(g.ambientSky.w, 0.2) + g.fogColor.rgb * dayIn * 0.45, f);
+    }
+#endif
     outColor = vec4(col, 1.0);
 }

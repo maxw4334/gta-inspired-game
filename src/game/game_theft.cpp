@@ -282,6 +282,7 @@ bool Game::cineCamera(vec3& want, vec3& f, float& fov) {
         if (c.left <= 0 || (c.shot == 3 && ((gone > 42.f && glm::dot(at - c.spot, fwd) > 0) || c.hidden > 0.6f))) {
             c.shot = (c.shot + 1) & 3; c.hidden = 0; if (c.shot == 0) c.side = -c.side;
             c.left = c.shot == 3 ? 14.f : 6.5f;
+            if (c.shot == 1 && current->condition() < 0.8f) { c.left = 0; continue; } // a crumpled bonnet stands in the way
             if (c.shot == 3) { // beside the road ahead, on the pavement side
                 if (spd < 5.f) { c.left = 0; continue; }
                 const vec3 flat = glm::normalize(vec3(fwd.x, 0, fwd.z)), right(-flat.z, 0, flat.x);
@@ -295,18 +296,26 @@ bool Game::cineCamera(vec3& want, vec3& f, float& fov) {
     }
     const float sx = c.side, floor_ = -current->def.size.y * 0.5f; vec3 look;
     switch (c.shot) {
-    case 0: want = world_(vec3(sx * (hw + 0.62f), floor_ + 0.62f, -hl * 0.32f)); look = world_(vec3(sx * hw * 0.80f, floor_ + 0.62f, hl + 2.2f)); fov = 1.0f; break;         // past the front wheel
+    case 0: want = world_(vec3(sx * (hw + 1.10f), floor_ + 0.86f, -hl * 0.42f)); look = world_(vec3(sx * hw * 0.92f, floor_ + 0.72f, hl + 2.6f)); fov = 0.98f; break;         // past the front wheel
     case 1: want = world_(current->def.eye + vec3(-current->def.eye.x * 0.45f, 0.16f, 1.75f)); look = world_(current->def.eye + vec3(-current->def.eye.x * 0.25f, -0.10f, 0)); fov = 0.86f; break; // through the windscreen, at the driver
-    case 2: want = world_(vec3(sx * (hw + 1.0f), floor_ + 0.75f, -hl - 2.3f)); look = world_(vec3(sx * 0.2f, floor_ + 0.95f, hl * 0.6f)); fov = 0.95f; break;                  // low behind a rear corner
+    case 2: want = world_(vec3(sx * (hw + 0.55f), floor_ + 1.05f, -hl - 3.0f)); look = world_(vec3(sx * 0.2f, floor_ + 0.95f, hl * 0.6f)); fov = 0.95f; break;                  // low behind a rear corner
     default: want = c.spot; look = at + vec3(0, 0.2f, 0); fov = clampf(2.f * std::atan(3.6f / std::max(glm::length(at - want), 1.f)), 0.30f, 0.95f); break;       // goes by the kerb
     }
     const vec3 from = c.shot == 3 ? want : at + vec3(0, 0.6f, 0), d = (c.shot == 3 ? at + vec3(0, 0.6f, 0) : want) - from; const float l = glm::length(d);
     const RayHit h = physics.castRay(from, d / l, l, true);
     if (c.shot == 3) c.hidden = h.hit ? c.hidden + frameDt : 0; else if (h.hit && h.fraction * l < l - 0.05f) want = from + d * std::max(0.25f, h.fraction - 0.12f / l);
+    bool crowded = false;
     for (auto& e : vehicles) if (e.v.get() != current) { // traffic in the lens: on to the next view
         const vec3 q = glm::conjugate(e.v->rotation()) * (want - e.v->position()), s = e.v->def.size * 0.5f + vec3(0.6f);
         if (std::fabs(q.x) < s.x && std::fabs(q.y) < s.y && std::fabs(q.z) < s.z) { c.left = 0; break; }
+        if (c.shot == 1) continue;
+        // and one that fills the picture: across the line to our car, or so near and so far into view that it is all there is
+        const vec3 o = e.v->position() - want, along = glm::normalize(at - want); const float r = glm::length(vec2(e.v->def.size.x, e.v->def.size.z)) * 0.5f, ahead = glm::dot(o, along), dist = glm::length(at - want);
+        const bool between = ahead > 0 && ahead < dist - hl * 0.5f && glm::length(o - along * ahead) < e.v->def.size.x * 0.5f + 0.5f;
+        const bool looms = c.shot != 3 && glm::dot(o, glm::normalize(look - want)) > 0 && glm::length(o) < r + 1.4f;
+        crowded |= between || looms;
     }
+    c.crowd = crowded ? c.crowd + frameDt : 0; if (c.crowd > 0.35f && c.left < (c.shot == 3 ? 12.6f : 5.1f)) { c.left = 0; c.crowd = 0; }
     const vec3 aim = glm::normalize(look - want);
     f = aim; return true;
 }
