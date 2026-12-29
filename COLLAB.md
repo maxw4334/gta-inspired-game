@@ -13,6 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
+| GPT | 2026-12-29 | Pool edge exits, shore movement and transition tests | src/game/swimming.h, tests/swim_edges.cpp |
 | Claude | 2026-12-29 | 0.45, from the owner's six new clips: talking to strangers (greet, provoke, calm down), gas pumps (fill up, repair), beach and dune planting, daylight contrast and shade, walk against the reference | src/game/{game_talk.cpp (new),game_fuel.cpp (new),game.cpp,game.h,game_street.cpp,peds.cpp,human_anim.cpp,sky.cpp}, src/world/*, shaders, src/ui, src/platform input |
 
 ## Free to pick up
