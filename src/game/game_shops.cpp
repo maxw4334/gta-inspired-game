@@ -350,6 +350,13 @@ void Game::renderClerks() {
         float yaw = 0;
         vec3 pp = player.position();
         if (!current && glm::length(pp - l.clerk) < 8.f) yaw = std::atan2(pp.x - l.clerk.x, pp.z - l.clerk.z) * 0.6f;
+        // held up (the state is GPT's, game_combat.cpp): hands up, into the register, or down behind the counter
+        static std::map<const Landmark*, vec3> eased; vec3 want(0); const auto& job = traffic.security.shop;
+        if (job.counterJob && job.store >= 0 && &world.data.landmarks[std::min((size_t)job.store, world.data.landmarks.size() - 1)] == &l) switch (job.staff) {
+            case shop_loot::Staff::Threaten: case shop_loot::Staff::Defuse: want.x = 0.9f; break; case shop_loot::Staff::Hesitate: want.x = 0.5f; break;
+            case shop_loot::Staff::HandOver: (job.till ? want.x : want.y) = 1.f; break; case shop_loot::Staff::Greet: break; default: want.z = 1.f; break; }
+        vec3& e = eased[&l]; e += (want - e) * expDecay(4.f, frameDt); pose.handsUp = e.x; pose.crouch = e.z; pose.stoop = 0.25f * e.y + 0.4f * e.z;
+        for (int i = 0; i < 2; i++) { pose.reach[i] = vec3(i ? -0.10f : 0.10f, 1.10f + 0.02f * std::sin(pose.time * 7.f + i * 3.f), 0.48f); pose.reachK[i] = e.y; } if (e.y > 0.05f) pose.lookPitch = -0.5f * e.y;
         mat4 root = glm::translate(mat4(1.f), l.clerk) * glm::rotate(mat4(1.f), yaw, vec3(0, 1, 0));
         drawHuman(*renderer, root, pose, clerkOutfit(l), cam.pos);
     }

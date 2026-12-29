@@ -196,16 +196,16 @@ private:
         struct Gain { int cash; bool goods; float left; };
         int lm = -1; uint32_t clerk = 0; std::vector<Guest> guests; std::vector<vec3> way; size_t at = 0; std::vector<Gain> gains;
         float t = 0, held = 0, gunOff = 9, nerve = 0, wary = 0, heard = 0, rest = 30, done = 0, left = 0, later = -1, panel = -1, swing = 0, lid = 0, pick = 0, scoop = 0, vault = -1;
-        int answer = 0, trip = 0, handed = 0, onCounter = 0, told = 0, shots = 0, heardShots = 0;
+        shop_loot::Response answer = shop_loot::Response::Comply; int trip = 0, handed = 0, onCounter = 0, told = 0, shots = 0, heardShots = 0;
         int till = 0, box = 0, safe = 0, glass[2] = {0, 0}; bool smashed[2] = {false, false}, snack = false;
-        bool fresh = true, open = false, unlocked = false, tapeRuns = true, touched = false, robbed = false, loud = false, guns = false, reported = false, presses = false, asked = false, warned = false;
+        bool fresh = true, open = false, unlocked = false, tapeRuns = true, touched = false, robbed = false, loud = false, guns = false, reported = false, presses = false, asked = false, warned = false, booked = false, disarmed = false, gone = false;
         vec3 from{0}, to{0}; JPH::BodyID door;
     } heist;
-    int take = 0, spareGoods = 0; float away = 0, tapeFound = -1; vec3 tapeAt{0}; // cash carried, not his yet
+    int take = 0; float away = 0; // cash carried, not his yet
     std::map<int, float> shopRest; // seconds until a robbed one has anything again
     int goodsHeld() const;
     void openStation(int lm); void closeStation();
-    void tipOff(int stars, const char* how); void earn(int cash, bool goods);
+    bool onRecord(); void tipOff(const char* how, float within = 0); void earn(int cash, bool goods);
     int heistChoice(vec3& at) const;
     void heistInput(float dt); void updateHeist(float dt); void robberyBot(float dt);
     void heistPose(HumanPose& p, const mat4& root) const;
@@ -260,6 +260,7 @@ private:
     vec3 lastSeenPos{0};
     void reportCrime(float heat, int minStars, vec3 at, bool copMustSee = false);
     void updatePolice(float dt);
+    void chaseBot(float dt); // debug
     void policeDrive(PoliceUnit& u, float dt, VehicleInput& vi);
     void copShoot(Ped& cop, float dist, float dt);
     bool spawnPoliceUnit(vec3 pp, bool swat = false, bool patrol = false);

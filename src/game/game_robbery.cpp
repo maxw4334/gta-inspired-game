@@ -5,9 +5,6 @@
 #include "render/ui.h"
 #include <algorithm>
 #include <nlohmann/json.hpp>
-#if __has_include("game/shop_loot.h")
-#include "game/shop_loot.h"
-#endif
 
 Outfit clerkOutfit(const Landmark& l);
 
@@ -15,8 +12,7 @@ namespace {
 struct Range { int lo, hi; int roll(Rng& r) const { return r.irange(lo, hi); } };
 struct Rules {
     Range till{180, 420}, box{60, 160}, safe{500, 1100}, glass{90, 260};
-    float restock = 720, emptyTill = 9, unwatched = 22, openSafe = 6, refuse = 5, grace = 5, panel = 22, callAfter = 7, footage = 75, silent = 0.4f;
-    int stickup = 2, alarm = 2, caught = 1, tape = 1;
+    float restock = 720, emptyTill = 9, unwatched = 22, openSafe = 6, refuse = 5, grace = 5, panel = 22, silent = 0.4f;
 };
 const Rules& rules() {
     static const Rules R = [] {
@@ -27,29 +23,18 @@ const Rules& rules() {
         range("till", r.till); range("cashBox", r.box); range("safe", r.safe); range("case", r.glass);
         float m = r.restock / 60.f; num(j, "restockMinutes", m, 0, 600); r.restock = m * 60.f; num(j, "silentAlarmChance", r.silent, 0, 1);
         if (j.contains("seconds")) { const auto& s = j["seconds"]; num(s, "emptyTill", r.emptyTill, 1, 120); num(s, "emptyTillUnwatched", r.unwatched, 1, 240); num(s, "openSafe", r.openSafe, 1, 120); num(s, "refuse", r.refuse, 0, 60); num(s, "grace", r.grace, 1, 30);
-            num(s, "panel", r.panel, 3, 120); num(s, "callAfterLeaving", r.callAfter, 0, 120); num(s, "footageFound", r.footage, 1, 600); }
-        if (j.contains("stars")) { const auto& s = j["stars"]; auto star = [&](const char* k, int& out) { float v = (float)out; num(s, k, v, 0, 5); out = (int)v; }; star("stickup", r.stickup); star("alarm", r.alarm); star("caught", r.caught); star("footage", r.tape); }
+            num(s, "panel", r.panel, 3, 120); }
         return r;
     }();
     return R;
 }
-// Goods go into GPT's ledger (car_security.h) once it is there, and wait in `spare` until then.
-template <class S> void stow(S& s, int value, int& spare) { if constexpr (requires { s.goods.take(value); }) s.goods.take(value); else spare += value; }
-template <class S> int stowed(const S& s, int spare) { if constexpr (requires { s.goods.value(); }) return (int)s.goods.value() + spare; else return spare; }
-enum { Comply, Hesitate, Leaves, Resist };
-int reaction(int roll) {
-#if __has_include("game/shop_loot.h")
-    switch (shop_loot::reaction(roll)) { case shop_loot::Response::Comply: return Comply; case shop_loot::Response::Hesitate: return Hesitate; case shop_loot::Response::Flee: return Leaves; default: return Resist; }
-#else
-    return roll < 65 ? Comply : roll < 85 ? Hesitate : roll < 95 ? Leaves : Resist;
-#endif
-}
+using shop_loot::Response;
 float flat(vec3 a, vec3 b) { return glm::length(vec2(a.x - b.x, a.z - b.z)); }
 bool trace() { static const bool t = getenv("BK_ROB") != nullptr || getenv("BK_STREET_TRACE") != nullptr; return t; }
 enum Act { None, Pick, Break, Panel, Tape, Box, Crack, SafeCash, TillCash, Glass0, Glass1, Snack };
 }
 
-int Game::goodsHeld() const { return stowed(traffic.security, spareGoods); }
+int Game::goodsHeld() const { return traffic.security.goods.value(); }
 
 // ---- people in the shop
 void Game::openStation(int lm) {
@@ -70,27 +55,37 @@ void Game::openStation(int lm) {
 void Game::closeStation() {
     auto& h = heist; if (h.lm < 0) return;
     if (h.touched) shopRest[h.lm] = rules().restock;
-    if (h.robbed && !h.reported && h.tapeRuns) { h.reported = true; }
     for (auto& g : h.guests) if (Ped* p = peds.find(g.id); p && p->staff && p->alive()) peds.remove(g.id);
     if (Ped* c = peds.find(h.clerk); c && c->staff && c->alive()) peds.remove(h.clerk);
     if (!h.door.IsInvalid()) physics.removeBody(h.door);
     h = {};
 }
 
-// Word gets to the police: a few seconds on the line, then stars at the shop.
-void Game::tipOff(int stars, const char* how) {
-    auto& h = heist; if (stars <= 0 || h.lm < 0) return;
-    if (mission.active && mission.type == MissionType::Robbery && mission.place == h.lm && mission.stage < 2) return; // that job rings its own bells
-    if (h.reported && stars <= h.told) return;
-    h.reported = true; h.told = stars; const Landmark& l = world.data.landmarks[h.lm];
-    if (wantedStars > 0) forceWanted(stars, l.clerk); else traffic.reports.record(l.clerk, stars, 20.f * stars);
-    showToast(how, 3.f);
-    if (trace()) LOGI("rob %.1f: %s, %d stars", gameTime, how, stars);
+// The shared record of the job (shop_incident.h): what was seen, and how long until the police hear of it. GPT's side sends them.
+bool Game::onRecord() {
+    auto& h = heist; auto& job = traffic.security.shop; if (h.lm < 0) return false;
+    if (mission.active && mission.type == MissionType::Robbery && mission.place == h.lm) return false; // that job rings its own bells
+    if (job.store == h.lm && h.booked) return true;
+    if (h.booked) return false;
+    static const char* fix = getenv("BK_ROBREACT"); auto c = shop_loot::defaults(shop_loot::Tier::Medium); c.takeRange = {rules().till.lo, rules().till.hi};
+    if (!job.begin(h.lm, c, fix ? atoi(fix) : aiRng.irange(0, 99), aiRng.irange(0, 99))) return false; // still busy with the last one
+    h.booked = true; job.securityDisarmed = h.disarmed; job.footageDestroyed = !h.tapeRuns;
+    job.identify(player.outfit.shades ? "Suspect wearing shades" : player.outfit.hat != HAT_NONE ? "Suspect wearing a hat" : "Suspect on foot", false);
+    return true;
+}
+// Somebody or something calls. within: seconds, if it is quicker than usual.
+void Game::tipOff(const char* how, float within) {
+    if (heist.reported && within <= 0) return;
+    if (onRecord()) { auto& job = traffic.security.shop; job.escalate(); if (within > 0 && job.remaining > within) job.remaining = within; }
+    else return;
+    heist.reported = true; if (how) showToast(how, 3.f);
+    if (trace()) LOGI("rob %.1f: %s, police in %.1f s", gameTime, how ? how : "threat", traffic.security.shop.remaining);
 }
 
 void Game::earn(int cash, bool goods) {
     if (cash <= 0) return;
-    if (goods) stow(traffic.security, cash, spareGoods); else take += cash;
+    if (goods) { if (!traffic.security.goods.take(cash)) return; } else take += cash;
+    if (onRecord()) { auto& job = traffic.security.shop; (goods ? job.baggedValuables : job.cashTake) += cash; }
     heist.robbed = heist.touched = true; heist.gains.insert(heist.gains.begin(), {cash, goods, 3.f}); if (heist.gains.size() > 5) heist.gains.pop_back();
     if (audioOk) audio.playUI(Sfx::Cash); input->rumble(0.1f, 0.25f, 70);
 }
@@ -122,7 +117,7 @@ void Game::heistInput(float dt) {
     if (paused || showMap || shopOpen >= 0) return;
     // ---- over the counter: a hand on it, one leg after the other
     if (h.vault >= 0) {
-        h.vault += dt / 1.05f; const float k = smoothstepf(0.f, 1.f, h.vault); vec3 p = glm::mix(h.from, h.to, k); p.y += 0.98f * std::pow(std::sin(PI * saturate(h.vault)), 0.8f);
+        h.vault += dt / 1.05f; const float k = smoothstepf(0.f, 1.f, h.vault); vec3 p = glm::mix(h.from, h.to, k); p.y += 0.98f * std::pow(std::max(0.f, std::sin(PI * saturate(h.vault))), 0.8f);
         player.teleport(p, h.to.z > h.from.z ? 0.f : PI); a.move = vec2(0); a.jumpPressed = a.enterExitPressed = a.coverPressed = false; a.aim = a.fire = a.firePressed = false;
         if (h.vault >= 1.f) { h.vault = -1; player.pose.land = 0.5f; if (audioOk) audio.play(Sfx::Step, p, 0.8f); }
         return;
@@ -156,10 +151,10 @@ void Game::heistInput(float dt) {
     auto openDoor = [&](bool loud) { h.open = true; if (!h.door.IsInvalid()) physics.removeBody(h.door); h.door = JPH::BodyID(); if (audioOk) audio.play(loud ? Sfx::Crash : Sfx::DoorOpen, act.at, loud ? 0.7f : 0.5f); };
     auto handful = [&](int& pot, int size, bool goods) { const int n = std::min(pot, std::max(5, size + aiRng.irange(-size / 4, size / 4))); pot -= n; earn(pot < 12 ? n + pot : n, goods); if (pot < 12) pot = 0; };
     switch (done) {
-    case Pick: openDoor(false); h.panel = R.panel; showToast("Alarm panel armed: find the keypad", 3.f); break;
-    case Break: openDoor(true); input->rumble(0.8f, 0.5f, 180); peds.alarm(p, 10.f); h.loud = true; h.heard = 1.f; tipOff(R.alarm, "Break-in alarm"); break;
-    case Panel: h.panel = -1; if (audioOk) audio.playUI(Sfx::Chime); showToast("Alarm off", 2.f); break;
-    case Tape: h.tapeRuns = false; if (audioOk) audio.play(Sfx::HitMetal, act.at, 0.6f); effects.impact(l.shop[Landmark::Recorder], vec3(0, 1, -0.4f), true); showToast("Footage destroyed", 2.f); break;
+    case Pick: openDoor(false); if (h.trip == 0) h.rest = std::max(h.rest, 38.f); h.panel = R.panel; showToast("Alarm panel armed: find the keypad", 3.f); break;
+    case Break: openDoor(true); input->rumble(0.8f, 0.5f, 180); peds.alarm(p, 10.f); h.loud = true; h.heard = 1.f; if (onRecord()) traffic.security.shop.alarm(); h.reported = true; showToast("Break-in alarm", 3.f); break;
+    case Panel: h.panel = -1; h.disarmed = true; if (h.booked) traffic.security.shop.securityDisarmed = true; if (audioOk) audio.playUI(Sfx::Chime); showToast("Alarm off", 2.f); break;
+    case Tape: h.tapeRuns = false; if (onRecord()) traffic.security.shop.footageDestroyed = true; if (audioOk) audio.play(Sfx::HitMetal, act.at, 0.6f); effects.impact(l.shop[Landmark::Recorder], vec3(0, 1, -0.4f), true); showToast("Footage destroyed", 2.f); break;
     case Box: earn(h.box, false); h.box = 0; break;
     case Crack: h.unlocked = true; if (audioOk) audio.play(Sfx::Rack, l.shop[Landmark::Safe], 0.8f); break;
     case SafeCash: handful(h.safe, 230, false); if (h.safe > 0) act = {done, 0, 1.3f, l.shop[Landmark::Safe] + vec3(0, 0.45f, 0.1f)}; break;
@@ -177,11 +172,10 @@ void Game::heistInput(float dt) {
 void Game::updateHeist(float dt) {
     auto& h = heist; const Rules& R = rules(); const vec3 pp = playerTargetPos();
     for (auto& [i, left] : shopRest) if (i != h.lm) left = std::max(0.f, left - dt);
-    if (tapeFound > 0 && (tapeFound -= dt) <= 0) { if (wantedStars == 0 && !traffic.reports.pending.stars) { traffic.reports.record(tapeAt, R.tape, 20.f); showToast("The store checked its cameras", 3.f); } }
     // what is carried becomes his once nobody is looking for him; caught or dead, it is gone
-    if (take > 0 || spareGoods > 0) {
-        if (wastedTimer >= 0 || bustedTimer >= 0) { if (take > 0) showToast("Lost the take: $" + std::to_string(take), 3.f); take = 0; spareGoods = 0; }
-        const bool safeNow = wantedStars == 0 && starsDue == 0 && !traffic.reports.pending.stars && !traffic.reports.caller && (h.lm < 0 || flat(pp, world.data.landmarks[h.lm].clerk) > 45.f);
+    if (take > 0) {
+        if (wastedTimer >= 0 || bustedTimer >= 0) { showToast("Lost the take: $" + std::to_string(take), 3.f); take = 0; }
+        const bool safeNow = wantedStars == 0 && starsDue == 0 && !traffic.reports.pending.stars && !traffic.reports.caller && !(traffic.security.shop.active() && traffic.security.shop.loud) && (h.lm < 0 || flat(pp, world.data.landmarks[h.lm].clerk) > 45.f);
         away = safeNow ? away + dt : 0.f;
         if (take > 0 && away > 8.f) { money += take; showToast("Got away with $" + std::to_string(take), 3.5f); take = 0; if (audioOk) audio.playUI(Sfx::Cash); saveProgress(); }
     } else away = 0;
@@ -195,7 +189,7 @@ void Game::updateHeist(float dt) {
     h.swing += ((h.open ? 1.f : 0.f) - h.swing) * expDecay(4.f, dt); h.lid += ((h.unlocked ? 1.f : 0.f) - h.lid) * expDecay(2.5f, dt);
     const bool out = wastedTimer < 0 && bustedTimer < 0, inside = !current && interiorAt(pp) == h.lm, back_ = inside && (pp.z < S(Landmark::StaffIn).z + 0.75f || (pp.z < S(Landmark::Till).z && pp.x > S(Landmark::StaffOut).x + 0.6f));
     const bool armed = !current && out && arsenal.current != W_FIST && arsenal.current != W_GRENADE, raised = armed && aimingNow() && aimBlend > 0.35f;
-    if (h.panel > 0 && h.mode != Heist::Gone) { const int was = (int)(h.panel * (h.panel < 7.f ? 3.f : 1.f)); h.panel -= dt; if (h.panel > 0 && (int)(h.panel * (h.panel < 7.f ? 3.f : 1.f)) != was && audioOk) audio.play(Sfx::Click, S(Landmark::Keypad), 0.5f, 2.2f); if (h.panel <= 0) { h.panel = -1; h.loud = true; h.heard = 1.f; tipOff(R.alarm, "Store alarm triggered"); } }
+    if (h.panel > 0 && h.mode != Heist::Gone) { const int was = (int)(h.panel * (h.panel < 7.f ? 3.f : 1.f)); h.panel -= dt; if (h.panel > 0 && (int)(h.panel * (h.panel < 7.f ? 3.f : 1.f)) != was && audioOk) audio.play(Sfx::Click, S(Landmark::Keypad), 0.5f, 2.2f); if (h.panel <= 0) { h.panel = -1; h.loud = true; h.heard = 1.f; if (onRecord()) traffic.security.shop.alarm(); h.reported = true; showToast("Store alarm triggered", 3.f); } }
 
     auto walk = [&](Ped& p, std::vector<vec3>& way, size_t& at, int pace) { // along these points; true once there
         while (at < way.size() && flat(way[at], p.pos) < (at + 1 < way.size() ? 0.7f : 0.66f)) { at++; p.path.clear(); p.repath = 0; }
@@ -228,9 +222,9 @@ void Game::updateHeist(float dt) {
         bool aimed = false; if (raised && clear && d < 10.f) { static const bool rig = getenv("BK_ROB") != nullptr; const vec3 r = chest - camP; const float along = glm::dot(r, look); aimed = rig || aimLock.id == c->id || (along > 0 && glm::length(r - look * along) < 0.6f + 0.03f * d); }
         h.held = aimed ? h.held + dt : std::max(0.f, h.held - dt); h.gunOff = aimed ? 0.f : h.gunOff + dt;
         const bool calm = h.mode == Heist::Calm || h.mode == Heist::Caught;
-        if (c->health < 99.f && calm) { h.loud = true; mode(Heist::Beaten); tipOff(R.stickup, "Silent alarm"); }
+        if (c->health < 99.f && calm) { h.loud = true; mode(Heist::Beaten); tipOff("Silent alarm", 6.f); }
         else if (calm && (h.held > 0.3f || (shot && d < 14.f))) { // ---- the gun comes up
-            h.loud = h.touched = true; h.guns = true; static const char* fix = getenv("BK_ROBREACT"); h.answer = h.fresh ? reaction(fix ? atoi(fix) : aiRng.irange(0, 99)) : Comply; h.nerve = 0; h.presses = aiRng.chance(R.silent); mode(Heist::Stall); c->copMove = 0; c->goal = c->pos;
+            h.loud = h.touched = true; h.guns = true; if (onRecord()) { auto& job = traffic.security.shop; job.threaten(d); h.answer = h.fresh ? job.response : Response::Comply; } else h.answer = Response::Comply; h.nerve = 0; h.presses = aiRng.chance(R.silent); mode(Heist::Stall); c->copMove = 0; c->goal = c->pos;
             say("You", h.held > 0.3f ? "Empty the register. Slowly." : "Nobody move!", pp, 2.5f);
             for (auto& g : h.guests) if (g.does == 0) { g.wait = aiRng.range(0.35f, 1.3f); const float r = aiRng.f(); g.does = r < 0.55f ? 1 : r < 0.9f ? 2 : 3; }
         }
@@ -239,7 +233,7 @@ void Game::updateHeist(float dt) {
         case Heist::Calm: {
             up(*c, 0);
             // on shift: at the till, and now and then through to the storeroom for something
-            if (h.trip == 0) { c->goal = c->pos; c->copMove = 0; if (d < 6.f && inside && clear) face(*c, pp, 3.f); else face(*c, c->pos + vec3(std::sin(h.t * 0.21f) * 0.7f, 0, 1), 2.f); if ((h.rest -= dt) <= 0 && !(inside && !back_ && d < 5.f)) { h.trip = 1; go({S(Landmark::StaffOut), S(Landmark::StaffIn), S(Landmark::Store)}); } }
+            if (h.trip == 0) { c->goal = c->pos; c->copMove = 0; if (d < 6.f && inside && clear) face(*c, pp, 3.f); else face(*c, c->pos + vec3(std::sin(h.t * 0.21f) * 0.7f, 0, 1), 2.f); if (h.act.what != Pick && (h.rest -= dt) <= 0 && !(inside && !back_ && d < 5.f)) { h.trip = 1; go({S(Landmark::StaffOut), S(Landmark::StaffIn), S(Landmark::Store)}); if (back_) say("Clerk", "Back in a second, just getting something.", c->pos, 2.5f); } }
             else if (h.trip == 1) { if (walk(*c, h.way, h.at, 2)) { h.trip = 2; h.rest = aiRng.range(9.f, 15.f); } }
             else if (h.trip == 2) { face(*c, S(Landmark::Snacks), 3.f); reach(*c, S(Landmark::Snacks) + vec3(-1.9f, 1.2f, 0), std::fmod(h.rest, 5.f) > 2.5f ? 0.9f : 0.f); if ((h.rest -= dt) <= 0) { h.trip = 3; go(route(c->pos, false)); } }
             else if (walk(*c, h.way, h.at, 2)) { h.trip = 0; h.rest = aiRng.range(24.f, 45.f); }
@@ -247,32 +241,32 @@ void Game::updateHeist(float dt) {
             const float speed = glm::length(vec2(player.velocity.x, player.velocity.z)); const bool busy = h.act.what != None && h.act.what != Pick;
             const bool seen = clear && off < 1.25f && d < 11.f && (back_ || (inside && busy)), noisy = back_ && speed > 2.4f && d < 10.f;
             if (h.heard > 0 && inside) h.wary = 1.f; h.heard = std::max(0.f, h.heard - dt * 0.3f);
-            h.wary = clampf(h.wary + dt * (seen ? busy ? 1.4f : 0.8f : noisy ? 0.45f : -0.14f), 0.f, 1.f);
+            h.wary = clampf(h.wary + dt * (seen ? busy ? 0.9f : 0.55f : noisy ? 0.45f : -0.14f), 0.f, 1.f);
             if (noisy && h.wary > 0.45f && h.trip == 0 && !h.asked) { h.asked = true; say("Clerk", "Hello? Somebody back there?", c->pos, 2.5f); h.trip = 1; go({S(Landmark::StaffOut), S(Landmark::StaffIn), S(Landmark::Store)}); }
             if (h.wary >= 1.f && back_) { mode(Heist::Caught); say("Clerk", "Hey! You can't be back here!", c->pos, 3.f); c->copMove = 0; c->goal = c->pos; }
             break; }
         case Heist::Caught: // a few seconds to leave, or to change the conversation
             face(*c, pp, 6.f); up(*c, 0);
-            if (!back_) { if (h.robbed) { tipOff(R.caught, "The clerk is calling it in"); mode(Heist::Beaten); } else { say("Clerk", "And stay out of there.", c->pos, 2.5f); mode(Heist::Calm); h.wary = 0.5f; h.trip = 3; go(route(c->pos, false)); } }
-            else if (h.t > R.grace) { tipOff(R.caught, "The clerk is calling it in"); mode(Heist::Beaten); }
+            if (!back_) { if (h.robbed) { tipOff("The clerk is calling it in"); mode(Heist::Beaten); } else { say("Clerk", "And stay out of there.", c->pos, 2.5f); mode(Heist::Calm); h.wary = 0.5f; h.trip = 3; go(route(c->pos, false)); } }
+            else if (h.t > R.grace) { tipOff("The clerk is calling it in"); mode(Heist::Beaten); }
             else if (h.t > R.grace * 0.5f && !h.warned) { h.warned = true; say("Clerk", "I'm calling the cops. Out!", c->pos, 2.5f); }
             break;
         case Heist::Stall: // a moment for it to sink in
-            up(*c, h.answer == Hesitate ? 0.55f : 1.f); face(*c, pp, 6.f);
+            up(*c, h.answer == Response::Hesitate ? 0.55f : 1.f); face(*c, pp, 6.f);
             if (h.t > 1.5f) {
-                if (h.answer == Comply) { say("Clerk", "Okay, okay! Take it easy!", c->pos, 2.5f); mode(Heist::Till); go(route(c->pos, false)); }
-                else if (h.answer == Hesitate) { say("Clerk", "I'm not giving you anything.", c->pos, 2.5f); mode(Heist::Refuse); }
-                else if (h.answer == Leaves) { say("Clerk", "Keep it! I'm gone!", c->pos, 2.5f); mode(Heist::Run); auto w = route(c->pos, false); w.pop_back(); if (w.empty()) w = {S(Landmark::StaffOut)}; w.push_back(S(Landmark::FrontIn)); w.push_back(S(Landmark::FrontOut)); go(w); }
-                else { say("Clerk", "Not today!", c->pos, 2.f); tipOff(R.stickup, "Silent alarm"); mode(Heist::Fight); c->staff = false; c->actor = false; c->pose.handsUp = 0; provoke(*c, true); c->fireTimer = 1.1f; }
+                if (h.answer == Response::Comply) { say("Clerk", "Okay, okay! Take it easy!", c->pos, 2.5f); mode(Heist::Till); go(route(c->pos, false)); }
+                else if (h.answer == Response::Hesitate) { say("Clerk", "I'm not giving you anything.", c->pos, 2.5f); mode(Heist::Refuse); }
+                else if (h.answer == Response::Flee) { say("Clerk", "Keep it! I'm gone!", c->pos, 2.5f); mode(Heist::Run); auto w = route(c->pos, false); w.pop_back(); if (w.empty()) w = {S(Landmark::StaffOut)}; w.push_back(S(Landmark::Browse2)); w.push_back(S(Landmark::FrontIn)); w.push_back(S(Landmark::FrontOut)); go(w); }
+                else { say("Clerk", "Not today!", c->pos, 2.f); tipOff("Silent alarm", 6.f); mode(Heist::Fight); c->staff = false; c->actor = false; c->pose.handsUp = 0; provoke(*c, true); c->fireTimer = 1.1f; }
             }
             break;
         case Heist::Refuse:
             face(*c, pp, 5.f); up(*c, 0.55f); if (aimed) h.nerve += dt * (d < 3.f ? 1.6f : 1.f);
             if (shot || h.nerve > R.refuse) { say("Clerk", "All right! All right!", c->pos, 2.5f); mode(Heist::Till); go(route(c->pos, false)); if (shot) h.nerve = 99; }
-            else if (h.gunOff > 3.f) { tipOff(R.stickup, "Silent alarm"); mode(Heist::Beaten); }
+            else if (h.gunOff > 3.f) { tipOff("Silent alarm", 6.f); mode(Heist::Beaten); }
             break;
         case Heist::Till:
-            if (h.gunOff > 1.6f && h.presses && !h.reported) tipOff(R.stickup, "Silent alarm"); // a hand under the counter while the gun is elsewhere
+            if (h.gunOff > 1.6f && h.presses && !h.reported) tipOff("Silent alarm", 6.f); // a hand under the counter while the gun is elsewhere
             if (!walk(*c, h.way, h.at, 2)) { up(*c, 1.f); break; }
             up(*c, 0); face(*c, S(Landmark::Till), 7.f); reach(*c, S(Landmark::Till) + vec3(0, 1.16f, -0.12f), 1.f);
             if (h.till <= 0) h.done = 1; else h.done += dt / (aimed ? h.nerve > 50 ? R.emptyTill * 0.6f : R.emptyTill : R.unwatched);
@@ -286,7 +280,7 @@ void Game::updateHeist(float dt) {
             else if (h.gunOff > 6.f && !inside) mode(Heist::Beaten);
             break;
         case Heist::ToSafe:
-            up(*c, 1.f); if (d > 8.f && h.gunOff > 4.f) { tipOff(R.stickup, "Silent alarm"); mode(Heist::Beaten); break; }
+            up(*c, 1.f); if (d > 8.f && h.gunOff > 4.f) { tipOff("Silent alarm", 6.f); mode(Heist::Beaten); break; }
             if (h.gunOff > 2.f) { c->copMove = 0; c->goal = c->pos; face(*c, pp); } else if (walk(*c, h.way, h.at, 2)) mode(Heist::Safe);
             break;
         case Heist::Safe:
@@ -300,14 +294,15 @@ void Game::updateHeist(float dt) {
             break;
         default: break;
         }
-        if (h.mode != Heist::Calm && h.mode != Heist::Caught && h.mode != Heist::Run && !inside && d > 6.f) { if ((h.left += dt) > R.callAfter) { tipOff(h.tapeRuns ? R.stickup : std::max(1, R.stickup - 1), "The clerk called the police"); if (h.left > 25.f && d > 25.f && h.mode != Heist::Beaten) mode(Heist::Beaten); } }
-        else if (inside) h.left = 0;
     }
-    if (h.mode == Heist::Gone && h.later > 0 && (h.later -= dt) <= 0) tipOff(R.stickup, "The clerk called the police");
+    if (h.mode == Heist::Gone && h.later > 0 && (h.later -= dt) <= 0) tipOff("The clerk called the police", 5.f);
     if (h.onCounter > 0 && !current && flat(pp, S(Landmark::Till)) < 1.75f && std::fabs(pp.y - l.floorY) < 1.f) { if ((h.pick += dt) > 0.35f) { h.pick = 0; earn(h.onCounter, false); h.onCounter = 0; h.scoop = 0.5f; } }
     h.scoop = std::max(0.f, h.scoop - dt);
-    // nobody noticed, but the camera did
-    if (h.robbed && !h.loud && !h.reported && !inside && h.tapeRuns && flat(pp, l.clerk) > 18.f) { h.reported = true; tapeFound = R.footage; tapeAt = l.clerk; }
+    // out of the shop: the job is over. Nobody saw, the alarm is off and the recorder is in pieces: nothing for anybody to report
+    if (h.booked && !inside && !h.gone && flat(pp, l.clerk) > 12.f && !(pp.z < l.clerk.z && flat(pp, S(Landmark::Alley)) < 4.f)) {
+        h.gone = true; auto& job = traffic.security.shop;
+        if (job.store == h.lm) { if (!h.loud && !h.reported && h.disarmed && !h.tapeRuns) { job = {}; if (take > 0) showToast("Clean job: nothing to report", 3.f); } else job.exit(); if (trace()) LOGI("rob %.1f: left, police in %.1f s", gameTime, job.remaining); }
+    }
 
     // ---- customers
     for (auto& g : h.guests) {
@@ -315,13 +310,13 @@ void Game::updateHeist(float dt) {
         if (g.does == 0 && shot && glm::length(p->pos - pp) < 16.f) { g.does = aiRng.chance(0.5f) ? 1 : 2; g.wait = aiRng.range(0.2f, 0.8f); }
         if (g.does == 0) { // looking along the shelves
             if (p->state != Ped::Police) { p->state = Ped::Police; p->goal = p->pos; }
-            if (g.way.empty() || walk(*p, g.way, g.at, 2)) { face(*p, p->pos + vec3(g.spot == 1 ? 1.f : 0.f, 0, g.spot == 1 ? 0.f : g.spot == 2 ? 1.f : -1.f), 2.f); if ((g.wait -= dt) <= 0) { g.wait = aiRng.range(7.f, 16.f); const int from = g.spot; g.spot = (g.spot + aiRng.irange(1, 2)) % 3; g.at = 0; g.way.clear(); if (from != 1 && g.spot != 1) g.way.push_back(S(Landmark::Browse2)); g.way.push_back(S(Landmark::Browse1 + g.spot)); } }
+            if (g.way.empty() || walk(*p, g.way, g.at, 2)) { face(*p, p->pos + vec3(g.spot == 1 ? 1.f : 0.f, 0, g.spot == 1 ? 0.f : g.spot == 2 ? 1.f : -1.f), 2.f); if ((g.wait -= dt) <= 0) { g.wait = aiRng.range(7.f, 16.f); const int from = g.spot; g.spot = (g.spot + aiRng.irange(1, 2)) % 3; g.at = 0; g.way.clear(); if (from == 2) g.way.push_back(S(Landmark::Aisle)); if (from != 1 && g.spot != 1) g.way.push_back(S(Landmark::Browse2)); if (g.spot == 2) { if (from == 1) g.way.push_back(S(Landmark::Browse2)); g.way.push_back(S(Landmark::Aisle)); } g.way.push_back(S(Landmark::Browse1 + g.spot)); } }
             continue;
         }
         if ((g.wait -= dt) > 0) { face(*p, pp, 6.f); p->copMove = 0; p->goal = p->pos; continue; }
         if (g.does == 3 && glm::length(p->pos - pp) > 3.5f) g.does = 1;
         if (g.does == 1) { if (p->state != Ped::Cower) peds.cower(*p, pp, 4.f); p->threat = pp; p->panic = inside ? 4.f : std::min(p->panic, 2.f); if (!inside && p->panic < 0.3f && flat(pp, l.clerk) > 14.f) { g.does = 2; g.way.clear(); p->state = Ped::Police; } }
-        else if (g.does == 2) { if (p->state != Ped::Police) p->state = Ped::Police; if (g.way.empty() || g.does != g.was) { g.way = {S(Landmark::Browse2), S(Landmark::FrontIn), S(Landmark::FrontOut)}; g.at = flat(p->pos, S(Landmark::FrontIn)) < 2.5f ? 1 : 0; } if (walk(*p, g.way, g.at, 1)) { p->staff = p->actor = false; p->state = Ped::Walk; peds.alarmOne(*p, l.clerk); p->witness = true; } }
+        else if (g.does == 2) { if (p->state != Ped::Police) p->state = Ped::Police; if (g.way.empty() || g.does != g.was) { g.way = {S(Landmark::Aisle), S(Landmark::Browse2), S(Landmark::FrontIn), S(Landmark::FrontOut)}; g.at = p->pos.x > S(Landmark::Aisle).x ? 0 : 1; } if (walk(*p, g.way, g.at, 1)) { p->staff = p->actor = false; p->state = Ped::Walk; peds.alarmOne(*p, l.clerk); p->witness = true; } }
         else { p->staff = p->actor = false; say("Customer", "Get off him!", p->pos, 2.f); provoke(*p, false); }
         g.was = g.does;
     }
@@ -397,11 +392,12 @@ void Game::drawHeist(float W, float H, float s) {
     if (h.lm < 0 || showMap || garage.open || wastedTimer >= 0 || bustedTimer >= 0) return;
     for (size_t i = 0; i < h.gains.size(); i++) { snprintf(buf, sizeof buf, "+ $%d", h.gains[i].cash); vec4 c = h.gains[i].goods ? gold : green; c.a = saturate(h.gains[i].left); ui::text(tx - 250 * s, 128 * s + i * 28 * s, buf, 21 * s, c, 2); }
     auto line = [&](const std::string& t, float yy, vec4 c) { const float w = ui::textWidth(t.c_str(), 22 * s); ui::rect(W * 0.5f - w * 0.5f - 18 * s, yy - 12 * s, w + 36 * s, 46 * s, vec4(0, 0, 0, 0.5f)); ui::text(W * 0.5f, yy, t.c_str(), 22 * s, c, 1); };
-    if (h.panel > 0) { snprintf(buf, sizeof buf, "Alarm in %d s", (int)std::ceil(h.panel)); ui::text(W * 0.5f, H * 0.12f, buf, 24 * s, h.panel < 7.f ? vec4(1, 0.35f, 0.25f, 1) : amber, 1); }
-    if ((h.mode == Heist::Calm && h.wary > 0.08f) || h.mode == Heist::Caught) { const float bw = 200 * s, k = h.mode == Heist::Caught ? 1.f : h.wary; ui::text(W * 0.5f, H * 0.165f, h.mode == Heist::Caught ? "Get out, or get the gun out" : "Suspicious", 18 * s, h.mode == Heist::Caught ? vec4(1, 0.4f, 0.3f, 1) : white, 1); ui::rect(W * 0.5f - bw * 0.5f, H * 0.165f + 28 * s, bw, 7 * s, dark); ui::rect(W * 0.5f - bw * 0.5f, H * 0.165f + 28 * s, bw * k, 7 * s, k > 0.7f ? vec4(1, 0.4f, 0.3f, 1) : amber); }
-    if (h.mode == Heist::Till && h.done > 0 && h.done < 1) { const float bw = 200 * s; ui::text(W * 0.5f, H * 0.165f, h.gunOff > 0.6f ? "Keep the gun on them" : "Emptying the register", 18 * s, h.gunOff > 0.6f ? amber : white, 1); ui::rect(W * 0.5f - bw * 0.5f, H * 0.165f + 28 * s, bw, 7 * s, dark); ui::rect(W * 0.5f - bw * 0.5f, H * 0.165f + 28 * s, bw * h.done, 7 * s, green); }
-    if (h.mode == Heist::TillDone && h.safe > 0 && !h.unlocked && interiorAt(player.position()) == h.lm) ui::text(W * 0.5f, H * 0.165f, "Keep aiming to be taken to the safe", 18 * s, white, 1);
-    if (h.mode == Heist::ToSafe && h.gunOff > 1.f) ui::text(W * 0.5f, H * 0.165f, "Keep the gun on them", 18 * s, amber, 1);
+    auto note = [&](const char* t, float yy, vec4 c, float px = 18.f) { const float w = ui::textWidth(t, px * s); ui::rect(W * 0.5f - w * 0.5f - 12 * s, yy - 5 * s, w + 24 * s, px * s + 12 * s, vec4(0, 0, 0, 0.5f)); ui::text(W * 0.5f, yy, t, px * s, c, 1); };
+    if (h.panel > 0) { snprintf(buf, sizeof buf, "Alarm in %d s", (int)std::ceil(h.panel)); note(buf, H * 0.045f, h.panel < 7.f ? vec4(1, 0.35f, 0.25f, 1) : amber, 24.f); }
+    if ((h.mode == Heist::Calm && h.wary > 0.08f) || h.mode == Heist::Caught) { const float bw = 200 * s, k = h.mode == Heist::Caught ? 1.f : h.wary; note(h.mode == Heist::Caught ? "Get out, or get the gun out" : "Suspicious", H * 0.10f, h.mode == Heist::Caught ? vec4(1, 0.4f, 0.3f, 1) : white); ui::rect(W * 0.5f - bw * 0.5f, H * 0.10f + 30 * s, bw, 7 * s, dark); ui::rect(W * 0.5f - bw * 0.5f, H * 0.10f + 30 * s, bw * k, 7 * s, k > 0.7f ? vec4(1, 0.4f, 0.3f, 1) : amber); }
+    if (h.mode == Heist::Till && h.done > 0 && h.done < 1) { const float bw = 200 * s; note(h.gunOff > 0.6f ? "Keep the gun on them" : "Emptying the register", H * 0.10f, h.gunOff > 0.6f ? amber : white); ui::rect(W * 0.5f - bw * 0.5f, H * 0.10f + 30 * s, bw, 7 * s, dark); ui::rect(W * 0.5f - bw * 0.5f, H * 0.10f + 30 * s, bw * h.done, 7 * s, green); }
+    if (h.mode == Heist::TillDone && h.safe > 0 && !h.unlocked && interiorAt(player.position()) == h.lm) note("Keep aiming to be taken to the safe", H * 0.10f, white);
+    if (h.mode == Heist::ToSafe && h.gunOff > 1.f) note("Keep the gun on them", H * 0.10f, amber);
     if (h.act.what == Pick || h.act.what == Crack) { drawHands(W, H, s, h.act.what == Pick ? "Pick the lock" : "Crack the safe", h.act.t / h.act.need, true); return; }
     if (h.act.what != None) { const float bw = 210 * s; ui::rect(W * 0.5f - bw * 0.5f, H * 0.70f, bw, 7 * s, dark); ui::rect(W * 0.5f - bw * 0.5f, H * 0.70f, bw * saturate(h.act.t / h.act.need), 7 * s, green); return; }
     vec3 at; const int c = heistChoice(at); if (shopOpen >= 0 || aimBlend > 0.4f) return;
@@ -417,38 +413,39 @@ void Game::drawHeist(float W, float H, float s) {
 // Debug: BK_ROB=front / back / glass plays the job by itself, walking and pressing the way a player would.
 void Game::robberyBot(float dt) {
     static const char* how = getenv("BK_ROB"); if (!how || heist.lm < 0) return; auto& h = heist; Actions& a = input->a; const Landmark& l = world.data.landmarks[h.lm]; auto S = [&](int k) { return l.shop[k]; };
-    static int step = 0; static float t = 0, stuck = 0; static int last = -1; t += dt; stuck += dt; if (step != last) { LOGI("robbot %.1f: step %d at %.1f %.1f, mode %d take %d goods %d stars %d", gameTime, step, player.position().x, player.position().z, (int)h.mode, take, goodsHeld(), wantedStars); last = step; stuck = 0; } static float say_ = 0; if ((say_ += dt) > 3.f) { say_ = 0; LOGI("robbot . %.1f: at %.2f %.2f %.2f step %d act %d %.1f mode %d wary %.2f gunOff %.1f", gameTime, player.position().x, player.position().y, player.position().z, step, h.act.what, h.act.t, (int)h.mode, h.wary, h.gunOff); } if (stuck > 60.f) { LOGI("robbot STUCK at step %d", step); stuck = -1e6f; }
+    static int step = 0; static float t = 0, stuck = 0; static int last = -1; t += dt; stuck += dt; if (step != last) { LOGI("robbot %.1f: step %d at %.1f %.1f, mode %d take %d goods %d stars %d", gameTime, step, player.position().x, player.position().z, (int)h.mode, take, goodsHeld(), wantedStars); last = step; stuck = 0; } static float say_ = 0; if ((say_ += dt) > 3.f) { say_ = 0; const Ped* c_ = peds.find(h.clerk); const vec3 cp = c_ ? c_->pos : vec3(0); LOGI("robbot . %.1f: at %.2f %.2f %.2f step %d act %d %.1f mode %d wary %.2f gunOff %.1f, clerk %.2f %.2f leg %d/%d hp %.0f", gameTime, player.position().x, player.position().y, player.position().z, step, h.act.what, h.act.t, (int)h.mode, h.wary, h.gunOff, cp.x, cp.z, (int)h.at, (int)h.way.size(), playerHealth); } if (stuck > 60.f) { LOGI("robbot STUCK at step %d", step); stuck = -1e6f; }
     a.enterExitPressed = false;
-    { static bool placed = false; if (gameTime < 1.6) return; if (!placed) { placed = true; const bool rear = std::string(how) == "back"; player.teleport((rear ? S(Landmark::Alley) + vec3(1.5f, 0.1f, -1.0f) : S(Landmark::FrontOut) + vec3(0, 0.1f, 1.f)), rear ? 0.f : PI); camYaw = player.yaw; } }
+    { static bool placed = false; if (gameTime < 5) return; if (!placed) { placed = true; const bool rear = std::string(how)[0] == 'b'; player.teleport((rear ? S(Landmark::Alley) + vec3(1.5f, 0.1f, -1.0f) : S(Landmark::FrontOut) + vec3(0, 0.1f, 1.f)), rear ? 0.f : PI); camYaw = player.yaw; } }
     auto to = [&](vec3 at, float close) { vec3 d = at - player.position(); d.y = 0; const float n = glm::length(d); if (n < close) return true; d /= n; const float s = std::sin(camYaw), c = std::cos(camYaw); a.move = vec2(s * d.z - c * d.x, s * d.x + c * d.z) * 0.5f; return false; };
-    auto aimAt = [&](vec3 at) { const vec3 d = at - player.position(); camYaw = std::atan2(d.x, d.z); camPitch = -0.08f; a.aim = true; };
+    auto aimAt = [&](vec3 at) { const vec3 d = at + vec3(0, 1.38f, 0) - vec3(cam.pos); camYaw = std::atan2(d.x, d.z); camPitch = std::atan2(d.y, glm::length(vec2(d.x, d.z))); a.aim = true; };
     Ped* c = peds.find(h.clerk); const std::string w = how;
-    if (w == "back") {
-        static const int WAY[] = {Landmark::Alley}; (void)WAY; arsenal.current = W_FIST;
+    if (w == "break" && step == 1 && h.act.what == None && !h.open) { a.reloadPressed = true; }
+    if (w == "back" || w == "break") {
+        static const int WAY[] = {Landmark::Alley}; (void)WAY; arsenal.current = W_FIST; if (h.panel <= 0 && step == 3) step = 4;
         switch (step) {
         case 0: if (to(S(Landmark::Alley), 0.4f)) step++; break;
-        case 1: if (h.act.what == None && !h.open) a.enterExitPressed = true; if (h.open && h.swing > 0.8f) step++; break;
+        case 1: if (h.act.what == None && !h.open && w == "back") a.enterExitPressed = true; if (h.open && h.swing > 0.8f) step++; break;
         case 2: if (to(S(Landmark::BackDoor) + vec3(0, 0, 0.9f), 0.35f)) step++; break;
         case 3: if (to(S(Landmark::Keypad) + vec3(0, 0, 0.75f), 0.35f)) { if (h.act.what == None) a.enterExitPressed = true; if (h.panel <= 0) step++; } break;
         case 4: if (to(S(Landmark::Store) + vec3(0.6f, 0, 0.2f), 0.4f)) step++; break; case 5: if (to(S(Landmark::OfficeOut), 0.35f)) step++; break; case 6: if (to(S(Landmark::Office), 0.35f)) step++; break;
         case 7: if (to(S(Landmark::Recorder) - vec3(0, 0, 0.75f), 0.35f)) { if (h.act.what == None && h.tapeRuns) a.enterExitPressed = true; if (!h.tapeRuns) step++; } break;
         case 8: if (to(S(Landmark::AtSafe), 0.35f)) { if (h.act.what == None && h.safe > 0) a.enterExitPressed = true; if (h.safe <= 0) step++; } break;
         case 9: if (to(S(Landmark::CashBox) - vec3(0.8f, 0, 0), 0.4f)) { if (h.act.what == None && h.box > 0) a.enterExitPressed = true; if (h.box <= 0) step++; } break;
-        case 10: if (to(S(Landmark::Office), 0.35f)) step++; break; case 11: if (to(S(Landmark::OfficeOut), 0.35f)) step++; break; case 12: if (to(S(Landmark::Store), 0.4f)) step++; break; case 13: if (to(S(Landmark::BackDoor), 0.35f)) step++; break; case 14: if (to(S(Landmark::Alley) - vec3(0, 0, 1.2f), 0.4f)) step++; break;
+        case 10: if (to(S(Landmark::Office) + vec3(0.8f, 0, 0), 0.35f) && h.trip == 0 && h.rest > 9.f) step++; break; case 11: if (to(S(Landmark::OfficeOut), 0.35f)) step++; break; case 12: if (to(S(Landmark::Store), 0.4f)) step++; break; case 13: if (to(S(Landmark::BackDoor), 0.35f)) step++; break; case 14: if (to(S(Landmark::Alley) - vec3(0, 0, 1.2f), 0.4f)) step++; break;
         case 15: { static bool gone = false; if (!gone) { gone = true; player.teleport(l.clerk + vec3(60, 1, -60), 0); } break; }
         } if (h.act.what != None) a.move = vec2(0);
     } else {
         arsenal.current = W_PISTOL; if (arsenal.clip[W_PISTOL] < 5) arsenal.clip[W_PISTOL] = 12;
         switch (step) {
-        case 0: if (to(S(Landmark::FrontIn), 0.4f)) step++; break; case 1: if (to(l.counter + vec3(-0.3f, 0, 0.5f), 0.4f)) { step++; t = 0; } break;
-        case 2: if (c) aimAt(c->pos); if (h.mode == Heist::ToSafe) step = 3; if (h.mode == Heist::Beaten || h.mode == Heist::Gone || (h.mode == Heist::TillDone && h.t > 6.f)) step = 6; break;
+        case 0: if (to(S(Landmark::FrontIn), 0.4f)) step++; break; case 1: { static int leg = 0; const vec3 P[] = {S(Landmark::Browse2), S(Landmark::Aisle), l.counter + vec3(-0.3f, 0, 0.5f)}; if (to(P[leg], 0.4f) && ++leg == 3) { leg = 2; step++; } break; }
+        case 2: if (c) aimAt(c->pos); if (h.mode == Heist::Fight) { static float beat = 0; beat += dt; a.fire = a.firePressed = std::fmod(beat, 0.8f) < dt; } if (h.mode == Heist::ToSafe) step = 3; if (h.mode == Heist::Beaten || h.mode == Heist::Gone || (h.mode == Heist::TillDone && h.t > 6.f)) step = 6; break;
         case 3: if (c) aimAt(c->pos); if (h.unlocked) step = 4; else if (c && h.gunOff > 0.2f) { const bool office = player.position().z > S(Landmark::StaffIn).z + 0.4f; static int leg = 0; const vec3 P[] = {S(Landmark::StaffOut) + vec3(0, 0, 1.4f), S(Landmark::StaffOut), S(Landmark::StaffIn), S(Landmark::OfficeOut), S(Landmark::Office)}; (void)office; if (leg < 5 && to(P[leg], 0.4f)) leg++; } break;
         case 4: if (to(S(Landmark::AtSafe), 0.4f)) { if (h.act.what == None && h.safe > 0) a.enterExitPressed = true; if (h.safe <= 0) step = 5; } break;
         case 5: { static int leg = 0; const vec3 P[] = {S(Landmark::Office), S(Landmark::OfficeOut), S(Landmark::StaffIn), S(Landmark::StaffOut), l.clerk + vec3(0.2f, 0, 0)}; if (leg < 5) { if (to(P[leg], 0.4f)) leg++; } else step = 7; break; }
         case 6: { static int leg = 0; const vec3 P[] = {l.counter + vec3(0.6f, 0, 0), l.counter + vec3(0.6f, 0, -0.35f)}; if (leg < 2) { if (to(P[leg], 0.35f)) leg++; } else { a.jumpPressed = true; if (h.vault >= 0) step = 8; } break; }
         case 7: case 8: if (h.vault >= 0) break; if (h.till > 0) { if (to(l.clerk, 0.4f) && h.act.what == None) a.enterExitPressed = true; } else step = 9; break;
         case 9: { const int i = h.glass[0] > 0 ? 0 : 1; if (h.glass[i] <= 0) { step = 10; break; } const vec3 g = S(Landmark::Case0 + i); if (to(vec3(g.x, 0, g.z - 0.72f), 0.3f) && h.act.what == None) a.enterExitPressed = true; break; }
-        case 10: { static bool gone = false; if (!gone) { gone = true; player.teleport(S(Landmark::FrontOut) + vec3(0, 0.1f, 6.f), 0); } break; }
+        case 10: { static bool gone = false; if (!gone) { gone = true; player.teleport(S(Landmark::FrontOut) + vec3(0, 0.1f, 6.f), 0); LOGI("robbot: out"); } break; }
         } if (h.act.what != None) { a.move = vec2(0); a.aim = false; }
     }
 }

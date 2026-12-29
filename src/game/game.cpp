@@ -701,7 +701,7 @@ void Game::update(float dt) {
         auto& action = input->a;
         action.aim = action.fire = action.firePressed = action.coverPressed = false;
     }
-    heistInput(dt);
+    heistInput(dt); chaseBot(dt);
     updateShop(); // strips movement / combat input while the shop menu is open
     if (bustedTimer >= 0 || transfer.remaining > 0 || tumble.down) {
         Actions& m = input->a; m.coverPressed = false;

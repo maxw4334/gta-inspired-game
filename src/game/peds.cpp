@@ -821,7 +821,8 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
             if (under) {
                 // straight there if nothing is in the way, otherwise along a path round it
                 p.repath -= dt;
-                if (p.repath <= 0) {
+                if (p.staff) { p.path.clear(); p.probe = 1.f; } // indoors, on a route laid by hand: the grid is too coarse for doorways
+                else if (p.repath <= 0) {
                     p.repath = rng.range(0.6f, 1.0f);
                     vec3 eye = p.pos + vec3(0, 0.9f, 0);
                     bool direct = !phys->castRay(eye, to / d, std::min(d, 90.f), true).hit &&
