@@ -13,6 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
+| Claude | 2026-12-30 | Asked for by the owner: police no longer appear ahead of a player who is getting away; next, officers on foot from the owner's footage | src/game/{game_police.cpp,police_spawn.h (new),peds.cpp,peds.h}, tests/police_spawn.cpp (new) |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
