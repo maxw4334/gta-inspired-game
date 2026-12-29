@@ -8,3 +8,6 @@
 #define MA_NO_NODE_GRAPH
 #define MA_NO_ENGINE
 #include "miniaudio.h"
+#define STB_VORBIS_NO_PUSHDATA_API
+#define STB_VORBIS_NO_STDIO
+#include "stb_vorbis.c" // last: it leaves short macro names behind

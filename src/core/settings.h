@@ -1,0 +1,32 @@
+#pragma once
+// Player-facing settings, saved to settings.json in the user data folder.
+#include <string>
+#include "audio/levels.h"
+
+struct Settings {
+    AudioLevels levels;
+    bool radioEnabled = true;
+    int perfOverlay = 2;    // 0 off, 1 FPS counter, 2 FPS + frame-time graph
+    bool vsync = true;
+    bool pacing = true;     // present-wait frame pacing (when the driver supports it)
+    int fpsLimit = 0;       // 0 = unlimited, else frames per second
+    // graphics (-1 = the platform's default)
+    int antiAliasing = -1;  // 0 off, 1 FXAA, 2 MSAA 2x, 3 MSAA 4x, 4 MSAA 8x
+    int renderScale = -1;   // index into RENDER_SCALES
+    int phoneShadows = 0;   // 1: the phone's shadow setting was put back to its default in 0.34.1
+    int shadows = -1;       // 0 off, 1 low, 2 medium, 3 high, 4 ultra
+    int viewDistance = -1;  // 0 near, 1 medium, 2 far, 3 max
+    int streets = -1;       // 0 light, 1 full: how detailed the trees are and how many cars are parked
+    int carCamera = 0;      // 0 close, 1 medium, 2 far
+    int aimAssist = 2;      // controller and touch: 0 off, 1 only brings the sights onto someone, 2 stays on them
+    int fovOffset = 0;      // degrees added to the camera's field of view
+    bool bloom = true, vignette = true;
+    int hdr = -1;           // -1: on when the computer's own HDR is on (phones: off), 0 off, 1 on
+    int hdrPeak = 0;        // nits; 0: what the screen reports
+    int hdrPaper = 200;     // nits for white in menus and sunlit paper
+    bool builtInGpu = false; // not saved: a tablet or laptop without its own graphics card, which gets lighter defaults
+    void load();
+    void save() const;
+};
+
+extern Settings g_settings;

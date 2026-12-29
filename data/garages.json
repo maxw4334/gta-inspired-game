@@ -1,0 +1,98 @@
+[
+  {
+    "kind": 0,
+    "name": "Fresh Coat Auto",
+    "description": "Repairs, resprays and everyday upgrades",
+    "pages": [
+      "ROOT",
+      "PAINT",
+      "FINISH",
+      "STRIPES",
+      "STRIPE_COLOUR",
+      "WHEELS",
+      "RIMS",
+      "TINT",
+      "INTERIOR",
+      "SEATS",
+      "HIDE",
+      "SEAT_COLOUR",
+      "INSERTS",
+      "STITCHING",
+      "TRIMS",
+      "ENGINE",
+      "TURBO",
+      "BRAKES",
+      "TYRES",
+      "SPRINGS"
+    ],
+    "priceFactor": 1.0,
+    "stripsTrackers": false,
+    "buysHot": false,
+    "trackerPrice": 0,
+    "hotRate": 0.0
+  },
+  {
+    "kind": 1,
+    "name": "Apex Motorworks",
+    "description": "Performance upgrades and untracked sports or exotic cars",
+    "pages": [
+      "ROOT",
+      "ENGINE",
+      "TURBO",
+      "BRAKES",
+      "TYRES",
+      "SPRINGS",
+      "WHEELS",
+      "SPOILERS"
+    ],
+    "priceFactor": 0.85,
+    "stripsTrackers": false,
+    "buysHot": true,
+    "trackerPrice": 0,
+    "hotRate": 0.18
+  },
+  {
+    "kind": 2,
+    "name": "Afterglow Customs",
+    "description": "Paint, interiors, spoilers and underglow",
+    "pages": [
+      "ROOT",
+      "PAINT",
+      "FINISH",
+      "STRIPES",
+      "STRIPE_COLOUR",
+      "WHEELS",
+      "RIMS",
+      "TINT",
+      "SPOILERS",
+      "UNDERGLOW",
+      "INTERIOR",
+      "SEATS",
+      "HIDE",
+      "SEAT_COLOUR",
+      "INSERTS",
+      "STITCHING",
+      "TRIMS"
+    ],
+    "priceFactor": 0.9,
+    "stripsTrackers": false,
+    "buysHot": false,
+    "trackerPrice": 0,
+    "hotRate": 0.0
+  },
+  {
+    "kind": 3,
+    "name": "Low Tide Salvage",
+    "description": "Tracker removal and cash for untracked everyday cars",
+    "pages": [
+      "ROOT",
+      "PAINT",
+      "TINT"
+    ],
+    "priceFactor": 1.15,
+    "stripsTrackers": true,
+    "buysHot": true,
+    "trackerPrice": 150,
+    "hotRate": 0.12
+  }
+]

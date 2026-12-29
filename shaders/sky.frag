@@ -7,14 +7,26 @@ void main() {
     vec4 a = g.invViewProj * vec4(vNdc, 0.5, 1.0);
     vec3 dir = normalize(a.xyz / a.w);
     vec3 col = skyColor(dir, true);
-    // Soft procedural clouds
+    float flash = g.wind.w;
     if (dir.y > 0.0) {
-        vec2 cp = dir.xz / (dir.y + 0.08) * 0.9 + vec2(g.camPos.w * 0.004, 0.0);
-        float c = noise2(cp * 1.5) * 0.55 + noise2(cp * 3.7) * 0.3 + noise2(cp * 8.0) * 0.15;
-        float cover = 0.55 - g.skyZenith.w * 0.35;
-        float cloud = smoothstep(cover, cover + 0.25, c) * smoothstep(0.0, 0.25, dir.y);
-        vec3 cloudLit = g.sunColor.rgb * 0.35 * g.sunDir.w + g.ambientSky.rgb * 1.2 + g.fogColor.rgb * 0.3;
-        col = mix(col, cloudLit, cloud * 0.85);
+        vec4 k = cloudsAt(dir);
+        if (flash > 0.001) { // lightning lights the cloud base, mostly around the strike
+            vec2 xz = g.camPos.xz + dir.xz * ((CLOUD_H - g.camPos.y) / max(dir.y, 0.012)); float ds = length(xz - (g.strike.xz + g.camPos.xz));
+            k.rgb += vec3(0.7, 0.75, 1.0) * flash * (0.3 + 3.0 * exp(-ds / 2500.0)) * (0.3 + weatherAt(xz).a) * k.a;
+        }
+        col = col * (1.0 - k.a) + k.rgb;
+    }
+    // Rain shafts hanging under storm cells near the horizon.
+    if (dir.y < 0.25) {
+        float veil = 0.0;
+        for (int i = 1; i <= 6; i++) {
+            float dist = float(i) * 1200.0;
+            float h = g.camPos.y + dir.y * dist;
+            veil += weatherAt(g.camPos.xz + dir.xz * dist).g * smoothstep(CLOUD_H * 0.9, CLOUD_H * 0.4, h);
+        }
+        veil = 1.0 - exp(-veil * 0.5);
+        vec3 shaft = g.ambientSky.rgb * 0.6 + g.fogColor.rgb * 0.2 + vec3(0.6, 0.65, 0.8) * flash * 0.6;
+        col = mix(col, shaft, veil * 0.85);
     }
     outColor = vec4(col, 1.0);
 }

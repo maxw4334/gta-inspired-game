@@ -1,0 +1,165 @@
+// Who goes first where roads meet, included by worldgen.cpp: traffic lights where an avenue is crossed in town, stop signs
+// elsewhere, with their stop lines and crossings. Each set of lights is one post on the far right corner of its approach,
+// with an arm over the lanes, a lamp over the junction and a signal for people walking the same way.
+// WorldData::signalAt says what they show; TrafficSystem and PedSystem keep to it.
+
+constexpr float MAST_H = 5.7f;
+
+void planJunctions(Gen& g) {
+    WorldData& w = g.w;
+    std::vector<std::vector<int>> inc(w.nodes.size());
+    for (size_t i = 0; i < w.edges.size(); i++) { inc[w.edges[i].a].push_back((int)i); inc[w.edges[i].b].push_back((int)i); }
+    int count[4] = {};
+    for (size_t i = 0; i < w.nodes.size(); i++) {
+        RoadNode& n = w.nodes[i];
+        if (n.bridge || inc[i].size() < 3) continue;
+        District d = w.districtAt(n.pos.x, n.pos.y);
+        bool town = d != District::Glades && d != District::Keys && d != District::Rock && d != District::Ocean, coral = false, dirt = false;
+        auto away = [&](const RoadEdge& e) { return glm::normalize(w.nodes[e.a == (int)i ? e.b : e.a].pos - n.pos); };
+        float widest = 0, narrowest = 1e9f; int wide = 0;
+        for (int ei : inc[i]) {
+            const RoadEdge& e = w.edges[ei];
+            coral |= e.boulevard; dirt |= e.type == RoadType::Dirt; wide += e.width >= 16.f;
+            if (e.width > widest) { widest = e.width; n.main = away(e); }
+            narrowest = std::min(narrowest, e.width);
+        }
+        Rng q(hash2i((int)n.pos.x, (int)n.pos.y, 313));
+        const bool centre = d == District::Downtown || d == District::Midtown;
+        if (town && !coral && !dirt && !n.through && wide && (narrowest >= 16.f || q.chance(centre ? 0.8f : 0.45f))) n.control = RoadNode::Lights;
+        else if (coral) n.control = RoadNode::Yield;
+        else n.control = widest > narrowest + 1.f ? RoadNode::Yield : RoadNode::AllWay;
+        count[n.control]++;
+        for (int ei : inc[i]) {
+            RoadEdge& e = w.edges[ei]; vec2 u = away(e);
+            // back far enough to be clear of every road it crosses
+            float back = 0;
+            for (int oi : inc[i]) {
+                if (oi == ei) continue;
+                vec2 v = away(w.edges[oi]); float c = std::fabs(glm::dot(u, v)), s = std::fabs(u.x * v.y - u.y * v.x);
+                if (s > 0.3f) back = std::max(back, (w.edges[oi].width * 0.5f + e.width * 0.5f * c) / s);
+            }
+            if (back <= 0) back = n.size * 0.5f;
+            float len = glm::length(w.nodes[e.a == (int)i ? e.b : e.a].pos - n.pos);
+            RoadEdge::End& end = e.a == (int)i ? e.endA : e.endB;
+            bool major = n.control == RoadNode::Yield && (coral ? e.boulevard : e.width >= widest - 1.f);
+            end.halt = !major;
+            end.crossing = town && !e.bridge && !e.rural && !e.boulevard && !coral && n.control != RoadNode::Yield && back + 6.f < len * 0.45f;
+            end.back = back;
+            end.stop = std::min(back + (end.crossing ? 4.1f : 1.4f), len * 0.45f);
+        }
+    }
+    LOGI("Junctions: %d with lights, %d where the smaller road stops, %d all-way", count[RoadNode::Lights], count[RoadNode::Yield], count[RoadNode::AllWay]);
+}
+
+// One head: housing, visors and three lenses, looking along +x. at: its middle.
+void signalHead(MeshBuilder& m, vec3 at) {
+    const vec3 yellow = rgb(0xd8a024), black = rgb(0x1a1c1e), lens[3] = {rgb(0xff0c08), rgb(0xff9008), rgb(0x10e068)};
+    m.addBox(at, vec3(0.13f, 0.56f, 0.19f), black, MatParams(MAT_PAINT));
+    m.addBox(at + vec3(-0.10f, 0, 0), vec3(0.015f, 0.70f, 0.34f), yellow, MatParams(MAT_PAINT)); // backboard: yellow round the edge and behind, so that one lying in the road is still a traffic light
+    m.addBox(at + vec3(-0.08f, 0, 0), vec3(0.012f, 0.64f, 0.28f), black, MatParams());
+    m.addBox(at + vec3(-0.15f, 0, 0), vec3(0.045f, 0.54f, 0.17f), yellow * 0.8f, MatParams(MAT_PAINT));
+    for (int k = 0; k < 3; k++) {
+        vec3 c = at + vec3(0.135f, 0.36f - 0.36f * k, 0);
+        const int N = 10; const float r = 0.145f;
+        for (int i = 0; i < N; i += 2) { // the disc, as quads that share its middle
+            auto p = [&](int j) { float a = 2 * PI * j / N; return c + vec3(0, std::cos(a) * r, -std::sin(a) * r); };
+            m.addQuad(c, p(i + 2), p(i + 1), p(i), lens[k], MatParams(MAT_SIGN, (uint8_t)(8 + k)));
+        }
+        m.addBox(c + vec3(0.10f, r + 0.015f, 0), vec3(0.11f, 0.012f, r), black, MatParams(MAT_PAINT)); // visor
+        for (float s : {-1.f, 1.f}) m.addBox(c + vec3(0.07f, 0.05f, s * (r + 0.01f)), vec3(0.07f, r * 0.75f, 0.01f), black, MatParams(MAT_PAINT));
+    }
+}
+
+int mastMesh(Gen& g, float half, bool two, bool walk, vec3 light) {
+    char key[64]; snprintf(key, sizeof key, "mast%.1f%d%d%.2f", half, two, walk, light.g);
+    return signMesh(g, key, [&](MeshBuilder& m) {
+        const MatParams paint(MAT_PAINT); const vec3 grey = rgb(0x70777c);
+        m.addBox(vec3(0, 0.2f, 0), vec3(0.17f, 0.2f, 0.17f), grey, paint);
+        m.addBox(vec3(0, 3.8f, 0), vec3(0.09f, 3.8f, 0.09f), grey, paint);
+        const float post = half + 0.95f, reach = post - (two ? (half > 8.5f && half < 9.5f ? 2.1f : half * 0.25f) : half < 6.5f ? 2.3f : half * 0.5f);
+        m.addBox(vec3(0, MAST_H + 0.75f, reach * 0.5f), vec3(0.055f, 0.055f, reach * 0.5f + 0.2f), grey, paint); // the arm, to the left as the driver sees it
+        signalHead(m, vec3(0.12f, MAST_H, reach));
+        if (two) signalHead(m, vec3(0.12f, MAST_H, post - (half > 8.5f && half < 9.5f ? 5.0f : half * 0.75f)));
+        signalHead(m, vec3(0.22f, 3.3f, 0));
+        // the lamp over the junction
+        vec3 out = glm::normalize(vec3(1, 0, 1)); float yaw = std::atan2(out.x, out.z);
+        m.addBox(vec3(0, 7.5f, 0) + out * 0.9f, vec3(0.045f, 0.045f, 0.95f), grey, paint, yaw);
+        m.addBox(vec3(0, 7.45f, 0) + out * 2.0f, vec3(0.16f, 0.05f, 0.34f), grey, paint, yaw);
+        m.addBox(vec3(0, 7.39f, 0) + out * 2.0f, vec3(0.13f, 0.02f, 0.28f), light, MatParams(MAT_EMISSIVE, 2), yaw);
+        if (walk) { // a walking figure, or a raised hand
+            vec3 c(0.24f, 2.25f, 0.12f);
+            m.addBox(c, vec3(0.09f, 0.2f, 0.2f), rgb(0x24272a), paint);
+            Wall f{c + vec3(0.095f, 0, 0), {0, 0, -1}, {1, 0, 0}, 0};
+            const vec3 white = rgb(0xf4f8ff), hand = rgb(0xff5a14); const MatParams W(MAT_SIGN, 11), H(MAT_SIGN, 12);
+            f.quad(m, -0.03f, 0.03f, 0.10f, 0.155f, 0.002f, white, W); f.quad(m, -0.035f, 0.035f, -0.03f, 0.085f, 0.002f, white, W);
+            f.quad(m, 0.035f, 0.10f, 0.02f, 0.05f, 0.002f, white, W); f.quad(m, -0.10f, -0.035f, -0.01f, 0.02f, 0.002f, white, W);
+            f.quad(m, 0.02f, 0.06f, -0.15f, -0.035f, 0.002f, white, W); f.quad(m, -0.075f, -0.02f, -0.15f, -0.035f, 0.002f, white, W);
+            f.quad(m, -0.07f, 0.06f, -0.13f, 0.01f, 0.004f, hand, H);
+            for (int k = 0; k < 4; k++) f.quad(m, -0.07f + 0.034f * k, -0.043f + 0.034f * k, 0.015f, 0.13f - 0.015f * (k == 0 || k == 3), 0.004f, hand, H);
+            f.quad(m, 0.065f, 0.095f, -0.07f, 0.03f, 0.004f, hand, H);
+        }
+    });
+}
+
+int stopSign(Gen& g, bool allWay) {
+    return signMesh(g, allWay ? "stop4" : "stop", [&](MeshBuilder& m) {
+        post(m, 2.75f); Wall w = signFace(2.4f); const vec3 red = rgb(0xb3141c);
+        auto octagon = [&](float r, float out, vec3 col, MatParams p, bool back) {
+            for (int i = 0; i < 8; i += 2) {
+                auto at = [&](int j) { float a = PI * (2 * j + 1) / 8.f; return w.at(std::sin(a) * r, std::cos(a) * r, out); };
+                if (back) m.addQuad(w.at(0, 0, out), at(i), at(i + 1), at(i + 2), col, p); else m.addQuad(w.at(0, 0, out), at(i + 2), at(i + 1), at(i), col, p);
+            }
+        };
+        octagon(0.42f, 0.f, SIGN_WHITE, SIGN, false); octagon(0.385f, 0.006f, red, SIGN, false); octagon(0.42f, -0.012f, SIGN_POST, MatParams(MAT_PAINT), true);
+        Wall narrow = w; narrow.u *= 0.62f; // tall, narrow capitals: as wide as the red allows
+        letters(m, narrow, "STOP", 0, -0.125f, 0.012f, 0.25f, SIGN_WHITE, SIGN);
+        if (allWay) { w.o0.y = 1.86f; plate(m, w, 0.26f, 0.09f, red, SIGN_WHITE); letters(m, w, "ALL WAY", 0, -0.045f, 0.014f, 0.10f, SIGN_WHITE, SIGN); }
+    });
+}
+
+void buildJunctions(Gen& g) {
+    WorldData& w = g.w;
+    const MatParams paint(MAT_ROAD, 0, 4);
+    int masts = 0, stops = 0, missed = 0;
+    std::vector<std::vector<int>> inc(w.nodes.size());
+    for (size_t i = 0; i < w.edges.size(); i++) { inc[w.edges[i].a].push_back((int)i); inc[w.edges[i].b].push_back((int)i); }
+    for (size_t i = 0; i < w.nodes.size(); i++) {
+        const RoadNode& n = w.nodes[i];
+        if (n.control == RoadNode::None) continue;
+        for (int ei : inc[i]) {
+            const RoadEdge& e = w.edges[ei]; const RoadEdge::End& end = e.a == (int)i ? e.endA : e.endB;
+            const RoadNode& o = w.nodes[e.a == (int)i ? e.b : e.a];
+            float len = glm::length(o.pos - n.pos), hw = e.width * 0.5f;
+            vec2 u = (o.pos - n.pos) / len, dir = -u, right(-dir.y, dir.x);
+            ChunkData& ch = g.chunk(n.pos + u * end.stop);
+            // the road's surface: level across the junction, then a straight line to the other end
+            float ta, tb; edgeTrim(g, e, ta, tb); if (e.b == (int)i) std::swap(ta, tb);
+            auto ground = [&](float s) { return lerpf(n.y, o.y, saturate((s - ta) / std::max(len - ta - tb, 1.f))) + (e.bridge ? 0.f : e.boulevard ? 0.07f : 0.04f) + 0.013f; };
+            auto bar = [&](float s0, float s1, float r0, float r1) { // from s0 to s1 out from the junction, r0 to r1 to the driver's right
+                auto p = [&](float s, float r) { vec2 q = n.pos + u * s + right * r; return vec3(q.x, ground(s), q.y); };
+                vec3 a = p(s0, r0), b = p(s0, r1), c = p(s1, r1), d = p(s1, r0);
+                if (glm::cross(b - a, d - a).y >= 0) ch.detail.addQuad(a, b, c, d, vec3(1), paint); else ch.detail.addQuad(d, c, b, a, vec3(1), paint);
+            };
+            if (e.type != RoadType::Dirt && end.halt) bar(end.stop - 0.25f, end.stop + 0.25f, 0.35f, hw - 0.7f);
+            if (end.crossing) for (float r = -hw + 0.75f; r < hw - 0.5f; r += 1.15f) bar(end.back + 0.7f, end.back + 3.3f, r - 0.27f, r + 0.27f);
+            if (n.control == RoadNode::Lights) {
+                // the far right corner, clear of the pavement's middle where people wait
+                bool placed = false;
+                for (float more : {0.f, 0.8f, 1.8f, 3.2f, 5.f}) {
+                    vec2 at = n.pos + dir * (end.back + 0.95f + more) + right * (hw + 0.95f);
+                    if (onRoad(g, at, 0.35f)) continue;
+                    g.chunk(at).lamps.push_back({vec3(at.x, n.y + 0.12f, at.y), u, mastMesh(g, hw, e.width >= 16.f, end.crossing, lampColour(vec3(at.x, 0, at.y))), (int)i});
+                    placed = true; masts++; break;
+                }
+                missed += !placed;
+            } else if (end.halt && e.type != RoadType::Dirt) {
+                for (float more : {0.f, 1.5f, 3.f}) {
+                    vec2 at = n.pos + u * (end.stop + 0.3f + more) + right * (hw + 0.75f);
+                    if (onRoad(g, at, 0.3f)) continue;
+                    placeSign(g, at, std::max(ground(end.stop) + 0.08f, w.heightAt(at.x, at.y)), u, stopSign(g, n.control == RoadNode::AllWay)); stops++; break;
+                }
+            }
+        }
+    }
+    LOGI("Junctions: %d sets of lights (%d without room), %d stop signs", masts, missed, stops);
+}
