@@ -183,9 +183,55 @@ MeshBuilder tree(bool cypress, int shape, int lod, bool street = false) { // str
     }
     return mb;
 }
+
+// Big torn paddles arching out of a short thick stem: bananas and their cousins by every fence.
+MeshBuilder banana(int shape, int lod) {
+    MeshBuilder mb; Rng r(1300 + shape); const float H = PLANT_H; const vec3 stalk = rgb(0x7a7a48), green = rgb(0x4f7a2e);
+    const int stems = lod == 2 ? 1 : 2 + (shape & 1), S = lod == 0 ? 7 : lod == 1 ? 4 : 2;
+    for (int st = 0; st < stems; st++) {
+        const float a0 = st * 2.3f + shape, tall = H * (st ? r.range(0.32f, 0.45f) : 0.50f); const vec3 foot(st ? std::cos(a0) * 1.1f : 0, 0, st ? std::sin(a0) * 1.1f : 0), top = foot * 1.25f + vec3(0, tall, 0);
+        stem(mb, {{foot, 0.42f, stalk * 0.7f, 0.7f}, {glm::mix(foot, top, 0.5f), 0.32f, stalk * 0.9f, 0.9f}, {top, 0.20f, glm::mix(stalk, green, 0.5f), 1.f}}, lod == 0 ? 8 : 5);
+        const int n = (lod == 2 ? 7 : 8) - st;
+        for (int i = 0; i < n; i++) {
+            const float a = i * 2.39996f + shape + st, el = lerpf(0.35f, 1.25f, (i + 0.5f) / n), len = H * r.range(0.44f, 0.58f) * (st ? 0.75f : 1.f), drop = r.range(0.7f, 1.2f), wide = len * r.range(0.13f, 0.17f); const bool dead = i == 0 && lod < 2;
+            const vec3 h(std::cos(a), 0, std::sin(a)), sd(-h.z, 0, h.x), col = dead ? rgb(0x8a6c3c) : glm::mix(green, rgb(0x86a03c), r.f() * 0.6f);
+            auto arc = [&](float t) { return top + (h * std::cos(el) + vec3(0, std::sin(el), 0)) * (len * t) - vec3(0, (dead ? 1.7f : drop) * len * 0.55f * t * t, 0); };
+            for (int side = -1; side <= 1; side += 2) { uint32_t in0 = 0, out0 = 0;
+                for (int k = 0; k <= S; k++) { const float t = 0.10f + 0.90f * k / S, w = wide * std::pow(std::sin(PI * clampf(0.08f + (t - 0.1f) * 0.98f, 0.f, 0.985f)), 0.55f); const vec3 p = arc(t), nn = glm::normalize(vec3(0, 1, 0) + h * 0.35f + sd * (side * 0.45f));
+                    const vec3 o = p + sd * (side * w) + vec3(0, w * 0.28f - (lod == 0 && (k & 1) ? w * 0.22f : 0.f), 0); const float ao = 0.6f + 0.4f * t; const MatParams m(MAT_FOLIAGE, 0, LEAF);
+                    const uint32_t in = mb.vertex(p, nn, col * 1.25f, {0, 0}, m, ao), out = mb.vertex(o, nn, col * (0.80f + 0.12f * (k & 1)), {1, 0}, m, ao); if (k) { tri2(mb, in0, out0, out); tri2(mb, in0, out, in); } in0 = in; out0 = out; } }
+        }
+    }
+    return mb;
+}
+
+// A flame tree: a low fork and a crown as flat and wide as a parasol, red all over the top.
+MeshBuilder flame(int shape, int lod) {
+    MeshBuilder mb; Rng r(1400 + shape); const vec3 trunk = rgb(0x85786a), fork(0.2f, PLANT_H * 0.34f, 0.1f * shape); const int n = 7;
+    stem(mb, {{vec3(0), 0.36f, trunk * 0.8f, 0.75f}, {fork * vec3(0.4f, 0.5f, 0.4f), 0.25f, trunk * 0.9f, 1.f}, {fork, 0.19f, trunk, 1.f}}, lod == 0 ? 8 : 5);
+    const vec3 crown(0, PLANT_H * 0.55f, 0), red = rgb(0xb02a14), green = rgb(0x4f6a2c);
+    for (int i = 0; i < n; i++) {
+        const float a = i * 2.39996f + shape, out = i ? 2.0f + 0.9f * (i % 2) : 0.2f; const vec3 c(std::cos(a) * out, PLANT_H * 0.76f - out * 0.18f, std::sin(a) * out), rr(1.6f, 0.62f, 1.6f);
+        if (lod < 2) bark(mb, fork, c - vec3(0, 0.2f, 0), 0.11f, 0.035f, lod == 0 ? 5 : 4, trunk * 0.9f);
+        lump(mb, c, rr * (lod == 0 ? 0.62f : lod == 1 ? 0.8f : 1.f), lod == 0 ? 5 : 4, lod == 2 ? glm::mix(green, red, 0.62f) : green * 0.5f, r, 0.25f, crown);
+        const int s = lod == 0 ? 46 : lod == 1 ? 20 : 0;
+        for (int k = 0; k < s; k++) { const float y = 1.f - 1.7f * (k + 0.5f) / s, b = k * 2.39996f, q = std::sqrt(std::max(0.f, 1.f - y * y)); const vec3 d(std::cos(b) * q, y, std::sin(b) * q); const bool bloom = y > -0.25f && r.chance(0.72f);
+            sprig(mb, c + d * rr * r.range(0.8f, 1.05f), d, crown, lod == 0 ? 0.36f : 0.66f, lod == 0 ? 6 : 3, bloom ? glm::mix(red, rgb(0xd8501c), r.f() * 0.6f) : green, r); }
+    }
+    return mb;
+}
+
+MeshBuilder bush(int shape, int lod) { // built 8 m high like the rest, used at knee to chest height
+    MeshBuilder mb; Rng r(1500 + shape); const vec3 green = shape == 0 ? rgb(0x4d6b2e) : shape == 1 ? rgb(0x6a7a38) : rgb(0x3f6038), crown(0, 1.5f, 0); const float H = PLANT_H;
+    for (int i = 0; i < 3; i++) { const float a = i * 2.1f + shape; const vec3 c(std::cos(a) * 1.7f, H * (0.42f + 0.10f * (i == shape)), std::sin(a) * 1.7f), rr(3.0f, H * 0.42f, 3.0f);
+        lump(mb, c, rr * (lod == 0 ? 0.78f : 0.95f), lod == 0 ? 5 : 3, green * (lod == 0 ? 0.45f : 0.75f), r, 0.3f, crown);
+        const int s = lod == 0 ? 34 : lod == 1 ? 12 : 0; for (int k = 0; k < s; k++) { const float y = 1.f - 1.6f * (k + 0.5f) / s, b = k * 2.39996f, q = std::sqrt(std::max(0.f, 1.f - y * y)); const vec3 d(std::cos(b) * q, y, std::sin(b) * q);
+            sprig(mb, c + d * rr * r.range(0.85f, 1.08f), d, crown, lod == 0 ? 1.5f : 2.3f, lod == 0 ? 5 : 3, shape == 2 && r.chance(0.18f) ? rgb(0xc8487a) : green * r.range(0.85f, 1.2f), r); } }
+    return mb;
+}
 } // namespace
 
-MeshBuilder buildPlant(PlantKind k, int shape, int lod) { return k == PlantKind::Palm ? palm(shape, lod) : tree(k == PlantKind::Cypress, shape, lod, k == PlantKind::Street); }
+MeshBuilder buildPlant(PlantKind k, int shape, int lod) { if (k == PlantKind::Banana) return banana(shape, lod); if (k == PlantKind::Flame) return flame(shape, lod); if (k == PlantKind::Bush) return bush(shape, lod); return k == PlantKind::Palm ? palm(shape, lod) : tree(k == PlantKind::Cypress, shape, lod, k == PlantKind::Street); }
 
 MeshBuilder buildGrassPatch(int shape) {
     MeshBuilder mb; Rng r(1500 + shape);

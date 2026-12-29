@@ -1,6 +1,7 @@
 // Combat: weapons, grenades, explosions, vehicle damage, player health and death.
 #include "game/game.h"
 #include "game/pace.h"
+#include "game/player_gaze.h"
 #include "core/settings.h"
 #include "game/car_damage.h"
 #include "render/ui.h"
@@ -355,11 +356,25 @@ void Game::updateCombat(float dt) {
         o.limp += clampf(bad - o.limp, -dt * 0.5f, dt * 1.2f);
     }
     {
-        // the head follows the camera as far as a neck goes
-        float rel = wrapAngle(camYaw - player.yaw);
-        float want = std::fabs(rel) < 1.9f ? clampf(rel, -1.1f, 1.1f) : 0.f;
-        player.pose.lookYaw += (want - player.pose.lookYaw) * expDecay(8.f, dt);
-        player.pose.lookPitch += (clampf(camPitch + 0.15f, -0.5f, 0.6f) - player.pose.lookPitch) * expDecay(8.f, dt);
+        auto& pose = player.pose;
+        const bool freeLook = !current && !cover.on && !swim.active && !tumble.down &&
+            !grapple.on && transfer.remaining <= 0 && !traffic.security.attempt.active &&
+            wastedTimer < 0 && bustedTimer < 0;
+        const float mag = freeLook ? glm::length(a.move) : 0.f;
+        const float rel = wrapAngle(camYaw - player.yaw);
+        const float intent = mag > .12f ? wrapAngle(rel - std::atan2(a.move.x, a.move.y)) : 0.f;
+        float angle = 0.f, distance = 5.f;
+        if (mag > .12f && aimBlend < .1f && std::fabs(rel) < 1.1f && !inFight()) {
+            if (Vehicle* car = nearestEnterable(4.5f)) {
+                const vec3 offset = car->position() - player.position();
+                angle = wrapAngle(std::atan2(offset.x, offset.z) - player.yaw);
+                distance = glm::length(offset);
+            }
+        }
+        const auto gaze = player_gaze::update({pose.lookYaw, pose.lookPitch}, dt, rel,
+            camPitch + .15f, intent, mag, pose.speed, pose.lead, aimBlend, angle, distance);
+        pose.lookYaw = gaze.yaw;
+        pose.lookPitch = gaze.pitch;
         player.pose.handsUp += ((bustedTimer >= 0 && !bustTackled ? 1.f : 0.f) - player.pose.handsUp) * expDecay(7.f, dt);
     }
 

@@ -229,10 +229,11 @@ void FootPlanter::step(const Skeleton& sk, HumanPose& p, vec3 pos, float yaw, fl
         off[i] = spot[i] - base[i]; offYaw[i] = wrapAngle(spotYaw[i] - yaw - facing[i]);
         const float most = 0.34f * scale, l = glm::length(off[i]); // a leg only reaches so far: past that the foot is dragged along
         if (l > most) { off[i] *= most / l; spot[i] = base[i] + off[i]; }
+        if (const float sgn = i ? 1.f : -1.f, in = sgn * (offYaw[i] + facing[i]); in > 0.30f) { offYaw[i] -= sgn * (in - 0.30f); spotYaw[i] = yaw + facing[i] + offYaw[i]; } // it pivots on its ball rather than point across the other
         if (std::fabs(offYaw[i]) > 0.95f) { offYaw[i] = clampf(offYaw[i], -0.95f, 0.95f); spotYaw[i] = yaw + facing[i] + offYaw[i]; }
     }
     if (!go && lift[0] < 0 && lift[1] < 0) { // feet too far from where they belong: one is picked up and put down
-        auto need = [&](int i) { return glm::length(off[i]) / (0.075f * scale) + std::fabs(offYaw[i]) / 0.42f; };
+        auto need = [&](int i) { const float in = (i ? 1.f : -1.f) * offYaw[i]; return glm::length(off[i]) / (0.075f * scale) + (in > 0 ? in / 0.26f : -in / 0.42f); }; // toes pointing at each other: that foot goes first
         const int i = need(0) > need(1) ? 0 : 1;
         if (need(i) > 1.f) { lift[i] = 0; off0[i] = off[i]; yaw0[i] = offYaw[i]; }
     }
@@ -503,6 +504,15 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
         qCh = glm::slerp(qCh, fours ? rx(1.32f) : ry(gs * 0.25f) * rz(-gs * 0.22f) * rx(0.16f), gnd);
     }
 
+    // ---- what catches his eye when nothing else does: a look somewhere every few seconds, each held a while. Mostly small ones.
+    float gazeYaw = 0, gazePitch = 0;
+    {
+        const float beat = t * lerpf(0.30f, 0.44f, own(16)) + own(17) * 19.f, k = std::floor(beat), f = smoothstepf(0.f, 0.17f, beat - k);
+        auto spot = [&](float n, float of) { const float h = std::sin(n * 127.1f + own(18) * 311.7f + of) * 43758.5453f, u = (h - std::floor(h)) * 2.f - 1.f; return u * (0.35f + 0.65f * std::fabs(u)); };
+        const float room = (1 - 0.75f * saturate(std::fabs(p.lookYaw) * 1.4f)) * (1 - aim) * (1 - p.wound) * (1 - guard) * lerpf(1.f, lerpf(0.75f, 0.35f, run), m);
+        gazeYaw = lerpf(spot(k - 1, 0), spot(k, 0), f) * 0.62f * room; gazePitch = lerpf(spot(k - 1, 5.f), spot(k, 5.f), f) * 0.16f * room;
+    }
+
     // ---- the trunk is alive: shoulders against hips at every step, further than the recordings have it (loose clothes hide half of
     // it), the hips left behind when he swings round with a gun up, and never quite still while he stands and aims
     if (const float on = (1 - air) * (1 - p.dive) * (1 - gnd) * (1 - saturate(p.seat)) * (1 - p.cover) * (1 - p.swim); on > 0.01f) {
@@ -516,6 +526,7 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
             pitchX += aim * (0.045f + 0.016f * std::sin(t * 1.7f) - 0.012f * p.move.y);
             const float hold = aim * (1 - m); qPel = ry(-p.lead * 0.42f * aim - 0.10f * hold) * rz(0.045f * hold * std::sin(t * 0.37f)) * qPel;
         }
+        yawX += 0.15f * (clampf(p.lookYaw, -1.f, 1.f) + gazeYaw) * (1 - aim) * (1 - guard); // the shoulders go along with a look
         qSp = qSp * ry(yawX * 0.40f * on) * rz(rollX * 0.45f * on) * rx(pitchX * 0.4f * on);
         qCh = qCh * ry(yawX * on) * rz(rollX * on) * rx(pitchX * on);
     }
@@ -554,6 +565,15 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
         qHead = glm::slerp(qHead, look * glm::conjugate(ry(ly * 0.35f) * rx(-lp * 0.35f)) * level, mkU); qNeck = glm::slerp(qNeck, glm::slerp(nk, qHead, 0.35f), mkU);
     }
     if (p.swim > 0) { const float lay = smoothstepf(0.35f, 1.1f, v); qHead = glm::slerp(qHead, ry(ly * 0.6f) * rx(lerpf(-0.12f, 0.22f, lay)) * rz(0.12f * std::sin(p.stroke) * lay), p.swim); qNeck = glm::slerp(qNeck, glm::slerp(qCh, qHead, 0.5f), p.swim); }
+    // ---- the neck is never a post. The head is carried a little ahead of the shoulders; it takes some of every step, late; it is left
+    // behind for a moment when the body sets off, stops or swings round; and now and then it looks at something, holds, and lets go.
+    if (const float on = (1 - gnd) * (1 - p.swim) * (1 - p.dive) * (1 - 0.5f * saturate(p.seat)) * (1 - 0.8f * aim) * (p.time < 0 ? 0.f : 1.f); on > 0.01f) {
+        const float carried = on * (1 - saturate(p.seat)) * lerpf(0.17f, 0.27f, run), step2 = std::cos(2 * mid - 1.3f), late = std::cos(ph - 0.75f) * (back > 0 ? -1.f : 1.f);
+        const float back_ = clampf(-p.accel.y * 0.016f, -0.13f, 0.16f), over = clampf(p.accel.x * 0.014f, -0.12f, 0.12f);
+        const float yaw = m * lerpf(0.050f, 0.085f, run) * late + gazeYaw * on, nod = m * (lerpf(0.035f, 0.070f, run) * step2 + lerpf(0.03f, 0.10f, run)) + back_ + gazePitch * on, tip = m * lerpf(0.030f, 0.045f, run) * std::cos(mid - 0.6f) + over + 0.12f * gazeYaw;
+        qHead = glm::slerp(quat(1, 0, 0, 0), ry(yaw) * rx(nod), on) * qHead * rz(tip * on);
+        qNeck = glm::slerp(qNeck, qHead, 0.30f * on) * rx(carried + nod * 0.5f * on) * rz(tip * 0.6f * on);
+    }
     B[B_NECK] = {B[B_CHEST].p + qCh * rel(B_NECK, B_CHEST), qNeck};
     B[B_HEAD] = {B[B_NECK].p + qNeck * rel(B_HEAD, B_NECK), qHead};
 
@@ -593,6 +613,12 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
             vec3 d = ankle - pel; float l = glm::length(d), mx = (sk.thigh + sk.shin) * 0.97f; if (l > mx) ankle = pel + d * (mx / l);
             fp = p.driving && i ? -0.75f : -0.1f;
         }
+        // Each foot keeps to its own side, however the body turns over it. Standing they are under the hips, not together.
+        const float upright = (1 - air) * (1 - p.dive) * (1 - gnd) * (1 - p.swim) * (1 - cr) * (1 - saturate(p.seat)) * (cv > 0 && ck == 2 ? 1 - cv : 1.f);
+        if (upright > 0) {
+            const float least = lerpf(0.108f, lerpf(0.082f, 0.076f, run), m), soft = 0.02f, mine = s * (ankle.x - pel.x * 0.6f) - least;
+            if (mine < soft) ankle.x += s * upright * ((mine > -soft ? (mine + soft) * (mine + soft) / (4 * soft) : 0.f) - mine);
+        }
         vec3 hip = pel + qPel * rel(L, B_PELVIS);
         vec3 pole = qPel * vec3(s * (0.07f + cr * 0.30f), 0, 1.f);
         if (mkL > 0) pole = mixv(pole, legQ[i][0] * vec3(0, 0, 1) + legQ[i][1] * vec3(0, 0, 1), mkL);
@@ -610,6 +636,11 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
         }
         if (p.seat > 0) pole = vec3(s * 0.12f, 1.f, 0.3f);
         if (cr > 0 && i == 0) pole = mixv(pole, vec3(0.25f, -0.9f, 0.8f), cr * (1 - m));
+        if (upright > 0) { // a knee bends over its own foot, never in toward the other one
+            const vec3 d = safeNorm(ankle - hip, vec3(0, -1, 0)); vec3 k = safeNorm(pole - d * glm::dot(pole, d), vec3(0, 0, 1));
+            const float least = lerpf(0.09f, 0.06f, m), soft = 0.08f, mine = s * k.x - least;
+            if (mine < soft) { k.x += s * ((mine > -soft ? (mine + soft) * (mine + soft) / (4 * soft) : 0.f) - mine); k.z = std::max(k.z, 0.3f); pole = mixv(pole, k, upright); }
+        }
         vec3 knee = solveLimb(hip, ankle, sk.thigh, sk.shin, pole);
         vec3 front = glm::cross(glm::cross(ankle - hip, pole), ankle - hip);
         front = safeNorm(front, pole);

@@ -110,13 +110,13 @@ void World::submit(Renderer& r, dvec3 cam, const QualitySettings& q, bool tight,
             const float ts = std::max(scale, 0.55f), wood = 720.f * ts;
             if (d < wood) for (auto& p : data.chunks[&row - gpu][&g - row].plants) {
                 float pd = glm::length(vec2(p.pos.x, p.pos.z) - c2);
-                if (pd > wood) continue;
+                if (pd > (p.kind == PlantKind::Bush ? wood * 0.13f : p.kind == PlantKind::Banana ? wood * 0.40f : wood)) continue;
                 float s = p.height / PLANT_H, cs = std::cos(p.yaw) * s, sn = std::sin(p.yaw) * s; vec3 o = p.pos + t;
                 InstanceData pi;
                 pi.row0 = vec4(cs, 0, sn, o.x); pi.row1 = vec4(0, s, 0, o.y); pi.row2 = vec4(-sn, 0, cs, o.z); pi.color = vec4(p.tint, 1);
                 // broad-leaved trees are the heavy ones, and streets are full of them: phones keep every leaf only right beside the
                 // camera. The shadow keeps one leafy shape to where only the coarse shadow map is left: swapped any nearer, it would jump as the camera moves
-                const bool light = q.streets < 2 && p.kind == PlantKind::Street;
+                const bool light = q.streets < 2 && (p.kind == PlantKind::Street || p.kind == PlantKind::Flame || p.kind == PlantKind::Bush);
                 const int lod = light ? (q.streets == 0 ? (pd < 22.f ? 1 : 2) : pd < 11.f ? 0 : pd < 48.f ? 1 : 2) : pd < 44.f * ts ? 0 : pd < 150.f * ts ? 1 : 2;
                 const bool casts = pd < q.shadowDistance * 0.8f && (q.streets > 0 || !light || pd < 45.f), plain = light;
                 r.draw(plantMesh[(int)p.kind][p.shape][lod], pi, casts && !plain, pd < 7.f, pd);

@@ -1635,7 +1635,7 @@ static int resolvedShadows(bool mobile) { static const char* e = getenv("BK_SHAD
 static int resolvedView(bool mobile) { return g_settings.viewDistance >= 0 ? std::min(g_settings.viewDistance, 3) : (mobile ? 0 : g_settings.builtInGpu ? 1 : 2); }
 
 QualitySettings qualityFromSettings(bool mobile) {
-    QualitySettings q;
+    QualitySettings q; if (static const bool as = getenv("BK_PHONE") != nullptr; as) mobile = true; // debug: draw as on a phone
     int aa = resolvedAA(mobile);
     q.fxaa = aa == 1;
     q.msaa = aa >= 2 ? (1u << (aa - 1)) : 1u;

@@ -73,6 +73,16 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+### 2026-12-29 - Claude - 0.42.0: neck, legs, residential streets
+- Neck and head (`human_anim.cpp`): your `lookYaw` lead shows now. On top of it: the head carried forward, a nod per step, lag when setting off, stopping and turning, and a look somewhere every few seconds that backs off when `lookYaw` has something to say.
+- Legs: ankles keep to their own side and knees bend over their own foot, in every upright state. `tools/legs_check.cpp` measures it (build line at the top).
+- `src/world/neighborhood.inl`: houses, yards and streets. It uses its own random numbers, so lots, parked cars and mission spots are unchanged. Your Glades homes streets get it too. Trailer lots are untouched.
+- New plants: Banana, Flame, Bush. New debug switches: `BK_BARE=1` (streets without the new dressing), `BK_PHONE=1` (phone picture quality on a desktop).
+- Next: robbing a gas station, by the back door or as a stick-up. Money and police numbers stay yours.
+- Tested: unit tests, homes, parking, legs_check (no crossing in 17 cases), missions 1 to 4, five races, validation, pictures by day and night. Not tested: phone, touch, controller, real GPU.
+### 2026-12-29 - GPT - player attention after 0.41
+- Movement intent now guides player.pose.lookYaw before the hips finish turning. Soft rear cutoff, bounded pitch and yaw, glance down toward a nearby enterable car on approach. No changes to rig, camera, speed or aim logic. Claude please check neck visibility in the hoodie and on forward walks with the next build.
+- Ran tests/player_gaze.cpp with g++ -std=c++17 -Isrc at 30/60/120/240 Hz. No full build or visual verification.
 ### 2026-12-29 - Claude - 0.41.0: new walk, run and sprint; merged into main
 - PR #1 is merged into `main` at the owner's request. Work goes on in `m1-polish`, with a new pull request.
 - `data/anim/gaits.bin` (made by `tools/mocap/gaits.py`): even strides from 1.1 to 6 m/s, mixed by speed in `mocap::Mover::step`. The clip search still does starts, stops, sharp turns, limps and strafing. `moves.bin` is rebuilt: CMU subjects 139 to 143 are 60 frames a second, not 120.
