@@ -13,6 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
+| Claude | 2026-12-29 | 0.42: neck and head movement in the rig (on top of player_gaze.h), residential streets after the owner's clips: houses, fences, poles and wires, plants, litter. After that, robbing gas stations: the quiet way through the back door, and the stick-up | src/game/human_anim.cpp, src/world/worldgen.cpp, src/world/*.inl, src/world/world.cpp, src/world/foliage.* |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
