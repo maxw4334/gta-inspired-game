@@ -31,9 +31,9 @@ void gesture(HumanPose& p, uint8_t kind, float t, bool rightBusy) {
     auto hand = [&](int i, vec3 at, float w = 1.f) { if (i == 1 && rightBusy) return; p.reach[i] = at; p.reachK[i] = std::max(p.reachK[i], k * w); };
     switch (kind) {
     case Wave: hand(rightBusy ? 0 : 1, {(rightBusy ? 1.f : -1.f) * (0.34f + 0.05f * std::sin(t * 11.f)), 1.50f, 0.26f}); break;
-    case Palms: hand(0, {0.25f, 1.12f + 0.02f * beat, 0.36f}); hand(1, {-0.25f, 1.12f + 0.02f * beat, 0.36f}); p.lookPitch -= 0.06f * k; break;
-    case Jab: hand(1, {-0.12f, 1.27f + 0.05f * beat, 0.42f + 0.08f * beat}); p.lead += 0.10f * k; break;
-    case Shrug: { const float up = 0.06f * std::sin(std::min(t * 3.f, PI)); hand(0, {0.36f, 1.05f + up, 0.24f}); hand(1, {-0.36f, 1.05f + up, 0.24f}); p.lookYaw += 0.08f * k * std::sin(t * 5.f); break; }
+    case Palms: hand(0, {0.25f, 1.12f + 0.02f * beat, 0.36f}); hand(1, {-0.25f, 1.12f + 0.02f * beat, 0.36f}); break;
+    case Jab: hand(1, {-0.12f, 1.27f + 0.05f * beat, 0.42f + 0.08f * beat}); p.lead = 0.10f * k; break;
+    case Shrug: { const float up = 0.06f * std::sin(std::min(t * 3.f, PI)); hand(0, {0.36f, 1.05f + up, 0.24f}); hand(1, {-0.36f, 1.05f + up, 0.24f}); break; }
     case Chest: hand(1, {0.02f, 1.24f + 0.01f * beat, 0.20f}); break;
     default: break;
     }
@@ -54,7 +54,7 @@ void Game::endTalk(int how) {
     Ped* p = peds.find(talk.who); const float quiet = talk.quiet, close = talk.near_; talk = {}; talk.near_ = close; talk.quiet = quiet; talk.rest = 2.5f;
     if (!p || !p->alive() || !p->actor) return;
     if (traceTalk()) LOGI("talk %.1f: over, how %d", gameTime, how);
-    p->actor = false; p->pose.reachK[0] = p->pose.reachK[1] = 0; talk.past = p->id;
+    p->actor = false; p->pose.reachK[0] = p->pose.reachK[1] = p->pose.lead = 0; talk.past = p->id;
     if (p->state != Ped::Police) return;
     if (how == 0) peds.resumeWalk(*p);
     else if (how == 1) peds.alarmOne(*p, player.position());
@@ -87,7 +87,7 @@ void Game::updateTalk(float dt) {
         p->goal = p->pos; p->copMove = 0; // turned to face whoever is talking
         p->yaw += clampf(wrapAngle(std::atan2(to.x, to.z) - p->yaw) * expDecay(5.f, dt), -3.f * dt, 3.f * dt);
         if (glm::length(a.move) < 0.12f && talk.mine < 2.2f) player.yaw += clampf(wrapAngle(std::atan2(-to.x, -to.z) - player.yaw) * expDecay(4.f, dt), -2.4f * dt, 2.4f * dt);
-        p->pose.reachK[0] = p->pose.reachK[1] = 0; gesture(p->pose, talk.theirHands, talk.theirs, false);
+        p->pose.reachK[0] = p->pose.reachK[1] = p->pose.lead = 0; gesture(p->pose, talk.theirHands, talk.theirs, false);
         auto answer = [&](const char* kind, uint8_t hands) { say("Stranger", line(kind).c_str(), p->pos, 2.8f); talk.theirHands = hands; talk.theirs = 0; talk.t = 0; };
         if (talk.due > 0 && (talk.due -= dt) <= 0) { // their turn
             if (traceTalk()) LOGI("talk %.1f: temper %d heat %.0f said %d asked %d", gameTime, p->temper, talk.heat, talk.said, talk.asked);
