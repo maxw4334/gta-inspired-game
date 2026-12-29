@@ -12,7 +12,7 @@ enum Page { ROOT, ENGINE, TURBO, BRAKES, TYRES, SPRINGS, PAINT, FINISH, STRIPES,
 bool isMenu(int p) { return p == ROOT || p == INTERIOR; } // leads on to other pages
 bool inCabin(int p) { return p >= INTERIOR; }
 const char* PAGE_ID[PAGES] = {"ROOT", "ENGINE", "TURBO", "BRAKES", "TYRES", "SPRINGS", "PAINT", "FINISH", "STRIPES", "STRIPE_COLOUR", "WHEELS", "RIMS", "TINT", "SPOILERS", "UNDERGLOW", "INTERIOR", "SEATS", "HIDE", "SEAT_COLOUR", "INSERTS", "STITCHING", "TRIMS"}; // as in data/garages.json
-enum { DO_REPAIR = 100, DO_SELL, DO_LEAVE, DO_STRIP, DO_HOT, DO_REGISTER };
+enum { DO_REPAIR = 100, DO_SELL, DO_LEAVE, DO_STRIP, DO_HOT, DO_REGISTER, DO_GOODS };
 struct Part { const char* name; const char* note; int price; };
 struct Shade { const char* name; uint32_t col; };
 const char* TITLE[PAGES] = {"", "Engine", "Turbo", "Brakes", "Tyres", "Suspension", "Paint", "Finish", "Stripes", "Stripe colour", "Wheels", "Rim colour", "Window tint", "Spoiler", "Underglow", "Interior", "Seats", "Upholstery", "Seat colour", "Insert colour", "Stitching", "Trim"};
@@ -170,6 +170,8 @@ void Game::garageRows() {
         bool eligible = false;
         for (auto& e : vehicles) if (e.v.get() == &v) eligible = !e.police && !e.mission && !v.wrecked && v.stock().colors.size() != 1;
         auto card = traffic.security.card(id, carPrice(v.stock().id), v.condition(), v.kept, eligible, v.stock().id);
+        if (shop.stripsTrackers && traffic.security.goods.value() > 0)
+            g.rows.push_back({"Sell stolen goods", "all merchandise, keep the car", traffic.security.goods.quote(), DO_GOODS});
         if (card.interested(world.data.landmarks[g.lm].garage))
             g.rows.push_back({"Sell it, no questions", "cash for a car without papers", card.sellValue, DO_HOT});
         if (card.registrationCost && !shop.stripsTrackers)
@@ -261,6 +263,16 @@ void Game::garagePick() {
             g.sel = 0; garageRows(); saveProgress();
             showToast("Registered and saved", 2.f); return;
         }
+        if (row.act == DO_GOODS) {
+            if (!g.sure) { g.sure = true; showToast("Sell goods for $" + std::to_string(row.price) + "? Press again", 2.5f); return; }
+            g.sure = false;
+            if (traffic.security.goods.sell(money, row.price)) {
+                if (audioOk) audio.playUI(Sfx::Cash);
+                showToast("Merchandise sold for $" + std::to_string(row.price), 2.5f);
+                saveProgress();
+            }
+            g.sel = 0; garageRows(); return;
+        }
         if (row.act == DO_HOT) {
             if (!g.sure) { g.sure = true; showToast("Sell it for $" + std::to_string(row.price) + "? Press again", 2.5f); return; }
             money += row.price; if (audioOk) audio.playUI(Sfx::Cash);
@@ -291,6 +303,8 @@ void Game::garagePick() {
         g.now.livery &= ~(7u << 3); show(v, g.now); // and washed
     }
     if (g.page == SPOILERS && audioOk) audio.play(Sfx::Rack, v.position(), 0.7f);
+    if (g.page == PAINT && glm::length(g.now.paint - was) > 0.05f)
+        traffic.security.shop.respray(v.bodyId().GetIndexAndSequenceNumber());
     if (g.page == PAINT && wantedStars > 0 && glm::length(g.now.paint - was) > 0.05f) { clearWanted(nullptr); showToast("New colour, stars gone", 3.f); LOGI("garage: stars cleared"); }
     if (v.kept) noteCar(v);
     saveProgress(); garageRows();
@@ -471,7 +485,7 @@ void Game::drawGarage(float W, float H, float s) {
     ui::text(x0, top + 48 * s, g.car->def.name.c_str(), 20 * s, soft);
     snprintf(buf, sizeof buf, "$%d", money); ui::text(x0 + w, top + 4 * s, buf, 30 * s, green, 2);
     for (int i = first; i < first + rows; i++) {
-        const GarageRow& r = g.rows[i]; const float y = y0 + (i - first) * ROW_H * s; const bool on = r.note == "on the car", sell = g.page == ROOT && (r.act == DO_SELL || r.act == DO_HOT);
+        const GarageRow& r = g.rows[i]; const float y = y0 + (i - first) * ROW_H * s; const bool on = r.note == "on the car", sell = g.page == ROOT && (r.act == DO_SELL || r.act == DO_HOT || r.act == DO_GOODS);
         if (i == g.sel) ui::rect(x0 - 10 * s, y - 14 * s, w + 20 * s, 74 * s, vec4(hue * 0.5f, 0.45f));
         float x = x0 + 6 * s;
         if (g.page == PAINT || g.page == STRIPE_COLOUR || g.page == RIMS || g.page == UNDERGLOW || g.page == SEAT_COLOUR || g.page == INSERTS || g.page == STITCHING) {

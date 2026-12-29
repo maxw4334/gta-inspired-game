@@ -57,7 +57,7 @@ float Game::workHands(float dt, bool cabin, bool premium) {
         const vec3 at = cabin && current ? current->position() + vec3(0, 0.3f, 0) : player.position() + vec3(0, 1.f, 0);
         if (good > 0.5f) input->rumble(0.f, 0.16f, 50);
         if (audioOk) audio.play(Sfx::Click, at, good > 0.5f ? 0.30f : 0.12f, (good > 0.5f ? cabin ? 1.7f : 1.25f : 0.6f) + 0.08f * std::sin(h.age * 31.f));
-        if (cabin && good > 0.5f && ((int)(h.age * 6.f) % 4) == 0) effects.shards(vec3(current->bodyMatrix(1.f) * vec4(current->def.seat + vec3(0, 0.22f, 0.40f), 1)), current->velocity(), vec3(0, 0.4f, -0.3f), 3, vec3(1.f, 0.85f, 0.45f), 0.006f);
+        if (cabin && current && good > 0.5f && ((int)(h.age * 6.f) % 4) == 0) effects.shards(vec3(current->bodyMatrix(1.f) * vec4(current->def.seat + vec3(0, 0.22f, 0.40f), 1)), current->velocity(), vec3(0, 0.4f, -0.3f), 3, vec3(1.f, 0.85f, 0.45f), 0.006f);
     }
     return good * (cabin ? premium ? 0.95f : 0.55f : 0.45f); // the rules count about two seconds of quiet work: this makes it nearer five
 }
@@ -135,7 +135,16 @@ void Game::drawTheft(float W, float H, float s) {
         return;
     }
     if (lock.stage == Stage::Smash || (lock.stage == Stage::SlimJim && !doorWalk.there) || (lock.stage == Stage::Hotwire && transfer.remaining > 0) || hands.stage == 0) return;
-    const bool cabin = lock.stage == Stage::Hotwire; const float r = (touch ? 176.f : 150.f) * s, thick = 17 * s, y = H * (touch ? 0.70f : 0.76f);
+    const bool cabin = lock.stage == Stage::Hotwire;
+    drawHands(W, H, s, cabin ? lock.premium ? "Bypass the ignition" : "Hotwire" : "Slim Jim", lock.progress(), cabin);
+}
+
+// The arcs his hands are kept in the green of. cabin: one for each hand.
+void Game::drawHands(float W, float H, float s, const char* title, float progress, bool cabin) {
+    if (hands.stage == 0) return;
+    const vec4 green(0.36f, 1.f, 0.56f, 1.f), amber(1.f, 0.74f, 0.30f, 1.f), white(1, 1, 1, 0.95f), soft(0.82f, 0.85f, 0.92f, 0.9f), dark(0.02f, 0.03f, 0.06f, 0.66f);
+    const bool touch = input->lastDevice == InputDevice::Touch, pad = input->lastDevice == InputDevice::Gamepad;
+    const float r = (touch ? 176.f : 150.f) * s, thick = 17 * s, y = H * (touch ? 0.70f : 0.76f);
     for (int i = 0; i < hands.arcs; i++) {
         const vec2 c(W * 0.5f + (cabin ? (i ? 1.f : -1.f) * r * 1.12f : 0.f), y);
         const bool in = hands.in >> i & 1;
@@ -146,8 +155,8 @@ void Game::drawTheft(float W, float H, float s) {
         if (cabin) ui::text(c.x, c.y - r * 0.62f, i ? pad ? "R" : touch ? "right thumb" : "Mouse" : pad ? "L" : touch ? "left thumb" : "A / D", (touch ? 15 : 20) * s, in ? green : soft, 1);
     }
     const float bw = 210 * s, by = y - r * (cabin ? 0.30f : 0.42f);
-    ui::rect(W * 0.5f - bw * 0.5f, by, bw, 7 * s, dark); ui::rect(W * 0.5f - bw * 0.5f, by, bw * lock.progress(), 7 * s, green);
-    ui::text(W * 0.5f, by - 30 * s, cabin ? lock.premium ? "Bypass the ignition" : "Hotwire" : "Slim Jim", 19 * s, white, 1);
+    ui::rect(W * 0.5f - bw * 0.5f, by, bw, 7 * s, dark); ui::rect(W * 0.5f - bw * 0.5f, by, bw * saturate(progress), 7 * s, green);
+    ui::text(W * 0.5f, by - 30 * s, title, 19 * s, white, 1);
     const char* hint = cabin ? touch ? "Drag both thumbs to stay in the green" : "Keep both in the green" : touch ? "Drag to stay in the green" : pad ? "Right stick: stay in the green" : "Mouse or A / D: stay in the green";
     ui::text(W * 0.5f, by + 20 * s, hint, 14 * s, soft, 1);
 }

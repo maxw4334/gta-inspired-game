@@ -1,0 +1,9 @@
+{
+  "till": [180, 420],
+  "cashBox": [60, 160],
+  "safe": [500, 1100],
+  "case": [90, 260],
+  "restockMinutes": 12,
+  "seconds": { "emptyTill": 9, "emptyTillUnwatched": 22, "openSafe": 6, "refuse": 5, "grace": 5, "panel": 22 },
+  "silentAlarmChance": 0.4
+}

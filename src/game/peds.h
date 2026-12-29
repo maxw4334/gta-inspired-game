@@ -78,6 +78,7 @@ struct Ped {
     bool aiming = false;
     float aimYaw = 0, fireTimer = 0, seenTimer = 0;
     int weapon = 1;
+    bool staff = false;           // somebody in a shop, moved by game_robbery.cpp: does not run off by themselves
     bool actor = false;           // playing a part in the street (game_events.cpp): state Police, unarmed
     int unit = -1;                // police unit (car) the officer belongs to
     // how they take trouble (game_street.cpp decides, PedSystem moves them)

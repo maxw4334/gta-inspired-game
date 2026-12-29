@@ -272,7 +272,8 @@ int main(int argc, char** argv) {
         if (!opt.shotPath.empty() && frame == opt.shotFrames) renderer.requestScreenshot(opt.shotPath);
         static const std::vector<int> many = [] { std::vector<int> v; if (const char* e = getenv("BK_FRAMES")) for (const char* p = e; *p; ) { v.push_back(atoi(p)); while (*p && *p != ',') p++; if (*p) p++; } return v; }(); // debug: several pictures out of one run
         if (!opt.shotPath.empty()) for (int f : many) if (f == frame) renderer.requestScreenshot(opt.shotPath + "." + std::to_string(f) + ".png");
-        if (opt.fast && frame < (many.empty() ? opt.shotFrames : many[0]) - 20) { // simulation only
+        int next = opt.shotFrames; for (int f : many) if (f >= frame) next = std::min(next, f); // the picture coming up
+        if (opt.fast && frame < next - 12) { // simulation only
             if (++frame >= opt.shotFrames && opt.shotPath.empty()) running = false;
             continue;
         }

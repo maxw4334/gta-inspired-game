@@ -136,7 +136,7 @@ void PedSystem::nextTarget(Ped& p) {
 }
 
 void PedSystem::startFlee(Ped& p, vec3 from) {
-    if (!p.alive() || p.state == Ped::Down || p.cop || p.gang || (p.hostile && p.weapon)) { p.threat = from; return; }
+    if (!p.alive() || p.state == Ped::Down || p.cop || p.gang || p.staff || (p.hostile && p.weapon)) { p.threat = from; return; }
     if (p.state != Ped::Flee) p.fledFor = 0;
     p.state = Ped::Flee;
     p.hostile = false; p.calling = -1; p.held = 0; p.crouch = 0; p.aiming = false;
@@ -755,7 +755,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
                 if (p.fall <= 0) {
                     p.fall = 0; p.rise.reset(); p.pose.crouch = 0; p.pose.ground = 0; p.going = 0; p.unsteady = std::max(p.unsteady, 0.35f);
                     // on their feet before they are told to run: startFlee leaves people who are lying down alone
-                    if (p.cop || p.gang || p.hostile) p.state = Ped::Police; else { p.state = Ped::Walk; p.haltIn = rng.range(1.5f, 3.f); startFlee(p, p.threat); }
+                    if (p.cop || p.gang || p.hostile || p.staff) p.state = Ped::Police; else { p.state = Ped::Walk; p.haltIn = rng.range(1.5f, 3.f); startFlee(p, p.threat); }
                 }
             }
             continue;
@@ -775,7 +775,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
         } else buddy = nullptr;
         if (!buddy) p.companion = 0;
         vec3 prev = p.pos; const float prevYaw = p.yaw;
-        if (p.state != Ped::Cower && p.pose.handsUp > 0) { p.pose.handsUp = std::max(0.f, p.pose.handsUp - dt * 4.f); if (p.state != Ped::Police) p.pose.crouch = std::max(0.f, p.pose.crouch - dt * 4.f); }
+        if (p.state != Ped::Cower && !p.staff && p.pose.handsUp > 0) { p.pose.handsUp = std::max(0.f, p.pose.handsUp - dt * 4.f); if (p.state != Ped::Police) p.pose.crouch = std::max(0.f, p.pose.crouch - dt * 4.f); }
         if (p.state == Ped::Cower) {
             // rooted to the spot: hands up facing the gun, or down low if it's further off; on the phone if they're calling it in
             p.panic -= dt;
@@ -821,7 +821,8 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
             if (under) {
                 // straight there if nothing is in the way, otherwise along a path round it
                 p.repath -= dt;
-                if (p.repath <= 0) {
+                if (p.staff) { p.path.clear(); p.probe = 1.f; } // indoors, on a route laid by hand: the grid is too coarse for doorways
+                else if (p.repath <= 0) {
                     p.repath = rng.range(0.6f, 1.0f);
                     vec3 eye = p.pos + vec3(0, 0.9f, 0);
                     bool direct = !phys->castRay(eye, to / d, std::min(d, 90.f), true).hit &&

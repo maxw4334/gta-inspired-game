@@ -694,15 +694,17 @@ void solid(BuildCtx& b, vec3 c, vec3 h, vec3 col, MatParams m, bool far = false)
     addCollisionBox(b.c, c, h);
 }
 
+#include "world/gas_shop.inl"
+
 void placeGasStation(BuildCtx& b, vec2 a, vec2 z, Landmark& lm) {
     float y0 = b.y + 0.15f;
     vec2 c = (a + z) * 0.5f;
     // forecourt
     b.c.main.addQuad(vec3(a.x, y0 + 0.01f, z.y), vec3(z.x, y0 + 0.01f, z.y), vec3(z.x, y0 + 0.01f, a.y), vec3(a.x, y0 + 0.01f, a.y), rgb(0x48484a), MatParams(MAT_ROAD, 0, 3, 0));
     // shop at the back
-    vec2 sa(a.x + 2, a.y + 1), sz(a.x + 16, a.y + 10);
-    facadeBox(b, sa, sz, y0, 4.4f, rgb(0xf2f0ea), 0, (uint8_t)b.r.next());
-    b.c.detail.addBox(vec3((sa.x + sz.x) * 0.5f, y0 + 3.7f, sz.y + 0.1f), vec3(6.5f, 0.45f, 0.1f), rgb(0xff4020), MatParams(MAT_NEON, 0, 0, 3));
+    vec2 sa(a.x + 2, a.y + 1), sz = sa + vec2(gas_shop::WIDE, gas_shop::DEEP);
+    b.r.next(); // the rest of the block is laid out from the same numbers as ever
+    gas_shop::build(b, sa, y0, lm);
     // canopy over two pump islands
     vec2 cc(c.x + 4.f, c.y + 3.f);
     float ch = y0 + 5.4f;
