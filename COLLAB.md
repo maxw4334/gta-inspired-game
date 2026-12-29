@@ -13,6 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
+| Claude | 2026-12-29 | 0.44, from the owner's 0.43 phone clips: body roll per car, Isla Brava tunnel (look, light, sound), Isla Brava signs, Auto Drive camera | data/vehicles.json, vehicle.cpp, islands.inl, facades.inl, worldgen.cpp, shaders, renderer.cpp, src/audio (reverb in the tunnel), game_theft.cpp (camera part), game.cpp |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
