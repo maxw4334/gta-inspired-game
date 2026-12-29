@@ -107,13 +107,13 @@ void PedSystem::nextTarget(Ped& p) {
     // at a corner: sometimes cross the street to the next block straight ahead
     vec2 here = cornerPos(l, p.corner);
     vec2 v = here - cornerPos(l, p.corner - p.dir);
-    if (glm::length(v) > 0.1f && rng.chance(0.35f)) {
+    if (!l.sand && glm::length(v) > 0.1f && rng.chance(0.35f)) {
         v = glm::normalize(v);
         for (float t = 6.f; t < 40.f; t += 2.f) {
             vec2 q = here + v * t;
             int nl = loopAt(q, 0.6f);
             if (nl >= 0 && nl != p.loop) {
-                const SidewalkLoop& L = world->sidewalks[nl];
+                const SidewalkLoop& L = world->sidewalks[nl]; if (L.sand) break;
                 int best = 0; float bd = 1e9f;
                 for (int k = 0; k < 4; k++) { float d = glm::length(cornerPos(L, k) - q); if (d < bd) { bd = d; best = k; } }
                 if (bd > 8.f) break;
@@ -990,7 +990,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
                 vec2 step = to / d * std::min(d, p.going * dt);
                 p.pos.x += step.x; p.pos.z += step.y;
             }
-            float g = p.state == Ped::Cross ? world->heightAt(p.pos.x, p.pos.z) + 0.04f : world->sidewalks[p.loop].y;
+            float g = p.state == Ped::Cross ? world->heightAt(p.pos.x, p.pos.z) + 0.04f : world->sidewalks[p.loop].sand ? world->heightAt(p.pos.x, p.pos.z) : world->sidewalks[p.loop].y;
             if (p.state == Ped::Cross) g = std::max(g, groundAt(p));
             p.pos.y += (g - p.pos.y) * saturate(dt * 12.f);
             p.vel = (p.pos - prev) / std::max(dt, 1e-4f);
