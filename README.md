@@ -9,9 +9,10 @@ This is a personal test project and is not distributed.
 | ![Aerial](docs/aerial.jpg) | ![Night](docs/night.jpg) |
 | ![Coral Keys](docs/keys.jpg) | ![Touch controls](docs/touchcar.jpg) |
 
-## Status: version 0.42.0
+## Status: version 0.43.0
 
 Latest changes:
+- **0.43:** rob a gas station from the front (gun on the clerk) or quietly through the back door, robbery reactions in other stores, stolen goods to sell, and police who close in, space out and turn round better in a chase.
 - **0.42:** a neck and head that move, legs that no longer pinch in or cross, and lived-in residential streets with fences, awnings, plants, poles and wires.
 - **0.41:** a new walk, run and sprint, shoulders and hips that turn against each other, dark clothes that show their folds, and a slower pace again.
 - **0.40:** a more deliberate world: people, police, camera and aim lock all have weight, with speed that builds, a moment before a reaction, and eased starts and stops.
@@ -67,6 +68,7 @@ Working now:
 - **Traffic:** up to 20 AI cars follow the road graph in the right-hand lane, keep their distance, give way at junctions, go round parked cars, brake for people stepping out, panic and speed off when shot at, and can be carjacked.
 - **Weapons:** fists, pistol, SMG, shotgun, assault rifle and grenades, with aiming, reloads, recoil, tracers, muzzle flashes that light the scene, headshots and ragdoll-style knock-downs. Cars take damage, catch fire and explode. Health, body armor, a FLATLINED screen and a hospital respawn.
 - **Shops:** walk-in interiors with a clerk and a counter.
+- **Robberies:** every gas station has a sales floor, storeroom, office, safe and back door. Go in with a gun, or pick the lock, turn off the alarm and smash the recorder. Cash is carried until you are clear; goods sell at Low Tide Salvage.
   - Gulf Coast Arms: weapons, ammo and body armor.
   - Threadline Clothing: outfits.
   - Mercy General Hospital: treatment.

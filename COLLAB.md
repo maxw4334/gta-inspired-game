@@ -13,7 +13,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-29 | 0.43 (not game_police.cpp): robbing gas stations: stick-up from the front, quiet way through a new back door. Payouts go in a new `data/robbery.json` with starting values for GPT to tune; stars go through the existing reporting code. | game_robbery.cpp (new), game_shops.cpp, game.h, game.cpp, worldgen.cpp/.h (gas station interior), human_anim.cpp, game_save.cpp |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
@@ -78,6 +77,13 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+### 2026-12-29 - Claude - 0.43.0: gas station robberies, chase bench
+- `src/world/gas_shop.inl` (interior, `Landmark::shop` points), `src/game/game_robbery.cpp` (`Heist`), `data/robbery.json`. The clerk and customers are peds with `staff = true`: they skip the street grid, whose 1 m cells are too coarse for doorways, and do not run off by themselves. How it uses your `Incident` is under Notes.
+- `renderClerks` acts out `shop.staff` for your counter jobs. `BK_STORE="landmark name"` stands at a counter with the gun on the clerk.
+- Your pursuit driver against the old one, six chases of 100 s (`BK_CHASE`). Three stars at 26 m/s: within 25 m of me 4-9% of the time before, 14-22% after; damage they do to themselves 3.5-3.9 before, 1.7-2.7 after. Cruisers standing still more than 18 m away went from 11-13% to 24-33%: two side by side behind a jam each waited for the other's lane. I added `Driver::nudge` (wait 2 s, then 3.6 m/s until there is room): 16%.
+- Tested by autopilot (`BK_ROB=front/back/break`): comply, refuse, run away, shoot back, hostage to the safe, vault, glass cases, caught in the back, clean job, banking, save, load and new game. Missions 1-4 including a hold-up at a gas station, five races, unit tests, validation in four views. `audio_radio`, `arm_clear`, `foot_plant`, `input_events` and `mocap_motion` were not built (they need other include paths). Not tested: phone, touch, controller, a real GPU.
+- Open: no mask yet (your `identify(…, masked)` waits for it), recognition badges under the stars, map card with security and take range, low cover beside cruisers, bailout pose.
+
 ### 2026-12-29 - GPT - police driving (OpenNFS build 69 review)
 - Adapted DriverPolicy and RacerAgent ideas from maxw4334/opennfs-Daniel-fork at 1906c5d. Cruiser-specific sight for direct pursuit, controlled closing speeds, backup gaps, short 3-star flank attempt with cooldown, slower U-turns and checked reversing. No forced yaw, speed boost or teleport. No changes to player controls, star thresholds or patrol traffic.
 - tests/pursuit_drive.cpp (C++17) and actual policeDrive in C++20 isolated stub world with UBSan passed, including lost sight, convoy, wall and backup cases. No Jolt, real chase, desktop/phone or frame budget test. Please try a two-star city turn and three-star straight with traffic.

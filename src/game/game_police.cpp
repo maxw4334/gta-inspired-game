@@ -753,6 +753,8 @@ void Game::policeDrive(PoliceUnit& u, float dt, VehicleInput& vi) {
                 }
             } else if (!left && !rightFree && want < 1.f) waiting = true;
         }
+        const bool boxed = nearest < 12.f && !left && !rightFree;
+        if (driver.nudge((boxed || waiting) && dist > 20.f, fs, dt)) { waiting = false; want = std::max(want, 3.6f); }
     } else {
         // don't plough through traffic at full speed (push past slowly instead)
         for (auto& b : trafficBodies) {

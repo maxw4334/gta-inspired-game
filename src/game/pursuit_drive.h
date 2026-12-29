@@ -7,7 +7,7 @@ namespace pursuit {
 // Metres, radians and seconds. No writes to the car's transform or velocity.
 struct Driver {
     uint32_t id = 0;
-    float turn = 0, side = 0, setup = 0, press = 0, rest = 0, probe = 0;
+    float turn = 0, side = 0, setup = 0, press = 0, rest = 0, probe = 0, held = 0;
     bool room = false;
     void cancel() {
         if (press > 0 || setup > 0) rest = 5.f;
@@ -20,6 +20,14 @@ struct Driver {
             cancel();
             rest = 6.f;
         }
+    }
+    // Boxed in by a queue: wait a moment, then lean on it at walking pace until there is room again. Two cruisers side by side
+    // behind the same jam would otherwise each wait for the other's lane for ever.
+    bool nudge(bool boxed, float speed, float dt) {
+        if (held > 0 ? !boxed : false) held -= dt*2.f;
+        else if (boxed && (std::abs(speed) < 1.f || held > 2.f)) held = std::min(4.f, held+dt);
+        held = std::max(0.f, held);
+        return held > 2.f;
     }
     // Keep the same steering lock across the +/- pi discontinuity.
     float heading(float error, float left, float right) {

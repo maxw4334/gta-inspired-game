@@ -1362,7 +1362,7 @@ const char* Game::buttonName(const char* action) const {
     if (act == "enter") return pad ? (ps ? "Triangle" : "Y") : "F";
     if (act == "fire") return pad ? (ps ? "R2" : "RT") : "Click";
     if (act == "radio") return pad ? (ps ? "Circle" : "B") : "J";
-    if (act == "reload") return pad ? (ps ? "Square" : "X") : "R";
+    if (act == "reload") return pad ? (ps ? "Circle" : "B") : "R";
     if (act == "jump") return pad ? (ps ? "Cross" : "A") : "Space";
     if (act == "map") return pad ? "D-Pad Down" : "M";
     return "";
