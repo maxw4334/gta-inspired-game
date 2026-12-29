@@ -1,4 +1,5 @@
 #pragma once
+#include "shop_incident.h"
 #include <string>
 #include <algorithm>
 #include <cstdint>
@@ -79,6 +80,9 @@ struct vehicleCardData {
     bool interested(int kind) const { return buyer == kind && sellValue > 0; }
 };
 struct Security {
+    shop_loot::Goods goods;
+    shop_loot::Incident shop;
+    std::vector<double> storeRestock;
     Attempt attempt;
     bool pending = false, quiet = false, cleanJob = false, keyCloner = false;
     std::vector<Device> devices;

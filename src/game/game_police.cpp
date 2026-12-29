@@ -738,6 +738,27 @@ void Game::updatePolice(float dt) {
     vec3 pp = playerTargetPos();
     crimeCooldown -= dt; ramCooldown -= dt;
 
+    // A shop report is a snapshot. Discovery sends units to the shop, never to the getaway car.
+    auto& incident = traffic.security.shop;
+    if (incident.active() && incident.store < int(world.data.landmarks.size())) {
+        const auto& place = world.data.landmarks[incident.store];
+        incident.noticeOutfit(player.outfit.hat != HAT_NONE, player.outfit.shades);
+        const bool localCall = incident.loud && traffic.reports.pending.stars &&
+            glm::length(traffic.reports.scene - place.pos) < 20.f;
+        if (localCall) {
+            // A local 911 call shares the robbery delay. Keep unrelated incidents independent.
+            traffic.reports.pending.delay = std::max(traffic.reports.pending.delay, incident.remaining);
+        }
+        if (incident.tick(dt) && wastedTimer < 0 && bustedTimer < 0) {
+            if (mission.active && dispatch::hold(mission, mission.place == incident.store)) {
+                traffic.reports.record(place.pos, 1, 25.f);
+            } else {
+                forceWanted(localCall ? std::max(1, traffic.reports.pending.stars) : 1, place.pos);
+                if (localCall) wantedHeat = std::max(wantedHeat, traffic.reports.pending.heat);
+                showToast("Store reported / " + incident.description(), 4.f);
+            }
+        }
+    }
     // ---- crimes noticed this frame
     if (peds.copsRunOver > 0) reportCrime(90.f * peds.copsRunOver, 2, pp);
     else if (peds.runOverKilled > 0) reportCrime(45.f * peds.runOverKilled, 1, pp);
@@ -771,7 +792,8 @@ void Game::updatePolice(float dt) {
     if (wantedStars > 0 && starsDue > wantedStars && starGap <= 0) { wantedStars++; starGap = pace::STAR_GAP; wantedHeat = std::max(wantedHeat, STAR_HEAT[wantedStars]); }
     // ---- can any officer see the player?
     losTimer -= dt;
-    if (losTimer <= 0) {
+    const bool freshSight = losTimer <= 0;
+    if (freshSight) {
         losTimer = 0.2f;
         officerSees = false;
         reports.seeingCars.clear();
@@ -793,6 +815,15 @@ void Game::updatePolice(float dt) {
             }
     }
     updateHeli(dt);
+    if (freshSight && incident.active() && incident.store < int(world.data.landmarks.size()) && incident.outside && officerSees && current && !incident.vehicleRecognized &&
+        glm::length(current->position() - world.data.landmarks[incident.store].pos) < 38.f) {
+        const vec3 colour = current->paint;
+        const char* shade = std::max({colour.x,colour.y,colour.z}) < .09f ? "dark" :
+            std::min({colour.x,colour.y,colour.z}) > .65f ? "light" :
+            colour.x > colour.y*1.6f && colour.x > colour.z*1.6f ? "reddish" :
+            colour.z > colour.x*1.6f && colour.z > colour.y*1.6f ? "blue" : "";
+        incident.spotVehicle(current->bodyId().GetIndexAndSequenceNumber(), std::string(shade) + " " + current->def.name);
+    }
     copsSeePlayer = officerSees || (heli.active && heli.crash < 0 && heli.sees && wantedStars > 0);
     if (copsSeePlayer) sightHold = 1.5f;
     else if (sightHold > 0) { sightHold -= dt; copsSeePlayer = wantedStars > 0 && wantedSpotted; }
@@ -1057,6 +1088,8 @@ void Game::updatePolice(float dt) {
         if (opts.god || grapple.grace > 0) bustTimer = 0;
         if (bustTimer > bustLimit()) {
             if (current) exitVehicle();
+            traffic.security.goods = {};
+            traffic.security.shop = {};
             bustedTimer = 4.f; bustTackled = false;
             bustTimer = 0;
             if (audioOk) audio.playUI(Sfx::Handbrake, 1.f, 1.35f); // handcuffs
@@ -1127,7 +1160,7 @@ void Game::drawWantedHud(float x, float y, float s) {
         if (!d.pending.stars && !d.caller) return;
         bool pending = d.pending.stars > 0;
         const char* label = !pending ? "CALLING 911" : d.held ? "REPORT FILED" : "DISPATCHING";
-        float fraction = pending ? (d.held ? 1.f : 1.f - d.pending.delay/4.f) : d.progress;
+        float fraction = pending ? (d.held ? 1.f : saturate(1.f - d.pending.delay/4.f)) : d.progress;
         ui::rect(x-184*s,y,184*s,34*s,vec4(0,0,0,0.8f));
         ui::text(x-8*s,y+5*s,label,19*s,vec4(1,0.8f,0.35f,1),2);
         ui::rect(x-184*s,y+30*s,184*s*saturate(fraction),4*s,vec4(1,0.7f,0.2f,1));

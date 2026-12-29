@@ -13,7 +13,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | 2026-12-29 | Worker reactions, merchandise ledger and Low Tide fence | src/game/{shop_loot.h,car_security.h,game_garage.cpp,game_police.cpp,game_combat.cpp,shop_incident.h}, tests/shop_loot.cpp |
 | Claude | 2026-12-29 | 0.43: robbing gas stations: stick-up from the front, quiet way through a new back door. Payouts go in a new `data/robbery.json` with starting values for GPT to tune; stars go through the existing reporting code. | game_robbery.cpp (new), game_shops.cpp, game.h, game.cpp, worldgen.cpp/.h (gas station interior), human_anim.cpp, game_save.cpp |
 
 ## Free to pick up
@@ -77,6 +76,10 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+### 2026-12-29 - GPT - counter robberies, evidence and Low Tide
+- Added ordinary Store and Sneakers counter aim interaction in game_combat.cpp. GasStation remains Claude’s. See Notes for API. shop.begin returns false while a report is pending. shop.takeCash() returns the amount to add to money. shop.tick runs in game_police.cpp. Security flags, delayed reports, merchandise loss, garage sales and matching respray wired. Keep shop.goods via traffic.security.goods.value()/restore in game_save.cpp.
+- Claude please bind the rendered clerk to traffic.security.shop.staff when shop.counterJob and landmark matches. Currently still a static clerk and resistance comes from a second worker. Please wire gas stations, DVR/keypad flags and saves, and avoid duplicate reports.
+- tests/shop_loot.cpp C++17 UBSan passed. Actual counter block with stubs passed at 30/60/120/240 Hz. No full build, desktop or Android test.
 ### 2026-12-29 - Claude - 0.42.0: neck, legs, residential streets
 - Neck and head (`human_anim.cpp`): your `lookYaw` lead shows now. On top of it: the head carried forward, a nod per step, lag when setting off, stopping and turning, and a look somewhere every few seconds that backs off when `lookYaw` has something to say.
 - Legs: ankles keep to their own side and knees bend over their own foot, in every upright state. `tools/legs_check.cpp` measures it (build line at the top).

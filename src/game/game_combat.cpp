@@ -38,6 +38,8 @@ void Game::hurtPlayer(float dmg, vec3 kick, bool armoured) {
         playerHealth = 0;
         playerKick = kick;
         if (current) exitVehicle();
+        traffic.security.goods = {};
+        traffic.security.shop = {};
         wastedTimer = 5.f;
         showToast("", 0);
     }
@@ -376,6 +378,74 @@ void Game::updateCombat(float dt) {
         pose.lookYaw = gaze.yaw;
         pose.lookPitch = gaze.pitch;
         player.pose.handsUp += ((bustedTimer >= 0 && !bustTackled ? 1.f : 0.f) - player.pose.handsUp) * expDecay(7.f, dt);
+    }
+
+    // Ordinary walk-in counters. Gas stations have their own front and rear interaction driver.
+    {
+        using namespace shop_loot;
+        auto& sec = traffic.security;
+        auto& job = sec.shop;
+        const bool onFoot = !current && !tumble.down && !grapple.on && !swim.active && wastedTimer < 0 && bustedTimer < 0 && !mission.active && shopOpen < 0;
+        const bool aimed = onFoot && arsenal.current >= W_PISTOL && arsenal.current <= W_RIFLE && a.aim && player.pose.aim > .55f;
+        const int lm = aimed ? counterNear(player.position()) : -1;
+        const auto& shops = world.data.landmarks;
+        bool onClerk = false;
+        if (lm >= 0 && (!job.active() || job.counterJob) && !wantedStars) {
+            const auto& place = shops[lm];
+            const bool ordinary = place.type == LandmarkType::Store || place.type == LandmarkType::Sneakers;
+            const vec3 delta = place.clerk + vec3(0,1.25f,0) - vec3(cam.pos);
+            if (ordinary && glm::length(delta) > .1f && glm::dot(glm::normalize(delta), cam.forward) > .978f &&
+                lineOfSight(player.position()+vec3(0,1.5f,0),place.clerk+vec3(0,1.25f,0))) {
+                onClerk = true;
+                if (sec.storeRestock.size() < shops.size()) sec.storeRestock.resize(shops.size());
+                if (!job.active() && gameTime >= sec.storeRestock[lm]) {
+                    auto config = defaults(place.type == LandmarkType::Store ? Tier::Low : Tier::Medium);
+                    config.hasValuables = true;
+                    config.hasKeypad = false;
+                    if (job.begin(lm,config,int(aiRng.f()*100),int(aiRng.f()*100))) {
+                        job.counterJob = true;
+                        job.identify(player.outfit.shades ? "Suspect wearing shades" :
+                            player.outfit.hat != HAT_NONE ? "Suspect wearing a hat" : "Suspect on foot", false);
+                        job.threaten(glm::length(player.position()-place.clerk));
+                        sec.storeRestock[lm] = gameTime + 300;
+                        showToast("Hold aim to demand cash, lower to defuse", 1.5f);
+                    }
+                }
+            }
+        }
+        if (job.counterJob && !job.outside && job.store >= 0 && job.store < int(shops.size())) {
+            const auto& place = shops[job.store];
+            const float distance = glm::length(player.position()-place.counter);
+            if (!onFoot || distance > 5.f) job.exit();
+            else if (job.staff == Staff::Threaten || job.staff == Staff::Hesitate) {
+                if (!aimed || (!onClerk && !wantedStars)) { job.defuse(); showToast("Clerk backs away", 1.5f); }
+            } else if (job.staff != Staff::Defuse) {
+                if (!job.workerMoved) {
+                    job.workerMoved = true;
+                    if (job.staff == Staff::Rush || job.staff == Staff::Draw) {
+                        // A second employee intervenes from the shop floor. The static till clerk stays put.
+                        const vec3 spot = place.counter + vec3(1.2f,0,0);
+                        if (Ped* worker = peds.find(peds.spawnActor(spot,0.f))) {
+                            worker->actor = false;
+                            provoke(*worker,job.staff == Staff::Draw);
+                        }
+                        showToast("Staff fighting back", 1.5f);
+                    } else showToast(job.staff == Staff::Flee ? "Till unattended" : "Clerk opening register", 1.5f);
+                }
+                if (lm == job.store && glm::length(player.velocity) < 1.f && (onClerk || wantedStars || job.staff != Staff::HandOver)) {
+                    job.timeAtCounter += dt;
+                    if (!job.till && job.timeAtCounter >= (job.staff == Staff::HandOver ? 1.6f : 3.f)) {
+                        const int take = job.takeCash();
+                        money += std::min(take, std::numeric_limits<int>::max()-std::max(0,money));
+                        if (audioOk) audio.playUI(Sfx::Cash);
+                        showToast("+$" + std::to_string(take) + " / keep aiming for goods", 2.f);
+                    }
+                    if (job.till && !job.baggedValuables && job.timeAtCounter >= 5.f &&
+                        job.bag(place.type == LandmarkType::Store ? 60 : 180,sec.goods))
+                        showToast("Goods bagged / sell at Low Tide Salvage", 3.f);
+                }
+            }
+        }
     }
 
     // hurt but standing: some of them hit back
