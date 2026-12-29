@@ -68,55 +68,172 @@ void carveTunnel(Gen& g) {
         }
 }
 
+// Lane signal: a black housing with a green arrow (this lane is yours) or a red cross (it is not).
+void laneSignal(MeshBuilder& m, const Wall& w, float u, float v, bool go) {
+    const float r = 0.36f; const vec3 c = go ? rgb(0x38f070) : rgb(0xff3a28); const MatParams on(MAT_EMISSIVE, 1);
+    w.quad(m, u - 0.50f, u + 0.50f, v - 0.50f, v + 0.50f, 0.f, rgb(0x15171a), MatParams());
+    auto bar = [&](vec2 a, vec2 b, float t) {
+        const vec2 n = glm::normalize(vec2(-(b - a).y, (b - a).x)) * t;
+        m.addQuad(w.at(u + a.x + n.x, v + a.y + n.y, 0.03f), w.at(u + a.x - n.x, v + a.y - n.y, 0.03f), w.at(u + b.x - n.x, v + b.y - n.y, 0.03f), w.at(u + b.x + n.x, v + b.y + n.y, 0.03f), c, on);
+    };
+    if (go) { bar({0, -r * 0.8f}, {0, r}, 0.065f); bar({0, -r}, {-r * 0.75f, -r * 0.1f}, 0.065f); bar({r * 0.75f, -r * 0.1f}, {0, -r}, 0.065f); }
+    else { bar({-r * 0.8f, -r * 0.8f}, {r * 0.8f, r * 0.8f}, 0.07f); bar({r * 0.8f, -r * 0.8f}, {-r * 0.8f, r * 0.8f}, 0.07f); }
+}
+
+// Surfaces of the tube, painted by mesh_body.glsl; vUV = metres along, metres above the road (the ceiling: metres from the middle).
+enum TubeStyle : uint8_t { TUBE_KERB = 30, TUBE_TILE = 31, TUBE_WALL = 32, TUBE_CEIL = 33 };
+constexpr float TUBE_H = 5.4f, WALK_W = 0.55f, WALK_H = 0.92f; // inside height; the raised walkway along each wall
+constexpr float TUNNEL_APRON = 30.f;                          // the first stretch of roof lies at the waterline: a quay covers it
+
 void buildTunnel(Gen& g) {
     const WorldData::Tunnel& t = g.w.tunnel;
     if (t.half <= 0) return;
-    vec2 d = (t.b - t.a) / t.len, sd(-d.y, d.x);
-    vec3 conc = rgb(0xb4b0a6), tile = rgb(0xd8d6cc), band = rgb(0x1f7f8c);
-    MatParams lit(MAT_DEFAULT, 0, 9), litPaint(MAT_PAINT, 0, 9);
+    vec2 d = (t.b - t.a) / t.len;
+    const vec3 conc = rgb(0xb8b2a6), pale = rgb(0xd6cfc0), dark = rgb(0x3a3d40), steel = rgb(0x8c9094);
+    const MatParams stained(MAT_DEFAULT, 0, 22), metal(MAT_PAINT), lamp(MAT_EMISSIVE, 1);
     auto run = [&](float s0, float s1) { return Run{t.a + d * s0, t.a + d * s1, tunnelY(t, s0), tunnelY(t, s1)}; };
+    auto level = [&](float s0, float s1) { Run r = run(s0, s1); r.y0 = r.y1 = 0; return r; };
+    // A flat face across the road at s, seen by whoever drives towards the far mouth (dir 1) or the near one (dir -1); u = 0 is the middle, v = 0 the road.
+    auto face = [&](float s, float dir) {
+        const vec3 n = vec3(-d.x, 0, -d.y) * dir, u = glm::cross(vec3(0, 1, 0), n); const vec2 p = t.a + d * s;
+        return Wall{vec3(p.x, tunnelY(t, s), p.y), u, n, 0.f};
+    };
     // open cuts: quay walls either side with grass on top and a parapet
     for (int end = 0; end < 2; end++)
         for (float s = 12.f; s < t.cut + 2.f; s += 20.f) {
             float e = std::min(s + 20.f, t.cut + 2.f);
             float s0 = end ? t.len - e : s, s1 = end ? t.len - s : e, top = (end ? t.yb : t.ya) + 0.4f;
-            Run r = run(s0, s1); r.y0 = r.y1 = 0; // level tops
+            Run r = level(s0, s1);
             float bottom = std::min(tunnelY(t, s0), tunnelY(t, s1)) - 1.6f, mid = (top + bottom) * 0.5f, hh = (top - bottom) * 0.5f;
             for (float sg : {-1.f, 1.f}) {
                 vec3 c = r.at(0.5f, sg * (t.half + 4.3f), mid);
                 ChunkData& ch = g.chunk({c.x, c.z});
                 float yaw = std::atan2(d.x, d.y);
                 vec3 half(4.3f, hh, (s1 - s0) * 0.5f);
-                ch.main.addBoxSides(c, half, conc, MatParams(), rgb(0x5f7a3a), MatParams(MAT_TERRAIN), yaw, 0.85f);
+                ch.main.addBoxSides(c, half, conc, stained, rgb(0x5f7a3a), MatParams(MAT_TERRAIN), yaw, 0.85f);
                 ch.farMesh.addBoxSides(c, half, conc, MatParams(), rgb(0x5f7a3a), MatParams(MAT_TERRAIN), yaw, 0.85f);
                 ch.boxes.push_back({c, half, glm::angleAxis(yaw, vec3(0, 1, 0))});
-                if (s > 20.f) runBox(ch, r, sg * (t.half + 0.25f), top + 0.45f, vec3(0.25f, 0.45f, 0), rgb(0xd0ccc4), MatParams(), true);
+                if (s > 20.f) runBox(ch, r, sg * (t.half + 0.25f), top + 0.45f, vec3(0.25f, 0.45f, 0), pale, MatParams(), true);
+                if (s > 40.f) { // ribs in the wall, and a rubbing strip at the height of a bumper
+                    for (float q = s0 + 5.f; q < s1; q += 10.f) runBox(ch, level(q - 0.2f, q + 0.2f), sg * (t.half - 0.05f), mid, vec3(0.10f, hh, 0), conc * 0.86f, stained, false);
+                    runBox(ch, run(s0, s1), sg * (t.half - 0.04f), 0.62f, vec3(0.06f, 0.07f, 0), rgb(0xc9b088), MatParams(), false);
+                }
             }
         }
-    // portals
+    // portals: one plain slab with a stepped crown, fluted piers beside the opening, and what a driver has to read
     for (int end = 0; end < 2; end++) {
-        float s = end ? t.len - t.cut : t.cut, out = end ? 1.f : -1.f;
-        float y = tunnelY(t, s) + 5.4f, top = 5.2f;
-        Run r = run(s - 0.9f, s + 0.9f); r.y0 = r.y1 = 0;
+        const float s = end ? t.len - t.cut : t.cut, out = end ? 1.f : -1.f, road = tunnelY(t, s), y = road + TUBE_H, top = 4.3f;
+        Run r = level(s - 0.9f, s + 0.9f);
         ChunkData& ch = g.chunk(r.p0);
-        runBox(ch, r, 0, (y + top) * 0.5f, vec3(t.half + 8.6f, (top - y) * 0.5f, 0), conc, MatParams(), true, true);
-        runBox(ch, r, 0, top + 0.2f, vec3(t.half + 9.1f, 0.25f, 0), rgb(0xe4e0d6), MatParams(), false, true);
-        Run f = run(s + out * 0.95f - 0.06f, s + out * 0.95f + 0.06f); f.y0 = f.y1 = 0;
-        runBox(ch, f, 0, 2.7f, vec3(6.2f, 0.55f, 0), band, MatParams(MAT_NEON, 0, 0, 5), false, true);
-        for (float sg : {-1.f, 1.f}) runBox(ch, f, sg * t.half * 0.55f, y + 0.55f, vec3(0.9f, 0.22f, 0), rgb(0x40ff70), MatParams(MAT_EMISSIVE, 1), false);
-    }
-    // the tube
-    for (float s = t.cut; s < t.len - t.cut - 0.1f; s += 10.f) {
-        float e = std::min(s + 10.f, t.len - t.cut);
-        Run r = run(s, e);
-        ChunkData& ch = g.chunk((r.p0 + r.p1) * 0.5f);
-        for (float sg : {-1.f, 1.f}) {
-            runBox(ch, r, sg * (t.half + 0.3f), 2.4f, vec3(0.3f, 3.4f, 0), tile, lit, true);
-            runBox(ch, r, sg * (t.half - 0.02f), 1.7f, vec3(0.04f, 0.22f, 0), band, litPaint, false);
-            Run l = run(s + 2.f, std::min(s + 6.f, e));
-            ch.main.addOrientedBox(l.at(0.5f, sg * 3.4f, 5.32f), vec3(0.22f, 0.06f, l.len() * 0.5f), glm::mat3_cast(l.rot()), rgb(0xfff0d0), MatParams(MAT_EMISSIVE, 1));
+        runBox(ch, r, 0, (y + top) * 0.5f, vec3(t.half + 8.6f, (top - y) * 0.5f, 0), pale, MatParams(), true, true);
+        runBox(ch, r, 0, top + 0.12f, vec3(t.half + 8.9f, 0.16f, 0), rgb(0xe8e2d4), MatParams(), false, true);
+        for (int k = 0; k < 2; k++) runBox(ch, r, 0, top + 0.28f + 0.35f + k * 0.7f, vec3(6.6f - k * 2.4f, 0.35f, 0), pale, MatParams(), false, true);
+        const Wall w = face(s + out * 0.92f, -out); const float base = y - w.o0.y; // the lower edge of the slab, over the road under this face
+        for (float sg : {-1.f, 1.f}) { // piers
+            Run pr = level(s + out * 0.9f - 0.3f, s + out * 0.9f + 0.3f);
+            for (int k = 0; k < 3; k++) runBox(ch, pr, sg * (t.half + 0.35f + k * 0.42f), (road - 0.4f + top) * 0.5f, vec3(0.13f, (top - road + 0.4f) * 0.5f, 0), rgb(0xe8e2d4), MatParams(), false);
+            w.quad(ch.main, sg * (t.half - 0.30f) - 0.06f, sg * (t.half - 0.30f) + 0.06f, base + 0.35f, base + 3.4f, 0.06f, rgb(0xffb866), MatParams(MAT_EMISSIVE, 2)); // lit after dark
         }
-        runBox(ch, r, 0, 5.7f, vec3(t.half + 0.6f, 0.3f, 0), rgb(0x9a988f), lit, true);
+        w.quad(ch.main, -t.half, t.half, base + 0.10f, base + 0.42f, 0.05f, rgb(0xf0c020), MatParams(MAT_SIGN));       // the edge that tall lorries find
+        letters(ch.main, w, "CLEARANCE  16 FT 6 IN", 0, base + 0.16f, 0.08f, 0.22f, rgb(0x18181a), MatParams());
+        letters(ch.main, w, end ? "PORT SOLACE" : "ISLA BRAVA", 0, base + 2.35f, 0.10f, 0.95f, rgb(0x24464a), MatParams());
+        letters(ch.main, w, "BAY TUNNEL", 0, base + 1.55f, 0.10f, 0.42f, rgb(0x6a5c4c), MatParams());
+        for (float u : {-5.2f, -1.9f, 1.9f, 5.2f}) laneSignal(ch.main, w, u, base + 1.05f, u > 0);
+        // the quay over the first of the roof, with the house of the fans on it
+        const float a0 = end ? s - TUNNEL_APRON : s, a1 = end ? s : s + TUNNEL_APRON;
+        for (float q = a0; q < a1 - 0.1f; q += 10.f) {
+            Run ar = level(q, q + 10.f); ChunkData& ac = g.chunk((ar.p0 + ar.p1) * 0.5f);
+            runBox(ac, ar, 0, 1.15f, vec3(t.half + 8.6f, 0.45f, 0), rgb(0xc4beb0), stained, true, true);
+            for (float sg : {-1.f, 1.f}) {
+                runBox(ac, ar, sg * (t.half + 4.9f), -2.6f, vec3(3.7f, 3.35f, 0), conc, stained, true, true);
+                runBox(ac, ar, sg * (t.half + 8.45f), 1.95f, vec3(0.15f, 0.35f, 0), pale, MatParams(), true);
+            }
+        }
+        const float tip = end ? a0 : a1; Run er = level(tip - 0.4f, tip + 0.4f); ChunkData& ec = g.chunk(er.p0);
+        runBox(ec, er, 0, -0.6f, vec3(t.half + 8.6f, 1.6f, 0), conc, stained, true, true);
+        runBox(ec, er, 0, 1.95f, vec3(t.half + 8.6f, 0.35f, 0), pale, MatParams(), true);
+        const float mid = (a0 + a1) * 0.5f; Run hr = level(mid - 5.f, mid + 5.f); ChunkData& hc = g.chunk((hr.p0 + hr.p1) * 0.5f);
+        runBox(hc, hr, 6.5f, 4.6f, vec3(4.2f, 3.0f, 0), pale, MatParams(), true, true);
+        runBox(hc, hr, 6.5f, 7.75f, vec3(4.6f, 0.18f, 0), rgb(0x2f7a78), MatParams(), false, true);
+        for (int k = 0; k < 6; k++) runBox(hc, hr, 6.5f, 3.6f + k * 0.55f, vec3(4.26f, 0.09f, 0), dark, metal, false); // louvres
+    }
+    // the tube: walls, haunches and ceiling as one skin seen from inside, collision as plain boxes
+    const float hw = t.half, L0 = t.cut, L1 = t.len - t.cut;
+    int n = 0;
+    for (float s = L0; s < L1 - 0.1f; s += 10.f, n++) {
+        const float e = std::min(s + 10.f, L1), in0 = std::min(s - L0, L1 - e);
+        const Run r = run(s, e);
+        ChunkData& ch = g.chunk((r.p0 + r.p1) * 0.5f); MeshBuilder& m = ch.main;
+        auto skin = [&](float sg, vec2 a, vec2 b, uint8_t style, vec3 col) { // a -> b goes up the wall and over; x = metres from the middle
+            vec3 p0 = r.at(0, sg * a.x, a.y), p1 = r.at(1, sg * a.x, a.y), p2 = r.at(1, sg * b.x, b.y), p3 = r.at(0, sg * b.x, b.y);
+            const bool ceil = style == TUBE_CEIL; const float v0 = ceil ? a.x : a.y, v1 = ceil ? b.x : b.y; const MatParams mp(MAT_DEFAULT, 0, style);
+            if (sg < 0) m.addQuad(p0, p1, p2, p3, col, mp, {s, v0}, {e, v0}, {e, v1}, {s, v1}); else m.addQuad(p1, p0, p3, p2, col, mp, {e, v0}, {s, v0}, {s, v1}, {e, v1});
+        };
+        const vec3 tile = rgb(0xd9d4c4), raw = rgb(0x9c978c);
+        for (float sg : {-1.f, 1.f}) {
+            skin(sg, {hw - WALK_W, -0.15f}, {hw - WALK_W, WALK_H}, TUBE_KERB, raw);
+            skin(sg, {hw - WALK_W, WALK_H}, {hw, WALK_H}, TUBE_WALL, raw);
+            skin(sg, {hw, WALK_H}, {hw, 3.2f}, TUBE_TILE, tile);
+            skin(sg, {hw, 3.2f}, {hw - 0.25f, 4.5f}, TUBE_WALL, raw);
+            skin(sg, {hw - 0.25f, 4.5f}, {hw - 1.2f, TUBE_H}, TUBE_WALL, raw);
+            skin(sg, {hw - 1.2f, TUBE_H}, {0, TUBE_H}, TUBE_CEIL, raw);
+            const quat q = r.rot();
+            ch.boxes.push_back({r.at(0.5f, sg * (hw + 0.3f), 2.4f), vec3(0.3f, 3.4f, r.len() * 0.5f + 0.06f), q});
+            ch.boxes.push_back({r.at(0.5f, sg * (hw - WALK_W * 0.5f), 0.36f), vec3(WALK_W * 0.5f, 0.56f, r.len() * 0.5f + 0.06f), q});
+            // handrail on the walkway
+            for (float h : {0.55f, 1.0f}) runBox(ch, r, sg * (hw - WALK_W + 0.05f), WALK_H + h, vec3(0.022f, 0.022f, 0), steel, metal, false);
+            for (float k : {0.25f, 0.75f}) ch.detail.addOrientedBox(r.at(k, sg * (hw - WALK_W + 0.05f), WALK_H + 0.5f), vec3(0.022f, 0.5f, 0.022f), glm::mat3_cast(q), steel, metal);
+            // lamps: two unbroken rows near the mouths, a lamp every ten metres further in
+            const float fill = in0 < 40.f ? 10.f : in0 < 80.f ? 6.5f : 4.f;
+            const Run l = run(s + 5.f - fill * 0.5f, std::min(s + 5.f + fill * 0.5f, e));
+            m.addOrientedBox(l.at(0.5f, sg * 3.4f, TUBE_H - 0.06f), vec3(0.16f, 0.06f, l.len() * 0.5f), glm::mat3_cast(l.rot()), in0 < 60.f ? rgb(0xfff6e6) : rgb(0xffe6bc), lamp);
+            // studs: amber down the middle, white along the edge
+            for (float k : {0.f, 0.5f}) {
+                const Run st = run(s + k * 10.f + 0.9f, s + k * 10.f + 1.05f);
+                ch.detail.addOrientedBox(st.at(0.5f, sg * (hw - WALK_W - 0.24f), 0.04f), vec3(0.06f, 0.025f, 0.05f), glm::mat3_cast(st.rot()), rgb(0xdfe8ff), lamp);
+                if (sg > 0) ch.detail.addOrientedBox(st.at(0.5f, 0.f, 0.04f), vec3(0.07f, 0.025f, 0.05f), glm::mat3_cast(st.rot()), rgb(0xffa028), lamp);
+            }
+        }
+        if (n % 2 == 0) { // expansion rib: a collar round the lining every 20 m
+            const Run c = run(s - 0.22f, s + 0.22f); const vec3 k = rgb(0x807c73);
+            for (float sg : {-1.f, 1.f}) { runBox(ch, c, sg * (hw - 0.05f), 2.85f, vec3(0.11f, 1.93f, 0), k, MatParams(), false); }
+            runBox(ch, c, 0, TUBE_H - 0.06f, vec3(hw - 0.9f, 0.11f, 0), k, MatParams(), false);
+        }
+        if (n % 6 == 3) for (float sg : {-1.f, 1.f}) { // a pair of jet fans
+            const Run f = run(s + 3.2f, s + 6.4f); const vec3 a = f.at(0, sg * 1.15f, TUBE_H - 0.50f), b = f.at(1, sg * 1.15f, TUBE_H - 0.50f), ax = glm::normalize(b - a);
+            m.addTube(a, b, 0.40f, 0.40f, 10, rgb(0xa8acae), metal);
+            for (float q : {0.f, 1.f}) { // the mouths: a dark throat behind a bright lip
+                const vec3 at = glm::mix(a, b, q) + ax * (q > 0 ? -0.02f : 0.02f), u = glm::normalize(glm::cross(ax, vec3(0, 1, 0))), v = glm::cross(u, ax);
+                for (int i = 0; i < 5; i++) { // half a fan of quads is a decagon
+                    const float a0 = PI * i / 5, a1 = PI * (i + 1) / 5;
+                    auto P = [&](float an) { return at + (u * std::cos(an) + v * std::sin(an)) * 0.39f; };
+                    if (q > 0) m.addQuad(P(a0), P(a1), P(a0 + PI), P(a1 + PI), dark * 0.5f, MatParams()); else m.addQuad(P(a1), P(a0), P(a1 + PI), P(a0 + PI), dark * 0.5f, MatParams());
+                }
+            }
+            for (float k : {0.2f, 0.8f}) m.addOrientedBox(f.at(k, sg * 1.15f, TUBE_H - 0.08f), vec3(0.28f, 0.09f, 0.05f), glm::mat3_cast(f.rot()), dark, metal);
+        }
+        if (n % 9 == 5) for (float dir : {-1.f, 1.f}) { // gantry: which lanes are whose
+            const Wall w = face(s + 5.f - dir * 0.12f, dir);
+            if (dir > 0) runBox(ch, run(s + 4.9f, s + 5.1f), 0, TUBE_H - 0.62f, vec3(5.9f, 0.04f, 0), steel, metal, false);
+            for (float u : {-5.2f, -1.9f, 1.9f, 5.2f}) laneSignal(m, w, u, TUBE_H - 0.62f, u > 0);
+        }
+        if (n % 4 == 2) for (float sg : {-1.f, 1.f}) { // a way out, a hose and a telephone
+            const Run dr = run(s + 4.4f, s + 5.6f), fr = run(s + 4.25f, s + 5.75f), cb = run(s + 6.6f, s + 7.4f);
+            runBox(ch, fr, sg * hw, WALK_H + 1.12f, vec3(0.05f, 1.14f, 0), rgb(0x2f8f5a), MatParams(MAT_SIGN), false);
+            runBox(ch, dr, sg * hw, WALK_H + 1.03f, vec3(0.08f, 1.02f, 0), rgb(0x4c5a58), metal, false);
+            runBox(ch, cb, sg * hw, WALK_H + 1.0f, vec3(0.12f, 0.55f, 0), rgb(0xb02a22), metal, false);
+            runBox(ch, run(s + 6.7f, s + 7.3f), sg * hw, WALK_H + 1.05f, vec3(0.13f, 0.30f, 0), rgb(0xd8dcdc), MatParams(), false);
+            // the sign over the door stands out from the wall, read from both ways
+            for (float dir : {-1.f, 1.f}) {
+                const Wall w = face(s + 5.f - dir * 0.07f, dir); const float u = sg * dir * (hw - 0.62f);
+                w.quad(m, u - 0.46f, u + 0.46f, 3.38f, 3.80f, 0.f, rgb(0x0f7a42), MatParams(MAT_EMISSIVE, 1));
+                letters(m, w, "EXIT", u, 3.47f, 0.02f, 0.24f, rgb(0xf4fff8), lamp);
+            }
+        }
+        if (n == 1 || s + 20.f > L1 - 10.f && s + 10.f < L1 - 10.f) for (float dir : {-1.f, 1.f}) { // speed limit just inside
+            const Wall w = face(s + 5.f, dir); const float u = hw - 0.42f;
+            w.quad(m, u - 0.36f, u + 0.36f, 3.3f, 4.2f, 0.f, rgb(0xf2f2ee), MatParams(MAT_SIGN)); letters(m, w, "LIMIT", u, 3.98f, 0.02f, 0.13f, rgb(0x141414), MatParams()); letters(m, w, "45", u, 3.45f, 0.02f, 0.42f, rgb(0x141414), MatParams());
+        }
     }
 }
 

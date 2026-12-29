@@ -761,6 +761,11 @@ void Game::update(float dt) {
     updateGarage(dt);
     indoors = interiorAt(vec3(cam.pos)) >= 0;
     inTunnel = world.data.tunnel.covered(vec3(cam.pos));
+    {
+        const auto& t = world.data.tunnel; const float s = inTunnel ? t.along({(float)cam.pos.x, (float)cam.pos.z}) : 0;
+        tunnelDeep = inTunnel ? smoothstepf(0.f, 45.f, std::min(s, t.len - s) - t.cut) : 0.f;
+        if (tunnelDeep > 0 || eye > 0) { eye += (tunnelDeep - eye) * expDecay(1.1f, dt); if (eye < 0.003f && tunnelDeep <= 0) eye = 0; }
+    }
 
     // A submerged vehicle releases its occupant at the waterline. Keep
     // the tunnel and genuine out-of-world recovery separate from swimming.
@@ -1245,6 +1250,7 @@ void Game::render() {
     L.strikePos = weather.strikePos;
     L.waveScale = 0.7f + 1.5f * weather.windStrength;
     L.rainVisible = indoors || inTunnel ? 0.f : 1.f;
+    L.eye = 1.f + 0.30f * (1.f - L.night) * eye - 0.22f * (1.f - L.night) * std::max(0.f, tunnelDeep - eye); // the day is too bright for a second on the way out, the lamps too dim on the way in
     {
         int in = interiorAt(player.interpPosition(alpha));
         if (in < 0) in = interiorAt(vec3(cam.pos));

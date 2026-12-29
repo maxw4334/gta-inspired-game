@@ -1290,7 +1290,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         if (L.sunDir.y > -0.02f && L.sunVisible > 0) if (const vec4 q = u.viewProj * vec4(L.sunDir * 1000.f, 1.f); q.w > 0) { // in the picture, or a little outside it
             const vec2 a = vec2(q) / q.w * 0.5f + 0.5f; if (a.x > -0.1f && a.x < 1.1f && a.y > -0.1f && a.y < 1.1f) sunAt = vec4(a, smoothstepf(-0.02f, 0.06f, L.sunDir.y), (float)ext.width / ext.height);
         }
-        vec4 tp[5] = {vec4(L.exposure, quality.vignette ? 0.35f : 0.f, time, float((quality.fxaa && quality.msaa == 1 ? 1 : 0) | (quality.bloom ? 2 : 0))), hdrArea, ctx->swapRotation(), screen, sunAt};
+        vec4 tp[5] = {vec4(L.exposure * L.eye, quality.vignette ? 0.35f : 0.f, time, float((quality.fxaa && quality.msaa == 1 ? 1 : 0) | (quality.bloom ? 2 : 0))), hdrArea, ctx->swapRotation(), screen, sunAt};
         vkCmdPushConstants(cmd, postLayout, VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_VERTEX_BIT, 0, 80, tp);
         vkCmdDraw(cmd, 3, 1, 0, 0);
 

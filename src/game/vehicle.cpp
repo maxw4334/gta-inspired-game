@@ -710,11 +710,11 @@ void Vehicle::postPhysics() {
     { // the body rocks on its springs: nose down under the brakes and back again at the stop, leaning out of corners
         vec3 acc = glm::conjugate(curRot) * ((v - lastVel) * 60.f);
         float soft = clampf(std::pow(1.35f / def.suspFreq, 2.f), 0.4f, 1.25f) * (wrecked ? 0.f : 1.f);
-        vec2 want = vec2(-clampf(acc.z, -13.f, 11.f) * 0.0034f, clampf(acc.x, -19.f, 19.f) * 0.0046f) * soft; // pitch (+ nose down), roll
+        vec2 want = vec2(-clampf(acc.z, -13.f, 11.f) * 0.0034f, clampf(acc.x, -19.f, 19.f) * 0.0030f) * soft; // pitch (+ nose down), roll
         const float w = 2.f * PI * 1.25f, z = 0.30f, h = 1.f / 60.f;
         swayPrev = sway;
         swayRate += ((want - sway) * w * w - swayRate * 2.f * z * w) * h;
-        sway = glm::clamp(sway + swayRate * h, vec2(-0.062f, -0.085f), vec2(0.062f, 0.085f));
+        sway = glm::clamp(sway + swayRate * h, vec2(-0.062f, -0.048f), vec2(0.062f, 0.048f));
     }
     lastVel = v;
     mat4 bodyInv = glm::inverse(glm::translate(mat4(1.f), curPos) * glm::mat4_cast(curRot));

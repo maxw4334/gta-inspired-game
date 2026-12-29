@@ -2,7 +2,19 @@
 #include "game/game.h"
 #include <algorithm>
 
+// Debug: BK_ROLL="speed,g": up to that speed on open ground, then round a corner at that many g; says how far the body leans.
+static void rollTest(Game&, Vehicle& v, Actions& a, float t, float dt) {
+    static float want = 10, g = 0.45f, most = 0, held = 0, sum = 0, from = -1, phys = 0, gs = 0, gm = 0, steer = 0; static bool got = false, told = false; if (!got) { got = true; sscanf(getenv("BK_ROLL"), "%f,%f", &want, &g); }
+    const float fs = v.forwardSpeed(); a.throttle = fs < want ? saturate((want - fs) * 0.6f) : 0; a.brake = 0; a.steer = 0; if (from < 0 && (fs > want - 0.4f || t > 14)) from = t; if (from < 0) return;
+    const float now = t - from, lat = std::fabs(v.yawRate() * fs) / 9.81f; if (now > 1.f) { steer = clampf(steer + (g - lat) * 1.8f * dt, 0.f, 1.f); a.steer = steer; }
+    auto lean = [](const mat4& m) { return std::asin(clampf(m[0][1] / glm::length(vec3(m[0])), -1.f, 1.f)) * 57.3f; };
+    static float rest = 0; const float seen = lean(v.bodyMatrix(1.f)), body = lean(glm::mat4_cast(v.rotation())); if (now < 0.9f) rest = seen;
+    if (now > 1.f && now < 4.5f) { most = std::max(most, std::fabs(seen - rest)); gm = std::max(gm, lat); if (now > 3.f) { sum += std::fabs(seen - rest) * dt; phys += std::fabs(body - rest) * dt; gs += lat * dt; held += dt; } }
+    if (now > 4.6f && !told) { told = true; LOGI("roll %-10s at %4.1f m/s %.2f g: held %4.1f deg (springs %4.1f), most %4.1f", v.def.id.c_str(), fs, gs / held, sum / held, phys / held, most); }
+}
+
 void Game::chaseBot(float dt) {
+    if (static const bool roll = getenv("BK_ROLL") != nullptr; roll && current && gameTime > 1.5) { rollTest(*this, *current, input->a, (float)gameTime, dt); return; }
     static const char* how = getenv("BK_CHASE"); if (!how || !current || gameTime < 2.5) return;
     static int stars = 3, seed = 1; static float pace_ = 24; static bool got = false; if (!got) { got = true; sscanf(how, "%d,%f,%d", &stars, &pace_, &seed); }
     static Rng rng((uint32_t)seed * 7919u + 3u); static std::vector<vec2> way; static size_t at = 0; static bool set = false; static float dbg = 0; static int tries = 0; static float stuck = 0, back = 0, next = 0, clock = 0;

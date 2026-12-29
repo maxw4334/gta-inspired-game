@@ -73,13 +73,18 @@ void Game::updateAudio(float dt) {
         int n = 0; for (float d : echoDist) n += d > 0;
         s.enclosure = indoors ? 0.55f : saturate(hits / 6.f);
         s.roomSize = indoors ? 5.f : n ? sum / n : 60.f;
+        if (tunnelDeep > 0) { // a long hard pipe: loud, close echoes and a tail that goes on
+            const float k = saturate(tunnelDeep * 1.6f);
+            s.enclosure = lerpf(s.enclosure, 1.f, k); s.roomSize = lerpf(s.roomSize, 34.f, k);
+            s.wind *= 1.f - 0.8f * k; s.rain *= 1.f - k; s.airSpeed *= 1.f + 0.25f * k; // the walls throw the car's own wind back
+        }
     }
 
     // ---- the city, the marsh and the sea
     District d = world.data.districtAt(pp.x, pp.z);
     float bed = d == District::Downtown || d == District::Midtown || d == District::Meridian ? 1.f : d == District::Glades || d == District::Rock || d == District::Keys || d == District::Islet ? 0.08f : 0.45f;
     float quiet = hour < 5.f || hour > 23.f ? 0.55f : 1.f;
-    s.city = bed * quiet;
+    s.city = bed * quiet * (1.f - 0.92f * tunnelDeep);
     s.swamp = d == District::Glades ? 1.f : 0.f;
     float shore = 1e9f;
     for (int k = 0; k < 8; k++) {
@@ -105,7 +110,7 @@ void Game::updateAudio(float dt) {
         c.wet = saturate(weather.wetnessAt(vec2(c.pos.x, c.pos.z)));
         c.kind = (EngineKind)v.def.engine; c.offRoad = v.offRoad; c.scrape = v.scraping;
     };
-    engineDelay = std::max(0.f, engineDelay - dt);
+    engineDelay = std::max(0.f, engineDelay - dt); passTimer = std::max(0.f, passTimer - dt);
     static const bool trace = getenv("BK_ENGINE_TRACE") != nullptr; // debug: what the player's car sounds like, twice a second
     if (static float next = 0; trace && current && (next -= dt) <= 0) {
         next = 0.5f;
@@ -118,6 +123,10 @@ void Game::updateAudio(float dt) {
         bool running = (e.ai && e.ai->enabled) || (e.police && e.v->occupied) || e.v->speed() > 3.f;
         float dist = glm::length(e.v->position() - ear);
         if (running && dist < 110.f) nearby.push_back({dist, e.v.get()});
+        if (inTunnel && dist < 16.f && passTimer <= 0) { // the slap of air as something goes by between the walls
+            const vec3 to = e.v->position() - ear, rel = e.v->velocity() - s.vel; const float v = glm::length(rel), now = glm::dot(to, rel);
+            if (v > 9.f && now < 0 && now + v * v * 0.12f > 0) { audio.playUI(Sfx::Wave, saturate((v - 6.f) / 34.f) * (1.f - dist / 22.f) * (inCar ? 0.5f : 0.9f), 2.5f, clampf(glm::dot(to, right) / 6.f, -0.8f, 0.8f)); passTimer = 0.35f; }
+        }
     }
     std::sort(nearby.begin(), nearby.end(), [](auto& x, auto& y) { return x.first < y.first; });
     if (nearby.size() > AUDIO_CARS - 1) nearby.resize(AUDIO_CARS - 1);

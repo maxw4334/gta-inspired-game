@@ -38,6 +38,7 @@ struct Lighting {
     float night = 0;       // 0 day .. 1 full night (stars)
     float cityLights = 0;  // windows/streetlights on
     float exposure = 1;
+    float eye = 1;         // how far the eye has yet to get used to the light where it is (1 = done)
     float wetness = 0;
     float clouds = 0;
     // weather (see game/weather.h)

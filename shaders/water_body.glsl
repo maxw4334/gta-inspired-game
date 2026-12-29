@@ -6,7 +6,7 @@ layout(location = 2) in float vFade;
 layout(location = 0) out vec4 outColor;
 void main() {
 #ifdef TUNNEL_CUT // the open ramps down to the tunnel are dry; only used near them, since discard costs phones a lot
-    if (tunnelIn(vRel) >= 0.0 && tunnelIn(vRel) < g.tunnelInfo.y + 1.0) discard;
+    if (tunnelIn(vRel) >= 0.0 && tunnelIn(vRel) < g.tunnelInfo.y + 29.0) discard;
 #endif
     float t = g.camPos.w;
     vec2 p = vWorld.xz;
