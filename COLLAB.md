@@ -13,6 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
+| Claude | 2026-12-29 | 0.43: robbing gas stations: stick-up from the front, quiet way through a new back door. Payouts go in a new `data/robbery.json` with starting values for GPT to tune; stars go through the existing reporting code. | game_robbery.cpp (new), game_shops.cpp, game.h, game.cpp, worldgen.cpp/.h (gas station interior), human_anim.cpp, game_save.cpp |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
