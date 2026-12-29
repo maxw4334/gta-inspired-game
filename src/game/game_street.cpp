@@ -124,7 +124,7 @@ void Game::updateStreet(float dt) {
     peds.localHour = traffic.localHour = hour;
     vec3 pp = playerTargetPos();
     bool out = wastedTimer < 0 && bustedTimer < 0;
-    bool gun = !current && out && arsenal.current != W_FIST && arsenal.current != W_GRENADE;
+    bool gun = !current && out && !gunAway && arsenal.current != W_FIST && arsenal.current != W_GRENADE;
     bool raised = gun && aimingNow() && aimBlend > 0.35f;
     aimCrime -= dt; callCooldown -= dt;
 

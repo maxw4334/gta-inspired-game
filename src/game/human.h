@@ -140,6 +140,7 @@ struct HumanPose {
     float cover = 0;      // 0..1 tucked in behind something
     uint8_t coverKind = 0; float coverSide = 1; // 0 sat against a low wall, 1 back flat to a high one, 2 kneeling behind a car, 3 at a corner or doorway; the side to look out (1 left)
     float lookYaw = 0, lookPitch = 0; // head, relative to the body
+    float heed = 0;          // 0..1: listening to somebody, so the eyes do not wander
     float handsUp = 0;    // 0..1 surrender
     float dive = 0;       // 0..1 flat tackle
     float seed = 0;       // makes people differ

@@ -334,7 +334,7 @@ void Game::updateCombat(float dt) {
     pace::ease(aimBlend, aimRise, aiming ? 1.f : 0.f, heldShot ? 15.f : aiming ? 9.5f : 7.f, dt); aimBlend = saturate(aimBlend); // the gun and the view come up together, from rest and into rest
     player.pose.aim = (arsenal.current == W_FIST || arsenal.current == W_GRENADE) ? 0.f : aimBlend;
     player.pose.aimPitch = camPitch - arsenal.recoil.pitch.offset; // the muzzle's own jump is in the pose
-    player.pose.weapon = swim.active ? (int)W_FIST : arsenal.current;
+    player.pose.weapon = swim.active || gunAway ? (int)W_FIST : arsenal.current;
     { // too close to something for the length of the barrel
         float want = 0;
         if (player.pose.aim > 0.05f && !cover.on) {
@@ -547,8 +547,9 @@ void Game::drawCombatHud(float W, float H, float s) {
         const WeaponDef& d = arsenal.def();
         float x = W - 40 * s, y = (wantedStars > 0 || traffic.reports.pending.stars || traffic.reports.caller ? 254 : 170) * s + hudDrop() * s;
         if (input->lastDevice == InputDevice::Touch) y = std::max(y, 0.175f * H); // clear of the CAM button
-        ui::text(x, y, d.name, 24 * s, vec4(1, 1, 1, 0.95f), 2);
-        if (arsenal.current != W_FIST) {
+        const bool put = gunAway && arsenal.current != W_FIST; // put away: nothing to read about it
+        if (!put) ui::text(x, y, d.name, 24 * s, vec4(1, 1, 1, 0.95f), 2);
+        if (!put && arsenal.current != W_FIST) {
             char buf[64];
             if (arsenal.current == W_GRENADE) snprintf(buf, sizeof buf, "x%d", arsenal.total(W_GRENADE));
             else if (arsenal.reloading()) snprintf(buf, sizeof buf, "RELOADING");

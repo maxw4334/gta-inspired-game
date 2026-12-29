@@ -511,6 +511,7 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
         auto spot = [&](float n, float of) { const float h = std::sin(n * 127.1f + own(18) * 311.7f + of) * 43758.5453f, u = (h - std::floor(h)) * 2.f - 1.f; return u * (0.35f + 0.65f * std::fabs(u)); };
         const float room = (1 - 0.75f * saturate(std::fabs(p.lookYaw) * 1.4f)) * (1 - aim) * (1 - p.wound) * (1 - guard) * lerpf(1.f, lerpf(0.75f, 0.35f, run), m);
         gazeYaw = lerpf(spot(k - 1, 0), spot(k, 0), f) * 0.62f * room; gazePitch = lerpf(spot(k - 1, 5.f), spot(k, 5.f), f) * 0.16f * room;
+        gazeYaw *= 1 - 0.85f * p.heed; gazePitch *= 1 - 0.85f * p.heed;
     }
 
     // ---- the trunk is alive: shoulders against hips at every step, further than the recordings have it (loose clothes hide half of
@@ -552,7 +553,7 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
     B[B_CHEST] = {B[B_SPINE].p + qSp * rel(B_CHEST, B_SPINE), qCh};
 
     // ---- head: steadier than the body, looks where it is told
-    float glance = idle * (1 - aim) * 0.5f * std::sin(t * 0.21f + 1.3f) * smoothstepf(0.2f, 0.7f, std::sin(t * 0.47f));
+    float glance = idle * (1 - aim) * (1 - p.heed) * 0.5f * std::sin(t * 0.21f + 1.3f) * smoothstepf(0.2f, 0.7f, std::sin(t * 0.47f));
     float ly = clampf(p.lookYaw + glance + p.lead * (1 - aim), -1.2f, 1.2f), lp = p.lookPitch * (1 - aim) + aim * (p.aimPitch * 0.75f - 0.05f) + p.kick.a[Kick::Body] * 0.55f;
     if (p.trait == 1 && aim < 0.1f && run < 0.5f) lp -= 0.42f * (1 - air) * (1 - 0.6f * mk);
     if (p.reload >= 0 && hasGun > 0) lp -= 0.42f * smoothstepf(0.04f, 0.20f, p.reload) * (1 - smoothstepf(0.55f, 0.75f, p.reload)); // a look down at what the hands are doing

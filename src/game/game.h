@@ -51,7 +51,7 @@ struct GameStartOptions {
     int testWeapon = -1;                        // --weapon n: give everything, hold weapon n, aim and fire after 2 s (testing)                     // --crowd: spawn pedestrians close by (testing)
 };
 
-constexpr int PAUSE_ITEMS = 13, SAVE_SLOTS = 4, GRAPHICS_ITEMS = 14;
+constexpr int PAUSE_ITEMS = 14, SAVE_SLOTS = 4, GRAPHICS_ITEMS = 14;
 // Quality settings from the saved graphics options (mobile picks lighter defaults for "auto").
 QualitySettings qualityFromSettings(bool mobile);
 
@@ -160,7 +160,7 @@ private:
     bool cineCamera(vec3& want, vec3& f, float& fov);
     void drawCineBars(float W, float H);
     // the workshop and the player's own cars (game_garage.cpp)
-    struct MyCar { uint32_t id = 0; std::string model; CarLook look; vec3 pos{0}; float yaw = 0; bool wrecked = false, bought = false; }; // bought: from the dealer, so it sells for what it is worth
+    struct MyCar { uint32_t id = 0; std::string model; CarLook look; vec3 pos{0}; float yaw = 0; bool wrecked = false, bought = false; float fuel = 0.8f; }; // bought: from the dealer, so it sells for what it is worth
     std::vector<MyCar> myCars; uint32_t lastCarId = 0; Vehicle* starter = nullptr;
     struct GarageRow { std::string label, note; int price = 0, act = 0; };
     struct GarageMenu { bool open = false, sure = false; int lm = -1, page = 0, sel = 0, root = 0, sub = 0; Vehicle* car = nullptr; CarLook now, look; std::vector<GarageRow> rows; float age = 0; vec3 eye{0}, at{0};
@@ -336,6 +336,23 @@ private:
     } event;
     float eventRest = 35.f; int lastEvent = 0, eventCount = 0;
     std::string speech; float speechTimer = 0;
+    // talking to strangers (game_talk.cpp)
+    struct Talk { uint32_t who = 0, past = 0; float t = 0, heat = 0, due = -1, leaving = 0, rest = 0, quiet = 0, mine = 99, theirs = 99; int said = 0, asked = 0, how = 0; uint8_t myHands = 0, theirHands = 0; float near_ = 0; } talk;
+    const std::string& line(const char* kind);
+    void startTalk(Ped& p, float heat);
+    void endTalk(int how);          // 0 walks on, 1 runs, 2 fists, 3 a gun
+    void updateTalk(float dt);
+    void talkPose(HumanPose& p) const;
+    bool gunAway = true; float idleGun = 99.f, holster = 0; int holsterFor = 0; // the gun put away while nothing is going on
+    void updateHolster(float dt);
+    std::string choice[2]; float choiceAge = 1.f;
+    void offer(const char* a, const char* b);
+    void drawChoices(float W, float H, float s);
+    // petrol (game_fuel.cpp)
+    struct Pump { int busy = 0; float t = 0, paid = 0; int cost = 0; float dark = 0; bool done = false; } pump; // busy: 1 filling, 2 being repaired
+    bool atPump(vec3 at) const;
+    void updateFuel(float dt);
+    void drawFuel(float x, float y, float w, float s) const;
     VehicleEntry* entryOf(const Vehicle* v);
     void say(const char* who, const char* line, vec3 at, float secs);
     bool kerbSpot(float nearest, float farthest, vec3& pos, float& yaw, DriverAI& ai);

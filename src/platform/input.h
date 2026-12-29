@@ -24,6 +24,7 @@ struct Actions {
     // weapons (on foot)
     bool coverPressed = false;
     bool firePressed = false, weaponNext = false, weaponPrev = false, reloadPressed = false;
+    bool choiceA = false, choiceB = false; // the two things Game::offer has put up
     int weaponSlot = -1; // number keys 1..6 -> 0..5
 };
 
@@ -48,6 +49,7 @@ public:
     void setRelativeMouse(SDL_Window* w, bool on);
 
     bool consoleOpen = false;
+    std::string choices[2]; // what is on offer right now (empty: nothing); takes over two buttons while it is there
     std::string consoleLine, consoleCommand;
     Actions a;
     InputDevice lastDevice = InputDevice::KeyboardMouse;
@@ -85,4 +87,5 @@ private:
     bool pressedKey(SDL_Scancode s) const { return keyEdges[s]; }
     bool pressedPad(SDL_GamepadButton b) const { return padEdges[b]; }
     TouchButton* findButton(const char* label);
+    const std::string* optionOf(const TouchButton& b) const;
 };

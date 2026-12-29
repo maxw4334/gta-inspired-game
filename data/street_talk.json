@@ -1,0 +1,18 @@
+{
+  "hello": ["Hey, how's it going?", "Morning.", "Nice day for it.", "How you doing?"],
+  "helloBack": ["Can't complain. You?", "Hey. Hot one today.", "Oh, hi. Do I know you?", "All good, man.", "Hey there."],
+  "chat": ["You from around here?", "Anything good to eat on this street?", "Heard about that chase the other night?", "You know what time it is?"],
+  "chatBack": ["Twenty years. Rent was half this when I got here.", "Get the grouper. Don't get the shrimp.", "Third one this week. I sleep through them now.", "Time to go home, I hope.", "My cousin swears there's treasure off the keys. My cousin is broke.", "They keep saying they'll fix that tunnel. They keep saying it."],
+  "bye": ["Anyway, I've got to get going.", "Well, take it easy.", "I'm late. See you around."],
+  "provoke": ["What are you looking at?", "You always dress like that?", "You're standing in my light.", "Say that again. I dare you."],
+  "scared": ["I don't want any trouble.", "Whoa. Okay. I'm leaving.", "Please, just leave me alone."],
+  "annoyed": ["Excuse me?", "Wow. Who raised you?", "You're a real charmer, huh?"],
+  "angry": ["You want to find out? Keep talking.", "Back up. Right now.", "You picked the wrong day for this."],
+  "snap": ["That's it!", "All right, come here!", "You asked for it!"],
+  "leave": ["You're not worth it.", "Get some help, man.", "I'm done here."],
+  "calm": ["Easy. My mistake.", "Forget it. Long day.", "We're good. No harm done."],
+  "calmed": ["Yeah. Okay. Watch yourself.", "Fine. We're good.", "Long day here too."],
+  "notCalmed": ["No, no. Too late for that.", "You don't get to say that now."],
+  "bumped": ["Hey! Watch it!", "Use your eyes!", "You blind or what?"],
+  "bumpedSoft": ["Oh! Excuse me.", "Careful!", "Sheesh."]
+}

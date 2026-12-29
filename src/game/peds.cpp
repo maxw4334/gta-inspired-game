@@ -1055,6 +1055,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
             if (chatting && ((p.social.phase < 1.8f) == (p.id < buddy->id)))
                 wantP = 0.10f * std::sin(p.social.phase * 9.f);
         }
+        p.pose.heed += ((p.state == Ped::Police && p.actor && !p.staff ? 1.f : 0.f) - p.pose.heed) * expDecay(5.f, dt);
         p.pose.lookYaw += (want - p.pose.lookYaw) * expDecay(3.5f, dt);
         p.pose.lookPitch += (wantP - p.pose.lookPitch) * expDecay(5.f, dt);
     }
