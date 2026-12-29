@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | 2026-12-29 | OpenNFS pursuit steering, spacing and recovery | src/game/game_police.cpp, src/game/pursuit_drive.h, tests/pursuit_drive.cpp |
+| GPT | 2026-12-29 | OpenNFS pursuit steering, spacing and recovery | src/game/game_police.cpp, src/game/pursuit_drive.h, src/game/dispatch.h, tests/pursuit_drive.cpp |
 | Claude | 2026-12-29 | 0.43: robbing gas stations: stick-up from the front, quiet way through a new back door. Payouts go in a new `data/robbery.json` with starting values for GPT to tune; stars go through the existing reporting code. | game_robbery.cpp (new), game_shops.cpp, game.h, game.cpp, worldgen.cpp/.h (gas station interior), human_anim.cpp, game_save.cpp |
 
 ## Free to pick up
