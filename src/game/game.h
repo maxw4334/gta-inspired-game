@@ -1,4 +1,5 @@
 #pragma once
+#include <map>
 #include "game/race_line.h"
 #include "game/race_timing.h"
 #include "render/renderer.h"
@@ -186,6 +187,31 @@ private:
     void renderLineup(bool spawnOnly = false);
     void drawShop(float W, float H, float s);
     void drawShopPrompt(float W, float H, float s);
+
+    // robbing a gas station (game_robbery.cpp)
+    struct Heist {
+        enum Mode : uint8_t { Calm, Caught, Stall, Refuse, Till, TillDone, ToSafe, Safe, Beaten, Fight, Run, Gone } mode = Calm; // the clerk's
+        struct Guest { uint32_t id = 0; int does = 0, was = 0, spot = 0; /* 1 cowers, 2 runs, 3 fights */ float wait = 0; std::vector<vec3> way; size_t at = 0; };
+        struct Doing { int what = 0; float t = 0, need = 0; vec3 at{0}; } act;
+        struct Gain { int cash; bool goods; float left; };
+        int lm = -1; uint32_t clerk = 0; std::vector<Guest> guests; std::vector<vec3> way; size_t at = 0; std::vector<Gain> gains;
+        float t = 0, held = 0, gunOff = 9, nerve = 0, wary = 0, heard = 0, rest = 30, done = 0, left = 0, later = -1, panel = -1, swing = 0, lid = 0, pick = 0, scoop = 0, vault = -1;
+        int answer = 0, trip = 0, handed = 0, onCounter = 0, told = 0, shots = 0, heardShots = 0;
+        int till = 0, box = 0, safe = 0, glass[2] = {0, 0}; bool smashed[2] = {false, false}, snack = false;
+        bool fresh = true, open = false, unlocked = false, tapeRuns = true, touched = false, robbed = false, loud = false, guns = false, reported = false, presses = false, asked = false, warned = false;
+        vec3 from{0}, to{0}; JPH::BodyID door;
+    } heist;
+    int take = 0, spareGoods = 0; float away = 0, tapeFound = -1; vec3 tapeAt{0}; // cash carried, not his yet
+    std::map<int, float> shopRest; // seconds until a robbed one has anything again
+    int goodsHeld() const;
+    void openStation(int lm); void closeStation();
+    void tipOff(int stars, const char* how); void earn(int cash, bool goods);
+    int heistChoice(vec3& at) const;
+    void heistInput(float dt); void updateHeist(float dt); void robberyBot(float dt);
+    void heistPose(HumanPose& p, const mat4& root) const;
+    void drawDuffel(const BonePose& bp, const mat4& root); void renderHeist();
+    float hudDrop() const; void drawHeist(float W, float H, float s);
+    void drawHands(float W, float H, float s, const char* title, float progress, bool cabin);
 
     // police and wanted level (game_police.cpp)
     struct PoliceUnit {

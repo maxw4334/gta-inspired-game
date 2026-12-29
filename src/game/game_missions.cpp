@@ -459,7 +459,7 @@ vec3 Game::dropBay(int landmark) {
         }
         return d;
     };
-    if (!l.enterable) {
+    if (!l.enterable || l.type == LandmarkType::GasStation) {
         bool found = false;
         for (float r = 0; r < 40.f && !found; r += 3.f) for (int k = 0; k < 20 && !found; k++) {
             const float a = k * PI / 10.f; vec3 p = l.pos + vec3(std::sin(a), 0, std::cos(a)) * r;

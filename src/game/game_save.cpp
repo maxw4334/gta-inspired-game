@@ -45,6 +45,9 @@ bool Game::saveProgress(int slot) {
     j["money"] = money;
     j["keyCloner"] = traffic.security.keyCloner;
     j["armor"] = playerArmor;
+    j["take"] = take; j["spareGoods"] = spareGoods;
+    [&](auto& sec) { if constexpr (requires { sec.goods.value(); }) j["stolenGoods"] = sec.goods.value(); }(traffic.security);
+    { json rest = json::array(); for (auto& [i, left] : shopRest) if (left > 0) rest.push_back({i, left}); if (heist.lm >= 0 && heist.touched) rest.push_back({heist.lm, 720.f}); j["robbed"] = rest; }
     j["hour"] = hour;
     j["missionsPassed"] = missionsPassed;
     json w = json::array();
@@ -124,6 +127,9 @@ bool Game::loadProgress(int slot) {
         money = std::max(0, j.value("money", money));
         traffic.autoDrive = {}; traffic.security = {};
         traffic.security.keyCloner = j.value("keyCloner", false);
+        [&](auto& sec) { if constexpr (requires { sec.goods.restore(0); }) sec.goods.restore(j.value("stolenGoods", 0)); }(traffic.security);
+        closeStation(); take = std::max(0, j.value("take", 0)); spareGoods = std::max(0, j.value("spareGoods", 0)); tapeFound = -1; shopRest.clear();
+        if (j.contains("robbed") && j["robbed"].is_array()) for (auto& o : j["robbed"]) if (o.is_array() && o.size() == 2 && o[0].is_number_integer() && o[1].is_number()) shopRest[o[0].get<int>()] = clampf(o[1].get<float>(), 0.f, 36000.f);
         playerHealth = clampf(j.value("health", 100.f), 10.f, 100.f);
         playerArmor = clampf(j.value("armor", 0.f), 0.f, 100.f);
         hour = clampf(j.value("hour", hour), 0.f, 23.99f);
@@ -228,7 +234,7 @@ void Game::resetGame() {
     if (current) exitVehicle();
     letGo(); grapple = {}; retry.ready = false;
     transfer.remaining = 0; endTumble(); if (playerRag > 0) ragdolls.release(playerRag); playerRag = 0; wastedTimer = bustedTimer = -1; here.clear();
-    showMap = false; shopOpen = -1;
+    showMap = false; shopOpen = -1; closeStation(); take = spareGoods = 0; tapeFound = -1; shopRest.clear();
     traffic.security = {}; traffic.autoDrive = {};
     money = 2500; playerHealth = 100; playerArmor = 0; missionsPassed = missionsFailed = 0;
     for (auto& e : vehicles) e.v->kept = 0;

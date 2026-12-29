@@ -46,6 +46,9 @@ struct Landmark {
     // outdoor places: the lot they fill and good spots for people / props in missions (guard posts, cover)
     vec2 areaMn{0}, areaMx{0};
     std::vector<vec3> spots;
+    // a gas station's shop (gas_shop.inl): places in it that matter to whoever works there, shops there or robs it
+    enum ShopSpot { BackDoor, Alley, Store, StaffIn, StaffOut, OfficeOut, Office, Safe, AtSafe, CashBox, Till, Snacks, FrontIn, FrontOut, Browse1, Browse2, Browse3, Keypad, Recorder, Case0, Case1, SHOP_SPOTS };
+    std::vector<vec3> shop;
     int garage = 0; // which workshop: 0 Fresh Coat, 1 Apex (performance), 2 Afterglow (looks), 3 Low Tide (no questions): data/garages.json
 };
 

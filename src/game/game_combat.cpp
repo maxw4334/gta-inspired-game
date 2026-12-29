@@ -153,6 +153,7 @@ void Game::fireWeapon() {
     arsenal.cooldown = d.interval;
     fireHold = 0.8f;
     violence = 5.f;
+    if (heist.lm >= 0 && w != W_FIST) heist.shots++;
     vec3 ppos = player.position();
     static const bool watched = getenv("BK_BODYCAM") != nullptr; // debug: the camera is not where the aim is
     vec3 fwd = watched ? vec3(std::sin(camYaw) * std::cos(camPitch), std::sin(camPitch), std::cos(camYaw) * std::cos(camPitch)) : glm::normalize(cam.forward);
@@ -544,7 +545,7 @@ void Game::drawCombatHud(float W, float H, float s) {
     // weapon + ammo (under money / weather, top right)
     if (!current) {
         const WeaponDef& d = arsenal.def();
-        float x = W - 40 * s, y = (wantedStars > 0 || traffic.reports.pending.stars || traffic.reports.caller ? 254 : 170) * s;
+        float x = W - 40 * s, y = (wantedStars > 0 || traffic.reports.pending.stars || traffic.reports.caller ? 254 : 170) * s + hudDrop() * s;
         if (input->lastDevice == InputDevice::Touch) y = std::max(y, 0.175f * H); // clear of the CAM button
         ui::text(x, y, d.name, 24 * s, vec4(1, 1, 1, 0.95f), 2);
         if (arsenal.current != W_FIST) {

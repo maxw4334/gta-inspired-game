@@ -36,6 +36,7 @@ const CarPrice CARS[] = {{"sedan", 3500}, {"van", 5000}, {"pickup", 6500}, {"suv
 } // namespace
 int carPrice(const std::string& id) { for (auto& c : CARS) if (id == c.id) return c.price; return id == "box" || id == "boxtruck" ? 7000 : id == "minivan" || id == "wagon" ? 4200 : 6000; }
 namespace {
+} // namespace
 // The same person behind the same counter every time, dressed for the job.
 Outfit clerkOutfit(const Landmark& l) {
     Rng r((uint64_t)((int)l.type * 7919 + (int)(l.pos.x * 3.f) + 5));
@@ -51,6 +52,7 @@ Outfit clerkOutfit(const Landmark& l) {
     case LandmarkType::Clothes:   wear(TOP_JACKET, 0x202022, 0xe58aa6, 0x202022, 0x101010); break;
     case LandmarkType::Bar:       wear(TOP_SHIRT, 0xf4f0e8, 0x1a1a1a, 0x1a1a1a, 0x1a1a1a); break;
     case LandmarkType::CarDealer: wear(TOP_SUIT, 0x30406a, 0xf2f2f0, 0x30406a, 0x2a1e16); break;
+    case LandmarkType::GasStation: wear(TOP_POLO, 0xd8d4c8, 0xc8281e, 0x34383e, 0x202020); break;
     case LandmarkType::Store:     wear(TOP_POLO, 0xc83a2a, 0xf4f0e0, 0x2a2c30, 0x202020); o.hat = HAT_CAP; o.hatColor = rgb(0xc83a2a); break;
     case LandmarkType::Burger:    wear(TOP_POLO, 0xf0c030, 0xc83028, 0x2a2c30, 0x202020); o.hat = HAT_CAP; o.hatColor = rgb(0xc83028); break;
     case LandmarkType::Pharmacy:  wear(TOP_SHIRT, 0xf4f6f4, 0x40a070, 0x3a4048, 0x2a2a2c); break;
@@ -65,6 +67,7 @@ Outfit clerkOutfit(const Landmark& l) {
     return o;
 }
 
+namespace {
 // Long lists show a stretch around what is picked.
 constexpr int SHOP_ROWS = 9;
 int shopFirst(int n, int sel) { return std::clamp(sel - SHOP_ROWS / 2, 0, std::max(0, n - SHOP_ROWS)); }
@@ -83,6 +86,7 @@ int Game::counterNear(vec3 p) const {
     const auto& L = world.data.landmarks;
     for (size_t i = 0; i < L.size(); i++) {
         if (!L[i].enterable) continue;
+        if (!L[i].shop.empty() && (p.z < L[i].counter.z - 0.6f || ((int)i == heist.lm && (heist.mode != Heist::Calm || heist.act.what)))) continue; // a gas station: from the front, while somebody is serving
         vec3 d = p - L[i].counter;
         if (std::fabs(d.y) < 1.5f && d.x * d.x + d.z * d.z < 2.2f * 2.2f) return (int)i;
     }
@@ -146,6 +150,11 @@ void Game::buildShopItems() {
         shopItems.push_back({"Fries", "+15 health", 4, K_DRINK, 15});
         shopItems.push_back({"Big Wave", "+45 health", 12, K_DRINK, 45});
         shopItems.push_back({"Tsunami triple", "+80 health", 22, K_DRINK, 80});
+        break;
+    case LandmarkType::GasStation:
+        shopItems.push_back({"Cold brew", "+10 health", 4, K_DRINK, 10});
+        shopItems.push_back({"Hot sub", "+30 health", 11, K_DRINK, 30});
+        shopItems.push_back({"Family bag of plantain chips", "+20 health", 7, K_DRINK, 20});
         break;
     case LandmarkType::Pharmacy:
         shopItems.push_back({"Bandages", "+40 health", 20, K_DRINK, 40});
@@ -334,7 +343,7 @@ bool Game::updateShop() {
 void Game::renderClerks() {
     vec3 c(cam.pos);
     for (auto& l : world.data.landmarks) {
-        if (!l.enterable || glm::length(l.clerk - c) > 90.f) continue;
+        if (!l.enterable || !l.shop.empty() || glm::length(l.clerk - c) > 90.f) continue; // gas stations have somebody real
         HumanPose pose;
         pose.time = (float)gameTime + l.clerk.x * 0.37f; // idle sway, out of step between shops
         // turn toward the player when they come close
