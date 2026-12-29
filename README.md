@@ -9,9 +9,10 @@ This is a personal test project and is not distributed.
 | ![Aerial](docs/aerial.jpg) | ![Night](docs/night.jpg) |
 | ![Coral Keys](docs/keys.jpg) | ![Touch controls](docs/touchcar.jpg) |
 
-## Status: version 0.43.0
+## Status: version 0.44.0
 
 Latest changes:
+- **0.44:** a rebuilt tunnel to Isla Brava with light that changes as you go in and out, island shopfronts and names, cars that lean far less in town, a calmer Auto Drive camera, and districts with their own traffic, people and rhythm.
 - **0.43:** rob a gas station from the front (gun on the clerk) or quietly through the back door, robbery reactions in other stores, stolen goods to sell, and police who close in, space out and turn round better in a chase.
 - **0.42:** a neck and head that move, legs that no longer pinch in or cross, and lived-in residential streets with fences, awnings, plants, poles and wires.
 - **0.41:** a new walk, run and sprint, shoulders and hips that turn against each other, dark clothes that show their folds, and a slower pace again.

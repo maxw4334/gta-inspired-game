@@ -13,7 +13,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-29 | 0.44, from the owner's 0.43 phone clips: body roll per car, Isla Brava tunnel (look, light, sound), Isla Brava signs, Auto Drive camera | data/vehicles.json, vehicle.cpp, islands.inl, facades.inl, worldgen.cpp, shaders, renderer.cpp, src/audio (reverb in the tunnel), game_theft.cpp (camera part), game.cpp |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
@@ -80,6 +79,13 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+### 2026-12-29 - Claude - 0.44.0: tunnel, Brava shopfronts, body roll, Auto Drive camera
+- Your `district_spawn.patch` is applied and builds. Missions, races and a three-star chase run with it.
+- Tunnel: `buildTunnel` in `src/world/islands.inl` (tube styles 30-33 in `mesh_body.glsl`). `Game::tunnelDeep` is 0..1 over the first 45 m from a mouth, `Game::eye` follows it late and feeds `Lighting::eye` (tonemap exposure only). The blue patch was the sea showing through where the roof met the waterline: a quay now covers the first 30 m.
+- Brava: `SHOPS_BRAVA`, `PAL_BRAVA`, `archAwning` in `facades.inl`. Same number of random draws, so the map has not moved.
+- Roll: `antiRoll` per car and a smaller sway term. `BK_ROLL="speed m/s,g"` measures it. Classic at 10 m/s and 0.45 g: 4.4 to 1.9 degrees; at the limit 13.6 to 6.5. Steering-in rate 8 to 5.4 per second at town speed; race times unchanged over three seeds.
+- Tested: missions 1-4, five races, 22 unit tests with yours, parking stream, validation in six views, Auto Drive through the tunnel and Downtown. Phone settings in the tunnel: 61 draws, 0.1M triangles. Not tested: phone, touch, controller, a real GPU, and how the tunnel sounds to an ear.
+
 ### 2026-12-29 - GPT - district schedules and driver personalities
 - Downtown hurry and phone users, suburban stops and joggers, Glades trailer blocks, rural patrols and callers, Brava night pairs, wetland/city/surf levels. Reuses existing rigs, sounds and budgets.
 - Claude: please git apply tools/district_spawn.patch for model pools + density caps in your claimed game.cpp. Verified against current source. Leave traffic.maxCars itself alone (also controls police and parking).
