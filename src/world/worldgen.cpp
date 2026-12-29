@@ -313,24 +313,37 @@ void buildHotel(BuildCtx& b, vec2 mn, vec2 mx, float height, bool frontEast) {
     rooftopClutter(b, mn, mx, top);
 }
 
+namespace glades_homes { bool reserved(vec2 p); }
+bool onRoad(const Gen& g, vec2 p, float pad, const RoadEdge* self = nullptr);
+constexpr float LAMP_FIRST = 5.f, LAMP_EVERY = 24.f; // metres, on alternate sides: the wet-road glints in mesh_body.glsl count on it
+#include "world/neighborhood.inl"
+
 void buildHouse(BuildCtx& b, vec2 mn, vec2 mx) {
     vec2 c = (mn + mx) * 0.5f, sz = mx - mn;
     // yard
-    b.c.main.addQuad(vec3(mn.x, b.y + 0.17f, mx.y), vec3(mx.x, b.y + 0.17f, mx.y), vec3(mx.x, b.y + 0.17f, mn.y), vec3(mn.x, b.y + 0.17f, mn.y),
+    const bool plain = b.imx.x <= b.imn.x; // out on the keys, with no street to face
+    const float gap[4] = {b.imx.y - mx.y, mn.y - b.imn.y, b.imx.x - mx.x, mn.x - b.imn.x};
+    int front = 0; for (int i = 1; i < 4; i++) if (gap[i] < gap[front]) front = i; // as in dressHouse()
+    const float ext = plain ? 0.f : clampf(gap[front], 0.f, 1.5f); const vec2 lo = mn - vec2(ext), hi = mx + vec2(ext);
+    b.c.main.addQuad(vec3(lo.x, b.y + 0.17f, hi.y), vec3(hi.x, b.y + 0.17f, hi.y), vec3(hi.x, b.y + 0.17f, lo.y), vec3(lo.x, b.y + 0.17f, lo.y),
                      rgb(0x5d7a3a), MatParams(MAT_TERRAIN));
-    b.c.lawns.push_back({mn, mx, b.y + 0.17f});
+    b.c.lawns.push_back({lo, hi, b.y + 0.17f});
     vec2 hs(std::min(sz.x * 0.36f, 8.f), std::min(sz.y * 0.36f, 7.f));
     vec2 hc = c + vec2(b.r.range(-1, 1), b.r.range(-1, 1));
-    vec3 col = pick(b.r, PAL_PASTEL);
-    float floors = b.r.chance(0.35f) ? 2.f : 1.f;
+    Rng q(hash2i((int)std::lround(mn.x * 3), (int)std::lround(mn.y * 3), 3307));
+    vec3 col = pick(b.r, PAL_PASTEL); col = q.chance(0.25f) ? glm::mix(col, rgb(0xb8b0a0), 0.35f) : pick(q, hood::WALLS);
+    float floors = b.r.chance(0.35f) && q.chance(0.3f) ? 2.f : 1.f;
     float hgt = floors * 3.3f;
     float y0 = b.y + 0.17f;
-    b.c.main.addBoxSides(vec3(hc.x, y0 + hgt * 0.5f, hc.y), vec3(hs.x, hgt * 0.5f, hs.y), col, MatParams(MAT_FACADE, 0, 2, (uint8_t)b.r.next()),
-                         col, MatParams(MAT_ROOF), 0, 0.8f, 3.7f);
+    b.r.next();
+    b.c.main.addBoxSides(vec3(hc.x, y0 + hgt * 0.5f, hc.y), vec3(hs.x, hgt * 0.5f, hs.y), col, MatParams(MAT_DEFAULT, 0, q.chance(0.45f) ? hood::SIDING : hood::STUCCO), col, MatParams(MAT_ROOF), 0, 0.8f);
+    hood::walls(b, hc - hs, hc + hs, y0, hgt, plain ? 0 : front, q);
+    if (!plain) hood::yard(b, mn, mx, hc - hs, hc + hs, y0, front, ext);
     b.c.farMesh.addBox(vec3(hc.x, y0 + hgt * 0.5f, hc.y), vec3(hs.x, hgt * 0.5f, hs.y), col, MatParams());
     if (b.imx.x > b.imn.x) dressHouse(b, hc - hs, hc + hs, mn, mx, y0, hgt, col);
-    vec3 roofCol = b.r.chance(0.6f) ? rgb(0xb5573a) : rgb(0x6a6e75);
-    b.c.main.addPrism(vec3(hc.x, y0 + hgt, hc.y), hs.x + 0.5f, hs.y + 0.5f, 2.2f, hs.x * 0.35f, 0.3f, 0, roofCol, MatParams(MAT_ROOF));
+    vec3 roofCol = b.r.chance(0.6f) && q.chance(0.35f) ? rgb(0x8c5846) : pick(q, hood::ROOFS);
+    const float over = q.range(0.45f, 0.75f), rise = q.range(1.4f, 2.1f); const bool wide = hs.x > hs.y; // the ridge runs the long way
+    b.c.main.addPrism(vec3(hc.x, y0 + hgt, hc.y), hs.x + over, hs.y + over, rise, wide ? hs.x * q.range(0.35f, 0.6f) : 0.15f, wide ? 0.15f : hs.y * q.range(0.35f, 0.6f), 0, roofCol, MatParams(MAT_ROOF));
     addCollisionBox(b.c, vec3(hc.x, y0 + hgt * 0.5f + 0.5f, hc.y), vec3(hs.x, hgt * 0.5f + 0.5f, hs.y));
     b.g.footprints.push_back({hc, hs, col});
     if (b.r.chance(0.7f)) {
@@ -1462,7 +1475,7 @@ float edgeHeight(const Gen& g, const RoadEdge& e, float s) {
 }
 
 // Is this spot on some road's surface (other than `self`)? Keeps lamps and trees out of the lanes.
-bool onRoad(const Gen& g, vec2 p, float pad, const RoadEdge* self = nullptr) {
+bool onRoad(const Gen& g, vec2 p, float pad, const RoadEdge* self) {
     for (auto& o : g.w.edges) {
         if (&o == self) continue;
         vec2 a = g.w.nodes[o.a].pos, ab = g.w.nodes[o.b].pos - a;
@@ -1474,7 +1487,6 @@ bool onRoad(const Gen& g, vec2 p, float pad, const RoadEdge* self = nullptr) {
 
 #include "world/islands.inl"
 
-constexpr float LAMP_FIRST = 5.f, LAMP_EVERY = 24.f; // metres, on alternate sides: the wet-road glints in mesh_body.glsl count on it
 
 void buildRoadEdge(Gen& g, const RoadEdge& e) {
     const RoadNode& A = g.w.nodes[e.a];
@@ -1492,6 +1504,7 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
     float ya = A.y, yb = B.y;
     float hw = e.width * 0.5f;
     uint8_t style = e.type == RoadType::Street ? 0 : (e.type == RoadType::Dirt ? 3 : 1);
+    if (style == 0 && hood::quiet(g, e, pa, pb)) style = 5; // no paint on a street of houses
     vec3 col = e.type == RoadType::Dirt ? rgb(0x8a7a5a) : rgb(0xffffff);
     // params.y = 1 marks roads without street lamps (bridges); the shader places lamp light pools from uv.
     MatParams m(e.type == RoadType::Dirt ? MAT_TERRAIN : MAT_ROAD, e.bridge ? 1 : 0, style, (uint8_t)std::min(255.f, e.width));
@@ -1603,6 +1616,7 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
     // Street lamps and parked cars along land roads
     if (!e.bridge && e.type != RoadType::Dirt) {
         District dd = g.w.districtAt((pa.x + pb.x) * 0.5f, (pa.y + pb.y) * 0.5f);
+        const bool homes = hood::quiet(g, e, pa, pb); if (homes) dd = District::Residential;
         bool hasSidewalk = dd != District::Glades && dd != District::Keys && dd != District::Rock && !e.rural;
         float spacing = LAMP_EVERY;
         int idx = 0;
@@ -1618,6 +1632,7 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
             CollisionBox post{vec3(lp.x, y + 2.f, lp.y), vec3(0.15f, 2.f, 0.15f)}; post.post = true;
             ch.boxes.push_back(post);
         }
+        if (homes) hood::street(g, e, pa, pb, ya, yb);
         // Trees along the pavement, half way between the lamps, in the parts of town with houses and offices
         bool shady = dd == District::Residential || dd == District::Midtown || dd == District::Downtown || dd == District::Brava || dd == District::Meridian;
         if (shady && hasSidewalk && !e.boulevard && e.type != RoadType::Highway) {
@@ -1635,7 +1650,8 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
                     for (auto& b : ch.boxes) clear &= b.half.y < 0.3f || std::fabs(b.center.x - q.x) > b.half.x + 1.2f || std::fabs(b.center.z - q.y) > b.half.z + 1.2f;
                     if (!clear) continue;
                     float y = lerpf(ya, yb, at / segLen) + 0.15f;
-                    addPlant(ch, PlantKind::Street, vec3(q.x, y, q.y), h, r, 0);
+                    addPlant(ch, homes && hash2i((int)q.x, (int)q.y, 91) % 7 == 0 ? PlantKind::Flame : PlantKind::Street, vec3(q.x, y, q.y), h, r, 0);
+                    if (homes) { ch.boxes.push_back({vec3(q.x, y + 2.f, q.y), vec3(0.2f, 2.f, 0.2f)}); continue; } // straight out of the grass
                     // the pit it grows in: a square of earth with an edging of stone, set with the street
                     mat3 R(vec3(side.x, 0, side.y), vec3(0, 1, 0), vec3(dir.x, 0, dir.y));
                     ch.detail.addOrientedBox(vec3(q.x, y, q.y), vec3(0.72f, 0.018f, 0.72f), R, rgb(0x8f8a80), MatParams());
@@ -2349,6 +2365,7 @@ void generateWorld(WorldData& w, uint32_t seed) {
 
     planJunctions(g);
     for (auto& e : w.edges) buildRoadEdge(g, e);
+    hood::acrossCrossings(g);
     for (auto& n : w.nodes) buildIntersection(g, n);
     buildJunctions(g);
     buildSigns(g);

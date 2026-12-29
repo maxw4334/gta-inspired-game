@@ -9,9 +9,10 @@ This is a personal test project and is not distributed.
 | ![Aerial](docs/aerial.jpg) | ![Night](docs/night.jpg) |
 | ![Coral Keys](docs/keys.jpg) | ![Touch controls](docs/touchcar.jpg) |
 
-## Status: version 0.41.0
+## Status: version 0.42.0
 
 Latest changes:
+- **0.42:** a neck and head that move, legs that no longer pinch in or cross, and lived-in residential streets with fences, awnings, plants, poles and wires.
 - **0.41:** a new walk, run and sprint, shoulders and hips that turn against each other, dark clothes that show their folds, and a slower pace again.
 - **0.40:** a more deliberate world: people, police, camera and aim lock all have weight, with speed that builds, a moment before a reaction, and eased starts and stops.
 - **0.39:** aim lock for controller and touch, with a health ring and flicks between targets; a torso that twists, leans and creases his shirt; swimming in the sea and pools; the car you load back into no longer has a twin.

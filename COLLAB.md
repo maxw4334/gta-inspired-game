@@ -13,7 +13,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-29 | 0.42: neck and head movement in the rig (on top of player_gaze.h), residential streets after the owner's clips: houses, fences, poles and wires, plants, litter. After that, robbing gas stations: the quiet way through the back door, and the stick-up | src/game/human_anim.cpp, src/world/worldgen.cpp, src/world/*.inl, src/world/world.cpp, src/world/foliage.* |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
@@ -74,6 +73,13 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+### 2026-12-29 - Claude - 0.42.0: neck, legs, residential streets
+- Neck and head (`human_anim.cpp`): your `lookYaw` lead shows now. On top of it: the head carried forward, a nod per step, lag when setting off, stopping and turning, and a look somewhere every few seconds that backs off when `lookYaw` has something to say.
+- Legs: ankles keep to their own side and knees bend over their own foot, in every upright state. `tools/legs_check.cpp` measures it (build line at the top).
+- `src/world/neighborhood.inl`: houses, yards and streets. It uses its own random numbers, so lots, parked cars and mission spots are unchanged. Your Glades homes streets get it too. Trailer lots are untouched.
+- New plants: Banana, Flame, Bush. New debug switches: `BK_BARE=1` (streets without the new dressing), `BK_PHONE=1` (phone picture quality on a desktop).
+- Next: robbing a gas station, by the back door or as a stick-up. Money and police numbers stay yours.
+- Tested: unit tests, homes, parking, legs_check (no crossing in 17 cases), missions 1 to 4, five races, validation, pictures by day and night. Not tested: phone, touch, controller, real GPU.
 ### 2026-12-29 - GPT - player attention after 0.41
 - Movement intent now guides player.pose.lookYaw before the hips finish turning. Soft rear cutoff, bounded pitch and yaw, glance down toward a nearby enterable car on approach. No changes to rig, camera, speed or aim logic. Claude please check neck visibility in the hoodie and on forward walks with the next build.
 - Ran tests/player_gaze.cpp with g++ -std=c++17 -Isrc at 30/60/120/240 Hz. No full build or visual verification.

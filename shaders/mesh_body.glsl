@@ -259,7 +259,7 @@ void main() {
         tone *= 1.0 + (stone - 0.5) * 0.85 * nearK;
         float tar = 0.0; // black and a little shiny: seams, patches and rubber
         float wornK = fine ? midK : 1.0 - smoothstep(30.0, 60.0, camDist);
-        if (vParams.z < 3u && wornK > 0.0) {
+        if ((vParams.z < 3u || vParams.z == 5u) && wornK > 0.0) {
             float hw = float(vParams.w) * 0.5, x = vUV.x, y = vUV.y, aa = 0.015 + camDist * 0.0013;
             // Trenches dug and filled across a lane, and squares cut out round a pipe: newer tarmac inside a line of tar
             float cell = floor(y / 17.0), h1 = hash12(vec2(cell, hw + floor(world.x / 400.0) * 7.0 + 1.0)), h2 = fract(h1 * 37.7), h3 = fract(h1 * 91.3);
@@ -295,7 +295,7 @@ void main() {
         float halfW = float(vParams.w) * 0.5;
         float ax = abs(vUV.x);
         float line = 0.0; vec3 lineCol = vec3(0.9);
-        if (style != 3u) {
+        if (style != 3u && style != 5u) {
             if (style == 4u) { line = 1.0; lineCol = vec3(0.92); } // stop lines and crossings
             else if (style == 0u) { line = STRIPE(ax, 0.1) * step(fract(vUV.y / 6.0), 0.5); lineCol = vec3(0.95, 0.95, 0.9); }
             else { line = STRIPE(abs(ax - 0.2), 0.08); lineCol = vec3(0.95, 0.75, 0.15); }
@@ -308,8 +308,8 @@ void main() {
                 line = max(line, lane);
             }
         }
-        if (style < 3u && midK > 0.0) { // where the wheels run is polished and paler, the middle of each lane carries drips of oil
-            float laneW = style == 0u ? halfW : halfW * 0.5, lx = fract(ax / laneW) * laneW - laneW * 0.5;
+        if ((style < 3u || style == 5u) && midK > 0.0) { // where the wheels run is polished and paler, the middle of each lane carries drips of oil
+            float laneW = style == 0u || style == 5u ? halfW : halfW * 0.5, lx = fract(ax / laneW) * laneW - laneW * 0.5;
             float track = exp(-pow((abs(lx) - 0.78) * 2.4, 2.0)), oil = exp(-lx * lx * 5.0);
             albedo *= 1.0 + (0.16 * track - 0.20 * oil * (0.5 + 0.5 * noise2(vec2(ax * 2.0, vUV.y * 0.23)))) * midK;
             albedo *= 1.0 - 0.22 * smoothstep(0.9, 0.0, halfW - ax); // grime in the gutter
@@ -438,6 +438,29 @@ void main() {
             albedo *= 1.0 + k * 0.42 * (noise2(vec2(turn * 34.0, vUV.y * 3.1)) - 0.5); // fibres
         }
         albedo *= 0.86 + 0.28 * noise2(vec2(vLocal.x + world.x * 0.13, world.y * 0.9)); // weather and lichen
+    } else if (mat == MAT_DEFAULT && vParams.z >= 20u && vParams.z <= 24u) { // houses and yards (world/neighborhood.inl)
+        float a = abs(n.x) > abs(n.z) ? world.z : world.x, k = 1.0 - smoothstep(18.0, 60.0, camDist), px = 0.004 + camDist * 0.0014; uint st = vParams.z;
+        float dirt = noise2(vec2(a * 0.7, world.y * 0.45) + 3.0) * 0.65 + noise2(vec2(a * 5.0, world.y * 0.8)) * 0.35; // rain draws it downwards
+        if (st == 20u) { // boards side by side, each its own grey-brown, a few with a knot or the grain raised
+            float b = a / 0.145, id = floor(b), f = fract(b), h = hash12(vec2(id, 7.0));
+            albedo *= mix(1.0, 0.70 + 0.52 * h, 0.35 + 0.65 * k) * (0.80 + 0.35 * dirt);
+            albedo *= 1.0 - 0.72 * k * (1.0 - smoothstep(0.03, 0.03 + px * 7.0, min(f, 1.0 - f)));
+            if (fine) albedo *= 1.0 + 0.30 * k * (noise2(vec2(a * 60.0, world.y * 2.3 + h * 40.0)) - 0.5);
+            spec = 0.02;
+        } else if (st == 21u) { // clapboard: a shadow under every course
+            float f = fract(world.y / 0.17); albedo *= (0.90 + 0.12 * f * k) * (1.0 - 0.38 * k * (1.0 - smoothstep(0.05, 0.05 + px * 6.0, f))) * (0.78 + 0.30 * dirt);
+            spec = 0.03;
+        } else if (st == 22u) { // rough plaster, stained, with patches where it was painted over
+            float patch_ = smoothstep(0.60, 0.66, noise2(vec2(a, world.y) * 0.55 + 11.0));
+            albedo *= (0.76 + 0.32 * dirt) * (1.0 + 0.10 * patch_); if (fine) albedo *= 1.0 + 0.16 * k * (noise2(vec2(a, world.y) * 26.0) - 0.5);
+        } else if (st == 23u) { // a window: a blind or curtains behind the pane, a lamp on inside some of them after dark
+            float h = hash12(vec2(float(vParams.w), 3.0)), g2 = fract(h * 13.7); vec3 cloth = mix(vec3(0.62, 0.58, 0.50), vec3(0.45, 0.50, 0.52), g2);
+            float half_ = h < 0.35 ? step(vUV.y, 0.0) : h < 0.6 ? step(0.45 + 0.4 * g2, vUV.y) * (0.75 + 0.25 * step(0.35, fract(vUV.y * 14.0))) : step(0.30, abs(vUV.x - 0.5)) * (0.7 + 0.3 * sin(vUV.x * 90.0));
+            albedo = mix(vec3(0.030, 0.036, 0.040), cloth * 0.55, half_ * 0.85); spec = 0.55; gloss = 120.0;
+            emissive += night * step(0.48, fract(h * 7.3)) * mix(vec3(0.95, 0.62, 0.30), vec3(0.65, 0.72, 0.85), step(0.82, fract(h * 29.1))) * (0.35 + 0.55 * half_ * cloth);
+        } else { // painted sheet metal: ribs, rust at the edge
+            float r = vUV.x / 0.11, f = abs(fract(r) - 0.5) * 2.0; albedo *= (0.80 + 0.24 * mix(0.5, f, k)) * (0.80 + 0.28 * dirt); albedo = mix(albedo, vec3(0.24, 0.11, 0.05), 0.55 * smoothstep(0.70, 0.86, dirt)); spec = 0.18; gloss = 30.0;
+        }
     } else if (mat == MAT_EMISSIVE) {
         // vParams.y: 1 = always on, 2 = only at night, 3 = brake/tail (instance driven)
         float on = vParams.y == 2u ? night : 1.0;
@@ -471,7 +494,10 @@ void main() {
             albedo *= mix(1.0, (0.62 + 0.42 * (1.0 - curve * curve)) * (0.72 + 0.28 * smoothstep(0.0, 0.25, fract(row))), k);
         } else {
             albedo *= 0.62 + 0.22 * noise2(world.xz * 0.35) + 0.16 * noise2(world.xz * 2.3); // tar, gravel and stains
-            albedo *= 1.0 - 0.22 * step(0.985, max(fract(world.x / 4.0), fract(world.z / 9.0)));
+            if (n.y < 0.97) { // shingles in rows down the slope
+                vec2 dn = normalize(n.xz + vec2(1e-5)); float down = dot(world.xz, dn) / 0.17, side = dot(world.xz, vec2(-dn.y, dn.x)) / 0.30, k = 1.0 - smoothstep(15.0, 55.0, camDist);
+                albedo *= mix(1.0, (0.82 + 0.34 * hash12(vec2(floor(side + 0.5 * floor(down)), floor(down)))) * (0.80 + 0.20 * smoothstep(0.0, 0.3, fract(down))), k);
+            } else albedo *= 1.0 - 0.22 * step(0.985, max(fract(world.x / 4.0), fract(world.z / 9.0)));
         }
     }
 #endif
