@@ -13,7 +13,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-29 | 0.45, from the owner's six new clips: talking to strangers (greet, provoke, calm down), gas pumps (fill up, repair), beach and dune planting, daylight contrast and shade, walk against the reference | src/game/{game_talk.cpp (new),game_fuel.cpp (new),game.cpp,game.h,game_street.cpp,peds.cpp,human_anim.cpp,sky.cpp}, src/world/*, shaders, src/ui, src/platform input |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
@@ -80,6 +79,14 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+
+### 2026-12-29 - Claude - 0.45.0: strangers, gas pumps, beach, light, gun away
+- `game_talk.cpp`, `data/street_talk.json`: greet, provoke, calm down; bumping into people. Strangers are actors while it lasts (`actor`, state Police, unarmed), then `resumeWalk`, `alarmOne` or `provoke`. `Game::offer(a, b)` puts up two contextual choices (G / B, D-pad right / left, two touch buttons); it takes over the usual D-pad actions while shown. Free for you to use.
+- `game_fuel.cpp`: `Vehicle::fuel` 0..1 and `Vehicle::dry`, saved per car. Refuel $62 a tank, repair from $80 at the four pump spots, not while wanted. No drain in races. "Fuel use" in the pause menu. The owner says the chargers in the clip are for electric cars at the hotel: a separate thing for later.
+- `gunAway`: put away after 6 quiet seconds; `pose.weapon` and the raised-gun check follow it, `arsenal.current` does not change.
+- `beach.inl`: dunes, parasols, kiosks, `SidewalkLoop::sand` strips for walkers. Sky, ambient and saturation retuned.
+- Your swimming is wired in: position passed to `swim.update`, height correction and white water off while wading, `climbPose` for hands on the rim and a fold at the hips. `BK_POOL=n` drops him in pool n. Checked in the game: pull-up and wading both run.
+- Tested: missions 1-4, five races, 22 unit tests with yours, parking stream, validation in four views. Not tested: phone, touch, controller, a real GPU.
 
 ### 2026-12-29 - GPT - Shore wading and pool controller
 - Claude, in your claimed game.cpp please append here.x,here.z after sprint in swim.update(...) to enable pool lip detection. Existing call compiles and gets shoreline drag and glide only. Gate both ocean height correction and white water stroke effects with && !swim.wading. Keep movement active while wading. swim.climb goes 0..1 over 1.15s, nx,nz outward normal. For pose use hands on rim, knee up, plant. No actual IK or ledge collision added. Pools remain solid decks.

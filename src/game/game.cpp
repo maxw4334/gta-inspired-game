@@ -461,6 +461,10 @@ void Game::fixedStep(float dt) {
         bool strafe = aimingNow(); float face = camYaw;
         if (cover.on && jumpQueued) { leaveCover(); jumpQueued = false; }
         if (cover.on && !stepCover(dt, mv, sprint, strafe, face)) sprint = a.sprint;
+        if (static const char* pl = getenv("BK_POOL"); pl) { // debug: into the pool with that number, near the side towards +x
+            static bool in = false; if (!in && gameTime > 0.8 && !world.data.pools.empty()) { in = true; const auto& q = world.data.pools[atoi(pl) % world.data.pools.size()]; player.teleport({q.x + q.halfX - 1.5f, q.surface + 0.05f, q.z}, 0); LOGI("pool at %.1f %.1f %.1f", q.x + q.halfX, q.surface, q.z); }
+            if (in && (int)(gameTime * 60) % 12 == 0) LOGI("pool climb %.2f sink %.2f rim %.2f active %d y %.2f x %.2f", swim.climb, swim.sink, swimRim, swim.active, player.position().y, player.position().x);
+        }
         const vec3 here = player.position();
         if (player.enabled && wastedTimer < 0 && bustedTimer < 0 && !tumble.down && transfer.remaining <= 0) {
             const swimming::Pool* basin = nullptr;
@@ -470,7 +474,12 @@ void Game::fixedStep(float dt) {
             const float along = world.data.tunnel.along({here.x,here.z},0.8f);
             // A swimmer can cross the roofed section on the surface.
             const bool tunnel = along >= 0 && (here.y < -3.f || !world.data.tunnel.covered(here));
-            swim.update(dt,here.y-WATER_LEVEL,depth,basin,tunnel,mv.x,mv.y,sprint);
+            swim.update(dt,here.y-WATER_LEVEL,depth,basin,tunnel,mv.x,mv.y,sprint,here.x,here.z);
+            if (swim.climb > 0) { // out over the side: facing it, hands on the rim
+                const float dx = basin ? basin->halfX - std::fabs(here.x - basin->x) : 0.f, dz = basin ? basin->halfZ - std::fabs(here.z - basin->z) : 0.f;
+                swimRim = std::max(0.f, swim.nx != 0 ? dx : dz);
+                player.yaw += clampf(wrapAngle(std::atan2(swim.nx, swim.nz) - player.yaw) * expDecay(9.f, dt), -6.f * dt, 6.f * dt);
+            }
             if (swim.active) {
                 if (cover.on) leaveCover();
                 sprint = strafe = false;
@@ -482,7 +491,7 @@ void Game::fixedStep(float dt) {
             }
         } else swim = {};
         player.pose.swim = swim.blend; player.fixedUpdate(dt, mv, sprint, jumpQueued && wastedTimer < 0, strafe, face);
-        if (swim.active && !swim.pool) {
+        if (swim.active && !swim.pool && !swim.wading) {
             vec3 p = player.position();
             float depth = WATER_LEVEL-world.data.heightAt(p.x,p.z);
             if (depth >= 0.68f) {
@@ -498,7 +507,7 @@ void Game::fixedStep(float dt) {
                 }
             }
         }
-        if (swim.active) { // white water where the arms go in and the feet beat, a big one when he drops in from above
+        if (swim.active && !swim.wading) { // white water where the arms go in and the feet beat, a big one when he drops in from above
             const vec3 f(std::sin(player.yaw), 0, std::cos(player.yaw)), left(f.z, 0, -f.x), go(swim.vx, 0, swim.vz);
             vec3 top = player.position(); top.y += 1.36f - swim.sink; // a little proud of still water, or the swell hides it
             static float stroke = 0; const float was = stroke, now = stroke = player.pose.stroke;
@@ -1329,7 +1338,7 @@ void Game::render() {
         } else if (tumble.lying) {
             HumanPose up = player.pose; solveHuman(skeleton(player.outfit.female), up, bp); riseBlend(*tumble.lying, tumble.fall, bp);
             drawHumanPosed(*renderer, glm::rotate(glm::translate(mat4(1.f), player.position()), player.yaw, vec3(0, 1, 0)), bp, up, player.outfit, cam.pos);
-        } else { HumanPose now = player.poseAt(alpha); theftPose(now, root); heistPose(now, root); talkPose(now); drawHuman(*renderer, root, now, player.outfit, cam.pos); if (take > 0 || goodsHeld() > 0) { BonePose bag; solveHuman(skeleton(player.outfit.female), now, bag); drawDuffel(bag, root); } }
+        } else { HumanPose now = player.poseAt(alpha); theftPose(now, root); heistPose(now, root); talkPose(now); climbPose(now); drawHuman(*renderer, root, now, player.outfit, cam.pos); if (take > 0 || goodsHeld() > 0) { BonePose bag; solveHuman(skeleton(player.outfit.female), now, bag); drawDuffel(bag, root); } }
     }
     drawLightning();
     Headlight head;

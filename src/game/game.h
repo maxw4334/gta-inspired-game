@@ -77,7 +77,8 @@ private:
     VehicleLibrary vehicleLib;
     Player player;
     swimming::State swim;
-    vec3 swimPrevious{0};
+    vec3 swimPrevious{0}; float swimRim = 0; // how far off the side of the pool is while he climbs out
+    void climbPose(HumanPose& p) const;
     bool swimCorrected = false;
     Audio audio;
     Weather weather;

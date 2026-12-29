@@ -75,7 +75,7 @@ void Game::updateTalk(float dt) {
     auto pressed = [&](int i) { bool hit = i ? a.choiceB : a.choiceA; if (test && *test) { static float next = 4.f; if (gameTime > next && test[((int)(gameTime / 3.f)) % strlen(test)] == (i ? 'b' : 'a')) { next = gameTime + 3.f; hit = true; } } return hit; };
     if (static bool brought = false; test && !brought && gameTime > 1.5 && !current) { // and whoever is nearest is brought over
         Ped* q = nullptr; float qd = 90.f; for (auto& o : peds.peds) if (float d = glm::length(o.pos - pp); d < qd && ped_social::calm(o)) { qd = d; q = &o; }
-        if (q) { brought = true; q->companion = 0; q->pos = pp + vec3(std::sin(player.yaw), 0, std::cos(player.yaw)) * 1.7f; q->yaw = player.yaw + 2.2f; talk.past = 0; startTalk(*q, 0); talk.said = 0; }
+        if (q) { brought = true; q->companion = 0; q->pos = pp + vec3(std::sin(player.yaw), 0, std::cos(player.yaw)) * 1.7f; q->yaw = player.yaw + 2.2f; talk.past = 0; talk.rest = 0; if (*test != 'w') startTalk(*q, 0); } // w: only stood there, to be walked into
     }
     Ped* p = talk.who ? peds.find(talk.who) : nullptr;
     if (talk.who) {
@@ -126,6 +126,7 @@ void Game::updateTalk(float dt) {
             talk.quiet = 20.f; peds.stagger(q, glm::normalize(vec3(player.velocity.x, 0, player.velocity.z)) * std::min(pace_ * 0.35f, 1.1f));
             const bool cross = (q.temper == Ped::Brave || q.temper == Ped::Armed) && aiRng.chance(0.75f);
             say("Stranger", line(cross ? "bumped" : "bumpedSoft").c_str(), q.pos, 2.4f);
+            if (traceTalk()) LOGI("talk %.1f: walked into somebody, temper %d, cross %d", gameTime, q.temper, cross);
             if (cross) { startTalk(q, 1.f); talk.theirHands = Jab; talk.theirs = 0; return; }
             continue;
         }
@@ -145,6 +146,14 @@ void Game::talkPose(HumanPose& p) const {
     if (const Ped* q = talk.who && talk.near_ > 0.02f ? const_cast<PedSystem&>(peds).find(talk.who) : nullptr) { const vec3 to = q->pos - player.position(); p.heed = talk.near_; p.lookYaw = glm::mix(p.lookYaw, clampf(wrapAngle(std::atan2(to.x, to.z) - player.yaw), -1.1f, 1.1f), talk.near_); }
     if (talk.mine < 2.f && talk.myHands) gesture(p, talk.myHands, talk.mine, p.weapon != 0);
     if (holster > 0) { const float k = std::sin(PI * saturate(1.f - holster / 0.7f)); p.reach[1] = vec3(-0.20f, 0.96f, -0.10f); p.reachK[1] = std::max(p.reachK[1], k); }
+}
+
+// Out of a pool: hands on the rim, up on straight arms, a knee over, and stood up.
+void Game::climbPose(HumanPose& p) const {
+    if (current || swim.climb <= 0 || !swim.active) return;
+    const float c = swim.climb, on = smoothstepf(0.f, 0.16f, c) * (1.f - smoothstepf(0.62f, 0.78f, c)), fold = smoothstepf(0.28f, 0.56f, c) * (1.f - smoothstepf(0.60f, 0.80f, c));
+    for (int i = 0; i < 2; i++) { p.reach[i] = vec3(i ? -0.25f : 0.25f, swim.sink + 0.06f, swimRim + 0.10f); p.reachK[i] = std::max(p.reachK[i], on); }
+    p.crouch = std::max(p.crouch, 0.85f * fold); p.stoop = std::max(p.stoop, 0.55f * fold); p.lookPitch -= 0.25f * on;
 }
 
 // Nobody strolls about with a pistol in his hand: after a while with nothing going on it goes away, and comes back by itself.
