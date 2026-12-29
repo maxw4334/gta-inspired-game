@@ -348,7 +348,15 @@ void main() {
         } else {
             float nn = noise2(world.xz * 0.35) * 0.5 + (fine ? noise2(world.xz * 2.1) : 0.5) * 0.25 + noise2(world.xz * 0.04) * 0.5;
             float ripple = sin(world.x * 5.0 + world.z * 2.2 + noise2(world.xz * 0.6) * 9.0) * 0.5 + 0.5;
-            albedo *= 0.74 + 0.24 * nn + (nearK > 0.0 ? (ripple * 0.10 + (noise2(world.xz * 31.0) - 0.5) * 0.24) * nearK : 0.0);
+            float dryS = smoothstep(0.5, 1.3, world.y) * smoothstep(0.02, 0.10, albedo.r - albedo.b) * smoothstep(0.45, 0.62, albedo.r); // loose sand above the tide line
+            albedo *= 0.74 + 0.24 * nn + (nearK > 0.0 ? (ripple * 0.10 * (1.0 - 0.8 * dryS) + (noise2(world.xz * 31.0) - 0.5) * 0.24) * nearK : 0.0);
+            if (dryS > 0.0) { // trodden all over: hollows the size of a foot, so that a low sun draws every one of them
+                float mid = 1.0 - smoothstep(25.0, 90.0, camDist); vec2 q = world.xz * 2.7 + noise2(world.xz * 0.8) * 1.5; const float e = 0.12;
+                float a0 = noise2(q), ax = noise2(q + vec2(e, 0.0)), az = noise2(q + vec2(0.0, e)); vec2 grad = vec2(ax - a0, az - a0) / e;
+                if (fine && nearK > 0.0) { vec2 q2 = world.xz * 7.3 + 31.0; float b0 = noise2(q2); grad += nearK * 0.45 * vec2(noise2(q2 + vec2(e, 0.0)) - b0, noise2(q2 + vec2(0.0, e)) - b0) / e; }
+                n = normalize(n - vec3(grad.x, 0.0, grad.y) * 0.48 * dryS * mid);
+                ao *= 1.0 - 0.10 * dryS * mid * smoothstep(0.55, 0.15, a0);
+            }
         }
     } else if (mat == MAT_SIDEWALK) {
         // poured slabs: each a little different, dark joints, a brushed grain, chewing gum and leaks

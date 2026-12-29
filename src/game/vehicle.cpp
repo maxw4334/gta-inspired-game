@@ -562,6 +562,7 @@ void Vehicle::prePhysics(float dt) {
         float over = slide - 0.05f * (slide > 0 ? 1.f : -1.f);
         angle += over * (input.handbrake ? 0.15f : playerDriving ? 0.60f : 0.75f);
     }
+    if (dry && forwardIn > 0) forwardIn *= 0.35f * saturate(1.f - (spd - 5.f) / 3.f);
     if (dmg) { angle += dmg->steerPull * saturate(spd / 6.f); if (forwardIn > 0) forwardIn *= 1.f - 0.42f * dmg->engineWear; } // a crash leaves its mark
     angle = clampf(angle, -def.maxSteer, def.maxSteer);
     auto* c = static_cast<WheeledVehicleController*>(constraint->GetController());

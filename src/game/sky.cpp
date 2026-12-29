@@ -117,7 +117,8 @@ Lighting computeLighting(float hours, float clouds, float rain, float storm) {
         to(L.ambientSky, K[i].sky, K[i + 1].sky, soft); to(L.ambientGround, K[i].ground, K[i + 1].ground, soft);
         // by day a strong, slightly golden sun against cool shade
         L.sunColor *= glm::mix(vec3(1.f), vec3(1.46f, 1.27f, 1.00f), smoothstepf(0.02f, 0.25f, elev));
-        L.sunColor *= glm::mix(vec3(1.06f, 0.98f, 0.80f), vec3(1.f), smoothstepf(0.35f, 0.85f, elev)); // mornings and afternoons are golden, noon is white
+        L.sunColor *= glm::mix(vec3(1.17f, 1.00f, 0.71f), vec3(0.97f), smoothstepf(0.35f, 0.88f, elev)); // mornings and afternoons are golden, noon is white
+        const float deep = smoothstepf(0.02f, 0.25f, elev); L.ambientSky *= lerpf(1.f, 0.84f, deep); L.ambientGround *= lerpf(1.f, 0.90f, deep); // and shade is worth standing in
         // the last light is gold and peach, never pure red
         L.sunColor.y = std::max(L.sunColor.y, L.sunColor.x * 0.52f); L.sunColor.z = std::max(L.sunColor.z, L.sunColor.x * 0.24f);
     }

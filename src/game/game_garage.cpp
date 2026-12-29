@@ -107,7 +107,7 @@ Vehicle* Game::liveCar(uint32_t id) { if (id) for (auto& e : vehicles) if (e.v->
 void Game::noteCar(Vehicle& v) {
     MyCar* c = myCar(v.kept);
     if (!c) { myCars.push_back({}); c = &myCars.back(); c->id = v.kept = ++lastCarId; }
-    c->model = v.stock().id; c->look = lookOf(v); c->pos = v.position() - vec3(0, v.def.clearance + v.bodyBottomOffset(), 0); c->yaw = std::atan2(v.forward().x, v.forward().z); c->wrecked = v.wrecked;
+    c->fuel = v.fuel; c->model = v.stock().id; c->look = lookOf(v); c->pos = v.position() - vec3(0, v.def.clearance + v.bodyBottomOffset(), 0); c->yaw = std::atan2(v.forward().x, v.forward().z); c->wrecked = v.wrecked;
 }
 
 Vehicle* Game::bringCar(MyCar& c, vec3 pos, float yaw) {
@@ -115,7 +115,7 @@ Vehicle* Game::bringCar(MyCar& c, vec3 pos, float yaw) {
     const VehicleDef* d = vehicleLib.get(c.model);
     if (!d) return nullptr;
     Vehicle* v = spawnVehicle(*d, pos + vec3(0, 0.05f, 0), yaw, c.look.paint, -1);
-    v->kept = c.id; v->fit(c.look.mods); show(*v, c.look);
+    v->kept = c.id; v->fuel = c.fuel; v->fit(c.look.mods); show(*v, c.look);
     c.pos = pos; c.yaw = yaw; c.wrecked = false;
     return v;
 }

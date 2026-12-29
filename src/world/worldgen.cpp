@@ -1676,6 +1676,7 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
     }
 }
 
+#include "world/beach.inl"
 #include "world/roadsigns.inl"
 #include "world/junctions.inl"
 
@@ -1836,7 +1837,7 @@ void buildTerrain(Gen& g) {
     auto colorAt = [&](int i, int j, float h) {
         float x = HM_ORIGIN + i * HM_STEP, z = HM_ORIGIN + j * HM_STEP;
         District d = (District)w.district[j * HM_N + i];
-        vec3 sand = rgb(0xe6d6a8), wetSand = rgb(0xb8a67e), grass = rgb(0x5a7438), dry = rgb(0x7f8250), marsh = rgb(0x5f6a3a);
+        vec3 sand = rgb(0xd9ccb0), wetSand = rgb(0xa89a7c), grass = rgb(0x5a7438), dry = rgb(0x7f8250), marsh = rgb(0x5f6a3a);
         float n = fbm2(x / 30.f, z / 30.f, 2, 3);
         if (h < 0.05f) return d == District::Glades ? rgb(0x7d7358) : wetSand;
         if (d == District::Glades) return glm::mix(rgb(0x6f6a4c), glm::mix(marsh, dry, saturate(n + 0.5f)), smoothstepf(0.05f, 0.35f, h + n * 0.1f));
@@ -2411,6 +2412,7 @@ void generateWorld(WorldData& w, uint32_t seed) {
             ch.boxes.push_back({vec3(x, y + 2.6f, z), vec3(1.6f, 1.2f, 1.6f)});
         }
     }
+    buildBeach(g, seed);
     buildTunnel(g);
     for (auto& b : isles.bridges) buildSuspension(g, b);
     buildIslandSights(g, isles, seed);

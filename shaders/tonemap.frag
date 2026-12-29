@@ -30,7 +30,7 @@ vec3 grade(vec3 hdr) {
     vec3 c = bright ? brightCurve(hdr * pc.params.x) : aces(hdr * pc.params.x);
     // slight saturation boost for the tropical look
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    return clamp(mix(vec3(l), c, 1.12), 0.0, bright ? pc.screen.z / pc.screen.y : 1.0);
+    return clamp(mix(vec3(l), c, 1.05), 0.0, bright ? pc.screen.z / pc.screen.y : 1.0);
 }
 vec3 tap(vec2 uv) { return grade(texture(hdrImage, min(uv, pc.area.zw)).rgb); }
 float luma(vec3 c) { return dot(sqrt(c), vec3(0.299, 0.587, 0.114)); } // perceptual-ish

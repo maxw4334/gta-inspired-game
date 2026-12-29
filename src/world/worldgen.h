@@ -55,7 +55,7 @@ struct Landmark {
 struct ParkingSpot { vec3 pos; float yaw; District district; };
 
 // Pedestrian walking loop around a block: a rectangle down the middle of its sidewalk band.
-struct SidewalkLoop { vec2 mn, mx; float y; District district; };
+struct SidewalkLoop { vec2 mn, mx; float y; District district; bool sand = false; }; // sand: open ground, no kerbs and no roads to cross
 
 struct ChunkData {
     MeshBuilder terrain[2];  // LOD0 / LOD1

@@ -19,6 +19,7 @@ void Input::init() {
         {"FIRE",   {-0.24f, 0.62f}, 0.085f}, {"AIM",    {-0.19f, 0.40f}, 0.06f},
         {"GUN",    {-0.33f, 0.88f}, 0.055f}, {"RELOAD", {-0.36f, 0.69f}, 0.06f},
         {"COVER",  {-0.31f, 0.46f}, 0.06f},
+        {"OPT1",   {-0.50f, 0.66f}, 0.07f},  {"OPT2",   {-0.50f, 0.86f}, 0.07f},
     };
     carButtons = {
         {"GAS",    {-0.08f, 0.78f}, 0.10f},  {"BRAKE",  {-0.23f, 0.84f}, 0.08f},
@@ -27,6 +28,7 @@ void Input::init() {
         {"REAR",   {-0.21f, 0.42f}, 0.06f},
         {"HORN",   {-0.24f, 0.60f}, 0.055f}, {"CAM",    {-0.06f, 0.10f}, 0.05f},
         {"MAP",    {-0.15f, 0.10f}, 0.05f},  {"PAUSE",  {0.05f, 0.08f}, 0.045f},
+        {"OPT1",   {-0.50f, 0.48f}, 0.07f},  {"OPT2",   {-0.50f, 0.68f}, 0.07f},
     };
 #ifdef SDL_PLATFORM_ANDROID
     touchEnabled = true;
@@ -45,6 +47,9 @@ vec2 Input::buttonPos(const TouchButton& b, float w, float h) const {
     float x = b.center.x < 0 ? w + b.center.x * h * 1.6f : b.center.x * h * 1.6f;
     return {x, b.center.y * h};
 }
+
+// The two buttons for whatever is on offer: null for any other button, else what it says (empty: not there now).
+const std::string* Input::optionOf(const TouchButton& b) const { return !strcmp(b.label, "OPT1") ? &choices[0] : !strcmp(b.label, "OPT2") ? &choices[1] : nullptr; }
 
 TouchButton* Input::findButton(const char* label) {
     for (auto& b : buttons()) if (!strcmp(b.label, label)) return &b;
@@ -189,6 +194,7 @@ void Input::handleEvent(const SDL_Event& e, int sw, int sh) {
             return;
         }
         for (auto& b : buttons()) {
+            if (const std::string* o = optionOf(b); o && o->empty()) continue;
             vec2 c = buttonPos(b, (float)sw, (float)sh);
             if (glm::length(p - c) < b.radius * sh * 1.25f && !b.held) { b.held = true; b.pressed = true; b.finger = e.tfinger.fingerID; b.last = p; b.looks = false; return; }
         }
@@ -259,6 +265,8 @@ void Input::finalize(float dt) {
     n.weaponPrev = wheel > 0.1f;
     n.reloadPressed = pressedKey(SDL_SCANCODE_R);
     n.coverPressed = !driving && pressedKey(SDL_SCANCODE_Q);
+    const bool offered = !choices[0].empty() || !choices[1].empty();
+    n.choiceA = !choices[0].empty() && pressedKey(SDL_SCANCODE_G); n.choiceB = !choices[1].empty() && pressedKey(SDL_SCANCODE_B);
     for (int i = 0; i < 6; i++) if (pressedKey((SDL_Scancode)(SDL_SCANCODE_1 + i))) n.weaponSlot = i;
 
     // Gamepad (XInput layout: A jump/handbrake, X sprint, Y enter/exit, View camera, Start pause)
@@ -286,10 +294,11 @@ void Input::finalize(float dt) {
         n.cameraPressed = n.cameraPressed || pressedPad(SDL_GAMEPAD_BUTTON_BACK) || pressedPad(SDL_GAMEPAD_BUTTON_RIGHT_STICK);
         n.pausePressed = n.pausePressed || pressedPad(SDL_GAMEPAD_BUTTON_START);
         n.mapPressed = n.mapPressed || pressedPad(SDL_GAMEPAD_BUTTON_DPAD_DOWN) || pressedPad(SDL_GAMEPAD_BUTTON_TOUCHPAD);
-        if (driving) { n.signalLeft |= pressedPad(SDL_GAMEPAD_BUTTON_DPAD_LEFT); n.signalRight |= pressedPad(SDL_GAMEPAD_BUTTON_DPAD_RIGHT); }
+        if (offered) { n.choiceA |= !choices[0].empty() && pressedPad(SDL_GAMEPAD_BUTTON_DPAD_RIGHT); n.choiceB |= !choices[1].empty() && pressedPad(SDL_GAMEPAD_BUTTON_DPAD_LEFT); }
+        else if (driving) { n.signalLeft |= pressedPad(SDL_GAMEPAD_BUTTON_DPAD_LEFT); n.signalRight |= pressedPad(SDL_GAMEPAD_BUTTON_DPAD_RIGHT); }
         else n.timeSkip = n.timeSkip || padBtn[SDL_GAMEPAD_BUTTON_DPAD_RIGHT];
         n.resetVehiclePressed = n.resetVehiclePressed || pressedPad(SDL_GAMEPAD_BUTTON_DPAD_UP);
-        n.fpsTogglePressed = n.fpsTogglePressed || (!driving && pressedPad(SDL_GAMEPAD_BUTTON_DPAD_LEFT));
+        n.fpsTogglePressed = n.fpsTogglePressed || (!driving && !offered && pressedPad(SDL_GAMEPAD_BUTTON_DPAD_LEFT));
         n.coverPressed |= !driving && pressedPad(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
         if (driving) n.lookBehind |= padBtn[SDL_GAMEPAD_BUTTON_LEFT_SHOULDER];
         else n.weaponPrev |= pressedPad(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
@@ -319,6 +328,7 @@ void Input::finalize(float dt) {
         n.lookDelta += touchLookDelta * (0.0045f * 1080.f / touchHeight);
         auto held = [&](const char* l) { auto* b = findButton(l); return b && b->held; };
         auto pr = [&](const char* l) { auto* b = findButton(l); return b && b->pressed; };
+        n.choiceA |= !choices[0].empty() && pr("OPT1"); n.choiceB |= !choices[1].empty() && pr("OPT2");
         if (touchCtx == TouchContext::OnFoot) {
             n.jumpPressed |= pr("JUMP");
             n.sprint |= held("SPRINT");
@@ -392,10 +402,12 @@ void Input::drawTouchOverlay(float w, float h) {
         ui::circle(c.x, c.y, stickR * 0.42f, vec4(1, 1, 1, 0.15f));
     }
     for (auto& b : buttons()) {
+        const std::string* o = optionOf(b); if (o && o->empty()) continue;
         vec2 c = buttonPos(b, w, h);
         float r = b.radius * h;
         ui::circle(c.x, c.y, r, b.held ? vec4(1, 1, 1, 0.35f) : vec4(0, 0, 0, 0.3f));
         ui::ring(c.x, c.y, r, vec4(1, 1, 1, 0.5f));
+        if (o) { ui::text(c.x, c.y - r * 0.15f, o->c_str(), r * std::min(0.32f, 2.6f / std::max<size_t>(o->size(), 1)), vec4(1, 0.93f, 0.75f, 1), 1, false); continue; }
         ui::text(c.x, c.y - r * 0.18f, b.label, r * 0.32f, vec4(1, 1, 1, 0.85f), 1, false);
     }
 }

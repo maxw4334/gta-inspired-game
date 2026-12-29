@@ -9,9 +9,10 @@ This is a personal test project and is not distributed.
 | ![Aerial](docs/aerial.jpg) | ![Night](docs/night.jpg) |
 | ![Coral Keys](docs/keys.jpg) | ![Touch controls](docs/touchcar.jpg) |
 
-## Status: version 0.44.0
+## Status: version 0.45.0
 
 Latest changes:
+- **0.45:** talk to strangers (greet, chat, provoke, calm down) and mind who you bump into, gas pumps that fill up and repair, a real beach at Neon Beach, warmer sun with deeper shade, a gun that goes away when nothing is going on, wading, climbing out of pools, and police who no longer turn up on your way out once you have lost them.
 - **0.44:** a rebuilt tunnel to Isla Brava with light that changes as you go in and out, island shopfronts and names, cars that lean far less in town, a calmer Auto Drive camera, and districts with their own traffic, people and rhythm.
 - **0.43:** rob a gas station from the front (gun on the clerk) or quietly through the back door, robbery reactions in other stores, stolen goods to sell, and police who close in, space out and turn round better in a chase.
 - **0.42:** a neck and head that move, legs that no longer pinch in or cross, and lived-in residential streets with fences, awnings, plants, poles and wires.
@@ -125,6 +126,7 @@ Working now:
 | Reload | R | B | Circle | — |
 | Shop at a counter | F or E | Y | Triangle | ENTER |
 | Buy / leave (shop menu) | Enter / Esc | A / B | Cross / Circle | Tap an item / Leave |
+| Talk: friendly / hostile; at a pump: fill up / repair | G / B | D-pad right / left | D-pad right / left | the two buttons that appear |
 | Flip car upright | R (in a car) | D-pad up | D-pad up | — |
 | Indicators left / right (in a car) | Z / X | D-pad left / right | D-pad left / right | by the route |
 | Fast-forward time | T (hold) | D-pad right (hold, on foot) | D-pad right (hold, on foot) | — |

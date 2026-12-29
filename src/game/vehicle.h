@@ -185,6 +185,8 @@ public:
     float condition() const;    // 0..1, what a buyer sees: bodywork first, then what is under it
     bool wrecked = false;
     float burnTimer = -1.f;
+    float fuel = 0.7f;        // 0..1 of a tank (game_fuel.cpp)
+    bool dry = false;         // nothing left in it: creeps
     bool flatTyres = false;   // ran over a police spike strip: little grip until repaired
     void applyImpulse(vec3 impulse, vec3 at);
     CarDamage& damage();                 // made on first use

@@ -129,6 +129,7 @@ public:
     void resumeWalk(Ped& p);            // back onto the nearest sidewalk loop (an officer going back to the beat)
     uint32_t spawnGang(vec3 pos, float yaw, int weapon, uint32_t shirt, float health = 100.f, Sex sex = Sex::Any);
     uint32_t spawnActor(vec3 pos, float yaw);
+    bool beatHeld = false;              // no new officers on the beat just now
     Ped* find(uint32_t id);
     void remove(uint32_t id);
     std::vector<CollisionBox> cars;     // parked / stopped vehicles near the player: people walk round them (set by the game)

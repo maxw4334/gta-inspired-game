@@ -174,6 +174,7 @@ bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& o
 
 Vehicle* Game::spawnVehicle(const VehicleDef& d, vec3 pos, float yaw, vec3 color, int slot) {
     vehicles.push_back({std::make_unique<Vehicle>(physics, d, pos, yaw, color), slot});
+    static int made = 0; vehicles.back().v->fuel = 0.38f + 0.55f * glm::fract(++made * 0.618f);
     if (slot >= 0) slots[slot].spawned = true;
     return vehicles.back().v.get();
 }
@@ -460,6 +461,10 @@ void Game::fixedStep(float dt) {
         bool strafe = aimingNow(); float face = camYaw;
         if (cover.on && jumpQueued) { leaveCover(); jumpQueued = false; }
         if (cover.on && !stepCover(dt, mv, sprint, strafe, face)) sprint = a.sprint;
+        if (static const char* pl = getenv("BK_POOL"); pl) { // debug: into the pool with that number, near the side towards +x
+            static bool in = false; if (!in && gameTime > 0.8 && !world.data.pools.empty()) { in = true; const auto& q = world.data.pools[atoi(pl) % world.data.pools.size()]; player.teleport({q.x + q.halfX - 1.5f, q.surface + 0.05f, q.z}, 0); LOGI("pool at %.1f %.1f %.1f", q.x + q.halfX, q.surface, q.z); }
+            if (in && (int)(gameTime * 60) % 12 == 0) LOGI("pool climb %.2f sink %.2f rim %.2f active %d y %.2f x %.2f", swim.climb, swim.sink, swimRim, swim.active, player.position().y, player.position().x);
+        }
         const vec3 here = player.position();
         if (player.enabled && wastedTimer < 0 && bustedTimer < 0 && !tumble.down && transfer.remaining <= 0) {
             const swimming::Pool* basin = nullptr;
@@ -469,10 +474,15 @@ void Game::fixedStep(float dt) {
             const float along = world.data.tunnel.along({here.x,here.z},0.8f);
             // A swimmer can cross the roofed section on the surface.
             const bool tunnel = along >= 0 && (here.y < -3.f || !world.data.tunnel.covered(here));
-            swim.update(dt,here.y-WATER_LEVEL,depth,basin,tunnel,mv.x,mv.y,sprint);
+            swim.update(dt,here.y-WATER_LEVEL,depth,basin,tunnel,mv.x,mv.y,sprint,here.x,here.z);
+            if (swim.climb > 0) { // out over the side: facing it, hands on the rim
+                const float dx = basin ? basin->halfX - std::fabs(here.x - basin->x) : 0.f, dz = basin ? basin->halfZ - std::fabs(here.z - basin->z) : 0.f;
+                swimRim = std::max(0.f, swim.nx != 0 ? dx : dz);
+                player.yaw += clampf(wrapAngle(std::atan2(swim.nx, swim.nz) - player.yaw) * expDecay(9.f, dt), -6.f * dt, 6.f * dt);
+            }
             if (swim.active) {
                 if (cover.on) leaveCover();
-                sprint = strafe = false;
+                sprint = false; strafe = strafe && swim.wading;
                 jumpQueued = false;
                 // Invert the walk/run input curve so the collision controller
                 // follows the swimmer's glide rather than a full running stride.
@@ -481,7 +491,7 @@ void Game::fixedStep(float dt) {
             }
         } else swim = {};
         player.pose.swim = swim.blend; player.fixedUpdate(dt, mv, sprint, jumpQueued && wastedTimer < 0, strafe, face);
-        if (swim.active && !swim.pool) {
+        if (swim.active && !swim.pool && !swim.wading) {
             vec3 p = player.position();
             float depth = WATER_LEVEL-world.data.heightAt(p.x,p.z);
             if (depth >= 0.68f) {
@@ -497,7 +507,7 @@ void Game::fixedStep(float dt) {
                 }
             }
         }
-        if (swim.active) { // white water where the arms go in and the feet beat, a big one when he drops in from above
+        if (swim.active && !swim.wading) { // white water where the arms go in and the feet beat, a big one when he drops in from above
             const vec3 f(std::sin(player.yaw), 0, std::cos(player.yaw)), left(f.z, 0, -f.x), go(swim.vx, 0, swim.vz);
             vec3 top = player.position(); top.y += 1.36f - swim.sink; // a little proud of still water, or the swell hides it
             static float stroke = 0; const float was = stroke, now = stroke = player.pose.stroke;
@@ -706,7 +716,7 @@ void Game::update(float dt) {
     }
     frameDt = dt; updateGarageMenu(dt);
     updateCarCard(dt); updateCine(dt);
-    if (swim.active && !current) {
+    if (afloat() && !current) {
         auto& action = input->a;
         action.aim = action.fire = action.firePressed = action.coverPressed = false;
     }
@@ -724,7 +734,7 @@ void Game::update(float dt) {
         if (t > v[1] && t < v[2]) input->a.aim = true;
         if (t > v[5] && t < v[6]) input->a.move = vec2(v[3], v[4]);
     }
-    if (!swim.active && a.coverPressed && !current && wastedTimer < 0 && bustedTimer < 0 && transfer.remaining <= 0 && !tumble.down) { takeCover(); if (getenv("BK_COVER")) LOGI("cover %d kind high=%d car=%d at %.1f %.1f", cover.on, cover.high, cover.car != nullptr, cover.home.x, cover.home.z); }
+    if (!afloat() && a.coverPressed && !current && wastedTimer < 0 && bustedTimer < 0 && transfer.remaining <= 0 && !tumble.down) { takeCover(); if (getenv("BK_COVER")) LOGI("cover %d kind high=%d car=%d at %.1f %.1f", cover.on, cover.high, cover.car != nullptr, cover.home.x, cover.home.z); }
     if (a.jumpPressed) jumpQueued = true;
     if (a.enterExitPressed && wastedTimer < 0) {
         int shop = current ? -1 : counterNear(player.position());
@@ -760,11 +770,12 @@ void Game::update(float dt) {
     if (steps == 5) accumulator = 0;
     alpha = accumulator / FIXED_DT;
     for (auto& e : vehicles) e.v->newFrame();
-    if (swim.active && !current) {
+    if (afloat() && !current) {
         Actions& waterInput = input->a;
         waterInput.fire = waterInput.firePressed = waterInput.aim = waterInput.coverPressed = false;
         heldShot = false; fireHold = 0;
     }
+    updateHolster(dt);
     updateCombat(dt);
     updateCover(dt);
     updateGarage(dt);
@@ -829,6 +840,10 @@ void Game::update(float dt) {
     updateRoad(dt);
     updateStreet(dt);
     updateHeist(dt);
+    choiceAge += dt;
+    updateTalk(dt);
+    updateFuel(dt);
+    input->choices[0] = choiceAge <= 0 ? choice[0] : std::string(); input->choices[1] = choiceAge <= 0 ? choice[1] : std::string();
     updateEvents(dt);
     updatePolice(dt);
     updateMissions(dt);
@@ -1037,7 +1052,7 @@ void Game::updateCamera(float dt) {
     float viewPitch = rearView ? rearPitch : camPitch;
     vec3 f(std::sin(viewYaw) * std::cos(viewPitch), std::sin(viewPitch), std::cos(viewYaw) * std::cos(viewPitch));
     vec3 right = glm::normalize(glm::cross(f, vec3(0, 1, 0)));
-    if (!current) pivot += right * lerpf(0.35f, 0.76f, std::max(aimBlend, cover.blend * 0.8f)) * cover.shoulder; // over-the-shoulder
+    if (!current) pivot += right * lerpf(0.35f, 0.76f, std::max({aimBlend, cover.blend * 0.8f, talk.near_})) * cover.shoulder; // over-the-shoulder
     vec3 want;
     RayHit h = physics.castRay(pivot, -f, dist + 0.3f, true);
     float clearDist = h.hit ? std::max(0.4f, h.fraction * (dist + 0.3f) - 0.3f) : dist;
@@ -1323,7 +1338,7 @@ void Game::render() {
         } else if (tumble.lying) {
             HumanPose up = player.pose; solveHuman(skeleton(player.outfit.female), up, bp); riseBlend(*tumble.lying, tumble.fall, bp);
             drawHumanPosed(*renderer, glm::rotate(glm::translate(mat4(1.f), player.position()), player.yaw, vec3(0, 1, 0)), bp, up, player.outfit, cam.pos);
-        } else { HumanPose now = player.poseAt(alpha); theftPose(now, root); heistPose(now, root); drawHuman(*renderer, root, now, player.outfit, cam.pos); if (take > 0 || goodsHeld() > 0) { BonePose bag; solveHuman(skeleton(player.outfit.female), now, bag); drawDuffel(bag, root); } }
+        } else { HumanPose now = player.poseAt(alpha); theftPose(now, root); heistPose(now, root); talkPose(now); climbPose(now); drawHuman(*renderer, root, now, player.outfit, cam.pos); if (take > 0 || goodsHeld() > 0) { BonePose bag; solveHuman(skeleton(player.outfit.female), now, bag); drawDuffel(bag, root); } }
     }
     drawLightning();
     Headlight head;
@@ -1389,6 +1404,7 @@ void Game::drawHud(const Lighting& L) {
     float s = ui::scale();
     float W = sc.x, H = sc.y;
     if (!showMap) drawCineBars(W, H);
+    if (pump.dark > 0) ui::rect(0, 0, W, H, vec4(0, 0, 0, pump.dark));
     if (showMap) { drawFullMap(); }
     else {
         // minimap
@@ -1431,6 +1447,7 @@ void Game::drawHud(const Lighting& L) {
             float rf = saturate(current->engineRevs() / current->def.maxRpm);
             ui::rect(bx - 220 * s, by + 104 * s, 220 * s, 8 * s, vec4(0, 0, 0, 0.4f));
             ui::rect(bx - 220 * s, by + 104 * s, 220 * s * rf, 8 * s, rf > 0.85f ? vec4(1, 0.3f, 0.3f, 0.9f) : vec4(1, 0.4f, 0.75f, 0.9f));
+            drawFuel(bx - 220 * s, by + 118 * s, 220 * s, s);
         } else if (counterNear(player.position()) >= 0 || shopOpen >= 0) {
             drawShopPrompt(W, H, s);
         } else if (Vehicle* v = heist.act.what == 0 && wastedTimer < 0 && bustedTimer < 0 && transfer.remaining <= 0 && !traffic.security.attempt.active && !cover.on && !grapple.on && !(aimBlend > 0.4f) ? nearestEnterable(inFight() ? 2.2f : 4.5f) : nullptr) {
@@ -1447,6 +1464,7 @@ void Game::drawHud(const Lighting& L) {
         }
         if (savedMark > 0 && !garage.open) ui::text(touchHud ? W * 0.5f : W - 40 * s, H - 40 * s, "Saved", 18 * s, vec4(0.8f, 0.9f, 1.f, 0.8f * saturate(savedMark)), touchHud ? 1 : 2);
         drawSpeech(W, H, s);
+        if (!showMap && !garage.open) drawChoices(W, H, s);
         if (toastTimer > 0 && bustedTimer < 0 && wastedTimer < 0 && bannerTimer <= 0) {
             float toastY = touchHud ? H * 0.20f : briefTimer > 0 && mission.active && !inFight() ? H * 0.25f : H * 0.20f; // below the top-centre minimap on touch
             ui::text(garage.open || shopOpen >= 0 ? W * 0.68f : W * 0.5f, toastY, toast.c_str(), 30 * s, vec4(1, 1, 1, saturate(toastTimer)), 1);
@@ -1738,7 +1756,8 @@ std::string Game::pauseItemText(int i) const {
     case 8: if (g_settings.fpsLimit) snprintf(buf, sizeof(buf), "FPS limit: %d", g_settings.fpsLimit); else snprintf(buf, sizeof(buf), "FPS limit: Off"); return buf;
     case 9: { static const char* wm[] = {"Dynamic", "Clear", "Rain", "Storm"}; return std::string("Weather: ") + wm[(int)weather.mode()]; }
     case 10: { static const char* N[] = {"Off", "Light", "Lock on"}; return std::string("Aim assist (controller, touch): ") + N[std::clamp(g_settings.aimAssist, 0, 2)]; }
-    case 11: return newGameConfirm ? "Erase saved progress? Press again" : "New game";
+    case 11: return std::string("Fuel use: ") + (g_settings.fuel ? "On" : "Off");
+    case 12: return newGameConfirm ? "Erase saved progress? Press again" : "New game";
     default: return "Quit";
     }
 }
@@ -1829,7 +1848,8 @@ void Game::pauseActivate(int i, int dir) {
         return; // a testing switch, not saved
     }
     case 10: g_settings.aimAssist = cycle(std::clamp(g_settings.aimAssist, 0, 2), 3, dir); break;
-    case 11:
+    case 11: g_settings.fuel = !g_settings.fuel; break;
+    case 12:
         if (dir <= 0) { newGameConfirm = 0; return; }
         if (!newGameConfirm) { newGameConfirm = 1; return; }
         newGameConfirm = 0; newGame(); paused = false; return;

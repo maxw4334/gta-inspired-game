@@ -19,6 +19,7 @@ struct Settings {
     int streets = -1;       // 0 light, 1 full: how detailed the trees are and how many cars are parked
     int carCamera = 0;      // 0 close, 1 medium, 2 far
     int aimAssist = 2;      // controller and touch: 0 off, 1 only brings the sights onto someone, 2 stays on them
+    bool fuel = true;       // cars use petrol
     int fovOffset = 0;      // degrees added to the camera's field of view
     bool bloom = true, vignette = true;
     int hdr = -1;           // -1: on when the computer's own HDR is on (phones: off), 0 off, 1 on

@@ -68,7 +68,7 @@ bool Game::saveProgress(int slot) {
     if (current && current->kept) noteCar(*current);
     for (auto& c : myCars) {
         json o = carJson(c.model, c.look);
-        o["pos"] = col(c.pos); o["yaw"] = c.yaw; o["wrecked"] = c.wrecked; o["bought"] = c.bought; o["last"] = current && current->kept == c.id;
+        o["pos"] = col(c.pos); o["yaw"] = c.yaw; o["wrecked"] = c.wrecked; o["fuel"] = c.fuel; o["bought"] = c.bought; o["last"] = current && current->kept == c.id;
         mc.push_back(o);
     }
     j["cars"] = mc;
@@ -81,7 +81,7 @@ bool Game::saveProgress(int slot) {
         if (!car) for (auto& e : vehicles) if (float d = glm::length(e.v->position() - at); e.v->driven && !e.police && d < bd) { bd = d; car = e.v.get(); }
         if (car && !car->wrecked && !car->kept) {
             const auto vehicleId = car->bodyId().GetIndexAndSequenceNumber();
-            h["car"] = carJson(car->stock().id, lookOf(*car)); h["car"]["health"] = car->health;
+            h["car"] = carJson(car->stock().id, lookOf(*car)); h["car"]["health"] = car->health; h["car"]["fuel"] = car->fuel;
             h["car"]["tracker"] = int(traffic.security.tracker(vehicleId));
             h["car"]["ignitionLocked"] = traffic.security.locked(vehicleId);
             h["car"]["pos"] = col(car->position()); h["car"]["yaw"] = std::atan2(car->forward().x, car->forward().z);
@@ -167,7 +167,7 @@ bool Game::loadProgress(int slot) {
                 MyCar c; c.model = o.value("model", ""); const VehicleDef* d = vehicleLib.get(c.model);
                 if (!d || d->id != c.model || myCars.size() >= 12) continue;
                 c.id = ++lastCarId; c.look = readLook(o);
-                c.pos = readCol(o.value("pos", json()), vec3(0)); c.yaw = o.value("yaw", 0.f); c.wrecked = o.value("wrecked", false); c.bought = o.value("bought", false);
+                c.pos = readCol(o.value("pos", json()), vec3(0)); c.yaw = o.value("yaw", 0.f); c.wrecked = o.value("wrecked", false); c.fuel = clampf(o.value("fuel", 0.8f), 0.f, 1.f); c.bought = o.value("bought", false);
                 myCars.push_back(c);
                 if (!goBack && o.value("last", false) && !c.wrecked && starter && !current) { // the one last driven waits outside in place of the loaner
                     vec3 at = starter->position() - vec3(0, starter->def.clearance + starter->bodyBottomOffset(), 0); float yaw = std::atan2(starter->forward().x, starter->forward().z);
@@ -195,7 +195,7 @@ bool Game::loadProgress(int slot) {
                 if (h.contains("car")) {
                     const json& o = h["car"]; const VehicleDef* d = vehicleLib.get(o.value("model", "")); vec3 cp = readCol(o.value("pos", json()), at);
                     if (d && d->id == o.value("model", "") && std::isfinite(cp.x + cp.y + cp.z) && glm::length(cp - at) < 60.f) {
-                        MyCar c; c.model = d->id; c.look = readLook(o); clear(cp); cp.y = std::max(ground(cp, 0.5f), -30.f);
+                        MyCar c; c.model = d->id; c.look = readLook(o); c.fuel = clampf(o.value("fuel", 0.7f), 0.f, 1.f); clear(cp); cp.y = std::max(ground(cp, 0.5f), -30.f);
                         car = bringCar(c, cp, o.value("yaw", 0.f));
                         if (car) {
                             const auto vehicleId = car->bodyId().GetIndexAndSequenceNumber();
