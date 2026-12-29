@@ -289,6 +289,7 @@ std::vector<vec2> Game::findRoute(vec2 from, vec2 to) const {
 
 void Game::eraseVehicle(Vehicle* v) {
     if (v == current) return;
+    if (!traffic.reports.drivers.empty()) traffic.reports.retire(v->bodyId().GetIndexAndSequenceNumber());
     for (auto& u : units) if (u.car == v) u.car = nullptr;
     for (size_t i = 0; i < vehicles.size(); i++)
         if (vehicles[i].v.get() == v) {
@@ -367,6 +368,7 @@ void Game::forceWanted(int stars, vec3 at) {
 
 void Game::clearWanted(const char* msg) {
     if (wantedStars > 0 && msg) showToast(msg, 3.f);
+    traffic.reports.drivers.clear();
     wantedStars = 0; starsDue = 0; wantedHeat = 0; unseenTime = 0; bustTimer = 0;
     for (auto& u : units) if (u.mode == PoliceUnit::Chase) u.mode = PoliceUnit::Leave;
 }
@@ -546,6 +548,31 @@ void Game::policeDrive(PoliceUnit& u, float dt, VehicleInput& vi) {
         if (current && direct) { vec3 b = current->position() - current->forward() * std::min(9.5f, dist); tgt = vec2(b.x, b.z); }
     }
 
+    const bool pursuitCar = chasing && &u != &botUnit && !prey && !u.pulling && !u.block;
+    auto& radio = traffic.reports;
+    auto sees = [&](const Vehicle& car) {
+        auto id = car.bodyId().GetIndexAndSequenceNumber();
+        return std::find(radio.seeingCars.begin(),radio.seeingCars.end(),id) != radio.seeingCars.end();
+    };
+    pursuit::Driver local;
+    auto& driver = pursuitCar ? radio.driver(v.bodyId().GetIndexAndSequenceNumber()) : local;
+    driver.step(dt);
+    // Radio contact supplies a destination. Only the unit with its own sight line cuts across open ground.
+    const bool live = pursuitCar && current && copsSeePlayer && current->speed() >= 4.f;
+    if (pursuitCar && direct && !sees(v)) direct = false;
+    if (live) {
+        const vec3 q = current->position(), velocity = current->velocity();
+        const float range = glm::length(q-p);
+        const float lead = clampf((range-5.f)*.014f,.06f,.58f) / (1.f+std::fabs(current->yawRate()));
+        tgt3 = q + velocity*lead;
+        tgt = vec2(tgt3.x,tgt3.z);
+        dist = range;
+        direct = range < 55.f && std::fabs(q.y-p.y) < 4.f && sees(v);
+    }
+    if (!direct || !live) driver.cancel();
+    if (pursuitCar && direct) u.routeTimer = 0.f;
+
+
     // lost them: once at the last-seen spot (or as close as the roads go), sweep nearby streets
     if (chasing && !copsSeePlayer) {
         bool routeDone = !u.route.empty() && u.routeAt + 1 >= u.route.size();
@@ -582,7 +609,7 @@ void Game::policeDrive(PoliceUnit& u, float dt, VehicleInput& vi) {
             }
             u.route.push_back(tgt);
             u.routeAt = 0;
-            u.routeTimer = 2.f;
+            u.routeTimer = live ? .85f : 2.f;
             // skip nodes behind us
             // already past the start junction, on the first leg: skip it
             if (u.route.size() >= 2) {
@@ -597,20 +624,81 @@ void Game::policeDrive(PoliceUnit& u, float dt, VehicleInput& vi) {
     vec3 f3 = v.forward();
     vec2 fwd = glm::normalize(vec2(f3.x, f3.z) + vec2(1e-5f, 0));
     vec2 right(-fwd.y, fwd.x);
+    const float fs = v.forwardSpeed();
+    float chaseSpeed = 0;
+    if (live && direct) {
+        const vec3 q = current->position(), velocity = current->velocity();
+        vec2 travel(velocity.x,velocity.z);
+        const float speed = glm::length(travel);
+        travel /= std::max(speed,.01f);
+        const vec2 across(-travel.y,travel.x), delta(q.x-p.x,q.z-p.z);
+        const float back = glm::dot(delta,travel), lateral = -glm::dot(delta,across);
+        int rank = 0;
+        // Stable unit order, skipping cruisers on the wrong street or facing away.
+        for (auto& other : units) {
+            if (&other == &u) break;
+            if (!other.car || other.mode != PoliceUnit::Chase || other.block || other.inCar != other.seats ||
+                !sees(*other.car) || glm::length(other.car->position()-q) > 52.f) continue;
+            vec3 dir = other.car->forward();
+            if (glm::dot(vec2(dir.x,dir.z),travel) > .5f) ++rank;
+        }
+        const bool aligned = glm::dot(fwd,travel) > .82f && back > 0 && std::fabs(lateral) < 7.f;
+        const float width = (current->def.size.x+v.def.size.x)*.5f+.32f;
+        bool eligible = aligned && std::fabs(fs-speed)<7.f && !rank && wantedStars >= 3 && speed > 12.f && speed < 32.f &&
+            v.gripScale > .8f && std::fabs(current->yawRate()) < .22f && back < 24.f && driver.rest <= 0;
+        if (!eligible) driver.probe = 0;
+        if (eligible && driver.probe <= 0) {
+            driver.probe = .15f;
+            const float lane = driver.side ? driver.side : (lateral >= 0 ? 1.f : -1.f);
+            vec2 edge = across*(lane*(width+v.def.size.x*.5f));
+            vec3 end = q + vec3(edge.x,0,edge.y) + velocity*.32f;
+            vec3 ray = end-p;
+            const float len = glm::length(ray);
+            driver.room = len > 1.f && !physics.castRay(p+vec3(0,.55f,0),ray/len,len,true).hit &&
+                !physics.castRay(q+vec3(0,.55f,0),glm::normalize(vec3(edge.x,0,edge.y)),glm::length(edge),true).hit;
+            for (const auto& b : trafficBodies) {
+                if (b.id == current || b.id == &v || std::fabs(b.pos.y-p.y)>3.f) continue;
+                vec2 rel(b.pos.x-p.x,b.pos.z-p.z);
+                float along = glm::dot(rel,travel);
+                if (along > -4.f && along < back+12.f && std::fabs(glm::dot(rel,across)+lateral) < width+2.f)
+                    driver.room = false;
+            }
+        }
+        float offset = driver.offset(eligible,lateral,back,fs-speed,width,dt);
+        aim += across*offset;
+        chaseSpeed = aligned ? pursuit::targetSpeed(speed,back,rank,offset != 0)
+                             : std::min(speed+5.f, 10.f+dist*.65f);
+    }
     vec2 tr = aim - p2;
     float ang = std::atan2(glm::dot(tr, right), glm::dot(tr, fwd));
     float steer = v.steerFor(clampf(ang, -1.5f, 1.5f) * 1.1f);
 
+    if (pursuitCar) {
+        float leftRoom = 0, rightRoom = 0;
+        if (std::fabs(ang) > 2.55f && !driver.turn) {
+            auto room = [&](float sign) {
+                vec3 ray(right.x*sign,0,right.y*sign);
+                return physics.castRay(p+vec3(0,.55f,0),ray,12.f,true).fraction*12.f;
+            };
+            leftRoom = room(-1); rightRoom = room(1);
+        }
+        ang = driver.heading(ang,leftRoom,rightRoom);
+        // Small wheel corrections on fast straights. Unwind as the nose comes round.
+        const float gain = lerpf(1.08f,.42f,saturate((fs-6.f)/23.f));
+        steer = v.steerFor(clampf(ang*gain + v.yawRate()*.10f,-1.f,1.f));
+    }
     // speed
     float want;
     if (prey) want = direct ? prey->speed() + clampf((dist - 9.f) * 0.5f, -4.f, 9.f) : 25.f;
     else if (u.pulling) want = direct ? clampf((current ? current->speed() : 0.f) + (dist - 11.f) * 0.7f, 0.f, 30.f) : 24.f;
     else if (!chasing) want = u.cruise;
+    else if (live) want = direct ? chaseSpeed : 42.f;
     else if (direct) {
         if (current && current->speed() >= 4.f) want = current->speed() + 8.f + (dist > 20.f ? 10.f : 0.f); // run them down
         else want = clampf((dist - 14.f) * 0.75f, 0.f, 21.f);   // pull up near a stopped car / someone on foot
     } else want = u.searchTimer >= 0 ? 15.f : 31.f; // cruise while searching
-    want = std::min(want, std::max(6.f, 33.f - std::fabs(ang) * 32.f));         // slow for corners
+    if (live) want = std::min(want,pursuit::cornerLimit(ang,v.gripScale,wantedStars >= 3 ? 48.f : 42.f));
+    else want = std::min(want, std::max(6.f, 33.f - std::fabs(ang) * 32.f));         // slow for corners
     if (std::fabs(ang) > 1.6f && !direct) want = std::min(want, 6.f);
     // brake in time for the turns coming up on the route
     if (!direct) {
@@ -629,24 +717,61 @@ void Game::policeDrive(PoliceUnit& u, float dt, VehicleInput& vi) {
             at = u.route[k];
         }
     }
-    // don't plough through traffic at full speed (push past slowly instead)
-    for (auto& b : trafficBodies) {
-        if (b.id == &v || (current && b.id == current)) continue;
-        vec2 rel(b.pos.x - p.x, b.pos.z - p.z);
-        float ahead = glm::dot(rel, fwd);
-        if (ahead < 0 || ahead > 16.f) continue;
-        if (std::fabs(glm::dot(rel, right)) > 2.1f + b.radius * 0.15f) continue; // radius is a half-length: lateral needs ~ the widths
-        float theirs = std::max(0.f, glm::dot(vec2(b.vel.x, b.vel.z), fwd));
-        if (direct && b.id == current) continue; // that's the one we're after
-        // pass it: aim for a point beside it, on whichever side has more room (usually the oncoming lane)
-        float latSide = glm::dot(rel, right) > 0 ? -1.f : 1.f;
-        vec2 pass = p2 + fwd * std::max(ahead + 6.f, 10.f) + right * (latSide * 3.6f);
-        vec2 tp = pass - p2;
-        float pang = std::atan2(glm::dot(tp, right), glm::dot(tp, fwd));
-        steer = v.steerFor(clampf(pang, -1.5f, 1.5f) * 1.1f);
-        want = std::min(want, std::max(8.f, theirs + 6.f));
+    bool waiting = false;
+    if (pursuitCar) {
+        // Read closing distance, including oncoming traffic, before committing to a pass.
+        float nearest = 1e6f, side = 0;
+        bool left = true, rightFree = true, convoy = false;
+        for (const auto& b : trafficBodies) {
+            if (b.id == &v || b.id == current || std::fabs(b.pos.y-p.y)>3.f) continue;
+            vec2 rel(b.pos.x-p.x,b.pos.z-p.z);
+            float ahead = glm::dot(rel,fwd), lat = glm::dot(rel,right);
+            float along = glm::dot(vec2(b.vel.x,b.vel.z),fwd);
+            if (ahead < -6.f || ahead > std::max(18.f,(fs-along)*1.35f)) continue;
+            const float clearance = b.halfW+v.def.size.x*.5f+.4f;
+            if (std::fabs(lat+3.5f)<clearance) left = false;
+            if (std::fabs(lat-3.5f)<clearance) rightFree = false;
+            if (ahead < 0 || std::fabs(lat)>clearance) continue;
+            const float limit = pursuit::followLimit(std::max(0.f,along),ahead,b.radius+v.def.size.z*.5f,v.gripScale);
+            want = std::min(want, limit);
+            if (ahead < nearest) {
+                nearest = ahead; side = lat > 0 ? -1.f : 1.f;
+                convoy = along > 3.f && std::any_of(units.begin(),units.end(),[&](const auto& other) {
+                    return other.car == b.id && other.mode == PoliceUnit::Chase;
+                });
+            }
+        }
+        if (!convoy && nearest < 28.f && std::fabs(ang)<.38f && !driver.press) {
+            if ((side < 0 && !left) || (side > 0 && !rightFree)) side = -side;
+            if ((side < 0 ? left : rightFree) && nearest > 3.f) {
+                const float reach = std::max(10.f,nearest+4.f);
+                vec2 pass = fwd*reach + right*(side*3.5f);
+                const float len = glm::length(pass);
+                if (!physics.castRay(p+vec3(0,.55f,0),vec3(pass.x,0,pass.y)/len,len,true).hit) {
+                    steer = v.steerFor(std::atan2(side*3.5f,reach)*.7f);
+                    if (nearest > v.def.size.z+1.f) want = std::max(want,3.f);
+                }
+            } else if (!left && !rightFree && want < 1.f) waiting = true;
+        }
+    } else {
+        // don't plough through traffic at full speed (push past slowly instead)
+        for (auto& b : trafficBodies) {
+            if (b.id == &v || (current && b.id == current)) continue;
+            vec2 rel(b.pos.x - p.x, b.pos.z - p.z);
+            float ahead = glm::dot(rel, fwd);
+            if (ahead < 0 || ahead > 16.f) continue;
+            if (std::fabs(glm::dot(rel, right)) > 2.1f + b.radius * 0.15f) continue; // radius is a half-length: lateral needs ~ the widths
+            float theirs = std::max(0.f, glm::dot(vec2(b.vel.x, b.vel.z), fwd));
+            if (direct && b.id == current) continue; // that's the one we're after
+            // pass it: aim for a point beside it, on whichever side has more room (usually the oncoming lane)
+            float latSide = glm::dot(rel, right) > 0 ? -1.f : 1.f;
+            vec2 pass = p2 + fwd * std::max(ahead + 6.f, 10.f) + right * (latSide * 3.6f);
+            vec2 tp = pass - p2;
+            float pang = std::atan2(glm::dot(tp, right), glm::dot(tp, fwd));
+            steer = v.steerFor(clampf(pang, -1.5f, 1.5f) * 1.1f);
+            want = std::min(want, std::max(8.f, theirs + 6.f));
+        }
     }
-    float fs = v.forwardSpeed();
     // Commit to stopping even if the suspect runs past the front bumper.
     if (direct && dist < 17.f && (!current || current->speed() < 4.f)) {
         u.stuck = u.reverse = 0;
@@ -654,13 +779,25 @@ void Game::policeDrive(PoliceUnit& u, float dt, VehicleInput& vi) {
         return;
     }
     // stuck against something: back up and turn
+    if (pursuitCar && u.reverse > 0 && std::fabs(ang)<.55f && u.reverse < .65f) u.reverse = 0;
     if (u.reverse > 0) {
         u.reverse -= dt;
-        vi = {0, 0.8f, -steer, false};
+        const float lock = pursuitCar && std::fabs(steer)<.25f ? .65f : -steer;
+        vi = {0, 0.8f, lock, false};
         return;
     }
-    if (want > 3.f && std::fabs(fs) < 1.f) u.stuck += dt; else u.stuck = std::max(0.f, u.stuck - dt * 2.f);
-    if (u.stuck > 1.6f) { u.stuck = 0; u.reverse = 1.3f; }
+    if ((want > 3.f || (pursuitCar && !waiting && want < 1.f && dist > 20.f)) && std::fabs(fs) < 1.f) u.stuck += dt; else u.stuck = std::max(0.f, u.stuck - dt * 2.f);
+    if (pursuitCar && u.stuck > .85f && !waiting) {
+        u.stuck = u.routeTimer = 0;
+        bool clear = !physics.castRay(p+vec3(0,.55f,0),vec3(-fwd.x,0,-fwd.y),6.f,true).hit;
+        for (const auto& b : trafficBodies) {
+            if (b.id == &v || std::fabs(b.pos.y-p.y)>3.f) continue;
+            vec2 rel(b.pos.x-p.x,b.pos.z-p.z);
+            float d = glm::dot(rel,fwd);
+            if (d < 0 && d > -6.f-b.radius && std::fabs(glm::dot(rel,right)) < 2.4f) clear = false;
+        }
+        if (clear) u.reverse = 1.05f;
+    } else if (!pursuitCar && u.stuck > 1.6f) { u.stuck = 0; u.reverse = 1.3f; }
     float err = want - fs;
     vi.steer = steer;
     vi.throttle = err > 0 ? clampf(err * 0.4f, 0.f, 1.f) : 0.f;

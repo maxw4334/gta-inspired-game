@@ -1,4 +1,5 @@
 #pragma once
+#include "pursuit_drive.h"
 #include <algorithm>
 #include <cstdint>
 #include <vector>
@@ -45,6 +46,16 @@ struct State {
     int stars = 0;
     bool held = false;
     std::vector<uint32_t> seeingCars;
+    std::vector<pursuit::Driver> drivers;
+    pursuit::Driver& driver(uint32_t id) {
+        for (auto& d : drivers) if (d.id == id) return d;
+        drivers.push_back({id});
+        return drivers.back();
+    }
+    void retire(uint32_t id) {
+        drivers.erase(std::remove_if(drivers.begin(),drivers.end(),
+            [id](const auto& d){return d.id == id;}),drivers.end());
+    }
     void cancelCall() { caller = 0; heat = progress = 0; stars = 0; }
     void record(Position at, int level, float severity) {
         if (!pending.stars) scene = at;
