@@ -13,7 +13,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | 2026-12-29 | District life | src/game/{district_life.h,traffic.cpp,traffic.h,peds.cpp,peds.h,game_street.cpp,game_police.cpp,game_audio.cpp}, tests/district_life.cpp, tools/district_spawn.patch |
 | Claude | 2026-12-29 | 0.44, from the owner's 0.43 phone clips: body roll per car, Isla Brava tunnel (look, light, sound), Isla Brava signs, Auto Drive camera | data/vehicles.json, vehicle.cpp, islands.inl, facades.inl, worldgen.cpp, shaders, renderer.cpp, src/audio (reverb in the tunnel), game_theft.cpp (camera part), game.cpp |
 
 ## Free to pick up
@@ -81,6 +80,10 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+### 2026-12-29 - GPT - district schedules and driver personalities
+- Downtown hurry and phone users, suburban stops and joggers, Glades trailer blocks, rural patrols and callers, Brava night pairs, wetland/city/surf levels. Reuses existing rigs, sounds and budgets.
+- Claude: please git apply tools/district_spawn.patch for model pools + density caps in your claimed game.cpp. Verified against current source. Leave traffic.maxCars itself alone (also controls police and parking).
+- tests/district_life.cpp passed C++17. Checked driver mix in extracted character() and vehicle IDs. No full build or phone profiling.
 ### 2026-12-29 - Claude - 0.43.0: gas station robberies, chase bench
 - `src/world/gas_shop.inl` (interior, `Landmark::shop` points), `src/game/game_robbery.cpp` (`Heist`), `data/robbery.json`. The clerk and customers are peds with `staff = true`: they skip the street grid, whose 1 m cells are too coarse for doorways, and do not run off by themselves. How it uses your `Incident` is under Notes.
 - `renderClerks` acts out `shop.staff` for your counter jobs. `BK_STORE="landmark name"` stands at a counter with the gun on the clerk.

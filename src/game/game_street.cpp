@@ -1,6 +1,7 @@
 // How the street answers back: people who have a gun pointed at them, get hit, or see it happen. Some run, some freeze,
 // some square up, a few are armed. Also the everyday crimes that bring the police without a shot being fired.
 #include "game/game.h"
+#include "game/district_life.h"
 #include "game/car_damage.h"
 #include <algorithm>
 
@@ -120,6 +121,7 @@ void Game::rammed(VehicleEntry& e, float speed, bool atFault) {
 }
 
 void Game::updateStreet(float dt) {
+    peds.localHour = traffic.localHour = hour;
     vec3 pp = playerTargetPos();
     bool out = wastedTimer < 0 && bustedTimer < 0;
     bool gun = !current && out && arsenal.current != W_FIST && arsenal.current != W_GRENADE;
@@ -342,8 +344,9 @@ void Game::updateStreet(float dt) {
         if (wantedStars > 0 || reports.pending.stars || !out) { p.witness = false; continue; }
         if (reports.caller || callCooldown > 0 || p.state != Ped::Flee || p.fledFor < witnessRules.flee || glm::length(p.pos - pp) < witnessRules.distance) continue;
         p.witness = false;
-        if (!aiRng.chance(witnessRules.chance)) continue;
         vec3 threat = p.threat;
+        const auto region = district_life::area(world.data.districtAt(threat.x,threat.z),threat.x,threat.z);
+        if (!aiRng.chance(witnessRules.chance * district_life::at(region,hour).calls)) continue;
         peds.cower(p, threat, witnessRules.call + 1.5f);
         reports.caller = p.id; reports.incident = threat; reports.stars = 1;
         p.calling = 0; p.pose.trait = 1;

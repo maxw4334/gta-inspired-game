@@ -1,4 +1,5 @@
 #include "game/traffic.h"
+#include "game/district_life.h"
 #include "game/vehicle.h"
 #include <cstring>
 
@@ -85,12 +86,12 @@ int TrafficSystem::chooseNext(int ei, int node, int lane, Rng& rng) const {
     return cands.back().first;
 }
 
-bool TrafficSystem::pickSpawn(vec3 p, vec3 camPos, vec3 camFwd, float rMin, float rMax, Rng& rng, vec3& pos, float& yaw, DriverAI& ai) const {
+bool TrafficSystem::pickSpawn(vec3 p, vec3 camPos, vec3 camFwd, float rMin, float rMax, Rng& rng, vec3& pos, float& yaw, DriverAI& ai, bool civilian) const {
     if (world->edges.empty()) return false;
     for (int tries = 0; tries < 60; tries++) {
         int ei = (int)(rng.next() % world->edges.size());
         const RoadEdge& e = world->edges[ei];
-        if (e.type == RoadType::Dirt) continue;
+        if (e.type == RoadType::Dirt && (!civilian || rng.f() > .16f)) continue;
         int from = rng.chance(0.5f) ? e.a : e.b;
         int k = rng.irange(0, 1);
         TrafficLane l = lane(ei, from, k);
@@ -110,7 +111,10 @@ bool TrafficSystem::pickSpawn(vec3 p, vec3 camPos, vec3 camFwd, float rMin, floa
         ai = DriverAI{};
         ai.edge = ei; ai.from = from; ai.to = e.a == from ? e.b : e.a;
         ai.lane = k;
-        character(ai, rng);
+        const auto district = world->district.empty() ? District::Ocean : world->districtAt(q.x,q.y);
+        const auto area = district_life::area(district,q.x,q.y);
+        if (civilian && area != district_life::Area::Other && rng.f() > district_life::at(area,localHour).traffic) continue;
+        character(ai, rng, district, localHour, q.x, q.y);
         return true;
     }
     return false;
@@ -212,7 +216,11 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
         ai.pass -= dt;
         target -= (want <= len ? vec2(-dn.y, dn.x) : vec2(-ndir0.y, ndir0.x)) * ai.passBy;
     }
-    if (yield && want <= len) target += vec2(-dn.y, dn.x) * 1.5f;
+    if (yield && want <= len) {
+        const auto& road = world->edges[ai.edge];
+        const float margin = road.width*.5f - laneOffset(road,ai.lane) - v.def.size.x*.5f;
+        target += vec2(-dn.y, dn.x) * (road.type == RoadType::Dirt ? clampf(margin,.0f,1.1f) : 1.5f);
+    }
     if (ai.swerve > 0) { ai.swerve -= dt; target += vec2(-dn.y, dn.x) * (ai.side * 2.6f); }
     vec3 f3 = v.forward();
     vec2 fwd = glm::normalize(vec2(f3.x, f3.z));
@@ -313,7 +321,7 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
             stop = true;
             const bool all = nodeTo.control == RoadNode::AllWay;
             // the car at the front of the line takes its turn: in order of arrival where everyone stops, else when there is a gap
-            if (rem < 2.2f && ai.lineTime > (ai.temper == DriverAI::Hurried ? 0.1f : 0.5f)) {
+            if (rem < 2.2f && ai.lineTime > (ai.cautiousStop ? .85f : ai.temper == DriverAI::Hurried ? 0.1f : 0.5f)) {
                 bool mine = true, listed = false;
                 if (all) {
                     for (auto& t : turns) if (t.node == ai.to) { if (t.who == &v) { listed = true; t.left = std::max(t.left, 1.f); break; } mine = false; }
@@ -421,15 +429,19 @@ bool TrafficSystem::crossingClear(const Vehicle& v, int node, vec2 mine, int tur
     return true;
 }
 
-void TrafficSystem::character(DriverAI& ai, Rng& rng) {
+void TrafficSystem::character(DriverAI& ai, Rng& rng, District district, float hour, float x, float z) {
+    const auto area = district_life::area(district,x,z);
+    const auto profile = district_life::at(area,hour);
+    ai.cautiousStop = area == district_life::Area::Suburb;
     float r = rng.f();
-    ai.temper = r < 0.46f ? DriverAI::Calm : r < 0.66f ? DriverAI::Timid : r < 0.84f ? DriverAI::Hothead : DriverAI::Hurried;
+    ai.temper = r < profile.calm ? DriverAI::Calm : r < profile.calm+profile.timid ? DriverAI::Timid : r < profile.calm+profile.timid+profile.angry ? DriverAI::Hothead : DriverAI::Hurried;
     switch (ai.temper) {
     case DriverAI::Calm: ai.cruise = rng.range(0.86f, 1.02f); ai.react = rng.range(0.5f, 1.1f); break;
     case DriverAI::Timid: ai.cruise = rng.range(0.74f, 0.88f); ai.react = rng.range(0.9f, 1.8f); break;
     case DriverAI::Hothead: ai.cruise = rng.range(0.98f, 1.14f); ai.react = rng.range(0.15f, 0.4f); break;
     case DriverAI::Hurried: ai.cruise = rng.range(1.08f, 1.26f); ai.react = rng.range(0.1f, 0.3f); break;
     }
+    ai.cruise *= profile.cruise;
 }
 
 int TrafficSystem::turnSide(const DriverAI& ai) const {
