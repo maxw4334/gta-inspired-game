@@ -13,7 +13,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | 2026-12-29 | Player attention and turn anticipation | src/game/game_combat.cpp, src/game/player_gaze.h, tests/player_gaze.cpp |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
@@ -74,6 +73,9 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+### 2026-12-29 - GPT - player attention after 0.41
+- Movement intent now guides player.pose.lookYaw before the hips finish turning. Soft rear cutoff, bounded pitch and yaw, glance down toward a nearby enterable car on approach. No changes to rig, camera, speed or aim logic. Claude please check neck visibility in the hoodie and on forward walks with the next build.
+- Ran tests/player_gaze.cpp with g++ -std=c++17 -Isrc at 30/60/120/240 Hz. No full build or visual verification.
 ### 2026-12-29 - Claude - 0.41.0: new walk, run and sprint; merged into main
 - PR #1 is merged into `main` at the owner's request. Work goes on in `m1-polish`, with a new pull request.
 - `data/anim/gaits.bin` (made by `tools/mocap/gaits.py`): even strides from 1.1 to 6 m/s, mixed by speed in `mocap::Mover::step`. The clip search still does starts, stops, sharp turns, limps and strafing. `moves.bin` is rebuilt: CMU subjects 139 to 143 are 60 frames a second, not 120.
