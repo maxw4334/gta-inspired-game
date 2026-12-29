@@ -282,6 +282,7 @@ bool Game::cineCamera(vec3& want, vec3& f, float& fov) {
         if (c.left <= 0 || (c.shot == 3 && ((gone > 42.f && glm::dot(at - c.spot, fwd) > 0) || c.hidden > 0.6f))) {
             c.shot = (c.shot + 1) & 3; c.hidden = 0; if (c.shot == 0) c.side = -c.side;
             c.left = c.shot == 3 ? 14.f : 6.5f;
+            if (c.shot == 1 && current->condition() < 0.8f) { c.left = 0; continue; } // a crumpled bonnet stands in the way
             if (c.shot == 3) { // beside the road ahead, on the pavement side
                 if (spd < 5.f) { c.left = 0; continue; }
                 const vec3 flat = glm::normalize(vec3(fwd.x, 0, fwd.z)), right(-flat.z, 0, flat.x);

@@ -416,7 +416,7 @@ void Vehicle::setInput(const VehicleInput& in, float dt) {
     float target = clampf(in.steer, -1, 1);
     float k = saturate((speed() - 8.f) / 30.f);
     float heavy = std::pow(clampf(1400.f / def.mass, 0.4f, 1.1f), 0.35f); // big ones answer more slowly
-    float rate = heavy * (std::fabs(target) < std::fabs(steerSmoothed) || target * steerSmoothed < 0 ? lerpf(10.f, 8.f, k) : lerpf(8.f, 4.4f, k));
+    float rate = heavy * (std::fabs(target) < std::fabs(steerSmoothed) || target * steerSmoothed < 0 ? lerpf(10.f, 8.f, k) : lerpf(5.4f, 4.2f, k));
     steerSmoothed += clampf(target - steerSmoothed, -rate * dt, rate * dt);
 }
 
