@@ -94,7 +94,7 @@
     { "id": "swat",    "name": "Bulwark",         "style": "van", "mass": 3600, "size": [2.2, 2.45, 5.9],
       "clearance": 0.42, "wheelRadius": 0.44, "wheelWidth": 0.30, "wheelbase": 3.5, "track": 1.82,
       "torque": 1000, "maxRpm": 5200, "engine": "diesel", "drive": "awd", "maxSteer": 0.6, "suspFreq": 1.4, "grip": 1.06,
-      "comHeight": 0.72, "comForward": 0, "antiRoll": 17, "topSpeed": 42, "rearGrip": 1.06, "tailGrip": 0.85, "stability": 1.9,
+      "comHeight": 0.72, "comForward": 0, "antiRoll": 27, "topSpeed": 42, "rearGrip": 1.06, "tailGrip": 0.85, "stability": 1.9,
       "gears": [4.0, 2.6, 1.75, 1.25, 0.92], "colors": ["#1b2027"], "weight": 0 }
   ]
 }
