@@ -439,6 +439,33 @@ void Game::updateCombat(float dt) {
         }
     peds.hurtNow.clear();
 
+    // Test each tyre before the legacy player-only check in updatePolice.
+    for (const auto& sk : spikes) {
+        const vec2 a(sk.a.x,sk.a.z), ab = vec2(sk.b.x,sk.b.z)-a;
+        for (auto& entry : vehicles) {
+            Vehicle& car = *entry.v;
+            if (car.wrecked || car.speed() < .05f || entry.punctures == 15) continue;
+            const vec3 vel = car.velocity();
+            const vec2 step = vec2(vel.x,vel.z)*dt;
+            const int samples = std::min(96,1+int(glm::length(step)/.18f));
+            for (int wheel=0; wheel<4; ++wheel) {
+                const auto& w = car.wheel(wheel);
+                if (!w.contact || (entry.punctures & (1u<<wheel))) continue;
+                for (int k=0; k<=samples; ++k) {
+                    vec2 q = vec2(w.point.x,w.point.z)-step*(float(k)/samples);
+                    float t = clampf(glm::dot(q-a,ab)/std::max(glm::dot(ab,ab),.001f),0.f,1.f);
+                    if (std::fabs(w.point.y - (sk.a.y+t*(sk.b.y-sk.a.y))) > 1.5f ||
+                        glm::length(a+ab*t-q) > .15f+car.def.wheelWidth*.5f) continue;
+                    if (&car == current && !car.flatTyres) {
+                        showToast("Spike strip! Repair tyres at a garage or gas station", 4.f);
+                        input->rumble(.5f,.7f,400);
+                    }
+                    punctureWheel(car,wheel);
+                    break;
+                }
+            }
+        }
+    }
     // Mark before detonation. The blast may append adjacent pumps and reallocate.
     for (size_t j=0; j<pumpFires.size();) {
         if (gameTime >= pumpFires[j].until) {
