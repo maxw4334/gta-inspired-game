@@ -3,7 +3,14 @@
 #include <string>
 #include "audio/levels.h"
 
+#if defined(_WIN64) && !defined(__ANDROID__)
+#include "core/lighting.h"
+#endif
+
 struct Settings {
+#if defined(_WIN64) && !defined(__ANDROID__)
+    lighting::Options lighting;
+#endif
     AudioLevels levels;
     bool radioEnabled = true;
     int perfOverlay = 2;    // 0 off, 1 FPS counter, 2 FPS + frame-time graph
