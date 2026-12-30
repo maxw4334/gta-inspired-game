@@ -169,7 +169,7 @@ void fineCabin() {
             vec3 pin = D(0.86f, 0.985f, 0.022f); t.addTube(pin, pin + vec3(0, 0.028f, 0), 0.005f, 0.006f, 6, rgb(0x101113), in(PLASTIC));
         }
     };
-    float pillar = rear || is("suv") ? zs - 0.42f : std::max(zs - 0.45f, ringR + 0.08f);
+    const float pillar = doorB, cage = rear || is("suv") ? zs - 0.42f : std::max(zs - 0.45f, ringR + 0.08f); // the pillar the door closes against; what stands behind the seats
     door(std::min(dz - 0.17f, ringF - 0.2f), pillar);
     if (rear) door(pillar - 0.08f, ringR + (is("suv") ? 0.75f : 0.22f));
 
@@ -392,7 +392,7 @@ void fineCabin() {
         Face rf{vec3(0.03f, ct + 0.055f, zs + 0.36f), X, glm::normalize(vec3(0, 1, 0.5f)), glm::normalize(vec3(0, 0.5f, -1))}; slab(t, rf, 0, 0, 0.078f, 0.040f, 0.030f, rgb(0x15161a), in(METAL)); Face r2{rf.o + rf.N * 0.030f, rf.X, rf.U, rf.N};
         slab(t, r2, -0.028f, 0.020f, 0.036f, 0.010f, 0.001f, rgb(0xe07818) * 0.5f, LIT); for (int i = 0; i < 6; i++) slab(t, r2, -0.055f + i * 0.022f, -0.012f, 0.008f, 0.007f, 0.004f, i == 0 ? rgb(0xc02018) : i == 1 ? rgb(0x2050d0) : rgb(0x50545a), in(PLASTIC)); knob(t, r2, 0.050f, 0.018f, 0.011f, 0.012f, btn, in(PLASTIC));
         vec3 hs = dashP(-0.19f, V(6.f), 0.02f); pod(t, hs, vec3(0.022f, 0.036f, 0.014f), rgb(0x101113), in(PLASTIC), 0.5f, 1); vec3 pv = hs - vec3(0, 0.03f, 0); for (int i = 1; i <= 40; i++) { float k = i / 40.f, a = i * 1.9f; vec3 q = glm::mix(hs - vec3(0, 0.03f, 0), rf.o + vec3(-0.05f, 0, 0), k) + vec3(std::cos(a) * 0.007f, -0.10f * 4 * k * (1 - k) * 0.6f, std::sin(a) * 0.007f - 0.03f * std::sin(k * PI)); t.addTube(pv, q, 0.0022f, 0.0022f, 4, rgb(0x0c0d0e), in(PLASTIC)); pv = q; }
-        float pz = pillar + 0.02f, py = houseP(1.5f, 0.9f).y - 0.05f, pw = hw - 0.30f;
+        float pz = cage + 0.02f, py = houseP(1.5f, 0.9f).y - 0.05f, pw = hw - 0.30f;
         for (float y : {hip + 0.10f, hip + 0.42f, py}) t.addTube(vec3(-pw, y, pz), vec3(pw, y, pz), 0.012f, 0.012f, 7, rgb(0x2c2e31), in(METAL));
         for (int i = 0; i <= 18; i++) { float x = lerpf(-pw, pw, i / 18.f); t.addTube(vec3(x, hip + 0.10f, pz), vec3(x, py, pz), i % 9 == 0 ? 0.011f : 0.0035f, i % 9 == 0 ? 0.011f : 0.0035f, 5, rgb(0x34373b), in(METAL)); }
         for (int i = 1; i < 7; i++) { float y = lerpf(hip + 0.42f, py, i / 7.f); t.addTube(vec3(-pw, y, pz), vec3(pw, y, pz), 0.0030f, 0.0030f, 4, rgb(0x34373b), in(METAL)); }
@@ -439,7 +439,7 @@ void fineCabin() {
             if (b & 1) hz(0.013f); if (b & 2) vt(0.0075f, 0.0065f); if (b & 4) vt(0.0075f, -0.0065f); if (b & 8) hz(-0.013f); if (b & 16) vt(-0.0075f, -0.0065f); if (b & 32) vt(-0.0075f, 0.0065f); if (b & 64) hz(0.f); }
         slab(t, q, 0.0135f, -0.009f, 0.0014f, 0.0014f, 0.0005f, rgb(0xff2010) * 0.8f, LIT);
         Face id{dashP(-0.42f, V(4.0f), 0.05f), X, glm::normalize(vec3(0, 1, 0.3f)), glm::normalize(vec3(0, 0.3f, -1))}; slab(t, id, 0, 0, 0.055f, 0.038f, 0.003f, rgb(0xf0ece0), in(CLOTH)); slab(t, id, -0.030f, -0.002f, 0.016f, 0.022f, 0.004f, rgb(0x6a7a88), in(PLASTIC)); for (int i = 0; i < 4; i++) slab(t, id, 0.018f, 0.018f - i * 0.011f, 0.024f, 0.002f, 0.0036f, rgb(0x303438), in(PLASTIC)); slab(t, id, 0, 0.031f, 0.055f, 0.006f, 0.0036f, rgb(0xe0a010), in(PLASTIC));
-        float pz = pillar + 0.02f, py = houseP(1.5f, 0.9f).y - 0.05f, pw = hw - 0.30f; for (float y : {hip + 0.36f, py}) t.addTube(vec3(-pw, y, pz), vec3(pw, y, pz), 0.010f, 0.010f, 7, CHROME * 0.7f, in(METAL)); for (float x : {-pw, -0.12f, 0.12f, pw}) t.addTube(vec3(x, hip + 0.36f, pz), vec3(x, py, pz), 0.009f, 0.009f, 7, CHROME * 0.7f, in(METAL)); pod(t, vec3(0, hip + 0.10f, pz), vec3(pw, 0.27f, 0.02f), dark, in(PLASTIC), 0.2f, 1);
+        float pz = cage + 0.02f, py = houseP(1.5f, 0.9f).y - 0.05f, pw = hw - 0.30f; for (float y : {hip + 0.36f, py}) t.addTube(vec3(-pw, y, pz), vec3(pw, y, pz), 0.010f, 0.010f, 7, CHROME * 0.7f, in(METAL)); for (float x : {-pw, -0.12f, 0.12f, pw}) t.addTube(vec3(x, hip + 0.36f, pz), vec3(x, py, pz), 0.009f, 0.009f, 7, CHROME * 0.7f, in(METAL)); pod(t, vec3(0, hip + 0.10f, pz), vec3(pw, 0.27f, 0.02f), dark, in(PLASTIC), 0.2f, 1);
     }
     if (is("taxi") || muscle || pickup) { // something swinging from the mirror
         vec3 a = mc - vec3(0, 0.030f, 0), b = a - vec3(0, 0.075f, 0); t.addTube(a, b, 0.0014f, 0.0014f, 4, WHITE * 0.8f, in(CLOTH));

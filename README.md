@@ -9,9 +9,10 @@ This is a personal test project and is not distributed.
 | ![Aerial](docs/aerial.jpg) | ![Night](docs/night.jpg) |
 | ![Coral Keys](docs/keys.jpg) | ![Touch controls](docs/touchcar.jpg) |
 
-## Status: version 0.48.0
+## Status: version 0.48.1
 
 Latest changes:
+- **0.48.1:** car doors that line up with their window pillars on every model, rear door edges that follow the wheel arch, and front doors that open as one piece: panel, window frame, glass and mirror.
 - **0.48:** 23 new cars with faces of their own (big SUVs, electric cars, hybrids, 1990s luxury sedans, all-wheel-drive wagons, boxy 4x4s), five kinds of all-wheel drive that behave differently, stability control and tire profiles, front-, rear- and all-wheel-drive cars that each handle their own way, charging bays and quick filling, working dashboards with warning lamps, more pickups in the suburbs and the Glades, and about 3 ms less processor time per frame expected on desktops.
 - **0.47 (Windows x64 and ARM; the phone version keeps its own renderer):** temporal anti-aliasing with a sharpness slider, reflections of the scene in wet streets, windows and car paint, light that bounces between streets and walls, and optional light ray tracing for reflections beyond the picture and fine contact shadows. Everyone: call one of your own cars to you or find it with GPS, and sell stolen goods at bars.
 - **0.46.1:** explosions that matter (grenades, gas pumps, fuel caps, cars that set each other off), tires that can be shot out one by one and spike strips that work on every car, engines that wear out apart from the bodywork, harder-hitting guns, SWAT helmets that come off, officers who use car doors as cover, far denser traffic around the player, Auto Drive that goes round parked cars, darker places you can see in at night, performance parts at Afterglow Customs, four all-wheel-drive cars, and no more mini game for locks.
