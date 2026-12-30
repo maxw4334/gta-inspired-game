@@ -218,13 +218,16 @@ private:
     bool rich = false, richMirror = false;                // the pipelines and images in use write surface data; and reflections apart
     bool wantRich(const QualitySettings& q) const;
     Image motion, surface, mirror, fresh, history[FRAMES_IN_FLIGHT]; bool historyValid = false;
+    Image traced, settled[FRAMES_IN_FLIGHT]; bool settledValid = false; vec2 settledArea{1}; uint32_t tracedPer = 2; // reflections: raw, laid over each other; drawn pixels to one of theirs
     Buffer wasBuf[FRAMES_IN_FLIGHT];                      // Rows for each instance of the main pass
     VkDescriptorSetLayout richSetLayout = VK_NULL_HANDLE; VkDescriptorPool richPool = VK_NULL_HANDLE; VkDescriptorSet richSets[FRAMES_IN_FLIGHT]{};
-    VkPipelineLayout richLayout = VK_NULL_HANDLE; VkPipeline taaPipe = VK_NULL_HANDLE; VkSampler pointClamp = VK_NULL_HANDLE;
+    VkPipelineLayout richLayout = VK_NULL_HANDLE; VkPipeline taaPipe = VK_NULL_HANDLE, ssrPipe = VK_NULL_HANDLE, settlePipe = VK_NULL_HANDLE, mirrorPipe = VK_NULL_HANDLE, viewPipe = VK_NULL_HANDLE; VkSampler pointClamp = VK_NULL_HANDLE;
     void richInit(); void richShutdown(); void richDescriptors();
     void matchSkins(SkinInstance* to, dvec3 cam);
     void matchMovers(dvec3 cam);                          // where everything was in the last frame
     void keepForNext(const CameraView& cam, const mat4& steady, float time);
+    void richPipelines(VkShaderModule fullScreen); void richTargets(uint32_t w, uint32_t h); void richDestroyTargets(); void richDestroyPipelines();
+    void richReflect(VkCommandBuffer cmd, VkExtent2D ext, float nearZ); // between the solid world and what can be seen through
     void richPass(VkCommandBuffer cmd, std::initializer_list<Image*> out, uint32_t w, uint32_t h, VkPipeline pipe, const void* push, uint32_t bytes, bool keep = false);
     std::vector<DrawItem> items, transItems;
     std::vector<UIVertex> uiVerts;

@@ -773,7 +773,7 @@ void main() {
 #ifdef CHARACTER
     float mirror = 0.0; const bool moves = true;
 #else
-    float mirror = cabin || indoor && !bore ? 0.0 : mat == MAT_PAINT ? (burnt ? 0.0 : (0.045 + 0.75 * fres) * mix(0.4, 1.0, ao) * (1.0 - worn)) : spec > 0.03 ? shine : 0.0;
+    float mirror = cabin || leaf || indoor && !bore ? 0.0 : mat == MAT_PAINT ? (burnt ? 0.0 : (0.045 + 0.75 * fres) * mix(0.4, 1.0, ao) * (1.0 - worn)) : spec > 0.03 && gloss > 30.0 ? shine : 0.0;
     const bool moves = !still && !indoor && !cabin;
 #endif
     if (g.jitter.z < 0.5) mirror = 0.0;
@@ -781,7 +781,7 @@ void main() {
     outMirror = mirror > 0.0 ? vec4(min(refl, vec3(60.0)) * haze, mirror * haze) : vec4(0.0);
     if (mirror > 0.0) refl = vec3(0.0);
     outMotion = motionOf(vBefore);
-    outSurface = vec4(packDir(n), clamp(mat == MAT_PAINT ? 0.02 : sqrt(2.0 / (gloss + 2.0)), 0.0, 1.0), moves ? KIND_MOVES : KIND_STILL);
+    outSurface = vec4(packDir(n), clamp(mat == MAT_PAINT ? 0.02 : !ground_ && gloss > 55.0 ? 0.03 : sqrt(2.0 / (gloss + 2.0)), 0.0, 1.0), moves ? KIND_MOVES : KIND_STILL);
 #endif
     vec3 col = albedo * (sunLight + moonLight + amb + head + street + pointLightAt(vRel, n)) + specular + refl + emissive;
     if (g.weatherInfo2.z > 0.5) { outColor = vec4(vec3(kept * contact) * 0.12, 1.0); return; }

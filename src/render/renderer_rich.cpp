@@ -2,6 +2,15 @@
 // ago, the images those passes share, and a helper to run them. Phones keep the plain path: wantRich() says no there.
 #include "render/renderer.h"
 #include <unordered_map>
+#ifndef __ANDROID__
+#include "render/pipe.inl"
+#include "shaders/rich_taa.frag.h"
+#include "shaders/rich_ssr.frag.h"
+#include "shaders/rich_settle.frag.h"
+#include "shaders/rich_mirror.frag.h"
+#include "shaders/rich_view.frag.h"
+extern VkPipelineCache pipeCache;
+#endif
 
 #ifdef __ANDROID__
 bool Renderer::wantRich(const QualitySettings&) const { return false; }
@@ -11,6 +20,11 @@ void Renderer::richDescriptors() {}
 void Renderer::matchMovers(dvec3) {}
 void Renderer::matchSkins(SkinInstance*, dvec3) {}
 void Renderer::keepForNext(const CameraView&, const mat4&, float) {}
+void Renderer::richPipelines(VkShaderModule) {}
+void Renderer::richTargets(uint32_t, uint32_t) {}
+void Renderer::richDestroyTargets() {}
+void Renderer::richDestroyPipelines() {}
+void Renderer::richReflect(VkCommandBuffer, VkExtent2D, float) {}
 void Renderer::richPass(VkCommandBuffer, std::initializer_list<Image*>, uint32_t, uint32_t, VkPipeline, const void*, uint32_t, bool) {}
 #else
 
@@ -48,6 +62,71 @@ void Renderer::richShutdown() {
     richPool = VK_NULL_HANDLE; richSetLayout = VK_NULL_HANDLE; pointClamp = VK_NULL_HANDLE;
 }
 
+void Renderer::richPipelines(VkShaderModule vs) {
+    VkDevice d = ctx->device;
+    VkDescriptorSetLayout two[2] = {setLayout, richSetLayout};
+    VkPushConstantRange pr{VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_VERTEX_BIT, 0, 80};
+    VkPipelineLayoutCreateInfo li{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+    li.setLayoutCount = 2; li.pSetLayouts = two; li.pushConstantRangeCount = 1; li.pPushConstantRanges = &pr;
+    vkCreatePipelineLayout(d, &li, nullptr, &richLayout);
+    auto make = [&](const uint32_t* code, size_t bytes, VkFormat to, bool adds = false) {
+        PipeDesc p; p.vs = vs; p.fs = ctx->createShader(code, bytes); p.layout = richLayout; p.color = to; p.adds = adds;
+        VkPipeline out = buildPipeline(d, p, pipeCache); vkDestroyShaderModule(d, p.fs, nullptr); return out;
+    };
+#define PASS(name, ...) make(spv_##name, sizeof(spv_##name), __VA_ARGS__)
+    const VkFormat f16 = VK_FORMAT_R16G16B16A16_SFLOAT;
+    if (quality.taa) taaPipe = PASS(rich_taa_frag, f16);
+    if (richMirror) { ssrPipe = PASS(rich_ssr_frag, f16); settlePipe = PASS(rich_settle_frag, f16); mirrorPipe = PASS(rich_mirror_frag, ctx->hdrFormat, true); }
+    if (getenv("BK_VIEW")) viewPipe = PASS(rich_view_frag, ctx->hdrFormat);
+}
+
+void Renderer::richDestroyPipelines() {
+    for (auto* p : {&taaPipe, &ssrPipe, &settlePipe, &mirrorPipe, &viewPipe}) if (*p) { vkDestroyPipeline(ctx->device, *p, nullptr); *p = VK_NULL_HANDLE; }
+    if (richLayout) { vkDestroyPipelineLayout(ctx->device, richLayout, nullptr); richLayout = VK_NULL_HANDLE; }
+}
+
+void Renderer::richTargets(uint32_t w, uint32_t h) {
+    const VkImageUsageFlags both = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT; const VkFormat f16 = VK_FORMAT_R16G16B16A16_SFLOAT;
+    tracedPer = quality.ssr >= 2 ? 1 : 2;
+    if (richMirror) {
+        const uint32_t tw = (w + tracedPer - 1) / tracedPer, th = (h + tracedPer - 1) / tracedPer;
+        traced = ctx->createImage(tw, th, f16, both, VK_IMAGE_ASPECT_COLOR_BIT);
+        for (auto& i : settled) i = ctx->createImage(tw, th, f16, both, VK_IMAGE_ASPECT_COLOR_BIT);
+    }
+    ctx->immediateSubmit([&](VkCommandBuffer cb) {
+        for (auto* set : {history, settled}) for (int k = 0; k < FRAMES_IN_FLIGHT; k++) if (set[k].img)
+            VkContext::imageBarrier(cb, set[k].img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, 0, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
+    });
+    historyValid = settledValid = false;
+}
+
+void Renderer::richDestroyTargets() { ctx->destroyImage(traced); for (auto& i : settled) ctx->destroyImage(i); }
+
+// The solid world is drawn: reflections are looked for in it and added before glass, smoke and rain go over the top.
+void Renderer::richReflect(VkCommandBuffer cmd, VkExtent2D ext, float nearZ) {
+    static const int view = getenv("BK_VIEW") ? atoi(getenv("BK_VIEW")) : 0;
+    if (!richMirror && !view) return;
+    const int fi = ctx->frameIndex; const float per = (float)tracedPer;
+    auto scene = [&](bool read) {
+        const VkImageLayout a = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, b = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        const VkPipelineStageFlags2 sa = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, sb = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+        const VkAccessFlags2 aa = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT, ab = VK_ACCESS_2_SHADER_READ_BIT;
+        if (read) VkContext::imageBarrier(cmd, hdr.img, a, b, sa, aa, sb, ab); else VkContext::imageBarrier(cmd, hdr.img, b, a, sb, ab, sa, aa);
+    };
+    scene(true);
+    struct { vec4 size, how, more; } pc{vec4(0, 0, per, nearZ), vec4((float)(frameNo % 1024), quality.ssr >= 2 ? 56.f : 32.f, settledArea), vec4(0)};
+    if (richMirror) {
+        const uint32_t w = std::min((ext.width + tracedPer - 1) / tracedPer, traced.w), h = std::min((ext.height + tracedPer - 1) / tracedPer, traced.h);
+        pc.size.x = (float)w; pc.size.y = (float)h; pc.more.x = settledValid && haveBefore ? 1.f : 0.f;
+        richPass(cmd, {&traced}, w, h, ssrPipe, &pc, sizeof pc);
+        richPass(cmd, {&settled[fi]}, w, h, settlePipe, &pc, sizeof pc);
+        settledValid = true; settledArea = vec2((float)w / traced.w, (float)h / traced.h);
+        richPass(cmd, {&hdr}, ext.width, ext.height, mirrorPipe, &pc, sizeof pc, true);
+    }
+    if (view && viewPipe) { pc.more = vec4((float)view, 1, 0, 0); richPass(cmd, {&hdr}, ext.width, ext.height, viewPipe, &pc, sizeof pc, true); }
+    scene(false);
+}
+
 // Frames take turns with the two history images: set i is for the frame that writes history[i] and reads the other.
 void Renderer::richDescriptors() {
     if (!richPool || !rich || !motion.view) return;
@@ -63,6 +142,7 @@ void Renderer::richDescriptors() {
         put(4, pointClamp, mirror, ro);
         put(5, linearClamp, history[(i + 1) % FRAMES_IN_FLIGHT], ro);
         put(6, pointClamp, fresh, ro);
+        put(7, pointClamp, traced, ro); put(8, linearClamp, settled[(i + 1) % FRAMES_IN_FLIGHT], ro); put(9, pointClamp, settled[i], ro);
         VkWriteDescriptorSet w[RICH_IMAGES]{};
         for (uint32_t k = 0; k < RICH_IMAGES; k++) {
             w[k].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w[k].dstSet = richSets[i]; w[k].dstBinding = k; w[k].descriptorCount = 1;
@@ -144,7 +224,7 @@ void Renderer::matchSkins(SkinInstance* to, dvec3 cam) {
 
 void Renderer::keepForNext(const CameraView& cam, const mat4& steady, float time) {
     movedBefore.swap(moved); skinsBefore.swap(skins); skinBoundsBefore.swap(skinBounds);
-    if (haveBefore && (glm::length(cam.pos - camBefore) > 25.0 || glm::dot(cam.forward, lookBefore) < 0.3f)) historyValid = false; // a cut
+    if (haveBefore && (glm::length(cam.pos - camBefore) > 25.0 || glm::dot(cam.forward, lookBefore) < 0.3f)) historyValid = settledValid = false; // a cut
     camBefore = cam.pos; lookBefore = cam.forward; steadyBefore = steady; timeBefore = time; haveBefore = true;
 }
 #endif
