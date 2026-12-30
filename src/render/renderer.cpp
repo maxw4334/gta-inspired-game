@@ -33,6 +33,27 @@
 #include "shaders/bloom_pre.frag.h"
 #include "shaders/bloom_x.frag.h"
 #include "shaders/bloom_y.frag.h"
+#ifndef __ANDROID__
+#include "shaders/r_mesh.vert.h"
+#include "shaders/r_mesh.frag.h"
+#include "shaders/r_mesh_solid.frag.h"
+#include "shaders/r_skin.vert.h"
+#include "shaders/r_skin.frag.h"
+#include "shaders/r_skin_solid.frag.h"
+#include "shaders/r_sky.frag.h"
+#include "shaders/r_water.frag.h"
+#include "shaders/r_water_cut.frag.h"
+#include "shaders/r_trans.frag.h"
+#include "shaders/r_rain.frag.h"
+#include "shaders/r_tonemap.frag.h"
+#include "shaders/rich_taa.frag.h"
+#endif
+
+#ifdef __ANDROID__
+constexpr int SKIN_FRAMES = 1;
+#else
+constexpr int SKIN_FRAMES = 2; // this frame's people and, behind them, their bones of the last one
+#endif
 
 struct GlobalsUBO {
     mat4 viewProj, invViewProj, shadowMat[2];
@@ -48,6 +69,7 @@ struct GlobalsUBO {
     vec4 carPos[MAX_CAR_LIGHTS], carDir[MAX_CAR_LIGHTS];
     vec4 glintPos[MAX_GLINTS], glintCol[MAX_GLINTS], shadeInfo, dome, domeWork;
     uint32_t shade[SHADE_CELLS * SHADE_CELLS];
+    mat4 reproj, steady; vec4 frame, jitter; // desktops (shaders/rich.glsl)
 };
 
 static uint16_t floatToHalf(float f) {
@@ -108,8 +130,9 @@ bool Renderer::init(VkContext* c, const QualitySettings& q) {
     vkAllocateDescriptorSets(d, &ai, sets);
 
     for (int i = 0; i < FRAMES_IN_FLIGHT; i++) ubo[i] = ctx->createBuffer(sizeof(GlobalsUBO), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true);
-    for (int i = 0; i < FRAMES_IN_FLIGHT; i++) skinBuf[i] = ctx->createBuffer(sizeof(SkinInstance) * MAX_SKINS, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
+    for (int i = 0; i < FRAMES_IN_FLIGHT; i++) skinBuf[i] = ctx->createBuffer(sizeof(SkinInstance) * MAX_SKINS * SKIN_FRAMES, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
 
+    richInit();
     // Placeholder 1x1 textures until the world provides real ones.
     uint16_t h0 = floatToHalf(-50.f);
     heightTex = ctx->createImage(1, 1, VK_FORMAT_R16_SFLOAT, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
@@ -179,6 +202,8 @@ struct PipeDesc {
     VkFormat color = VK_FORMAT_UNDEFINED, depth = VK_FORMAT_UNDEFINED;
     VkPipelineLayout layout = VK_NULL_HANDLE;
     VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
+    std::vector<VkFormat> also; // more colour outputs after the first
+    bool alsoAdds = false;      // those are added up
 };
 
 static VkPipeline buildPipeline(VkDevice d, const PipeDesc& p) {
@@ -206,12 +231,18 @@ static VkPipeline buildPipeline(VkDevice d, const PipeDesc& p) {
         cb.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE; cb.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA; cb.alphaBlendOp = VK_BLEND_OP_ADD;
     }
     VkPipelineColorBlendStateCreateInfo cbs{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
-    cbs.attachmentCount = p.color ? 1 : 0; cbs.pAttachments = &cb;
+    std::vector<VkPipelineColorBlendAttachmentState> cbAll{cb}; std::vector<VkFormat> formats{p.color};
+    for (VkFormat f : p.also) {
+        VkPipelineColorBlendAttachmentState a{}; a.colorWriteMask = 0xf;
+        if (p.alsoAdds) { a.blendEnable = VK_TRUE; a.srcColorBlendFactor = a.dstColorBlendFactor = a.srcAlphaBlendFactor = a.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE; a.colorBlendOp = a.alphaBlendOp = VK_BLEND_OP_ADD; }
+        cbAll.push_back(a); formats.push_back(f);
+    }
+    cbs.attachmentCount = p.color ? (uint32_t)cbAll.size() : 0; cbs.pAttachments = cbAll.data();
     VkDynamicState dyn[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_DEPTH_BIAS};
     VkPipelineDynamicStateCreateInfo dys{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
     dys.dynamicStateCount = p.depthBias ? 3 : 2; dys.pDynamicStates = dyn;
     VkPipelineRenderingCreateInfo rci{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
-    rci.colorAttachmentCount = p.color ? 1 : 0; rci.pColorAttachmentFormats = &p.color;
+    rci.colorAttachmentCount = p.color ? (uint32_t)formats.size() : 0; rci.pColorAttachmentFormats = formats.data();
     rci.depthAttachmentFormat = p.depth;
     VkGraphicsPipelineCreateInfo gi{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
     gi.pNext = &rci;
@@ -225,6 +256,7 @@ static VkPipeline buildPipeline(VkDevice d, const PipeDesc& p) {
 }
 
 bool Renderer::createPipelines() {
+    rich = wantRich(quality); richMirror = rich && (quality.ssr > 0 || quality.rtReflections);
     VkDevice d = ctx->device;
     auto layout = [&](uint32_t pushSize, VkShaderStageFlags stages, bool withSet) {
         VkPushConstantRange pr{stages, 0, pushSize};
@@ -248,7 +280,16 @@ bool Renderer::createPipelines() {
     VkShaderModule rainV = SHADER(rain_vert), rainF = SHADER(rain_frag), transF = SHADER(trans_frag);
     VkShaderModule skinV = SHADER(skin_vert), skinF = SHADER(skin_frag), skinSV = SHADER(skinshadow_vert);
     VkShaderModule meshSF = SHADER(mesh_solid_frag), skinSF = SHADER(skin_solid_frag), cloudF = SHADER(cloud_frag), domeF = SHADER(dome_frag), bloomPF = SHADER(bloom_pre_frag), bloomXF = SHADER(bloom_x_frag), bloomYF = SHADER(bloom_y_frag);
-#undef SHADER
+#ifndef __ANDROID__
+    if (rich) {
+        for (auto m : {meshV, meshF, meshSF, skinV, skinF, skinSF, skyF, waterF, waterCF, transF, rainF, toneF}) vkDestroyShaderModule(d, m, nullptr);
+        meshV = SHADER(mesh_vert_r); meshF = SHADER(mesh_frag_r); meshSF = SHADER(mesh_solid_frag_r); skinV = SHADER(skin_vert_r); skinF = SHADER(skin_frag_r); skinSF = SHADER(skin_solid_frag_r);
+        skyF = SHADER(sky_frag_r); waterF = SHADER(water_frag_r); waterCF = SHADER(water_cut_frag_r); transF = SHADER(trans_frag_r); rainF = SHADER(rain_frag_r); toneF = SHADER(tonemap_frag_r);
+    }
+#endif
+    // beside the colour: motion, direction and roughness, reflections; things you can see through only say how fresh the picture is there
+    const std::vector<VkFormat> also = !rich ? std::vector<VkFormat>{} : richMirror ? std::vector<VkFormat>{VK_FORMAT_R16G16_SFLOAT, VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_FORMAT_R16G16B16A16_SFLOAT} : std::vector<VkFormat>{VK_FORMAT_R16G16_SFLOAT, VK_FORMAT_A2B10G10R10_UNORM_PACK32};
+    const std::vector<VkFormat> alsoTrans = rich ? std::vector<VkFormat>{VK_FORMAT_R8_UNORM} : std::vector<VkFormat>{};
 
     std::vector<VkVertexInputBindingDescription> meshBind = {
         {0, sizeof(Vertex), VK_VERTEX_INPUT_RATE_VERTEX}, {1, sizeof(InstanceData), VK_VERTEX_INPUT_RATE_INSTANCE}};
@@ -264,7 +305,12 @@ bool Renderer::createPipelines() {
         {8, 1, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(InstanceData, color)},
         {9, 1, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(InstanceData, params)}};
 
-    PipeDesc p;
+    const auto shadowBind = meshBind; const auto shadowAttr = meshAttr;
+    if (rich) { // where each thing was in the last frame
+        meshBind.push_back({2, 48, VK_VERTEX_INPUT_RATE_INSTANCE});
+        for (uint32_t i = 0; i < 3; i++) meshAttr.push_back({10 + i, 2, VK_FORMAT_R32G32B32A32_SFLOAT, i * 16});
+    }
+    PipeDesc p; p.also = also;
     p.vs = meshV; p.fs = meshF; p.bindings = meshBind; p.attrs = meshAttr;
     p.cull = VK_CULL_MODE_BACK_BIT; p.depthTest = p.depthWrite = true;
     const VkSampleCountFlagBits sceneSamples = (VkSampleCountFlagBits)quality.msaa;
@@ -273,13 +319,13 @@ bool Renderer::createPipelines() {
     { PipeDesc q = p; q.fs = meshSF; meshSolidPipe = buildPipeline(d, q); }
     {
         PipeDesc t = p;
-        t.fs = transF; t.cull = VK_CULL_MODE_NONE; t.depthWrite = false; t.blend = t.premul = true;
+        t.fs = transF; t.also = alsoTrans; t.alsoAdds = true; t.cull = VK_CULL_MODE_NONE; t.depthWrite = false; t.blend = t.premul = true;
         transPipe = buildPipeline(d, t);
     }
 
     PipeDesc s;
-    s.vs = shadowV; s.bindings = meshBind;
-    s.attrs = {meshAttr[0], meshAttr[4], meshAttr[5], meshAttr[6], meshAttr[7]};
+    s.vs = shadowV; s.bindings = shadowBind;
+    s.attrs = {shadowAttr[0], shadowAttr[4], shadowAttr[5], shadowAttr[6], shadowAttr[7]};
     s.depthTest = s.depthWrite = true; s.depthOp = VK_COMPARE_OP_LESS_OR_EQUAL; s.depthBias = true;
     VkPhysicalDeviceFeatures f; vkGetPhysicalDeviceFeatures(ctx->gpu, &f);
     s.depthClamp = f.depthClamp; // pancaking keeps casters behind the near plane
@@ -305,12 +351,12 @@ bool Renderer::createPipelines() {
         skinShadowPipe = buildPipeline(d, ks);
     }
 
-    PipeDesc sk;
+    PipeDesc sk; sk.also = also;
     sk.vs = skyV; sk.fs = skyF; sk.depthTest = true; sk.depthWrite = false; sk.depthOp = VK_COMPARE_OP_GREATER_OR_EQUAL;
     sk.color = ctx->hdrFormat; sk.depth = ctx->depthFormat; sk.layout = meshLayout; sk.samples = sceneSamples;
     skyPipe = buildPipeline(d, sk);
 
-    PipeDesc w;
+    PipeDesc w; w.also = also;
     w.vs = waterV; w.fs = waterF;
     w.bindings = {{0, 8, VK_VERTEX_INPUT_RATE_VERTEX}};
     w.attrs = {{0, 0, VK_FORMAT_R32G32_SFLOAT, 0}};
@@ -340,11 +386,23 @@ bool Renderer::createPipelines() {
                {4, 0, VK_FORMAT_R8G8B8A8_UINT, offsetof(UIVertex, mode)}};
     uiPipe = buildPipeline(d, u);
 
-    PipeDesc rn;
+    PipeDesc rn; rn.also = alsoTrans; rn.alsoAdds = true;
     rn.vs = rainV; rn.fs = rainF; rn.blend = true; rn.depthTest = true; rn.depthWrite = false;
     rn.color = ctx->hdrFormat; rn.depth = ctx->depthFormat; rn.layout = rainLayout; rn.samples = sceneSamples;
     rainPipe = buildPipeline(d, rn);
 
+#ifndef __ANDROID__
+    if (rich) {
+        VkDescriptorSetLayout two[2] = {setLayout, richSetLayout};
+        VkPushConstantRange pr{VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_VERTEX_BIT, 0, 80};
+        VkPipelineLayoutCreateInfo li{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+        li.setLayoutCount = 2; li.pSetLayouts = two; li.pushConstantRangeCount = 1; li.pPushConstantRanges = &pr;
+        vkCreatePipelineLayout(d, &li, nullptr, &richLayout);
+        PipeDesc a; a.vs = postV; a.layout = richLayout;
+        VkShaderModule f = SHADER(rich_taa_frag); a.fs = f; a.color = VK_FORMAT_R16G16B16A16_SFLOAT; taaPipe = buildPipeline(d, a); vkDestroyShaderModule(d, f, nullptr);
+    }
+#endif
+#undef SHADER
     for (auto m : {meshV, meshF, shadowV, skyV, skyF, waterV, waterF, waterCF, postV, toneV, toneF, uiV, uiF, rainV, rainF, transF, skinV, skinF, skinSV, meshSF, skinSF, cloudF, domeF, bloomPF, bloomXF, bloomYF}) vkDestroyShaderModule(d, m, nullptr);
     return meshPipe && skinPipe && skinShadowPipe && shadowPipe && skyPipe && waterPipe && waterCutPipe && tonemapPipe && uiPipe && rainPipe && transPipe && meshSolidPipe && skinSolidPipe && cloudPipe && domePipe && bloomPrePipe && bloomXPipe && bloomYPipe;
 }
@@ -352,18 +410,32 @@ bool Renderer::createPipelines() {
 bool Renderer::createTargets() {
     uint32_t w = std::max(1u, (uint32_t)(ctx->swapExtent.width * quality.renderScale));
     uint32_t h = std::max(1u, (uint32_t)(ctx->swapExtent.height * quality.renderScale));
-    hdr = ctx->createImage(w, h, ctx->hdrFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+    const VkImageUsageFlags both = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    hdr = ctx->createImage(w, h, ctx->hdrFormat, both, VK_IMAGE_ASPECT_COLOR_BIT);
+    uint32_t pw = w, ph = h; // the picture the last passes start from
+    if (rich) {
+        motion = ctx->createImage(w, h, VK_FORMAT_R16G16_SFLOAT, both, VK_IMAGE_ASPECT_COLOR_BIT);
+        surface = ctx->createImage(w, h, VK_FORMAT_A2B10G10R10_UNORM_PACK32, both, VK_IMAGE_ASPECT_COLOR_BIT);
+        fresh = ctx->createImage(w, h, VK_FORMAT_R8_UNORM, both, VK_IMAGE_ASPECT_COLOR_BIT);
+        if (richMirror) mirror = ctx->createImage(w, h, VK_FORMAT_R16G16B16A16_SFLOAT, both, VK_IMAGE_ASPECT_COLOR_BIT);
+        if (quality.taa) { pw = std::max(w, ctx->swapExtent.width); ph = std::max(h, ctx->swapExtent.height); for (auto& i : history) i = ctx->createImage(pw, ph, VK_FORMAT_R16G16B16A16_SFLOAT, both, VK_IMAGE_ASPECT_COLOR_BIT); }
+        ctx->immediateSubmit([&](VkCommandBuffer cb) { for (auto& i : history) if (i.img)
+            VkContext::imageBarrier(cb, i.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, 0, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT); });
+        historyValid = false;
+    }
     VkSampleCountFlagBits ss = (VkSampleCountFlagBits)quality.msaa;
-    depth = ctx->createImage(w, h, ctx->depthFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT, ss);
+    depth = ctx->createImage(w, h, ctx->depthFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | (rich ? VK_IMAGE_USAGE_SAMPLED_BIT : 0), VK_IMAGE_ASPECT_DEPTH_BIT, ss);
     if (quality.msaa > 1)
         hdrMsaa = ctx->createImage(w, h, ctx->hdrFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT, VK_IMAGE_ASPECT_COLOR_BIT, ss);
-    for (auto& b : bloomTex) b = ctx->createImage((w + 3) / 4, (h + 3) / 4, ctx->hdrFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+    for (auto& b : bloomTex) b = ctx->createImage((pw + 3) / 4, (ph + 3) / 4, ctx->hdrFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
     updateDescriptors();
     return hdr.img && depth.img && bloomTex[0].img && bloomTex[1].img;
 }
 
 void Renderer::destroyTargets() {
     ctx->destroyImage(hdr);
+    ctx->destroyImage(motion); ctx->destroyImage(surface); ctx->destroyImage(fresh); ctx->destroyImage(mirror);
+    for (auto& i : history) ctx->destroyImage(i);
     ctx->destroyImage(hdrMsaa);
     for (auto& b : bloomTex) ctx->destroyImage(b);
     ctx->destroyImage(depth);
@@ -379,6 +451,8 @@ uint32_t Renderer::maxMsaa() const {
 void Renderer::destroyPipelines() {
     VkDevice d = ctx->device;
     for (auto p : {meshPipe, skinPipe, skinShadowPipe, shadowPipe, skyPipe, waterPipe, waterCutPipe, tonemapPipe, uiPipe, rainPipe, transPipe, meshSolidPipe, skinSolidPipe, cloudPipe, domePipe, bloomPrePipe, bloomXPipe, bloomYPipe}) if (p) vkDestroyPipeline(d, p, nullptr);
+    if (taaPipe) { vkDestroyPipeline(d, taaPipe, nullptr); taaPipe = VK_NULL_HANDLE; }
+    if (richLayout) { vkDestroyPipelineLayout(d, richLayout, nullptr); richLayout = VK_NULL_HANDLE; }
     for (auto l : {meshLayout, shadowLayout, skinShadowLayout, waterLayout, postLayout, uiLayout, rainLayout}) if (l) vkDestroyPipelineLayout(d, l, nullptr);
     meshPipe = skinPipe = skinShadowPipe = shadowPipe = skyPipe = waterPipe = waterCutPipe = tonemapPipe = uiPipe = rainPipe = transPipe = meshSolidPipe = skinSolidPipe = cloudPipe = domePipe = bloomPrePipe = bloomXPipe = bloomYPipe = VK_NULL_HANDLE;
     meshLayout = shadowLayout = skinShadowLayout = waterLayout = postLayout = uiLayout = rainLayout = VK_NULL_HANDLE;
@@ -391,7 +465,8 @@ void Renderer::applyQuality(const QualitySettings& nq) {
     const auto& lim = ctx->gpuProps.limits;
     if (q.msaa == 2 && !(lim.framebufferColorSampleCounts & lim.framebufferDepthSampleCounts & VK_SAMPLE_COUNT_2_BIT)) q.msaa = maxMsaa() >= 4 ? 4 : 1; // a few drivers skip 2x
     bool newShadow = q.shadowSize != quality.shadowSize || q.localShadow != quality.localShadow;
-    bool newMsaa = q.msaa != quality.msaa;
+    if (q.msaa > 1) q.taa = false;
+    bool newMsaa = q.msaa != quality.msaa || q.taa != quality.taa || wantRich(q) != rich || (wantRich(q) && (q.ssr > 0 || q.rtReflections)) != richMirror;
     if (newShadow || newMsaa) vkDeviceWaitIdle(ctx->device);
     quality = q;
     if (!quality.autoScale) liveScale = quality.renderScale;
@@ -411,7 +486,7 @@ void Renderer::applyQuality(const QualitySettings& nq) {
         destroyTargets();
         createTargets();
     }
-    LOGI("Quality: scale %.2f, msaa %ux, fxaa %d, shadows %u/%.0f m, view %.0f m", quality.renderScale, quality.msaa, (int)quality.fxaa,
+    LOGI("Quality: scale %.2f, msaa %ux, fxaa %d, taa %d, ssr %d, gi %d, shadows %u/%.0f m, view %.0f m", quality.renderScale, quality.msaa, (int)quality.fxaa, (int)(rich && quality.taa), rich ? quality.ssr : 0, rich ? quality.gi : 0,
          quality.shadowSize, quality.shadowDistance, quality.viewDistance);
 }
 
@@ -427,7 +502,7 @@ void Renderer::updateDescriptors() {
         VkDescriptorImageInfo ii[12] = {
             {shadowSampler, shadowMap.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
             {linearClamp, heightTex.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
-            {linearClamp, hdr.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+            {linearClamp, history[i].view ? history[i].view : hdr.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
             {linearClamp, mapTex.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
             {linearClamp, weatherTex.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
             {linearRepeat, noiseTex.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
@@ -447,6 +522,7 @@ void Renderer::updateDescriptors() {
         }
         vkUpdateDescriptorSets(ctx->device, 14, w, 0, nullptr);
     }
+    richDescriptors();
 }
 
 void Renderer::buildWaterGrid() {
@@ -581,7 +657,12 @@ void Renderer::drawTrans(GpuMesh* mesh, const InstanceData& inst) {
 }
 
 void Renderer::draw(GpuMesh* mesh, const InstanceData& inst, bool castShadow, int fade, float key) {
-    if (mesh) items.push_back({mesh, inst, castShadow, (int8_t)fade, true, key});
+    if (!mesh) return;
+    items.push_back({mesh, inst, castShadow, (int8_t)fade, true, key});
+    if (moverKey && rich) {
+        int nth = 0; for (size_t i = moved.size(); i-- > 0 && moved[i].key == moverKey;) nth += moved[i].mesh == mesh;
+        items.back().moved = (int)moved.size(); moved.push_back({moverKey, mesh, nth, {{inst.row0, inst.row1, inst.row2}}});
+    }
 }
 
 void Renderer::drawShadow(GpuMesh* mesh, const InstanceData& inst) {
@@ -636,7 +717,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
     double tw = nowMs();
     bool ok = ctx->beginFrame(cmd);
     g_prof.wait = (float)(nowMs() - tw);
-    if (!ok) { items.clear(); transItems.clear(); skins.clear(); skinBounds.clear(); skinItems.clear(); skinShadowItems.clear(); uiVerts.clear(); return false; }
+    if (!ok) { moved.clear(); items.clear(); transItems.clear(); skins.clear(); skinBounds.clear(); skinItems.clear(); skinShadowItems.clear(); uiVerts.clear(); return false; }
 
     readTimers();
     updateScale();
@@ -664,8 +745,17 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
     float aspect = (float)ext.width / ext.height;
     mat4 view = glm::lookAt(vec3(0), cam.forward, cam.up);
     mat4 proj = reversedInfinitePerspective(cam.fovY, aspect, cam.nearZ);
+    const mat4 steady = proj * view; // for everything that asks where something is in the picture
+    vec2 jitter(0); // in the picture's own pixels
+    if (rich && quality.taa) {
+        auto halton = [](uint32_t i, uint32_t b) { float f = 1, r = 0; while (i) { f /= b; r += f * (i % b); i /= b; } return r; };
+        const float up = std::max(1.f, (float)ctx->swapExtent.width / ext.width); const uint32_t n = std::min(64u, (uint32_t)std::ceil(8.f * up * up));
+        const uint32_t i = (uint32_t)(frameNo % n) + 1; jitter = vec2(halton(i, 2), halton(i, 3)) - 0.5f;
+        proj[2][0] -= jitter.x * 2.f / ext.width; proj[2][1] -= jitter.y * 2.f / ext.height;
+    }
     mat4 vp = proj * view;
-    lastViewProj = vp;
+    lastViewProj = steady;
+    if (rich) matchMovers(cam.pos);
 
     // ---- Shadow cascades (stable: snapped to texels in world space) ----
     // By night the same map is drawn from the moon.
@@ -867,6 +957,11 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         }
     }
     u.shadeInfo.w = (float)nGlints;
+    if (rich) {
+        u.steady = steady; u.frame = vec4((float)ext.width, (float)ext.height, 1.f / ext.width, 1.f / ext.height);
+        u.reproj = haveBefore ? steadyBefore * glm::translate(mat4(1.f), vec3(cam.pos - camBefore)) : steady;
+        u.jitter = vec4(jitter.x * 2.f / ext.width, jitter.y * 2.f / ext.height, richMirror ? 1.f : 0.f, haveBefore ? timeBefore : time);
+    }
     const int nCars = std::min({(int)L.cars.size(), quality.carLights, MAX_CAR_LIGHTS});
     for (int i = 0; i < nCars; i++) { const auto& c = L.cars[i]; u.carPos[i] = vec4(vec3(dvec3(c.pos) - cam.pos), c.head); u.carDir[i] = vec4(c.dir * c.half, c.brake); }
     int nLamps = 0; while (nLamps < MAX_LAMP_SHADOWS && local[nLamps].on) nLamps++;
@@ -889,9 +984,12 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
     size_t need = items.size() * 3 + casters * TILE_COUNT + transItems.size() + 16;
     if (need > instanceCapacity || !instanceBuf[fi].buf) {
         size_t cap = std::max<size_t>(need * 2, 8192);
+        if (rich) for (auto& b : wasBuf) { ctx->deferDestroy(b); b = {}; }
         for (auto& b : instanceBuf) { ctx->deferDestroy(b); b = ctx->createBuffer(cap * sizeof(InstanceData), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, true); }
         instanceCapacity = cap;
     }
+    if (rich && !wasBuf[fi].buf) wasBuf[fi] = ctx->createBuffer(instanceCapacity * sizeof(Rows), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, true);
+    auto* was = rich ? (Rows*)wasBuf[fi].mapped : nullptr;
     auto* inst = (InstanceData*)instanceBuf[fi].mapped;
     struct Batch { GpuMesh* mesh; uint32_t first, count; float key = 0; uint32_t firstPart = 0, parts = 0; }; // parts: only these stretches of it
     std::vector<Batch> mainBatches[2], shadowBatches[2], transBatches; // main: solid, fading; shadow: per cascade
@@ -927,6 +1025,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
     for (auto& it : items) {
         if (!it.seen || !visible(it)) continue;
         inst[n] = it.inst;
+        if (was) was[n] = it.moved >= 0 ? itemWas[it.moved] : Rows{{it.inst.row0, it.inst.row1, it.inst.row2}};
         auto& list = mainBatches[it.fade ? 1 : 0];
         if (!it.mesh->parts.empty() && !quality.shadowsInOnePass) { Batch b{it.mesh, n, 1, it.key}; if (cut(it, b, inView)) { list.push_back(b); n++; } continue; }
         if (!list.empty() && list.back().mesh == it.mesh && list.back().first + list.back().count == n) list.back().count++;
@@ -993,17 +1092,20 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         std::sort(order.begin(), order.end(), [](auto& a, auto& b) { return a.first > b.first; });
         for (auto& [d, i] : order) {
             inst[n] = transItems[i].inst;
+            if (was) was[n] = {{inst[n].row0, inst[n].row1, inst[n].row2}};
             if (!transBatches.empty() && transBatches.back().mesh == transItems[i].mesh) transBatches.back().count++;
             else transBatches.push_back({transItems[i].mesh, n, 1});
             n++;
         }
     }
     vmaFlushAllocation(ctx->allocator, instanceBuf[fi].alloc, 0, VK_WHOLE_SIZE);
+    if (rich) vmaFlushAllocation(ctx->allocator, wasBuf[fi].alloc, 0, VK_WHOLE_SIZE);
 
     // ---- People: bones into the storage buffer, one instance index per part drawn ----
     std::vector<Batch> skinBatches[2], skinShadowBatches[2];
     if (!skins.empty()) {
         memcpy(skinBuf[fi].mapped, skins.data(), skins.size() * sizeof(SkinInstance));
+        if (rich) matchSkins((SkinInstance*)skinBuf[fi].mapped + MAX_SKINS, cam.pos);
         vmaFlushAllocation(ctx->allocator, skinBuf[fi].alloc, 0, VK_WHOLE_SIZE);
         uint32_t want = (uint32_t)(skinItems.size() + skinShadowItems.size() * (2 + TILE_COUNT)) + 16;
         if (want > skinIndexCapacity) {
@@ -1047,9 +1149,9 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
 
     auto drawBatches = [&](const std::vector<Batch>& batches) {
         for (auto& b : batches) {
-            VkBuffer vbs[2] = {b.mesh->vbuf.buf, instanceBuf[fi].buf};
-            VkDeviceSize offs[2] = {0, 0};
-            vkCmdBindVertexBuffers(cmd, 0, 2, vbs, offs);
+            VkBuffer vbs[3] = {b.mesh->vbuf.buf, instanceBuf[fi].buf, wasBuf[fi].buf};
+            VkDeviceSize offs[3] = {0, 0, 0};
+            vkCmdBindVertexBuffers(cmd, 0, rich ? 3 : 2, vbs, offs);
             vkCmdBindIndexBuffer(cmd, b.mesh->ibuf.buf, 0, VK_INDEX_TYPE_UINT32);
             if (b.parts) {
                 for (uint32_t k = 0; k < b.parts; k++) { const auto& p = pieces[b.firstPart + k]; vkCmdDrawIndexed(cmd, p.second, 1, p.first, 0, b.first); drawCalls++; trianglesDrawn += p.second / 3; }
@@ -1173,8 +1275,11 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         VkContext::imageBarrier(cmd, hdrMsaa.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
                                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    if (rich) for (Image* i : {&motion, &surface, &mirror, &fresh}) if (i->img)
+        VkContext::imageBarrier(cmd, i->img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                                VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
     VkContext::imageBarrier(cmd, depth.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
-                            VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT, VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                            VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT | (rich ? VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT : 0), VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
                             VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
                             VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
     {
@@ -1190,9 +1295,12 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         da.imageView = depth.view; da.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
         da.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR; da.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
         da.clearValue.depthStencil = {0.f, 0}; // reversed-Z
+        if (rich) da.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
         VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
         ri.renderArea = {{0, 0}, ext}; ri.layerCount = 1;
-        ri.colorAttachmentCount = 1; ri.pColorAttachments = &ca; ri.pDepthAttachment = &da;
+        VkRenderingAttachmentInfo many[4] = {ca, ca, ca, ca};
+        if (rich) { many[1].imageView = motion.view; many[2].imageView = surface.view; many[3].imageView = mirror.view; }
+        ri.colorAttachmentCount = !rich ? 1 : richMirror ? 4 : 3; ri.pColorAttachments = many; ri.pDepthAttachment = &da;
         vkCmdBeginRendering(cmd, &ri);
         VkViewport v{0, 0, (float)ext.width, (float)ext.height, 0, 1};
         VkRect2D sc{{0, 0}, ext};
@@ -1226,6 +1334,22 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, meshLayout, 0, 1, &sets[fi], 0, nullptr);
         vkCmdDraw(cmd, 3, 1, 0, 0);
 
+        if (rich) { // what can be seen through comes in a pass of its own, once the solid world has been looked at
+            vkCmdEndRendering(cmd);
+            for (Image* i : {&motion, &surface, &mirror}) if (i->img)
+                VkContext::imageBarrier(cmd, i->img, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                                        VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
+            VkContext::imageBarrier(cmd, depth.img, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL,
+                                    VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT, VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                                    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
+            VkContext::imageBarrier(cmd, hdr.img, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                                    VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT);
+            many[0].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD; many[1].imageView = fresh.view; many[1].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR; many[1].clearValue = {};
+            da.imageLayout = VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL; da.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD; da.storeOp = VK_ATTACHMENT_STORE_OP_NONE;
+            ri.colorAttachmentCount = 2;
+            vkCmdBeginRendering(cmd, &ri);
+            vkCmdSetViewport(cmd, 0, 1, &v); vkCmdSetScissor(cmd, 0, 1, &sc);
+        }
         if (!transBatches.empty()) {
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, transPipe);
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, meshLayout, 0, 1, &sets[fi], 0, nullptr);
@@ -1250,13 +1374,25 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
 
     if (queries) vkCmdWriteTimestamp2(cmd, VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT, queries, fi * 4 + 2);
 
+    // ---- Laid over the frames before it: from here on the picture is history[fi], full size ----
+    VkExtent2D post = ext; vec4 postArea = hdrArea; uint32_t postW = hdr.w, postH = hdr.h;
+    const bool taa = rich && quality.taa;
+    if (rich) VkContext::imageBarrier(cmd, fresh.img, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                                      VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
+    if (taa) {
+        post = {history[fi].w, history[fi].h}; postW = post.width; postH = post.height; postArea = vec4(1, 1, 1 - 0.5f / postW, 1 - 0.5f / postH);
+        const vec4 pc[2] = {vec4(ext.width, ext.height, postW, postH), vec4(jitter, std::max(L.exposure * L.eye, 1e-3f), historyValid && haveBefore ? 1.f : 0.f)};
+        richPass(cmd, {&history[fi]}, postW, postH, taaPipe, pc, sizeof pc);
+        historyValid = true;
+    }
+
     // ---- Glow: bright parts at a quarter of the size, blurred both ways ----
     if (quality.bloom) {
-        uint32_t bw = std::min((ext.width + 3) / 4, bloomTex[0].w), bh = std::min((ext.height + 3) / 4, bloomTex[0].h);
-        vec4 small(hdrArea.x, hdrArea.y, (bw - 0.5f) / bloomTex[0].w, (bh - 0.5f) / bloomTex[0].h);
+        uint32_t bw = std::min((post.width + 3) / 4, bloomTex[0].w), bh = std::min((post.height + 3) / 4, bloomTex[0].h);
+        vec4 small(postArea.x, postArea.y, (bw - 0.5f) / bloomTex[0].w, (bh - 0.5f) / bloomTex[0].h);
         const float over = std::max(1.f, bh / 200.f); // the glow covers the same share of the screen at any resolution
         const float taps = std::min(std::ceil(3.f * over), 12.f); // more of them rather than further apart, or lamps come out in stripes
-        vec4 pre[2] = {vec4(0), hdrArea}, blur[2] = {vec4(taps, 2.0f * over, 0, 0), small};
+        vec4 pre[2] = {vec4(0), postArea}, blur[2] = {vec4(taps, 2.0f * over, 0, 0), small};
         imagePass(bloomTex[0], bw, bh, bloomPrePipe, pre);
         imagePass(bloomTex[1], bw, bh, bloomXPipe, blur);
         imagePass(bloomTex[0], bw, bh, bloomYPipe, blur);
@@ -1285,12 +1421,12 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tonemapPipe);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, postLayout, 0, 1, &sets[fi], 0, nullptr);
         // w: bit 0 FXAA, bit 1 bloom
-        const vec4 screen((float)(int)ctx->output, ctx->hdrPaper, std::max(ctx->hdrPeak, ctx->hdrPaper * 1.2f), 0);
+        const vec4 screen((float)(int)ctx->output, ctx->hdrPaper, std::max(ctx->hdrPeak, ctx->hdrPaper * 1.2f), taa ? quality.sharpness * 1.4f : 0.f);
         vec4 sunAt(0);
-        if (L.sunDir.y > -0.02f && L.sunVisible > 0) if (const vec4 q = u.viewProj * vec4(L.sunDir * 1000.f, 1.f); q.w > 0) { // in the picture, or a little outside it
+        if (L.sunDir.y > -0.02f && L.sunVisible > 0) if (const vec4 q = steady * vec4(L.sunDir * 1000.f, 1.f); q.w > 0) { // in the picture, or a little outside it
             const vec2 a = vec2(q) / q.w * 0.5f + 0.5f; if (a.x > -0.1f && a.x < 1.1f && a.y > -0.1f && a.y < 1.1f) sunAt = vec4(a, smoothstepf(-0.02f, 0.06f, L.sunDir.y), (float)ext.width / ext.height);
         }
-        vec4 tp[5] = {vec4(L.exposure * L.eye, quality.vignette ? 0.35f : 0.f, time, float((quality.fxaa && quality.msaa == 1 ? 1 : 0) | (quality.bloom ? 2 : 0))), hdrArea, ctx->swapRotation(), screen, sunAt};
+        vec4 tp[5] = {vec4(L.exposure * L.eye, quality.vignette ? 0.35f : 0.f, time, float((quality.fxaa && quality.msaa == 1 && !taa ? 1 : 0) | (quality.bloom ? 2 : 0))), postArea, ctx->swapRotation(), screen, sunAt};
         vkCmdPushConstants(cmd, postLayout, VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_VERTEX_BIT, 0, 80, tp);
         vkCmdDraw(cmd, 3, 1, 0, 0);
 
@@ -1321,6 +1457,8 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
                             VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 0);
     ctx->endFrame();
     if (shot) finishScreenshot();
+    if (rich) keepForNext(cam, steady, time); else haveBefore = false;
+    moved.clear();
     items.clear(); transItems.clear(); skins.clear(); skinBounds.clear(); skinItems.clear(); skinShadowItems.clear();
     uiVerts.clear();
     return true;
@@ -1371,7 +1509,7 @@ void Renderer::shutdown() {
     for (auto& b : weatherStaging) ctx->destroyBuffer(b);
     if (waterGrid) { ctx->destroyBuffer(waterGrid->vbuf); ctx->destroyBuffer(waterGrid->ibuf); delete waterGrid; }
     for (int i = 0; i < FRAMES_IN_FLIGHT; i++) { ctx->destroyBuffer(ubo[i]); ctx->destroyBuffer(instanceBuf[i]); ctx->destroyBuffer(uiBuf[i]); ctx->destroyBuffer(skinBuf[i]); ctx->destroyBuffer(skinIndexBuf[i]); }
-    destroyPipelines();
+    destroyPipelines(); richShutdown();
     vkDestroyDescriptorPool(d, descPool, nullptr);
     vkDestroyDescriptorSetLayout(d, setLayout, nullptr);
     vkDestroySampler(d, linearClamp, nullptr);

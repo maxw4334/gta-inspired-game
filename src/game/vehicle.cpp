@@ -881,6 +881,7 @@ void Vehicle::render(Renderer& r, const VehicleLibrary& lib, dvec3 cam, float al
     InstanceData paintI = makeInstance(bodyM, cam);
     paintI.color = vec4(glm::pow(paint, vec3(2.2f)), 1);
     paintI.params.w = (inside ? 8.f : 0.f) + (wrecked ? 16.f : 0.f) + 1024.f + (float)(livery * 2048u);     // 1024: part of a vehicle; seen from the driver's seat: don't fade what is close to the eye
+    r.mover(this);
     if (dmg && dist < 120.f) dmg->update(r, bendBudget);
     bool bent_ = dmg && dmg->ready();
     GpuMesh *farP = bent_ ? dmg->mesh(3) : def.farPaint, *farT = bent_ ? dmg->mesh(4) : def.farTrim;
@@ -978,6 +979,7 @@ void Vehicle::render(Renderer& r, const VehicleLibrary& lib, dvec3 cam, float al
         r.draw(lib.wheelMesh[ws][full ? 0 : 1], wi, false);
         r.drawShadow(lib.wheelMesh[ws][1], wi);
     }
+    r.mover(nullptr);
 }
 
 std::string Vehicle::debugWheels() const {

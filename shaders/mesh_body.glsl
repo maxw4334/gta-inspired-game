@@ -16,6 +16,12 @@ layout(location = 12) flat in vec4 vExtra;
 layout(location = 13) flat in vec4 vHeld;
 #endif
 layout(location = 0) out vec4 outColor;
+#ifdef RICH
+layout(location = 14) in vec4 vBefore;
+layout(location = 1) out vec2 outMotion;
+layout(location = 2) out vec4 outSurface; // direction, roughness, kind
+layout(location = 3) out vec4 outMirror;  // what the sky and the painted surroundings put there as a reflection, and how strong a mirror it is
+#endif
 
 const uint MAT_DEFAULT = 0u, MAT_FACADE = 1u, MAT_ROAD = 2u, MAT_TERRAIN = 3u, MAT_GLASS = 4u,
            MAT_EMISSIVE = 5u, MAT_PAINT = 6u, MAT_FOLIAGE = 7u, MAT_SIDEWALK = 8u, MAT_NEON = 9u, MAT_ROOF = 10u, MAT_SIGN = 11u;
@@ -762,6 +768,21 @@ void main() {
     } else if (mat == MAT_SIGN) { emissive += albedo * head * 1.6; if (vParams.y == 1u) emissive += albedo * night * 0.34; } // the coating sends headlights back
     if (!indoor && (mat == MAT_ROAD || mat == MAT_SIDEWALK))
         amb *= 1.0 - 0.18 * night * (1.0 - smoothstep(0.0, 0.38, street.r));
+#ifdef RICH
+    // How strong a mirror this is, by the same figures as above. Kept apart, so that a real reflection can take the place of the painted one.
+#ifdef CHARACTER
+    float mirror = 0.0; const bool moves = true;
+#else
+    float mirror = cabin || indoor && !bore ? 0.0 : mat == MAT_PAINT ? (burnt ? 0.0 : (0.045 + 0.75 * fres) * mix(0.4, 1.0, ao) * (1.0 - worn)) : spec > 0.03 ? shine : 0.0;
+    const bool moves = !still && !indoor && !cabin;
+#endif
+    if (g.jitter.z < 0.5) mirror = 0.0;
+    float haze = mirror > 0.0 ? fogKeep(vRel) : 0.0;
+    outMirror = mirror > 0.0 ? vec4(min(refl, vec3(60.0)) * haze, mirror * haze) : vec4(0.0);
+    if (mirror > 0.0) refl = vec3(0.0);
+    outMotion = motionOf(vBefore);
+    outSurface = vec4(packDir(n), clamp(mat == MAT_PAINT ? 0.02 : sqrt(2.0 / (gloss + 2.0)), 0.0, 1.0), moves ? KIND_MOVES : KIND_STILL);
+#endif
     vec3 col = albedo * (sunLight + moonLight + amb + head + street + pointLightAt(vRel, n)) + specular + refl + emissive;
     if (g.weatherInfo2.z > 0.5) { outColor = vec4(vec3(kept * contact) * 0.12, 1.0); return; }
     col = applyFog(col, vRel, -V);

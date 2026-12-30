@@ -3,6 +3,11 @@
 #include "common.glsl"
 layout(location = 0) in vec2 vNdc;
 layout(location = 0) out vec4 outColor;
+#ifdef RICH
+layout(location = 1) out vec2 outMotion;
+layout(location = 2) out vec4 outSurface;
+layout(location = 3) out vec4 outMirror;
+#endif
 void main() {
     vec4 a = g.invViewProj * vec4(vNdc, 0.5, 1.0);
     vec3 dir = normalize(a.xyz / a.w);
@@ -29,4 +34,7 @@ void main() {
         col = mix(col, shaft, veil * 0.85);
     }
     outColor = vec4(col, 1.0);
+#ifdef RICH
+    outMotion = motionOf(g.reproj * vec4(dir, 0.0)); outSurface = vec4(0.5, 0.5, 1.0, KIND_NONE); outMirror = vec4(0.0);
+#endif
 }

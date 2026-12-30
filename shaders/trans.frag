@@ -11,6 +11,9 @@ layout(location = 4) flat in uvec4 vParams;
 layout(location = 5) in vec3 vLocal;
 layout(location = 6) flat in vec4 vInst;
 layout(location = 0) out vec4 outColor;
+#ifdef RICH
+layout(location = 1) out float outFresh; // added up: how little the last picture is worth here
+#endif
 
 const uint MAT_WINDOW = 20u, MAT_SKID = 21u, MAT_PUFF = 22u, MAT_GLOW = 23u;
 
@@ -56,6 +59,9 @@ void main() {
         float k = max(1.0 - length(q), 0.0);
         float lum = dot(g.ambientSky.rgb + sun * max(L.y, 0.0), vec3(0.33));
         outColor = vec4(vColor.rgb * k * k * vInst.x * (1.0 - smoothstep(60.0, 110.0, length(vRel))) / (1.0 + 2.0 * lum), 0.0);
+#ifdef RICH
+        outFresh = 0.0;
+#endif
         return;
     } else if (vParams.x == MAT_SKID) {
         float across = 1.0 - smoothstep(0.55, 1.0, abs(vUV.x));
@@ -90,4 +96,7 @@ void main() {
     // fog, premultiplied
     vec3 f = applyFog(a > 0.001 ? col / a : vec3(0.0), vRel, -V);
     outColor = vec4(mix(col, f * a, step(0.001, a) * (vParams.x == MAT_PUFF && vInst.x > 0.0 ? 0.0 : 1.0)), a);
+#ifdef RICH
+    outFresh = vParams.x == MAT_PUFF ? a * 0.5 : 0.0;
+#endif
 }

@@ -642,7 +642,7 @@ void Game::update(float dt) {
     if (a.pausePressed && shopOpen >= 0) { shopOpen = -1; input->a.pausePressed = false; }
     if (a.pausePressed) {
         if (showMap) showMap = false;
-        else if (paused && menuPage != 0 && menuPage != 5) openMenuPage(0); // back out of a sub-page first
+        else if (paused && menuPage != 0 && menuPage != 5) openMenuPage(menuPage == 6 ? 1 : 0); // back out of a sub-page first
         else { paused = !paused; menuIndex = 0; menuPage = 0; }
     }
     if (a.mapPressed && !paused) {
@@ -656,7 +656,7 @@ void Game::update(float dt) {
     if (paused) {
         const int N = pageItems();
         if (a.back && menuPage == 5) { paused = false; menuPage = 0; return; }
-        if (a.back && menuPage != 0) { openMenuPage(0); return; }
+        if (a.back && menuPage != 0) { openMenuPage(menuPage == 6 ? 1 : 0); return; }
         if (a.menuUp || a.menuDown || a.pausePressed) newGameConfirm = 0;
         if (a.menuUp) menuIndex = (menuIndex + N - 1) % N;
         if (a.menuDown) menuIndex = (menuIndex + 1) % N;
@@ -1707,21 +1707,30 @@ void Game::drawFullMap() {
 static const int FPS_LIMITS[] = {0, 30, 60, 120, 144, 165, 240};
 static const float RENDER_SCALES[] = {0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1.0f, 1.25f, 1.5f, 2.0f};
 static const int N_SCALES = 9;
-static const char* AA_NAMES[] = {"Off", "FXAA", "MSAA 2x", "MSAA 4x", "MSAA 8x"};
+static const char* AA_NAMES[] = {"Off", "FXAA", "MSAA 2x", "MSAA 4x", "MSAA 8x", "TAA"};
 static const char* SHADOW_NAMES[] = {"Off", "Low", "Medium", "High", "Ultra"};
 static const char* VIEW_NAMES[] = {"Near", "Medium", "Far", "Max"};
 
-static int resolvedAA(bool mobile) { return g_settings.antiAliasing >= 0 ? std::min(g_settings.antiAliasing, 4) : (mobile || g_settings.builtInGpu ? 1 : 3); }
+static int resolvedAA(bool mobile) { static const char* e = getenv("BK_AA"); if (e && !mobile) return std::clamp(atoi(e), 0, 5); return g_settings.antiAliasing >= 0 ? std::min(g_settings.antiAliasing, mobile ? 1 + 3 : 5) : (mobile ? 1 : 5); }
 static bool autoScales(bool mobile) { return mobile || g_settings.builtInGpu; }
 static int resolvedScale(bool mobile) { return g_settings.renderScale >= 0 ? std::min(g_settings.renderScale, N_SCALES - 1) : (autoScales(mobile) ? 2 : 5); }
 static int resolvedShadows(bool mobile) { static const char* e = getenv("BK_SHADOWS"); if (e) return std::clamp(atoi(e), 0, 4); return g_settings.shadows >= 0 ? std::min(g_settings.shadows, 4) : (mobile ? 1 : g_settings.builtInGpu ? 2 : 3); }
 static int resolvedView(bool mobile) { return g_settings.viewDistance >= 0 ? std::min(g_settings.viewDistance, 3) : (mobile ? 0 : g_settings.builtInGpu ? 1 : 2); }
 
+bool rayTracingReady = false; // the graphics card can follow rays (set once at the start)
 QualitySettings qualityFromSettings(bool mobile) {
     QualitySettings q; if (static const bool as = getenv("BK_PHONE") != nullptr; as) mobile = true; // debug: draw as on a phone
     int aa = resolvedAA(mobile);
     q.fxaa = aa == 1;
-    q.msaa = aa >= 2 ? (1u << (aa - 1)) : 1u;
+    q.msaa = aa >= 2 && aa < 5 ? (1u << (aa - 1)) : 1u;
+#ifndef __ANDROID__
+    if (!mobile) {
+        if (static const char* e = getenv("BK_LIGHT"); e && strlen(e) >= 4) { auto& o = g_settings.lighting; o.ssr = e[0] - '0'; o.gi = e[1] - '0'; o.rtReflections = e[2] == '1'; o.rtShadows = e[3] == '1'; } // debug: SSR, bounced light, RT reflections, RT shadows
+        q.taa = aa == 5; q.sharpness = g_settings.sharpness * 0.1f;
+        const lighting::Options l = g_settings.lighting.effective(rayTracingReady);
+        q.ssr = l.ssr; q.gi = l.gi; q.rtReflections = l.rtReflections; q.rtShadows = l.rtShadows;
+    }
+#endif
     q.autoScale = autoScales(mobile) && g_settings.renderScale < 0;
     q.renderScale = q.autoScale ? 1.f : RENDER_SCALES[resolvedScale(mobile)];
     q.holdMs = autoScales(mobile) && !q.autoScale && (g_settings.fpsLimit == 0 || g_settings.fpsLimit >= 60) ? 1000.f / 60.f : 0.f;
@@ -1751,8 +1760,9 @@ std::string Game::pauseItemText(int i) const {
     if (menuPage == 1) {
         switch (i) {
         case 0: {
+            if (!mobileDevice) return std::string("Anti-aliasing and lighting: ") + AA_NAMES[resolvedAA(mobileDevice)] + "  >";
             std::string t = std::string("Anti-aliasing: ") + AA_NAMES[resolvedAA(mobileDevice)];
-            if (resolvedAA(mobileDevice) >= 2 && renderer->quality.msaa < (1u << (resolvedAA(mobileDevice) - 1)))
+            if (resolvedAA(mobileDevice) >= 2 && resolvedAA(mobileDevice) < 5 && renderer->quality.msaa < (1u << (resolvedAA(mobileDevice) - 1)))
                 t += " (GPU max " + std::to_string(renderer->quality.msaa) + "x)";
             return t;
         }
@@ -1778,6 +1788,15 @@ std::string Game::pauseItemText(int i) const {
         default: return "Back";
         }
     }
+#ifndef __ANDROID__
+    if (menuPage == 6) {
+        const int aa = resolvedAA(mobileDevice); const bool ms = aa >= 2 && aa < 5;
+        if (i == 0) return std::string("Anti-aliasing: ") + AA_NAMES[aa] + (ms && renderer->quality.msaa < (1u << (aa - 1)) ? " (GPU max " + std::to_string(renderer->quality.msaa) + "x)" : "");
+        if (i == 1) return aa == 5 ? "Sharpness: " + std::to_string(g_settings.sharpness * 10) + "%" : "Sharpness: only with TAA";
+        if (i >= 8) return "Back";
+        return g_settings.lighting.label(i - 2, rayTracingReady) + (ms && i > 2 ? "  (not with MSAA)" : "");
+    }
+#endif
     if (menuPage == 5) return i == 0 ? (retry.stage >= 2 && jobStart.type == MissionType::Steal ? "Try again from the stolen car" : "Try again near the job") : i == 1 ? "Start the job over" : "Leave it";
     if (menuPage == 4) {
         if (i == 3) return g_settings.radioEnabled ? "Car radio: On" : "Car radio: Off";
@@ -1812,9 +1831,21 @@ std::string Game::pauseItemText(int i) const {
 static int cycle(int v, int n, int dir) { return (v + n + dir) % n; }
 
 void Game::pauseActivate(int i, int dir) {
+#ifndef __ANDROID__
+    if (menuPage == 6) {
+        if (i >= 8) { if (dir > 0) openMenuPage(1); return; }
+        if (i == 0) g_settings.antiAliasing = cycle(resolvedAA(mobileDevice), 6, dir);
+        else if (i == 1) g_settings.sharpness = std::clamp(g_settings.sharpness + dir, 0, 10);
+        else g_settings.lighting.step(i - 2, dir, rayTracingReady);
+        renderer->applyQuality(qualityFromSettings(mobileDevice));
+        g_settings.save();
+        return;
+    }
+#endif
     if (menuPage == 1) {
         switch (i) {
-        case 0: g_settings.antiAliasing = cycle(resolvedAA(mobileDevice), 5, dir); break;
+        case 0: if (!mobileDevice) { if (dir > 0) openMenuPage(6); return; }
+            g_settings.antiAliasing = cycle(resolvedAA(mobileDevice), 5, dir); break;
         case 1: // phones and tablets have one step below 50%: automatic
             if (autoScales(mobileDevice)) g_settings.renderScale = std::clamp(g_settings.renderScale + dir, -1, N_SCALES - 1);
             else g_settings.renderScale = std::clamp(resolvedScale(mobileDevice) + dir, 0, N_SCALES - 1);
@@ -1836,7 +1867,11 @@ void Game::pauseActivate(int i, int dir) {
         case 12: { // back to this device's defaults
             if (dir <= 0) return;
             Settings d;
-            g_settings.antiAliasing = d.antiAliasing; g_settings.renderScale = d.renderScale; g_settings.shadows = d.shadows;
+            g_settings.antiAliasing = d.antiAliasing; g_settings.sharpness = d.sharpness;
+#ifndef __ANDROID__
+            g_settings.lighting = d.lighting;
+#endif
+            g_settings.renderScale = d.renderScale; g_settings.shadows = d.shadows;
             g_settings.viewDistance = d.viewDistance; g_settings.fovOffset = d.fovOffset; g_settings.bloom = d.bloom; g_settings.vignette = d.vignette;
             g_settings.streets = d.streets; g_settings.hdr = d.hdr; g_settings.hdrPeak = d.hdrPeak; g_settings.hdrPaper = d.hdrPaper;
             break;
@@ -1907,7 +1942,7 @@ void Game::pauseActivate(int i, int dir) {
 
 void Game::openMenuPage(int page) {
     newGameConfirm = 0;
-    menuIndex = page ? 0 : menuPage == 2 ? 1 : menuPage == 3 ? 2 : menuPage == 4 ? 4 : 3;
+    menuIndex = page ? 0 : menuPage == 6 ? 3 : menuPage == 2 ? 1 : menuPage == 3 ? 2 : menuPage == 4 ? 4 : 3;
     menuPage = page;
     if (page == 2 || page == 3) readSlots();
 }
@@ -1916,7 +1951,7 @@ void Game::drawPause() {
     vec2 sc = ui::screen();
     float s = ui::scale();
     ui::rect(0, 0, sc.x, sc.y, vec4(0.02f, 0.0f, 0.05f, 0.65f));
-    ui::text(sc.x * 0.5f, sc.y * 0.14f, menuPage == 1 ? "GRAPHICS" : menuPage == 2 ? "SAVE GAME" : menuPage == 3 ? "LOAD GAME" : menuPage == 4 ? "AUDIO" : menuPage == 5 ? "JOB FAILED" : "PAUSED", 64 * s, vec4(1, 0.35f, 0.65f, 1), 1);
+    ui::text(sc.x * 0.5f, sc.y * 0.14f, menuPage == 1 ? "GRAPHICS" : menuPage == 6 ? "SMOOTHING AND LIGHT" : menuPage == 2 ? "SAVE GAME" : menuPage == 3 ? "LOAD GAME" : menuPage == 4 ? "AUDIO" : menuPage == 5 ? "JOB FAILED" : "PAUSED", 64 * s, vec4(1, 0.35f, 0.65f, 1), 1);
     int n = pageItems();
     for (int i = 0; i < n; i++) {
         float y = sc.y * menuTop() + i * menuStep() * s;
@@ -1924,9 +1959,9 @@ void Game::drawPause() {
         std::string t = pauseItemText(i);
         float half = std::max(300.f * s, ui::textWidth(t.c_str(), 28 * s) * 0.5f + 24 * s);
         if (sel) ui::rect(sc.x * 0.5f - half, y - 11 * s, half * 2, (menuStep() - 4) * s, vec4(1, 0.3f, 0.6f, 0.35f));
-        if (menuPage == 4 && i < 3) {
-            float left = sc.x*0.5f-300*s, bar = y+43*s;
-            float fill = 6*s*g_settings.levels.slider(i);
+        if ((menuPage == 4 && i < 3) || (menuPage == 6 && i == 1 && resolvedAA(mobileDevice) == 5)) {
+            float left = sc.x*0.5f-300*s, bar = y+(menuPage == 6 ? 36 : 43)*s;
+            float fill = 6*s*(menuPage == 6 ? g_settings.sharpness*10 : g_settings.levels.slider(i));
             ui::rect(left,bar,600*s,7*s,vec4(0.24f,0.26f,0.32f,1));
             if (fill > 0) ui::rect(left,bar,fill,7*s,vec4(1,0.32f,0.61f,1));
             ui::circle(left+fill,bar+3.5f*s,9*s,vec4(1));
@@ -1947,6 +1982,7 @@ void Game::drawPause() {
                                                                              : "HDR needs a screen that offers it. On Windows, switch on HDR in the display settings first.")
                      : menuPage == 2 ? (whySaveNot().empty() ? "Where you are, the car, your money and gear, garage and jobs done." : "")
                      : menuPage == 3 ? "The game also saves by itself every minute, after jobs and when you leave."
+                     : menuPage == 6 ? (menuIndex == 0 ? "TAA builds each picture on the ones before it: the smoothest edges, and no crawling detail." : menuIndex == 1 ? "Brings back fine detail after TAA. Turn it down if edges look outlined." : "Real reflections and light need TAA, FXAA or no anti-aliasing. Each one costs frame rate: try them one at a time.")
                      : menuPage == 1 ? "The buttons (or left/right) change a setting. It applies at once and is saved."
                                      : "The buttons (or left/right) change a setting. Settings are saved automatically.";
     if (menuPage == 2) if (std::string no = whySaveNot(); !no.empty()) ui::text(sc.x * 0.5f, sc.y * 0.72f, no.c_str(), 26 * s, vec4(1, 0.75f, 0.4f, 1), 1);

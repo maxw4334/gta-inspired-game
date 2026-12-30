@@ -195,6 +195,7 @@ void Game::renderHeli(Lighting& L) {
         renderer->draw(cube, inst);
     };
     bool dead = h.crash >= 0;
+    renderer->mover(&heli);
     uint32_t body = dead ? 0x2a2a2a : 0x1e2c4a, white = dead ? 0x3a3a3a : 0xe8e8ea;
     box(vec3(0, 0, 0.2f), vec3(1.9f, 1.7f, 3.6f), body);                 // cabin
     box(vec3(0, -0.35f, 0.25f), vec3(1.95f, 0.5f, 3.4f), white);        // white belly band
@@ -217,7 +218,9 @@ void Game::renderHeli(Lighting& L) {
         inst.color = vec4(0.02f, 0.02f, 0.02f, 1);
         renderer->draw(cube, inst);
     }
+    renderer->mover(nullptr);
     if (dead) return;
+    renderer->mover(&heli);
     // strobe and nav lights
     float t = (float)gameTime;
     box(vec3(0, -0.2f, -5.8f), vec3(0.15f), 0xff2020, std::fmod(t, 1.1f) < 0.12f ? 14.f : 0.3f);
@@ -227,6 +230,7 @@ void Game::renderHeli(Lighting& L) {
     float night = saturate(L.cityLights);
     vec3 lamp = vec3(root * vec4(0, -1.05f, 1.6f, 1));
     box(vec3(0, -1.05f, 1.6f), vec3(0.35f, 0.3f, 0.35f), 0xfff6e0, night > 0.05f ? 10.f : 0.5f);
+    renderer->mover(nullptr);
     if (night > 0.05f) {
         vec3 dir = h.lightAt - lamp;
         if (glm::length(dir) > 1.f) {

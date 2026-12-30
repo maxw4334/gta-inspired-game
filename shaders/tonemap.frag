@@ -59,11 +59,26 @@ vec3 fxaa(vec2 uv, vec2 px, vec3 hdrM, vec3 cM) {
     return (lb < lMin || lb > lMax) ? a : b;
 }
 
+#ifdef RICH
+// Brings back what the smoothing over time took: a pixel is pushed away from its neighbours, never past the brightest or darkest of them by much.
+vec3 sharpen(vec2 uv, vec2 px, vec3 c, float k) {
+    vec3 a = sqrt(max(tap(uv + vec2(0.0, -px.y)), 0.0)), b = sqrt(max(tap(uv + vec2(-px.x, 0.0)), 0.0)), d = sqrt(max(tap(uv + vec2(px.x, 0.0)), 0.0)), e = sqrt(max(tap(uv + vec2(0.0, px.y)), 0.0)), m = sqrt(max(c, 0.0));
+    vec3 lo = min(m, min(min(a, b), min(d, e))), hi = max(m, max(max(a, b), max(d, e)));
+    vec3 room = min(lo, max(vec3(sqrt(pc.screen.x > 0.5 ? pc.screen.z / pc.screen.y : 1.0)) - hi, 0.0)) / max(hi, vec3(1e-3)); // less where it is already as dark or bright as can be
+    vec3 w = sqrt(clamp(room, 0.0, 1.0)) * k;
+    vec3 s = m + (m - 0.25 * (a + b + d + e)) * w, slack = (hi - lo) * 0.25 * k;
+    s = clamp(s, max(lo - slack, vec3(0.0)), hi + slack);
+    return s * s;
+}
+#endif
 void main() {
     vec2 px = 1.0 / vec2(textureSize(hdrImage, 0)), uv = vUV * pc.area.xy;
     int flags = int(pc.params.w + 0.5);
     vec3 hdr = texture(hdrImage, min(uv, pc.area.zw)).rgb, base = grade(hdr), c = base;
     if ((flags & 1) != 0) c = fxaa(uv, px, hdr, base);
+#ifdef RICH
+    if (pc.screen.w > 0.0) { c = sharpen(uv, px, base, pc.screen.w); }
+#endif
     vec3 glare = vec3(0.0);
     if (vSun > 0.002) { // the sun in the lens: a veil over the picture, a bright heart and a few soft rays
         vec2 s = (vUV - pc.sun.xy) * vec2(pc.sun.w, 1.0); float r = length(s), a = atan(s.y, s.x);

@@ -850,7 +850,7 @@ void drawHumanPosed(Renderer& r, const mat4& root, const BonePose& bp, const Hum
 
     if (pose.weapon > 0 && pose.weapon < W_COUNT && dist < 90.f) {
         mat4 gm = root * glm::translate(mat4(1.f), bp.gun.p) * glm::mat4_cast(bp.gun.q);
-        r.draw(L.weapons[pose.weapon], makeInstance(gm, cam), dist < 30.f);
+        r.mover(&o); r.draw(L.weapons[pose.weapon], makeInstance(gm, cam), dist < 30.f); r.mover(nullptr);
     }
 }
 

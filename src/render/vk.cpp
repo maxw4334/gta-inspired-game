@@ -82,6 +82,7 @@ bool VkContext::init(SDL_Window* win, bool validation) {
     f2.pNext = &f13;
     f2.features.samplerAnisotropy = supported.samplerAnisotropy;
     f2.features.depthClamp = supported.depthClamp;
+    f2.features.independentBlend = supported.independentBlend; canWriteSurface = supported.independentBlend;
     std::vector<const char*> devExts = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
     {
         uint32_t en = 0; vkEnumerateDeviceExtensionProperties(gpu, nullptr, &en, nullptr);

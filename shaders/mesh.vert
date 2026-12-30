@@ -13,6 +13,12 @@ layout(location = 7) in vec4 iRow2;
 layout(location = 8) in vec4 iColor;
 layout(location = 9) in vec4 iParams;   // x = emissive add, y = material override (+1), z = night-lights flag
 
+#ifdef RICH // where it was in the last frame, seen from where the camera is now
+layout(location = 10) in vec4 iWas0;
+layout(location = 11) in vec4 iWas1;
+layout(location = 12) in vec4 iWas2;
+layout(location = 14) out vec4 vBefore;
+#endif
 layout(location = 0) out vec3 vRel;
 layout(location = 1) out vec3 vNormal;
 layout(location = 2) out vec4 vColor;
@@ -27,6 +33,10 @@ const vec3 THREAD[8] = vec3[](vec3(0.08), vec3(0.92), vec3(0.55), vec3(0.82,0.12
 const vec3 TRIMS[6] = vec3[](vec3(0.17,0.175,0.19), vec3(0.42,0.24,0.12), vec3(0.62,0.44,0.25), vec3(0.62,0.63,0.65), vec3(0.03,0.03,0.035), vec3(0.62,0.09,0.09));
 const uint GRAIN[6] = uint[](7u, 4u, 4u, 5u, 12u, 7u); // carbon, walnut, ash, aluminium, piano black, red carbon
 
+vec2 shiver(vec2 w, float tip, float t) {
+    float ws = length(g.wind.xy);
+    return g.wind.xy * tip * (0.0045 + 0.0035 * sin(t * (1.6 + ws * 0.10) + dot(w, vec2(0.9, 0.7))) + 0.0015 * sin(t * 5.1 + dot(w, vec2(4.0, 3.0))));
+}
 void main() {
     vec4 p = vec4(inPos, 1.0);
     vec3 rel = vec3(dot(iRow0, p), dot(iRow1, p), dot(iRow2, p));
@@ -37,12 +47,24 @@ void main() {
     // every mesh in 0.2.0).
     uint mat = iParams.y > 0.5 ? uint(iParams.y - 1.0) : inParams.x;
     // Wind: palms (trunk vertices tagged style 7) and foliage lean and sway, more with height above the ground.
+#ifdef RICH
+    vec3 was = vec3(dot(iWas0, p), dot(iWas1, p), dot(iWas2, p));
+#endif
     if (mat == 7u && inParams.z == 2u) { // grass: the tips shiver
-        vec2 w = rel.xz + g.camPos.xz; float ws = length(g.wind.xy), t = g.camPos.w;
-        rel.xz += g.wind.xy * inUV.y * (0.0045 + 0.0035 * sin(t * (1.6 + ws * 0.10) + dot(w, vec2(0.9, 0.7))) + 0.0015 * sin(t * 5.1 + dot(w, vec2(4.0, 3.0))));
+        vec2 w = rel.xz + g.camPos.xz;
+#ifdef RICH
+        was.xz += shiver(w, inUV.y, g.jitter.w);
+#endif
+        rel.xz += shiver(w, inUV.y, g.camPos.w);
     } else if (mat == 7u || (mat == 0u && inParams.z == 7u)) {
+#ifdef RICH
+        was = windSwayAt(was, inPos, mat == 7u, g.jitter.w);
+#endif
         rel = windSway(rel, inPos, mat == 7u);
     }
+#ifdef RICH
+    vBefore = g.reproj * vec4(was, 1.0);
+#endif
     vRel = rel;
     vColor = vec4(pow(inColor.rgb, vec3(2.2)) * iColor.rgb, inColor.a * iColor.a);
     if ((uint(max(iParams.w, 0.0) + 0.5) & 63u) == 32u) vColor = vec4(mat == 6u && inParams.w == 55u ? iColor.rgb : pow(inColor.rgb, vec3(2.2)), 1.0); // a wheel with painted rims: the rest of it stays as it is

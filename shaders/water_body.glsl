@@ -4,6 +4,11 @@ layout(location = 0) in vec3 vRel;
 layout(location = 1) in vec3 vWorld;
 layout(location = 2) in float vFade;
 layout(location = 0) out vec4 outColor;
+#ifdef RICH
+layout(location = 1) out vec2 outMotion;
+layout(location = 2) out vec4 outSurface;
+layout(location = 3) out vec4 outMirror;
+#endif
 void main() {
 #ifdef TUNNEL_CUT // the open ramps down to the tunnel are dry; only used near them, since discard costs phones a lot
     if (tunnelIn(vRel) >= 0.0 && tunnelIn(vRel) < g.tunnelInfo.y + 29.0) discard;
@@ -46,7 +51,12 @@ void main() {
     R.y = abs(R.y);
     float fres = 0.02 + 0.98 * pow(1.0 - max(dot(n, V), 0.0), 5.0);
     vec3 refl = skyWithClouds(R);
+#ifdef RICH
+    float mirror = g.jitter.z > 0.5 ? fres * 0.9 : 0.0;
+    col = mix(col, mirror > 0.0 ? vec3(0.0) : refl, fres * 0.9);
+#else
     col = mix(col, refl, fres * 0.9);
+#endif
     // sun glitter
     vec3 H = normalize(g.sunDir.xyz + V);
     float sp = pow(max(dot(n, H), 0.0), 600.0) * 60.0 + pow(max(dot(n, H), 0.0), 80.0) * 0.6;
@@ -68,4 +78,8 @@ void main() {
     col = mix(col, foamCol, clamp(foam, 0.0, 1.0) * 0.85);
     col = applyFog(col, vRel, -V);
     outColor = vec4(col, 1.0);
+#ifdef RICH
+    mirror *= (1.0 - clamp(foam, 0.0, 1.0) * 0.85) * fogKeep(vRel);
+    outMotion = motionOf(g.reproj * vec4(vRel, 1.0)); outSurface = vec4(packDir(n), 0.04, KIND_WATER); outMirror = vec4(min(refl, vec3(60.0)) * mirror, mirror);
+#endif
 }
