@@ -86,7 +86,8 @@ static void loadGaits() {
 static quat near4(quat a, quat b, float k) { if (glm::dot(a, b) < 0) b = -b; return glm::normalize(a * (1 - k) + b * k); }
 static float strideAt(float v, Sample* s, float at) { // seconds a stride takes at that speed, and the body that far into it
     int i = 0; while (i + 2 < (int)gaits.size() && v > gaits[i + 1].v) i++;
-    const Gait &a = gaits[i], &b = gaits[i + 1]; const float k = saturate((v - a.v) / (b.v - a.v));
+    const Gait &a = gaits[i], &b = gaits[i + 1]; float k = saturate((v - a.v) / (b.v - a.v));
+    if (a.v < 2.f && b.v > 2.5f) k = smoothstepf(0.42f, 0.62f, k); // a walk or a run: half of each is a lunge
     if (s) {
         const float f = (at - std::floor(at)) * BEAT; const int m = std::min((int)f, BEAT - 1), n = (m + 1) % BEAT; const float r = f - m;
         for (int j = 0; j < MOCAP_JOINTS; j++) s->q[j] = near4(near4(a.f[m].q[j], a.f[n].q[j], r), near4(b.f[m].q[j], b.f[n].q[j], r), k);

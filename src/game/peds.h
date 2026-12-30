@@ -70,6 +70,7 @@ struct Ped {
     uint8_t tactic = 0;           // Game::CopTactic
     vec3 cover{0}, peek{0};       // where to hide, and where to stand to shoot from it
     float crouch = 0;             // wanted crouch 0..1
+    float peekLow = 0; // how far down he can stay and still fire over it (0 has to stand)
     float tacticTimer = 0, coverSearch = 0, tackleCooldown = 0, blind = 0; // blind: seconds since this officer last saw the player
     int coverCycles = 0;
     int rounds = 12; float flank = 0; // left in the magazine (crews); going round to the left / right of the player: -1, 1

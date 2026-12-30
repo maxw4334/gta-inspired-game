@@ -332,12 +332,13 @@ private:
     struct Retry { bool ready = false; int stage = 0; float wait = 0; std::string car; vec3 color{0.8f}; } retry; // after a job goes wrong
     void retryJob(bool fromCheckpoint);
     bool bustTackled = false;           // the current bust started with a tackle (the player is on the ground)
+    float shotAgo = 99;                // seconds since the player last fired a gun
     float armedSeen = 0;                // seconds the cops still treat the player as armed
     struct Orders { // game_officer.cpp: one or two stars, officers who can see him
         enum Stage : uint8_t { Tell, Cuff, Chase } stage = Tell; uint32_t contact = 0, by = 0; // who goes over to him; who has the stun gun out
         float since = 0, still = 0, away = 0, quiet = 0, speak = 0.6f, shock = -1, rest = 0; int told = 0; bool fired = false, hit = false; vec3 miss{0};
     } orders;
-    bool lethalForce() const;
+    bool lethalForce() const; bool underFire(const Ped& c) const;
     void updateOrders(float dt); void arrestTest();
     bool copOrders(Ped& c, float d, vec3 pp, vec3 post, bool hasCar, bool sees, float dt);
     vec3 playerTargetPos() const { return current ? current->position() : player.position(); }

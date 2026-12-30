@@ -53,16 +53,20 @@ bool Game::findCover(Ped& c, vec3 pp) {
     cands.clear();
     vec2 p2(pp.x, pp.z), c2(c.pos.x, c.pos.z);
     float curDp = glm::length(c2 - p2);
-    bool advance = c.coverCycles > 0;
+    const bool hot = !c.gang && shotAgo < 5.f; // being shot at: whatever is nearest him, and no closer to the gun
+    bool advance = c.coverCycles > 0 && !hot;
+    const float reachOut = c.gang ? 34.f : std::max(34.f, std::min(curDp + 6.f, 58.f));
     auto add = [&](vec2 q) {
         float dp = glm::length(q - p2), dc = glm::length(q - c2);
-        if (dp < (c.gang ? 5.5f : 8.f) || dp > 34.f || dc > 30.f) return;
+        if (dp < (c.gang ? 5.5f : 8.f) || dp > reachOut || dc > (hot ? 18.f : 30.f)) return;
+        if (hot && dp < curDp - 7.f) return;
         if (advance && dp > curDp - 2.f) return;
         // don't run past the player to get there
         vec2 seg = q - c2;
         float t = glm::dot(p2 - c2, seg) / std::max(glm::dot(seg, seg), 1e-3f);
         if (glm::length(c2 + seg * clampf(t, 0.f, 1.f) - p2) < 5.f) return;
-        float score = dc + std::fabs(dp - 15.f) * 0.6f + dp * 0.2f;
+        float score = c.gang ? dc + std::fabs(dp - 15.f) * 0.6f + dp * 0.2f
+                             : dc * (hot ? 2.2f : 1.2f) + std::max(0.f, 11.f - dp) * 1.5f + (hot ? std::max(0.f, curDp - dp) * 1.6f : std::fabs(dp - 18.f) * 0.4f);
         if (c.flank) { // round to one side, rather than straight at them
             const vec2 now = (c2 - p2) / std::max(curDp, 0.1f), then = (q - p2) / dp;
             const float turn = std::atan2(now.x * then.y - now.y * then.x, glm::dot(now, then)) * c.flank;
@@ -142,10 +146,17 @@ bool Game::findCover(Ped& c, vec3 pp) {
             }
         }
         if (!ok) continue;
-        c.cover = q; c.peek = peek;
+        c.cover = q; c.peek = peek; c.peekLow = 0;
+        if (!c.gang) for (float low : {0.45f, 0.25f}) if (coverSight(peek + vec3(0, 1.58f - 0.62f * low, 0), eye)) { c.peekLow = low; break; } // no taller than he has to be
         return true;
     }
     return false;
+}
+
+// Is the player shooting his way: within a metre and a half of him, or into what he is behind?
+bool Game::underFire(const Ped& c) const {
+    const vec3 rel = c.pos + vec3(0, 1.1f, 0) - vec3(cam.pos), f = glm::normalize(cam.forward); const float along = glm::dot(rel, f);
+    return along > 2.f && glm::length(rel - f * along) < 1.5f;
 }
 
 // One officer in a gunfight: get to cover, crouch, pop up (or step out) to fire a few shots, duck again; after a
@@ -155,8 +166,9 @@ void Game::copCombat(Ped& c, float d, vec3 pp, float dt) {
     c.tacticTimer -= dt; c.coverSearch -= dt;
     auto standAndShoot = [&] {
         c.tactic = TacNone; c.crouch = 0;
-        c.copMove = d > 18.f ? 2 : 0;
+        c.copMove = d > (c.gang ? 18.f : 30.f) ? 2 : 0;
         c.goal = pp;
+        if (!c.gang && !current && d > 9.f && d <= 30.f) c.crouch = 0.55f; // a smaller target
         c.aiming = true;
         if ((c.gang || c.cop) && d <= 18.f && !current) { // nothing to hide behind: at least don't stand still, and back off when it gets close
             const vec3 to = (pp - c.pos) / std::max(d, 0.1f), side(-to.z, 0, to.x);
@@ -175,7 +187,7 @@ void Game::copCombat(Ped& c, float d, vec3 pp, float dt) {
     if (d < 5.f || (current && current->speed() > 3.f)) { standAndShoot(); return; }
     if (c.tactic != TacNone) {
         float dp = glm::length(vec2(c.cover.x - pp.x, c.cover.z - pp.z));
-        if (dp < 6.f || dp > 40.f) { c.tactic = TacNone; c.coverSearch = 0; }
+        if (dp < 6.f || dp > (c.gang ? 40.f : 64.f)) { c.tactic = TacNone; c.coverSearch = 0; }
     }
     if (c.tactic == TacNone) {
         if (c.coverSearch <= 0) {
@@ -191,6 +203,10 @@ void Game::copCombat(Ped& c, float d, vec3 pp, float dt) {
         c.copMove = dc > 3.f ? 3 : 1;
         c.crouch = dc < 2.5f ? 0.6f : 0.f; // dip as he slides in
         c.aiming = false;
+        if (!c.gang) { // a few steps: gun up and firing on the way. Further: head down and run for it
+            c.crouch = dc < 2.5f ? 0.6f : 0.3f;
+            if (dc < 5.5f && dc > 1.4f && c.seenTimer > 0) { c.copMove = 4; c.aiming = true; copShoot(c, d, dt); }
+        }
         if (dc < 0.7f) { c.tactic = TacHide; c.tacticTimer = aiRng.range(0.9f, 1.9f); c.coverSearch = 0.4f; }
         else if (c.tacticTimer <= 0) { c.tactic = TacNone; c.coverSearch = 0.5f; }
         break;
@@ -204,18 +220,19 @@ void Game::copCombat(Ped& c, float d, vec3 pp, float dt) {
             c.coverSearch = 0.5f;
             if (coverSight(pp + vec3(0, 1.45f, 0), c.cover + vec3(0, 0.95f, 0))) { c.tactic = TacNone; c.coverSearch = 0; break; }
         }
-        if (c.tacticTimer <= 0) { c.tactic = TacPeek; c.tacticTimer = aiRng.range(2.2f, 3.6f); }
+        if (c.tacticTimer <= 0) { c.tactic = TacPeek; c.tacticTimer = c.gang ? aiRng.range(2.2f, 3.6f) : aiRng.range(1.5f, 2.4f); c.fireTimer = std::min(c.fireTimer, 0.15f); }
         break;
     case TacPeek: {
         float dk = glm::length(vec2(c.pos.x - c.peek.x, c.pos.z - c.peek.z));
         c.goal = c.peek;
         c.copMove = dk > 0.4f ? 1 : 0;
-        c.crouch = 0;
+        c.crouch = c.gang || dk > 0.6f ? 0.f : c.peekLow;
+        if (!c.gang && shotAgo < 0.05f && underFire(c)) c.tacticTimer = std::min(c.tacticTimer, aiRng.range(0.12f, 0.35f)); // that one was close: down
         c.aiming = true;
         if (dk < 0.6f) copShoot(c, d, dt);
         if (c.tacticTimer <= 0) {
             c.coverCycles++;
-            c.tactic = TacHide; c.tacticTimer = aiRng.range(1.4f, 2.8f);
+            c.tactic = TacHide; c.tacticTimer = aiRng.range(1.2f, 2.3f);
             // after a few volleys, leapfrog to cover nearer the player
             if (c.coverCycles >= 2 + (int)(c.id % 3)) { c.tactic = TacNone; c.coverSearch = 0; }
         }
@@ -848,6 +865,8 @@ void Game::copShoot(Ped& c, float dist, float dt) {
     }
     bool rifle = c.weapon == W_RIFLE, smg = c.weapon == W_SMG || rifle;
     c.fireTimer = rifle ? aiRng.range(0.22f, 0.55f) : (smg ? aiRng.range(0.18f, 0.4f) : aiRng.range(0.95f, 1.8f));
+    const bool popped = !c.gang && !smg && c.tactic == TacPeek; // two or three in a row, then down again
+    if (popped) c.fireTimer = aiRng.range(0.38f, 0.70f);
     if (c.gang && smg) c.fireTimer = c.rounds % 4 ? aiRng.range(0.09f, 0.13f) : aiRng.range(0.7f, 1.4f); // bursts
     HumanPose hold = c.pose;
     hold.aim = 1; hold.weapon = c.weapon;
@@ -856,7 +875,7 @@ void Game::copShoot(Ped& c, float dist, float dt) {
     float pspd = current ? current->speed() : glm::length(vec2(player.velocity.x, player.velocity.z));
     // accuracy settles in over the first few seconds an officer has eyes on the player
     float settle = clampf(c.seenTimer / 4.f, 0.25f, 1.f);
-    float chance = clampf(0.5f - dist * 0.012f, 0.08f, 0.5f) * (pspd > 4.f ? 0.55f : 1.f) * (wantedStars >= 4 ? 1.2f : 1.f) * settle * (c.gang ? 0.55f : 1.f);
+    float chance = clampf(0.5f - dist * 0.012f, 0.08f, 0.5f) * (pspd > 4.f ? 0.55f : 1.f) * (wantedStars >= 4 ? 1.2f : 1.f) * settle * (c.gang ? 0.55f : 1.f) * (popped ? 0.6f : c.copMove ? 0.6f : 1.f);
     float drift = std::clamp(wounds.sway * (1.f + dist * 0.15f), 0.f, 3.f);
     bool hit = aiRng.chance(chance / (1.f + drift));
     vec3 point = target;
@@ -1068,7 +1087,7 @@ void Game::updatePolice(float dt) {
 
     // ---- units
     // a player who points a gun at them gets treated as armed for a while (no flip-flopping between cuffs and guns)
-    armedSeen -= dt;
+    armedSeen -= dt; shotAgo = fireHold > 0.7f && arsenal.current != W_FIST ? 0.f : shotAgo + dt;
     if (!current && arsenal.current != W_FIST && arsenal.current != W_GRENADE && (aimingNow() || fireHold > 0)) armedSeen = 6.f;
     updateOrders(dt);
     for (size_t ui_ = 0; ui_ < units.size(); ui_++) {
@@ -1182,7 +1201,7 @@ void Game::updatePolice(float dt) {
             bool engaged = sees || (c->tactic != TacNone && c->blind < 5.f);
             // 1 or 2 stars: they only shoot back; 3+: on sight
             bool threat = lethalForce();
-            bool shoot = engaged && d < 34.f && threat && !grapple.on;
+            bool shoot = engaged && (d < 34.f || (d < 62.f && shotAgo < 5.f)) && threat && !grapple.on; // nobody runs at a man who is shooting
             if (shoot) {
                 copCombat(*c, d, pp, dt);
             } else if (copOrders(*c, d, pp, u.car ? door - glm::normalize(vec3(pp.x - door.x, 0.001f, pp.z - door.z)) * 0.25f : c->pos, u.car != nullptr, sees, dt)) {
