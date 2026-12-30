@@ -706,6 +706,21 @@ void solid(BuildCtx& b, vec3 c, vec3 h, vec3 col, MatParams m, bool far = false)
 
 #include "world/gas_shop.inl"
 
+// A post for charging electric cars: cabinet, screen, cable on its hook, a painted bay in front of it (toward `way` along x).
+void placeCharger(BuildCtx& b, vec3 at, float way) {
+    const vec3 white = rgb(0xeef1f2), dark = rgb(0x1c2024), green = rgb(0x38e08a);
+    solid(b, at + vec3(0, 0.08f, 0), vec3(0.34f, 0.08f, 0.42f), rgb(0xb8b4ac), MatParams());
+    solid(b, at + vec3(0, 1.06f, 0), vec3(0.20f, 0.92f, 0.30f), white, MatParams(MAT_PAINT));
+    b.c.detail.addBox(at + vec3(way * 0.205f, 1.50f, 0), vec3(0.012f, 0.26f, 0.22f), dark, MatParams(MAT_PAINT));
+    b.c.detail.addBox(at + vec3(way * 0.215f, 1.54f, 0), vec3(0.012f, 0.13f, 0.17f), rgb(0x7fd8ff), MatParams(MAT_EMISSIVE, 1));
+    b.c.detail.addBox(at + vec3(0, 2.00f, 0), vec3(0.21f, 0.03f, 0.31f), green, MatParams(MAT_NEON, 0, 0, 7));
+    b.c.detail.addBox(at + vec3(way * 0.24f, 1.08f, 0.17f), vec3(0.05f, 0.11f, 0.035f), dark, MatParams());
+    vec3 q = at + vec3(way * 0.24f, 0.98f, 0.17f);
+    for (int k = 1; k <= 7; k++) { const float t = k / 7.f; const vec3 p = at + vec3(way * (0.24f + 0.10f * std::sin(t * PI)), 0.98f - 0.62f * std::sin(t * PI), 0.17f - 0.34f * t); b.c.trim.addTube(q, p, 0.018f, 0.018f, 6, dark, MatParams()); q = p; }
+    for (float s : {-1.35f, 1.35f}) b.c.detail.addBox(at + vec3(way * 3.1f, 0.022f, s), vec3(2.5f, 0.004f, 0.05f), green, MatParams());
+    b.g.w.chargers.push_back(at);
+}
+
 void placeGasStation(BuildCtx& b, vec2 a, vec2 z, Landmark& lm) {
     float y0 = b.y + 0.15f;
     vec2 c = (a + z) * 0.5f;
@@ -747,6 +762,7 @@ void placeGasStation(BuildCtx& b, vec2 a, vec2 z, Landmark& lm) {
     lm.spots.push_back(vec3((sa.x + sz.x) * 0.5f, y0, sz.y + 1.5f));
     lm.spots.push_back(vec3(sz.x + 2.f, y0, a.y + 5.f));
     for (float x = cc.x - 6.f; x < cc.x + 7.f; x += 12.f) b.g.w.parking.push_back({vec3(x, b.y + 0.15f, cc.y + 7.5f), PI * 0.5f, b.d});
+    for (float cz : {8.f, 11.4f}) placeCharger(b, vec3(z.x - 0.9f, y0, a.y + cz), -1.f); // off to the side, away from the pumps
     lm.pos = vec3(cc.x, y0, z.y - 1.f);
 }
 
@@ -886,6 +902,7 @@ void placeMotel(BuildCtx& b, vec2 a, vec2 z, Landmark& lm) {
     // courtyard lot
     vec2 la(a.x + 11, a.y + 11), lz(z.x - 1, z.y - 2);
     if (lz.x - la.x > 8 && lz.y - la.y > 8) buildParkingLot(b, la, lz);
+    for (float cz : {2.2f, 5.4f, 8.6f}) placeCharger(b, vec3(z.x - 0.5f, y0, la.y + cz), -1.f);
     // pole sign
     vec3 pole(z.x - 2.f, y0, z.y - 1.5f);
     b.c.main.addCylinder(pole, 0.3f, 9.f, 6, rgb(0x707478), MatParams());

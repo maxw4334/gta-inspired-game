@@ -411,6 +411,7 @@ private:
     // petrol (game_fuel.cpp)
     struct Pump { int busy = 0; float t = 0, paid = 0; int cost = 0; float dark = 0; bool done = false; } pump; // busy: 1 filling, 2 being repaired
     bool atPump(vec3 at) const;
+    bool atCharger(vec3 at) const;
     void updateFuel(float dt);
     void drawFuel(float x, float y, float w, float s) const;
     VehicleEntry* entryOf(const Vehicle* v);
@@ -577,7 +578,7 @@ private:
     void drawPerfOverlay(float x, float y);
     int menuIndex = 0, menuPage = 0; // page 0: main, 1: graphics, 2: save, 3: load, 4: audio, 5: a job gone wrong
     bool isSetting(int i) const { return menuPage == 4 ? i < 4 : menuPage == 6 ? i < 8 : menuPage == 1 ? i < GRAPHICS_ITEMS - 2 && (i > 0 || mobileDevice) : (menuPage == 0 && i >= 5 && i <= 12); } // has values to step through
-    float menuStep() const { return menuPage == 6 ? 72.f : menuPage == 1 ? 51.f : menuPage == 0 ? 50.f : menuPage == 4 ? 92.f : 64.f; } // between rows, at 1080 lines
+    float menuStep() const { return menuPage == 6 ? 72.f : menuPage == 1 ? 51.f : menuPage == 0 ? 47.f : menuPage == 4 ? 92.f : 64.f; } // between rows, at 1080 lines
     float menuTop() const { return menuPage == 1 ? 0.215f : menuPage == 6 ? 0.235f : menuPage >= 2 ? 0.3f : 0.235f; }
     int pageItems() const { return menuPage == 5 ? 3 : menuPage == 6 ? 9 : menuPage == 4 ? 5 : menuPage == 1 ? GRAPHICS_ITEMS : menuPage == 2 ? SAVE_SLOTS : menuPage == 3 ? SAVE_SLOTS + 1 : PAUSE_ITEMS; }
     void openMenuPage(int page); // 0 goes back to the row it was opened from

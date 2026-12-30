@@ -79,6 +79,7 @@ struct WorldData {
     std::vector<RoadEdge> edges;
     std::vector<Landmark> landmarks;
     std::vector<ParkingSpot> parking;
+    std::vector<vec3> chargers;      // foot of each charging post for electric cars
     std::vector<MeshBuilder> signs;  // every kind of road sign on a post, looking along +x
     std::vector<SidewalkLoop> sidewalks;
     std::vector<std::vector<int>> nodeEdges; // edges touching each node (filled after generation)

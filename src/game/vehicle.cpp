@@ -28,7 +28,8 @@ bool VehicleLibrary::loadDefs() {
     if (j.is_discarded()) { LOGE("vehicles.json parse error"); return false; }
     for (auto& v : j["vehicles"]) {
         VehicleDef d;
-        d.id = v.value("id", "car"); d.name = v.value("name", d.id); d.style = v.value("style", "sedan"); d.body = v.value("body", "");
+        d.id = v.value("id", "car"); d.name = v.value("name", d.id); d.style = v.value("style", "sedan"); d.body = v.value("body", ""); d.face = v.value("face", ""); d.rear = v.value("rear", ""); d.flare = v.value("flare", 0.f); d.wheelPick = v.value("wheels", -1);
+        { const std::string by = v.value("power", ""); d.ev = by == "ev"; d.hybrid = by == "hybrid"; } d.motor = v.value("motor", 0.f); d.motorForce = v.value("motorForce", 0.f);
         if (v.contains("gears")) d.gears = v["gears"].get<std::vector<float>>();
         d.downforce = v.value("downforce", 0.05f);
         d.mass = v.value("mass", 1400.f);
@@ -148,7 +149,7 @@ bool VehicleLibrary::load(Renderer& r) {
         d.cabinF = full.cabinF; d.cabinR = full.cabinR; d.deckLow = -(d.size.y - d.clearance) * 0.5f + 0.12f;
         loadParts(r, d);
         tris += (full.paint.idx.size() + full.trim.idx.size() + full.glass.idx.size()) / 3;
-        d.wheelStyle = d.id == "swat" || d.style == "suv" || d.style == "pickup" ? (int)WheelStyle::Truck : d.style == "sports" ? (int)WheelStyle::Sport
+        d.wheelStyle = d.wheelPick >= 0 ? d.wheelPick : d.id == "swat" || d.style == "suv" || d.style == "pickup" ? (int)WheelStyle::Truck : d.style == "sports" ? (int)WheelStyle::Sport
                      : d.style == "muscle" ? (int)WheelStyle::Muscle : d.style == "sedan" ? (int)WheelStyle::Alloy : (int)WheelStyle::Steel;
     }
     buildRoofLoads(r, roofLoad); buildSpoilers(r, spoiler); { MeshBuilder m; uint32_t v[4]; int i = 0; for (vec2 c : {vec2(-1, -1), vec2(-1, 1), vec2(1, 1), vec2(1, -1)}) v[i++] = m.vertex(vec3(c.x, 0, c.y), vec3(0, 1, 0), vec3(1), c, MatParams(MAT_GLOW)); m.quad(v[0], v[1], v[2], v[3]); glowPatch = r.createMesh(m); MeshBuilder t; t.addBox(vec3(0), vec3(1), vec3(1), MatParams(MAT_NEON)); glowTube = r.createMesh(t); }
@@ -207,7 +208,7 @@ void Vehicle::dress(Rng& r) {
     livery |= (uint32_t)scheme | (r.next() % 8u) << 6;
     if (r.chance(0.55f)) {
         static const int8_t CAR[] = {0, 1, 2, 4}, BIG[] = {3, 3, 0, 4};
-        wheelChoice = tall ? BIG[r.next() % 4] : CAR[r.next() % 4];
+        wheelChoice = tall && def.wheelPick < 0 ? BIG[r.next() % 4] : CAR[r.next() % 4];
     }
     if ((s == "suv" || b == "wagon" || b == "hatch") && r.chance(0.20f)) load = r.chance(0.5f) ? 0 : 1;
     if (s == "van" && r.chance(0.35f)) load = 2;
@@ -231,7 +232,11 @@ static void torqueCurve(int kind, LinearCurve& c) {
 }
 static float pullAt(int kind, float revs) { const float x = clampf(revs, 0.f, 1.f) * 5.f; const int i = std::min((int)x, 4); return lerpf(TORQUE[kind][i], TORQUE[kind][i + 1], x - i); }
 // What the engine gives near the top of its revs, in watts: the drag is set against this.
-static float topPower(const VehicleDef& d) { return d.torque * lerpf(TORQUE[d.engine][4], TORQUE[d.engine][5], 0.25f) * d.maxRpm * 0.85f / 9.55f; }
+static float enginePower(const VehicleDef& d) { return d.torque * lerpf(TORQUE[d.engine][4], TORQUE[d.engine][5], 0.25f) * d.maxRpm * 0.85f / 9.55f; }
+
+static float topPower(const VehicleDef& d) { return (d.ev ? 0.f : enginePower(d)) + d.motor * (d.ev ? 950.f : 600.f); }
+// An electric motor: its full push from a standstill, until its power runs out, and then ever less.
+static float motorPull(const VehicleDef& d, float road) { return std::min(d.motorForce, d.motor * 1000.f / std::max(road, 1.f)) * saturate((d.topSpeed * 1.04f - road) / 2.f); }
 
 Vehicle::Vehicle(Physics& p, const VehicleDef& d, vec3 pos, float yaw, vec3 col) : maker(&d), own(d), paint(col), phys(p) {
     float Hb = d.size.y - d.clearance;
@@ -277,7 +282,7 @@ VehicleDef Vehicle::tuned(const VehicleDef& stock, const CarMods& m) {
     static const float DROP[] = {0, 0.025f, 0.050f}, STIFF[] = {1.f, 1.14f, 1.30f}, ROLL[] = {1.f, 1.3f, 1.6f}, CORNER[] = {1.f, 1.015f, 1.03f};
     VehicleDef d = stock;
     const float k = ENGINE[m.engine] * TURBO[m.turbo];
-    d.torque *= k; d.topSpeed *= std::cbrt(k); // the same air to push aside
+    d.torque *= k; d.motor *= k; d.motorForce *= k; d.topSpeed *= std::cbrt(k); // the same air to push aside
     d.brakes *= BRAKES[m.brakes];
     d.grip *= TYRES[m.tyres] * CORNER[m.springs]; d.wetGrip = WET[m.tyres]; d.dirtGrip = DIRT[m.tyres];
     d.drop = std::min(DROP[m.springs], d.clearance * 0.3f); d.suspFreq *= STIFF[m.springs]; d.antiRoll *= ROLL[m.springs];
@@ -405,6 +410,8 @@ int Vehicle::wallLook() const {
     static const int BY[] = {0, 1, 2, -1};
     return std::clamp((maker->tyreProfile >= 62.f ? 0 : maker->tyreProfile > 42.f ? 1 : 2) + BY[wallShown >= 0 ? wallShown : mods.profile], 0, 3);
 }
+// Off the pedal the motor turns into a dynamo: slows the car, and fills the battery. The lamps come on when it is more than coasting.
+float Vehicle::regen() const { return !playerDriving || appliedThrottle > 0.05f || braking || !(def.ev || def.hybrid) ? 0.f : (def.ev ? 1.15f : 0.45f) * saturate((speed() - 1.5f) / 4.f); }
 bool Vehicle::engineDead() const { return dmg && dmg->engineWear >= 0.985f; }
 int Vehicle::bendBudget = 0;
 float Vehicle::peakPower(const VehicleDef& d) { return topPower(d); }
@@ -552,6 +559,7 @@ void Vehicle::shiftGears(float forwardIn, float dt) {
         const float ratio = gearNow > 0 ? t.mGearRatios[gearNow - 1] : 3.2f, turning = road / def.wheelRadius * 9.55f * finalDrive * ratio;
         const float at = clampf(std::max(turning, def.maxRpm * (0.16f + 0.26f * thr)), 900.f, def.maxRpm);
         enginePull = turning > def.maxRpm * 1.02f ? 0.f : def.torque * pullAt(def.engine, at / def.maxRpm) * ratio * finalDrive / def.wheelRadius * (shiftTime > 0.08f ? 0.f : 1.f - shiftTime / 0.16f);
+        if (def.ev) enginePull = motorPull(def, road); else if (def.hybrid) enginePull += motorPull(def, road) * 0.85f;
         t.Set(gearNow, 0.f);
         c->GetEngine().SetCurrentRPM(clampf(at + treadSpin / def.wheelRadius * 9.55f * finalDrive * ratio, 900.f, def.maxRpm));
         direct = true;
@@ -562,6 +570,13 @@ void Vehicle::shiftGears(float forwardIn, float dt) {
     float want = std::max(wheel, std::min(r, thr > 0.01f ? def.maxRpm * (0.26f + 0.24f * thr) : 900.f));
     want += std::max(0.f, r - want) * 0.55f * saturate(tireSlip() / 0.6f);
     if (r < 50.f) want = 0;
+    if (def.ev) want = wheel + treadSpin * 400.f;
+    if (def.hybrid) { // the engine sleeps in town, until more is asked than the motor has, and stays on for a while once woken
+        const float has = motorPull(def, road), asked = thr * (eased ? def.mass * 2.2f : std::max(enginePull, 1.f));
+        const bool needs = road > (engineOn ? 11.f : 14.f) || asked > has * (engineOn ? 1.2f : 1.8f);
+        if (needs) { engineOn = true; engineHold = 2.5f; } else if ((engineHold -= dt) <= 0) engineOn = false;
+        if (!engineOn) want = 0;
+    }
     revsShown += (std::min(want, def.maxRpm) - revsShown) * expDecay(16.f, dt);
 }
 
@@ -730,7 +745,7 @@ void Vehicle::prePhysics(float dt) {
         float cd = power / (def.topSpeed * def.topSpeed * def.topSpeed) * 0.93f;
         vec3 drag = -v * (spd * cd * (1.f - 0.32f * draft));
         if (grounded && offRoad && def.style != "suv" && def.style != "pickup") drag -= v / spd * def.mass * 0.7f; // soft ground
-        if (grounded) drag -= v / spd * def.mass * (0.13f + (appliedThrottle < 0.05f && spd > 2.f ? 0.55f : 0.f)); // and engine braking off the throttle
+        if (grounded) drag -= v / spd * def.mass * (0.13f + (appliedThrottle < 0.05f && spd > 2.f ? 0.55f + regen() : 0.f)); // and engine braking off the throttle
         bi.AddForce(body, toJ(drag));
         // pressed onto the road by the air, more at the back: a fast car gets steadier the faster it goes
         if (grounded) bi.AddForce(body, toJ(vec3(0, -spd * spd * def.downforce * def.mass * 9.81f / 2500.f, 0)), toJR(curPos + curRot * vec3(0, 0, -0.10f * def.wheelbase)));
@@ -954,7 +969,7 @@ void Vehicle::render(Renderer& r, const VehicleLibrary& lib, dvec3 cam, float al
     // lamps: x brake/tail, z headlights, w bits: 1 reversing, 2 left and 4 right indicator (lit half of the time)
     bool blink = std::fmod(time * 1.45f + (float)((uintptr_t)this >> 6 & 15) / 16.f, 1.f) < 0.5f;
     int w = (appliedReverse && occupied ? 1 : 0) + (blink && (signal > 0 || hazard) ? 2 : 0) + (blink && (signal < 0 || hazard) ? 4 : 0) + (inside ? 8 : 0);
-    trimI.params = wrecked ? vec4(0) : vec4(braking && occupied ? 1.f : headlights ? 0.3f : 0.03f, 0, headlights ? 1.f : 0.f, (float)(w | 1024));
+    trimI.params = wrecked ? vec4(0) : vec4((braking || regen() > 0.8f) && occupied ? 1.f : headlights ? 0.3f : 0.03f, 0, headlights ? 1.f : 0.f, (float)(w | 1024));
     if (wrecked) trimI.color = vec4(vec3(0.12f), 1);
     const uint32_t skip = mods.spoiler ? full ? def.wingEnd : def.farWingEnd : 0; // another spoiler, or none: leave out the maker's
     if (apart) pieces(1, bent_ ? dmg->mesh(1) : def.trimMesh, 1, trimI, false);
@@ -987,7 +1002,7 @@ void Vehicle::render(Renderer& r, const VehicleLibrary& lib, dvec3 cam, float al
             InstanceData si = makeInstance(hub, cam); si.color = ci.color; si.params = ci.params;
             r.draw(def.steerMesh, si, false);
             if (inside || dist < 6.f) {
-                float turn[2] = {saturate(std::fabs(forwardSpeed()) * 2.237f / 160.f), occupied ? saturate(revsShown / (def.maxRpm * 1.12f)) : 0.f};
+                float turn[2] = {saturate(std::fabs(forwardSpeed()) * 2.237f / 160.f), !occupied ? 0.f : def.ev ? 0.08f + 0.9f * appliedThrottle : saturate(revsShown / (def.maxRpm * 1.12f))};
                 for (int k = 0; k < 2; k++) {
                     mat4 at(vec4(c.dialX, 0), vec4(c.dialU, 0), vec4(c.dialN, 0), vec4(c.dialAt[k], 1));
                     InstanceData ni = makeInstance(bodyM * at * glm::mat4_cast(glm::angleAxis(2.2f - 4.4f * turn[k], vec3(0, 0, 1))), cam); ni.params = ci.params; ni.color = ci.color;

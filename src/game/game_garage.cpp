@@ -63,6 +63,7 @@ Part part(int page, int i) {
     case STITCHING: return {THREADS[i].name, "", i ? 90 : 0}; case TRIMS: return TRIM_[i];
     } return {"", "", 0};
 }
+const char* partName(int page, int i, bool ev) { static const char* const MOTOR[] = {"Stock motor", "Street map", "Sport inverter", "Race battery pack"}; return ev && page == ENGINE ? MOTOR[i] : part(page, i).name; }
 // What is on the car now, on each page; -1: nothing on the list (the maker's paint).
 int fitted(int page, const CarLook& c) {
     switch (page) {
@@ -182,11 +183,11 @@ void Game::garageRows() {
         if (hurt) g.rows.push_back({"Repair", "it has to be put right before anything else", shop.price(60 + (int)(clampf(1.f - v.health / Vehicle::HEALTH, 0.f, 1.f) * 90.f) * 10), DO_REPAIR});
         else if (!traffic.security.tracked(id) && !traffic.security.locked(id)) {
             for (int p : {PAINT, FINISH, STRIPES, STRIPE_COLOUR, WHEELS, RIMS, SPOILERS, UNDERGLOW, TINT, INTERIOR, ENGINE, TURBO, BRAKES, TYRES, PROFILE, SPRINGS}) { // a respray is what people in a hurry come for
-                if (!shop.allows(PAGE_ID[p]) || (p == SPOILERS && v.def.spoilerHalf <= 0)) continue;
+                if (!shop.allows(PAGE_ID[p]) || (p == TURBO && v.def.ev) || (p == SPOILERS && v.def.spoilerHalf <= 0)) continue;
                 if (p == INTERIOR) { g.rows.push_back({TITLE[p], "seats, upholstery, stitching, trim", 0, p}); continue; }
                 if (p == STRIPE_COLOUR && !(v.livery & 7u)) continue;
                 const int on = fitted(p, g.now);
-                g.rows.push_back({TITLE[p], on < 0 ? "original" : part(p, on).name, 0, p});
+                g.rows.push_back({p == ENGINE && v.def.ev ? "Motor" : TITLE[p], on < 0 ? "original" : partName(p, on, v.def.ev), 0, p});
             }
             if (v.kept) g.rows.push_back({"Sell this car", "", sellPrice(v), DO_SELL});
         }
@@ -195,7 +196,7 @@ void Game::garageRows() {
         for (int p = SEATS; p < PAGES; p++) if (shop.allows(PAGE_ID[p])) g.rows.push_back({TITLE[p], part(p, fitted(p, g.now)).name, 0, p});
     } else {
         const int on = fitted(g.page, g.now);
-        for (int i = 0; i < count(g.page); i++) g.rows.push_back({part(g.page, i).name, i == on ? "on the car" : part(g.page, i).note, i == on ? 0 : partPrice(g.page, i), i});
+        for (int i = 0; i < count(g.page); i++) g.rows.push_back({partName(g.page, i, v.def.ev), i == on ? "on the car" : part(g.page, i).note, i == on ? 0 : partPrice(g.page, i), i});
     }
     g.sel = std::clamp(g.sel, 0, (int)g.rows.size() - 1);
 }

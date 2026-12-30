@@ -19,6 +19,10 @@ struct VehicleDef {
     float comHeight = 0.45f, comForward = 0.05f; // centre of mass: above the road, ahead of the middle
     float antiRoll = 6.f, topSpeed = 50.f, stability = 1.6f;
     std::string body;         // a variation on the style: hatch, wagon, coupe, classic, minivan, crossover, wedge, box, dune
+    std::string face, rear;             // which front and tail it wears (car_faces.inl); none: its style's own
+    bool ev = false, hybrid = false; float motor = 0, motorForce = 0; // battery only, or engine and motor; kilowatts, and newtons at the road
+    int wheelPick = -1;                 // wheels it leaves the works on, where the style's own would not do
+    float flare = 0;                    // wheel arches swollen by this much more
     std::vector<float> gears{3.1f, 2.05f, 1.48f, 1.14f, 0.9f};
     float downforce = 0.05f;  // at 50 m/s, as a share of the car's weight
     float frontShare = .45f, transferShare = .35f, tyreProfile = 50.f, escThreshold = .14f;
@@ -198,6 +202,7 @@ public:
     bool dry = false;         // nothing left in it: creeps
     bool flatTyres = false;   // at least one tyre is down, until repaired
     uint8_t flats = 0;        // which: one bit a wheel
+    float regen() const;
     float cough = 0; bool engineDead() const; // shot or battered to a standstill, however good the bodywork
     bool popTyre(int i);      // false: it was flat already
     int flatCount() const { int n = 0; for (int i = 0; i < 4; i++) n += flats >> i & 1; return n; }
@@ -239,6 +244,7 @@ private:
     float pushing = 0;         // seconds it has been going straighter than asked
     float escCut = 0;          // share of the engine's pull it takes away
     int wallLook() const;      // which of the four wheel meshes
+    bool engineOn = true; float engineHold = 0; // hybrids
     int gearNow = 1; float shiftWait = 0, shiftTime = 0, thrSmooth = 0, finalDrive = 3.4f;
     WheelState wheels[4];
     vec3 prevPos{0}, curPos{0};
