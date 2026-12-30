@@ -12,4 +12,8 @@ int main(){
     assert(axle::intervention(0,0,.1f)==0);
     assert(axle::intervention(-1,0,.1f)==1);
     assert(axle::intervention(0,.22f,.1f)>axle::intervention(0,.22f,.2f));
+    // the clutch: open at a steady cruise, closed within a quarter of a second of wheelspin, slower to let go
+    float k=0; for(int i=0;i<60;i++) k=axle::couple(k,0,.3f,30,1/60.f); assert(k<.01f);
+    for(int i=0;i<15;i++) k=axle::couple(k,.5f,1,30,1/60.f); assert(k>.85f);
+    float o=k; for(int i=0;i<15;i++) o=axle::couple(o,0,0,30,1/60.f); assert(o>.35f && o<k);
 }

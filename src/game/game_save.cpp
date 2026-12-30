@@ -22,14 +22,15 @@ static std::string slotFile(int slot, const char* ext) { return userDataPath((sl
 
 static json carJson(const std::string& model, const CarLook& k) {
     return {{"model", model}, {"paint", col(k.paint)}, {"livery", k.livery}, {"wheel", k.wheel}, {"engine", k.mods.engine}, {"turbo", k.mods.turbo}, {"brakes", k.mods.brakes},
-            {"tyres", k.mods.tyres}, {"springs", k.mods.springs}, {"rim", k.mods.rim}, {"tint", k.mods.tint}, {"spoiler", k.mods.spoiler}, {"glow", k.mods.glow},
+            {"tyres", k.mods.tyres}, {"springs", k.mods.springs}, {"profile", k.mods.profile}, {"rim", k.mods.rim}, {"tint", k.mods.tint}, {"spoiler", k.mods.spoiler}, {"glow", k.mods.glow},
             {"cabin", {k.cabin.seats, k.cabin.hide, k.cabin.colour, k.cabin.insert, k.cabin.stitch, k.cabin.trim}}};
 }
 static CarLook readLook(const json& o) {
     CarLook k;
     auto small = [&](const char* key, int most) { return (uint8_t)std::clamp(o.value(key, 0), 0, most); };
     k.paint = glm::clamp(readCol(o.value("paint", json()), vec3(0.8f)), vec3(0), vec3(1)); k.livery = o.value("livery", 0u) & 2047u; k.wheel = (int8_t)std::clamp(o.value("wheel", 0), 0, 4);
-    k.mods = {small("engine", 3), small("turbo", 2), small("brakes", 3), small("tyres", 3), small("springs", 2), small("rim", 7), small("tint", 3), small("spoiler", 5), small("glow", 7)};
+    k.mods.engine = small("engine", 3); k.mods.turbo = small("turbo", 2); k.mods.brakes = small("brakes", 3); k.mods.tyres = small("tyres", 3); k.mods.springs = small("springs", 2); k.mods.profile = small("profile", 3);
+    k.mods.rim = small("rim", 7); k.mods.tint = small("tint", 3); k.mods.spoiler = small("spoiler", 5); k.mods.glow = small("glow", 7);
     if (o.contains("cabin") && o["cabin"].is_array() && o["cabin"].size() == 6) {
         uint8_t* q[6] = {&k.cabin.seats, &k.cabin.hide, &k.cabin.colour, &k.cabin.insert, &k.cabin.stitch, &k.cabin.trim};
         for (int i = 0; i < 6; i++) if (o["cabin"][i].is_number_integer()) *q[i] = (uint8_t)std::clamp(o["cabin"][i].get<int>(), 0, 255);

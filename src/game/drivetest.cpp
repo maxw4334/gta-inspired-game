@@ -14,7 +14,8 @@ struct Rig {
     Rig(Physics& p, const VehicleDef& d) : phys(p), start(0, PAD_Y, -1800.f) {
         v = std::make_unique<Vehicle>(p, d, start, 0.f, vec3(1));
         v->occupied = true; v->playerDriving = true;
-        if (const char* m = getenv("BK_MODS")) { int k[5] = {}; sscanf(m, "%d,%d,%d,%d,%d", k, k + 1, k + 2, k + 3, k + 4); CarMods c; c.engine = (uint8_t)k[0]; c.turbo = (uint8_t)k[1]; c.brakes = (uint8_t)k[2]; c.tyres = (uint8_t)k[3]; c.springs = (uint8_t)k[4]; v->fit(c); } // garage parts
+        if (const char* m = getenv("BK_MODS")) { int k[6] = {}; sscanf(m, "%d,%d,%d,%d,%d,%d", k, k + 1, k + 2, k + 3, k + 4, k + 5); CarMods c; c.profile = (uint8_t)k[5]; c.engine = (uint8_t)k[0]; c.turbo = (uint8_t)k[1]; c.brakes = (uint8_t)k[2]; c.tyres = (uint8_t)k[3]; c.springs = (uint8_t)k[4]; v->fit(c); } // garage parts
+        if (const char* e = getenv("BK_ESC")) v->esc = atoi(e);
         if (const char* b = getenv("BK_RACE_BRAKES")) v->raceBrakes = (float)atof(b); // 0.56 in a race
         run(1.0f, {0, 0, 0, true});
     }
@@ -217,6 +218,12 @@ void runDriveTest(Physics& phys, const VehicleLibrary& lib, const std::string& w
             float slip = 0, last = 0;
             for (float t = 0; t < 3.f; t += DT) { r.step({1, 0, 0.8f, false}); slip = std::max(slip, std::fabs(r.slipDeg())); last = r.slipDeg(); }
             LOGI("DRIVE    power turn: slide %.0f deg (%.0f at the end), %.0f m/s", slip, std::fabs(last), r.v->speed());
+        }
+        for (float wet : {1.f, 0.6f}) { // pulled hard into a bend at speed, then flat out half way round: who catches it, and what does that cost?
+            Rig r(phys, d); if (!r.reach(24.f, 40)) continue;
+            r.v->gripScale = wet; float slip = 0, work = 0, lock = 0, spin = 0; const vec3 f0 = r.v->forward(); int n = 0;
+            for (float t = 0; t < 3.f; t += DT, n++) { r.step({t < 0.5f ? 0.f : 1.f, 0, 1.f, false}); slip = std::max(slip, std::fabs(r.slipDeg())); work += r.v->escWork; lock += r.v->centreLock; spin = std::max(spin, r.v->tireSlip()); }
+            LOGI("DRIVE    bend %s: slide %.0f deg, turned %.0f deg, %.0f m/s left, stability control %.0f%%, axles coupled %.0f%%, tyres %.2f", wet < 1 ? "wet" : "dry", slip, glm::degrees(std::acos(clampf(glm::dot(f0, r.v->forward()), -1.f, 1.f))), r.v->speed(), work / n * 100, lock / n * 100, spin);
         }
         { // landing from 2 m
             Rig r(phys, d); r.reach(20.f, 30); r.v->place(r.v->position() + vec3(0, 2.f, 0), 0);

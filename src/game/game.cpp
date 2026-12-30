@@ -628,6 +628,7 @@ void Game::update(float dt) {
 #endif
         renderer->applyQuality(qualityFromSettings(mobileDevice));
     }
+    if (current) current->esc = g_settings.esc;
     const Actions& a = input->a;
     fpsFrames++; fpsTimer += dt;
     if (fpsTimer > 0.5f) { fps = fpsFrames / fpsTimer; fpsFrames = 0; fpsTimer = 0; }
@@ -1490,6 +1491,11 @@ void Game::drawHud(const Lighting& L) {
             ui::rect(bx - 220 * s, by + 104 * s, 220 * s, 8 * s, vec4(0, 0, 0, 0.4f));
             ui::rect(bx - 220 * s, by + 104 * s, 220 * s * rf, 8 * s, rf > 0.85f ? vec4(1, 0.3f, 0.3f, 0.9f) : vec4(1, 0.4f, 0.75f, 0.9f));
             drawFuel(bx - 220 * s, by + 118 * s, 220 * s, s);
+            // stability control: the lamp flickers while it works, and stays on while it is turned down
+            if (const Vehicle& v = *current; !v.def.esc || v.esc < 2 || v.escWork > 0.12f) {
+                const char* what = !v.def.esc || !v.esc ? "ESC OFF" : v.escWork > 0.12f ? "ESC" : "ESC SPORT"; const bool on = v.escWork > 0.12f;
+                if (!on || std::fmod(gameTime, 0.16) < 0.10) ui::text(bx - 220 * s, by + 78 * s, what, 15 * s, on ? vec4(1, 0.72f, 0.15f, 1) : vec4(1, 0.72f, 0.15f, 0.6f));
+            }
         } else if (counterNear(player.position()) >= 0 || shopOpen >= 0) {
             drawShopPrompt(W, H, s);
         } else if (Vehicle* v = heist.act.what == 0 && wastedTimer < 0 && bustedTimer < 0 && transfer.remaining <= 0 && !traffic.security.attempt.active && !cover.on && !grapple.on && !(aimBlend > 0.4f) ? nearestEnterable(inFight() ? 2.2f : 4.5f) : nullptr) {
@@ -1826,7 +1832,8 @@ std::string Game::pauseItemText(int i) const {
     case 9: { static const char* wm[] = {"Dynamic", "Clear", "Rain", "Storm"}; return std::string("Weather: ") + wm[(int)weather.mode()]; }
     case 10: { static const char* N[] = {"Off", "Light", "Lock on"}; return std::string("Aim assist (controller, touch): ") + N[std::clamp(g_settings.aimAssist, 0, 2)]; }
     case 11: return std::string("Fuel use: ") + (g_settings.fuel ? "On" : "Off");
-    case 12: return newGameConfirm ? "Erase saved progress? Press again" : "New game";
+    case 12: { static const char* N[] = {"Off", "Sport", "On"}; return std::string("Stability control: ") + N[std::clamp(g_settings.esc, 0, 2)]; }
+    case 13: return newGameConfirm ? "Erase saved progress? Press again" : "New game";
     default: return "Quit";
     }
 }
@@ -1934,7 +1941,8 @@ void Game::pauseActivate(int i, int dir) {
     }
     case 10: g_settings.aimAssist = cycle(std::clamp(g_settings.aimAssist, 0, 2), 3, dir); break;
     case 11: g_settings.fuel = !g_settings.fuel; break;
-    case 12:
+    case 12: g_settings.esc = cycle(std::clamp(g_settings.esc, 0, 2), 3, dir); break;
+    case 13:
         if (dir <= 0) { newGameConfirm = 0; return; }
         if (!newGameConfirm) { newGameConfirm = 1; return; }
         newGameConfirm = 0; newGame(); paused = false; return;

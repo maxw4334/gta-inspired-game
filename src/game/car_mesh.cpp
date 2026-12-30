@@ -1048,7 +1048,7 @@ void buildCar(const VehicleDef& d, CarMeshes& near_, CarMeshes& far_, vec3& seat
 }
 
 // Wheels: radius 1, width 1 along Y, the same from both sides.
-void buildWheel(MeshBuilder& mb, WheelStyle style, bool lowDetail) {
+void buildWheel(MeshBuilder& mb, WheelStyle style, bool lowDetail, int wall_) {
     const int N = lowDetail ? 12 : 32;
     auto spin = [&](const std::vector<vec2>& prof, vec3 col, MatParams m, float side) { // (radius, y) pairs, outside to inside
         for (size_t k = 0; k + 1 < prof.size(); k++) {
@@ -1068,6 +1068,7 @@ void buildWheel(MeshBuilder& mb, WheelStyle style, bool lowDetail) {
     };
     bool chunky = style == WheelStyle::Truck;
     float rim = chunky ? .58f : style == WheelStyle::Sport ? .74f : .67f;
+    { static const float GROW[] = {-.085f, 0.f, .055f, .105f}; rim = std::clamp(rim + GROW[std::clamp(wall_, 0, 3)], .54f, .85f); } // the lower the tyre, the bigger the rim inside it
     const vec3 tyre = rgb(0x1a1a1b), wall = rgb(0x202021);
     const MatParams M(MAT_PAINT), R(MAT_PAINT, 0, 0, 55); // R: takes the rim colour
     vec3 metal = style == WheelStyle::Sport ? rgb(0x34373b) : style == WheelStyle::Steel ? rgb(0x9a9ea4) : rgb(0xb4b8bd);
