@@ -1173,6 +1173,12 @@ void Game::renderLineup(bool spawnOnly) {
             if (opts.lineupGap < 1.f && getenv("BK_WOUND")) { p = HumanPose{}; p.seed = i * 0.77f; p.time = (float)gameTime; p.wound = 1; p.woundAt = i % 4; if (i > 5) { p.weapon = W_PISTOL; p.aim = i == 8; } }
             if (i == 8) p.tired = 1;
         }
+        if (opts.lineup == 10) { // a blow from start to end (BK_BLOW=kind,arm), or taking one (kind < 0); 0: standing ready, blocking, held
+            int k = 0, arm = 0; if (const char* e = getenv("BK_BLOW")) sscanf(e, "%d,%d", &k, &arm); p.fists = 1; o = player.outfit;
+            if (k > 0) { p.strike = (uint8_t)k; p.strikeArm = (uint8_t)arm; p.strikeT = strikeShape(k).hit * i / 5.f; if (i > 5) p.strikeT = lerpf(strikeShape(k).hit, 1.f, (i - 5) / 4.f); }
+            else if (k < 0) { p.reelKind = (uint8_t)-k; p.reelSide = arm ? -1.f : 1.f; p.reelT = i / 9.f; p.fists = i % 2 ? 0.f : 1.f; }
+            else { p.block = i == 2 || i == 3; p.grabbed = i == 4 ? 1.f : 0.f; if (i > 4) { static const vec2 W[] = {{0, 1.3f}, {0, -1.f}, {1, 0}, {-1, 0}}; p.move = W[i - 5]; p.phase = i; } }
+        }
         if (opts.lineup == 9) { // getting up: off hands and knees, then from sitting, propped on either hand
             static const float G[] = {1, 0.5f, 0, 1, 1, 0.5f, 0, 0, 0};
             p.ground = G[i]; p.groundKind = i > 2; p.groundSide = i == 4 ? -1.f : 1.f; p.crouch = i == 7 ? 0.5f : i == 8 ? 0.f : 1.f;

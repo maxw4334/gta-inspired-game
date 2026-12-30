@@ -165,6 +165,7 @@ struct HumanPose {
     // ---- fighting with bare hands
     float wantFists = 0, wantBlock = 0; // 0..1, set by whoever is in charge: a loose guard while a fight is on, arms up in front of the head
     float fists = 0, block = 0;         // eased from those
+    float grabbed = 0;                  // 0..1 held by the head and pulled down
     uint8_t strike = ST_NONE; uint8_t strikeArm = 0; // which blow is on its way, with which side (0 right, 1 left)
     float strikeT = 0; bool strikeLands = false; vec3 strikeAt{0}; // how far along 0..1; it has landed and nobody has asked yet; where it goes, in the body's frame (0: whatever suits)
     uint8_t reelKind = ST_NONE; float reelT = 1, reelSide = 1; // taking one: what hit, how far along, from which side (1 from the left)
