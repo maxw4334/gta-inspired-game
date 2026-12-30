@@ -416,7 +416,7 @@ const char* LANDMARK_NAMES[] = {"Safehouse", "Police HQ", "Fire Station", "Mercy
                                  "Threadline Clothing", "Sunset Motors", "Fresh Coat Auto", "The Rusty Pelican",
                                  "Corner 24", "Sharp Fades Barbers", "Cura Pharmacy", "Big Wave Burgers", "Sole Supply", "Shade Shack", "Black Tide Tattoo", "Circuit Cove",
                                  "Gulf Gas", "Starlite Diner", "Club Neon", "Palm Court Motel", "First Calusa Bank",
-                                 "Meridian Tower Site", "Port Solace Docks", "Bayside Mansion", "Glades Airstrip"};
+                                 "Meridian Tower Site", "Port Solace Docks", "Bayside Mansion", "Glades Airstrip", "Till Friday Loans"};
 
 // Hollow ground floor with a doorway in the +z face: exterior facade with a hole, inward-facing interior
 // (lit by the shader's interior light, material style 9), walls and ceiling as collision. Returns the roof height.
@@ -1091,6 +1091,8 @@ void placeMansion(BuildCtx& b, vec2 a, vec2 z, Landmark& lm) {
     lm.pos = vec3(c.x, y0, z.y - 1.f);
 }
 
+#include "world/payday_shop.inl"
+
 // The block landmarks above: true if t is one of them (it was built).
 bool buildPlace(BuildCtx& b, vec2 a, vec2 z, LandmarkType t, Landmark& lm) {
     switch (t) {
@@ -1102,6 +1104,7 @@ bool buildPlace(BuildCtx& b, vec2 a, vec2 z, LandmarkType t, Landmark& lm) {
     case LandmarkType::Construction: placeConstruction(b, a, z, lm); return true;
     case LandmarkType::Docks: placeDocks(b, a, z, lm); return true;
     case LandmarkType::Mansion: placeMansion(b, a, z, lm); return true;
+    case LandmarkType::Payday: placePayday(b, a, z, lm); return true;
     default: return false;
     }
 }
@@ -1115,7 +1118,7 @@ void buildLandmark(BuildCtx& b, vec2 mn, vec2 mx, LandmarkType t, vec2& outMn, v
         vec2 c((mn.x + mx.x) * 0.5f, std::max((mn.y + mx.y) * 0.5f, mx.y - h.y));
         outMn = c - h; outMx = c + h;
         Landmark lm{t, LANDMARK_NAMES[(int)t], vec3(c.x, b.y + 0.2f, outMx.y), vec3(1)};
-        static const uint32_t COL[] = {0xff4020, 0xff3060, 0xb040ff, 0x39ff88, 0xffd040, 0xf0c020, 0x2a8aff, 0xf6f2ea, 0xc0c0c0};
+        static const uint32_t COL[] = {0xff4020, 0xff3060, 0xb040ff, 0x39ff88, 0xffd040, 0xf0c020, 0x2a8aff, 0xf6f2ea, 0xc0c0c0, 0x2fae6a};
         lm.color = rgb(COL[(int)t - (int)LandmarkType::GasStation]);
         lm.areaMn = outMn; lm.areaMx = outMx;
         buildPlace(b, outMn, outMx, t, lm);
@@ -2384,6 +2387,7 @@ void generateWorld(WorldData& w, uint32_t seed) {
         {LandmarkType::GasStation, {300, -1100}}, {LandmarkType::GasStation, {60, -160}}, {LandmarkType::GasStation, {1140, -1360}}, {LandmarkType::GasStation, {1790, 360}},
         {LandmarkType::Pharmacy, {-300, -1300}}, {LandmarkType::Pharmacy, {-760, 960}}, {LandmarkType::Pharmacy, {1690, 380}}, {LandmarkType::Hospital, {1140, -640}},
         {LandmarkType::Store, {300, -1300}}, {LandmarkType::Burger, {-560, -1400}}, {LandmarkType::Diner, {200, -1000}}, {LandmarkType::Electronics, {-560, -260}},
+        {LandmarkType::Payday, {-680, -740}}, {LandmarkType::Payday, {300, -500}}, {LandmarkType::Payday, {-840, 1230}},
     };
     std::vector<int> landmarkFor(g.blocks.size(), -1);
     for (auto& wt : wants) {

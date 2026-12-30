@@ -4,7 +4,7 @@
 #include <algorithm>
 
 namespace {
-enum ShopKind { K_WEAPON, K_AMMO, K_ARMOR, K_HEAL, K_DRINK, K_OUTFIT, K_CAR, K_HAIR, K_BEARD, K_DYE, K_SHOES, K_HAT, K_GLASSES, K_INK, K_FETCH, K_CLONER, K_CIRCUIT, K_SCANNER, K_LASER, K_RADIO, K_TAG, K_JAMMER, K_FENCE, K_LEAVE };
+enum ShopKind { K_WEAPON, K_AMMO, K_ARMOR, K_HEAL, K_DRINK, K_OUTFIT, K_CAR, K_HAIR, K_BEARD, K_DYE, K_SHOES, K_HAT, K_GLASSES, K_INK, K_FETCH, K_CLONER, K_CIRCUIT, K_SCANNER, K_LASER, K_RADIO, K_TAG, K_JAMMER, K_MARKED, K_FENCE, K_LEAVE };
 
 struct OutfitDef { const char* name; int price; uint32_t shirt, pants, shoes, shirt2; uint8_t top, bottom, shoe; uint8_t pattern = PAT_NONE; float loose = 0; };
 const OutfitDef OUTFITS[] = {
@@ -90,7 +90,7 @@ int Game::interiorAt(vec3 p) const {
 int Game::counterNear(vec3 p) const {
     const auto& L = world.data.landmarks;
     for (size_t i = 0; i < L.size(); i++) {
-        if (!L[i].enterable) continue;
+        if (!L[i].enterable || !L[i].pay.empty()) continue;
         if (!L[i].shop.empty() && (p.z < L[i].counter.z - 0.6f || ((int)i == heist.lm && (heist.mode != Heist::Calm || heist.act.what)))) continue; // a gas station: from the front, while somebody is serving
         vec3 d = p - L[i].counter;
         if (std::fabs(d.y) < 1.5f && d.x * d.x + d.z * d.z < 2.2f * 2.2f) return (int)i;
@@ -207,6 +207,7 @@ void Game::buildShopItems() {
         const int offer = traffic.security.goods.quote();
         shopItems.push_back(ShopItem{offer > 0 ? "Sell stolen goods for $" + std::to_string(offer) : "Fence - no goods",
             offer > 0 ? "Sell all bagged valuables" : "Bring stolen merchandise here", 0, K_FENCE, offer});
+        if (marked > 0) { const int pays = (int)(marked * markedRate()); shopItems.push_back(ShopItem{"Change $" + std::to_string(marked) + " in marked bills for $" + std::to_string(pays), "Clean money, less the fence's share", 0, K_MARKED, pays}); }
     }
     shopItems.push_back({"Leave", "", 0, K_LEAVE, 0});
     shopSel = std::min(shopSel, (int)shopItems.size() - 1);
@@ -225,6 +226,10 @@ void Game::shopBuy(int i) {
         } else showToast("No goods at that price", 1.5f);
         buildShopItems();
         return;
+    }
+    if (it.kind == K_MARKED) {
+        if (marked > 0 && it.arg == (int)(marked * markedRate())) { money += it.arg; marked = 0; if (audioOk) audio.playUI(Sfx::Cash); showToast("Clean: $" + std::to_string(it.arg), 2.5f); saveProgress(); }
+        buildShopItems(); return;
     }
     // things that would be wasted
     if (it.kind == K_ARMOR && playerArmor >= 99.f) { showToast("You're already wearing armor", 1.5f); return; }
@@ -386,7 +391,7 @@ bool Game::updateShop() {
 void Game::renderClerks() {
     vec3 c(cam.pos);
     for (auto& l : world.data.landmarks) {
-        if (!l.enterable || !l.shop.empty() || glm::length(l.clerk - c) > 90.f) continue; // gas stations have somebody real
+        if (!l.enterable || !l.shop.empty() || !l.pay.empty() || glm::length(l.clerk - c) > 90.f) continue; // gas stations have somebody real
         if (counter.lm >= 0 && &l == &world.data.landmarks[counter.lm]) continue;         // and so has the shop he is at (game_counter.cpp)
         HumanPose pose;
         pose.time = (float)gameTime + l.clerk.x * 0.37f; // idle sway, out of step between shops
@@ -401,6 +406,7 @@ void Game::renderClerks() {
 
 const char* Game::robberyLabel(int index) const {
     const auto& l = world.data.landmarks[index];
+    if (!l.pay.empty()) { auto it = shopRest.find(index); return it != shopRest.end() && it->second > 0 ? "Cleaned out" : "Robbable"; }
     if (!l.shop.empty()) {
         auto it = shopRest.find(index);
         bool empty = index == heist.lm ? (!heist.fresh || heist.till <= 0)
@@ -427,7 +433,7 @@ void Game::drawShopPrompt(float W, float H, float s) {
     if (job.counterJob && job.store == i && !job.outside && job.active()) return;
     if (i < 0 || !clerkServes(i)) return;
     const Landmark& l = world.data.landmarks[i];
-    const char* verb = goodsHeld() && (l.type == LandmarkType::Bar || (l.type == LandmarkType::Garage && l.garage == 3)) ? "sell stolen goods" : l.type == LandmarkType::Hospital ? "get treated" : l.type == LandmarkType::Garage ? "fetch a car" : (l.type == LandmarkType::Bar || l.type == LandmarkType::Burger ? "order" : l.type == LandmarkType::Barber ? "get a cut" : l.type == LandmarkType::Tattoo ? "get inked" : "shop");
+    const char* verb = (goodsHeld() || marked > 0) && (l.type == LandmarkType::Bar || (l.type == LandmarkType::Garage && l.garage == 3)) ? "sell stolen goods" : l.type == LandmarkType::Hospital ? "get treated" : l.type == LandmarkType::Garage ? "fetch a car" : (l.type == LandmarkType::Bar || l.type == LandmarkType::Burger ? "order" : l.type == LandmarkType::Barber ? "get a cut" : l.type == LandmarkType::Tattoo ? "get inked" : "shop");
     std::string msg = std::string("Press ") + buttonName("enter") + " to " + verb;
     if (input->lastDevice == InputDevice::Touch) msg = std::string("Tap ENTER to ") + verb;
     if (const char* label = robberyLabel(i)) {

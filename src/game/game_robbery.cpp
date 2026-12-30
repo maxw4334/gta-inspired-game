@@ -176,11 +176,11 @@ void Game::heistInput(float dt) {
 // ---- once a frame, after the street has had its say
 void Game::updateHeist(float dt) {
     auto& h = heist; const Rules& R = rules(); const vec3 pp = playerTargetPos();
-    for (auto& [i, left] : shopRest) if (i != h.lm) left = std::max(0.f, left - dt);
+    for (auto& [i, left] : shopRest) if (i != h.lm && i != payday.lm) left = std::max(0.f, left - dt);
     // what is carried becomes his once nobody is looking for him; caught or dead, it is gone
     if (take > 0) {
         if (wastedTimer >= 0 || bustedTimer >= 0) { showToast("Lost the take: $" + std::to_string(take), 3.f); take = 0; }
-        const bool safeNow = wantedStars == 0 && starsDue == 0 && !traffic.reports.pending.stars && !traffic.reports.caller && !(traffic.security.shop.active() && traffic.security.shop.loud) && (h.lm < 0 || flat(pp, world.data.landmarks[h.lm].clerk) > 45.f);
+        const bool safeNow = wantedStars == 0 && starsDue == 0 && !traffic.reports.pending.stars && !traffic.reports.caller && !(traffic.security.shop.active() && traffic.security.shop.loud) && (h.lm < 0 || flat(pp, world.data.landmarks[h.lm].clerk) > 45.f) && (payday.lm < 0 || flat(pp, world.data.landmarks[payday.lm].clerk) > 45.f);
         away = safeNow ? away + dt : 0.f;
         if (take > 0 && away > 8.f) { money += take; showToast("Got away with $" + std::to_string(take), 3.5f); take = 0; if (audioOk) audio.playUI(Sfx::Cash); saveProgress(); }
     } else away = 0;
@@ -357,7 +357,7 @@ void Game::drawDuffel(const BonePose& bp, const mat4& root) {
         for (float e : {-0.13f, 0.13f}) m.addTube(vec3(e - 0.018f, 0, 0), vec3(e + 0.018f, 0, 0), 0.153f, 0.153f, 14, web, w); m.addBox(vec3(0, 0.150f, 0), vec3(0.22f, 0.006f, 0.010f), rgb(0x2a2a2c), MatParams(MAT_PAINT));
         // strap: from one end up over the left shoulder, down across the chest to the other
         const vec3 s[] = {{0.27f, 0.05f, 0.02f}, {0.21f, 0.22f, 0.04f}, {0.135f, 0.375f, 0.12f}, {0.105f, 0.385f, 0.235f}, {0.06f, 0.27f, 0.335f}, {-0.05f, 0.09f, 0.350f}, {-0.165f, -0.03f, 0.27f}, {-0.215f, -0.03f, 0.13f}, {-0.27f, 0.02f, 0.02f}}; for (int i = 0; i < 8; i++) m.addTube(s[i], s[i + 1], 0.017f, 0.017f, 5, web, w);
-        bag = renderer->createMesh(m); }
+        bag = renderer->createMesh(m); ownMeshes.push_back(bag); }
     const Xf& ch = bp.b[B_CHEST]; const float bounce = 0.012f * std::sin(player.pose.phase * 2.f) * saturate(glm::length(player.pose.move) / 3.f);
     const mat4 m = root * glm::translate(mat4(1.f), ch.p) * glm::mat4_cast(ch.q) * glm::translate(mat4(1.f), vec3(0.f, -0.115f + bounce, -0.245f)) * glm::rotate(mat4(1.f), 0.10f, vec3(0, 0, 1));
     renderer->draw(bag, makeInstance(m, cam.pos), true);
@@ -380,14 +380,14 @@ void Game::renderHeist() {
     if (h.box > 0) box(T_(l.shop[Landmark::CashBox]), vec3(0, 0.83f, 0), vec3(0.20f, 0.10f, 0.28f), rgb(0xa02a22), MAT_PAINT); else box(T_(l.shop[Landmark::CashBox]), vec3(0, 0.80f, 0), vec3(0.20f, 0.04f, 0.28f), rgb(0x3a1412), MAT_PAINT);
     { const mat4 m = T_(l.shop[Landmark::Keypad]); box(m, vec3(0, 0, 0.015f), vec3(0.13f, 0.20f, 0.03f), rgb(0xd8d6cc)); box(m, vec3(0, 0.06f, 0.032f), vec3(0.10f, 0.035f, 0.004f), h.panel > 0 ? (std::fmod(gameTime, 0.5) < 0.25 ? vec3(1, 0.15f, 0.1f) : vec3(0.3f, 0.02f, 0.02f)) : vec3(0.1f, 0.8f, 0.3f), 0, 1.2f); for (int i = 0; i < 9; i++) box(m, vec3(-0.032f + (i % 3) * 0.032f, 0.015f - (i / 3) * 0.032f, 0.032f), vec3(0.022f, 0.022f, 0.008f), rgb(0x4a4d50)); }
     { const mat4 m = T_(l.shop[Landmark::Recorder]); box(m, vec3(0), vec3(0.36f, 0.10f, 0.28f), h.tapeRuns ? rgb(0x202226) : rgb(0x0e0f10), MAT_PAINT); if (h.tapeRuns) box(m, vec3(-0.12f, 0.01f, -0.142f), vec3(0.02f, 0.02f, 0.004f), std::fmod(gameTime, 1.2) < 0.8 ? vec3(1, 0.1f, 0.1f) : vec3(0.2f, 0, 0), 0, 1.5f); }
-    static GpuMesh* pane = nullptr; if (!pane) { MeshBuilder mb; mb.addBox(vec3(0), vec3(0.5f), vec3(1), MatParams(MAT_WINDOW), 0, false); pane = renderer->createMesh(mb); }
+    static GpuMesh* pane = nullptr; if (!pane) { MeshBuilder mb; mb.addBox(vec3(0), vec3(0.5f), vec3(1), MatParams(MAT_WINDOW), 0, false); pane = renderer->createMesh(mb); ownMeshes.push_back(pane); }
     for (int i = 0; i < 2; i++) { // lighters, watches, phones under glass
         const mat4 m = T_(l.shop[Landmark::Case0 + i] + vec3(0, 1.07f, 0)); box(m, vec3(0, 0.02f, 0), vec3(0.78f, 0.04f, 0.46f), rgb(0x2a2c30), MAT_PAINT); for (float x : {-0.38f, 0.38f}) for (float z : {-0.22f, 0.22f}) box(m, vec3(x, 0.16f, z), vec3(0.018f, 0.28f, 0.018f), rgb(0xb8bcc0), MAT_PAINT);
         if (h.glass[i] > 0) for (int k = 0; k < 8; k++) box(m, vec3(-0.28f + (k % 4) * 0.187f, 0.06f, k / 4 ? 0.10f : -0.10f), vec3(0.075f, 0.03f + 0.02f * (k % 3), 0.13f), k % 3 == 0 ? rgb(0xc8a040) : k % 3 == 1 ? rgb(0x1c1e22) : rgb(0xb8bcc0), MAT_PAINT);
         if (!h.smashed[i]) { InstanceData g = makeInstance(m * T_(vec3(0, 0.17f, 0)) * glm::scale(mat4(1.f), vec3(0.76f, 0.27f, 0.44f)), cam.pos); g.color = vec4(0.10f, 0.13f, 0.13f, 0.22f); renderer->drawTrans(pane, g); } else for (int k = 0; k < 7; k++) box(m * glm::rotate(mat4(1.f), k * 1.3f, vec3(0, 1, 0)), vec3(0.10f + 0.03f * k, 0.045f, 0.02f * k - 0.05f), vec3(0.05f, 0.004f, 0.035f), rgb(0xa8c4c8), MAT_PAINT); }
 }
 
-float Game::hudDrop() const { return ((take > 0) + (goodsHeld() > 0)) * 34.f; }
+float Game::hudDrop() const { return ((take > 0) + (goodsHeld() > 0) + (marked > 0)) * 34.f; }
 
 void Game::drawHeist(float W, float H, float s) {
     const auto& h = heist; const bool touch = input->lastDevice == InputDevice::Touch; const vec4 green(0.36f, 1.f, 0.56f, 1.f), amber(1.f, 0.74f, 0.30f, 1.f), gold(1.f, 0.82f, 0.36f, 1.f), white(1, 1, 1, 0.95f), dark(0.02f, 0.03f, 0.06f, 0.66f);

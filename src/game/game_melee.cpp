@@ -27,7 +27,7 @@ vec3 spotOn(int kind, vec3 from, float yaw, vec3 at, float crouch, float scale) 
 
 bool Game::canBrawl() const {
     return !current && wastedTimer < 0 && bustedTimer < 0 && !tumble.down && !afloat() && !grapple.on && !cover.on && shopOpen < 0 && transfer.remaining <= 0 &&
-           heist.vault < 0 && heist.act.what == 0 && !garage.open && !showMap && !paused;
+           heist.vault < 0 && heist.act.what == 0 && payday.act.what == 0 && !garage.open && !showMap && !paused;
 }
 
 // Whoever he means to hit: near, ahead of him or where the stick points, and rather the one he is already at it with.

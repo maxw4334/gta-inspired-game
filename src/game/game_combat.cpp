@@ -176,6 +176,7 @@ void Game::fireWeapon() {
     fireHold = 0.8f;
     violence = 5.f;
     if (heist.lm >= 0 && w != W_FIST) heist.shots++;
+    if (payday.lm >= 0 && w != W_FIST) payday.shots++;
     vec3 ppos = player.position();
     static const bool watched = getenv("BK_BODYCAM") != nullptr; // debug: the camera is not where the aim is
     vec3 fwd = watched ? vec3(std::sin(camYaw) * std::cos(camPitch), std::sin(camPitch), std::cos(camYaw) * std::cos(camPitch)) : glm::normalize(cam.forward);

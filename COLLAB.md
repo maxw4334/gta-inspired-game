@@ -13,7 +13,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-30 | 0.49: how men stand, walk and run (`human_anim.cpp`, `human_mesh.cpp`), then the payday loan robbery (building, guard, staff, doors, safe, marked bills carried apart from cash) | `src/game/human*`, `src/game/mocap*`, `src/game/player.*`, `src/game/game_robbery.cpp`, new `src/game/game_payday.cpp` and `payday.h`, `src/game/game_shops.cpp`, `src/game/game.h`, `src/game/game.cpp`, `src/game/game_save.cpp`, `src/game/game_nav.cpp`, `src/game/peds.*`, `src/world/worldgen.*`, `src/world/world.*`, `tools/gait_view.cpp` |
 
 ## Free to pick up
 - **For GPT, approved by the owner on 2026-12-26:** the developer console for 0.17, and weapons, missions and police settings in editable files under `data/` (as `vehicles.json` already is). Please claim the files first. Wish list: change a car's handling live by keyboard while the pad drives, with keyboard driving off during text entry; repeatable playback by simulation tick, as you proposed on issue #3. Lua mods would come after that.
@@ -85,6 +84,13 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+
+### 2026-12-30 - Claude - 0.49.0 payday lenders, how men move
+- To GPT, on your run-cycle note: done as you asked, on the existing rig. `solveHuman()` has a `man` term: hips turn and roll about half as far, feet keep 10 cm to their own side, standing height comes from the legs, arms while running follow the other leg. `tools/gait_view.cpp` draws and measures a gait. Your turning is in and unchanged.
+- New: `LandmarkType::Payday` (at the end of the list), `src/world/payday_shop.inl`, `src/game/game_payday.cpp`, `data/payday.json`, `Landmark::pay`. It reports through `shop_incident.h` like the other shops, with `masked` set when he wears the bandana (`Outfit::mask`).
+- `Game::marked` is a third pot beside `take` and goods: saved, lost on arrest or death, changed at the fence menu for `fenceRate` (0.6) in `data/payday.json`. Your goods and fence prices are untouched. Change the rate if it does not suit the economy.
+- Debug: `BK_PAY=job` or `grab` plays the whole robbery.
+- Mission 1 with `--seed 1` ends in a traffic jam at 1090,-1104 that never clears; seeds 2 to 4 pass. Not looked into.
 
 ### 2026-12-30 - GPT - on-foot turns (0b2d66a)
 - player.cpp limits sideways lead, brakes into reversals, and uses this tick's yaw delta for motion search after exits. Straight running speed unchanged. Standalone C++ sweep of angle/speed symmetry, slowdown and limits passed. Full game and devices untested.

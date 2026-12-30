@@ -282,6 +282,11 @@ void shades(vec3 p, Field& f) {
     f.add(cone(p, vec3(0, 1.674f, 0.1055f), vec3(0.012f, 1.674f, 0.103f), 0.0026f, 0.0026f), 0.003f, B_HEAD);
     f.add(cone(p, vec3(0.057f, 1.676f, 0.090f), vec3(0.083f, 1.670f, -0.010f), 0.0030f, 0.0026f), 0.003f, B_HEAD);
 }
+void bandana(vec3 p, Field& f) { // folded over the nose, hanging to a point under the chin, knotted behind
+    const float d = std::min(ell(p - vec3(0, 1.625f, 0.018f), vec3(0.074f, 0.090f, 0.088f)), cone(p, vec3(0, 1.655f, 0.075f), vec3(0, 1.560f, 0.080f), 0.034f, 0.024f));
+    f.add(std::max(std::max(std::fabs(d - 0.004f) - 0.0040f, p.y - 1.652f + 0.12f * std::max(0.f, -p.z)), 1.520f + 1.1f * std::fabs(p.x) - 0.55f * std::max(0.f, 0.03f - p.z) - p.y), 0.003f, B_HEAD);
+    f.add(ell(p - vec3(0, 1.625f, -0.088f), vec3(0.024f, 0.017f, 0.015f)), 0.006f, B_HEAD);
+}
 void goggles(vec3 p, Field& f) {
     f.add(rbox(p - vec3(0, 1.670f, 0.090f), vec3(0.066f, 0.026f, 0.022f), 0.014f), 0.004f, B_HEAD);
     f.add(std::max(std::fabs(ell(p - vec3(0, 1.69f, -0.01f), vec3(0.108f, 0.14f, 0.128f))) - 0.004f, std::fabs(p.y - 1.690f) - 0.011f), 0.004f, B_HEAD);
@@ -622,7 +627,7 @@ void buildMesh(Part& pt, int lod) {
 
 struct Library {
     std::vector<std::unique_ptr<Part>> parts;
-    Part *head[2][3]{}, *hairs[14]{}, *hats[8]{}, *shade = nullptr, *frame = nullptr, *chains[2]{}, *packs[2]{}, *goggle = nullptr;
+    Part *head[2][3]{}, *hairs[14]{}, *hats[8]{}, *shade = nullptr, *mask = nullptr, *frame = nullptr, *chains[2]{}, *packs[2]{}, *goggle = nullptr;
     Part *tops[2][TG_COUNT]{}, *collars[2][2]{}, *arms[2]{}, *armsShort[2]{}, *hands[2]{}, *legs[2]{}, *pants[2]{}, *shorts[2]{}, *skirts = nullptr;
     Part *shoes[2][3]{}, *vests[2]{}, *belts[2]{};
     GpuMesh* weapons[W_COUNT]{};
@@ -723,6 +728,7 @@ void initHumans(Renderer& r, bool lowEnd) {
         L.chains[g] = part({-0.10f, 1.32f, -0.12f}, {0.10f, 1.58f, 0.17f}, 0.0034f, 0.022f, CM_GEAR, SL_SHIRT2, 122, SL_SHIRT2, [g](vec3 p, float, Field& f) { chain(p, g, f); });
         L.packs[g] = part({-0.19f, 1.02f, -0.32f}, {0.19f, 1.57f, 0.20f}, 0.0080f, 0.022f, CM_GEAR, SL_SHIRT2, 92, SL_SHIRT2, [g](vec3 p, float, Field& f) { backpack(p, g, f); });
     }
+    L.mask = part({-0.10f, 1.47f, -0.12f}, {0.10f, 1.68f, 0.135f}, 0.0036f, 0.02f, CM_CLOTH, SL_HAT, 123, SL_HAT, [](vec3 p, float, Field& f) { bandana(p, f); });
     L.goggle = part({-0.12f, 1.63f, -0.145f}, {0.12f, 1.71f, 0.125f}, 0.0050f, 0.02f, CM_GEAR, SL_HAT, 121, SL_HAT, [](vec3 p, float, Field& f) { goggles(p, f); });
 
     std::atomic<size_t> next{0};
@@ -823,6 +829,7 @@ void drawHumanPosed(Renderer& r, const mat4& root, const BonePose& bp, const Hum
     }
     if (o.hat != HAT_NONE) put(L.hats[o.hat]);
     if (o.shades && lod < 3) put(L.shade);
+    if (o.mask) put(L.mask);
     if (k.glasses && lod < 2) put(L.frame);
     if (o.goggles) put(L.goggle);
     }

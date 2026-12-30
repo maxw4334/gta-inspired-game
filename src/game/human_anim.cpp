@@ -516,7 +516,7 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
     // How men carry it: hips that stay level and square under shoulders that do the turning. (The recordings are of whoever was in the
     // room, and tools/mocap/gaits.py has them swing their hips further still, which suits some people and not him.)
     const float man = fem ? 0.f : (1 - 0.7f * saturate(p.limp)) * (1 - saturate(p.stoop)) * (dir.y > -0.2f ? 1.f : 0.4f);
-    const float going = smoothstepf(1.9f, 2.9f, v) * m * man; // he runs, rather than walks
+    const float going = smoothstepf(1.9f, 2.9f, v) * m * man * smoothstepf(0.45f, 0.80f, dir.y); // he runs, rather than walks, and forwards
     if (mk > 0) {
         quat rec0 = p.mo.q[0], hold(1, 0, 0, 0); // the recorded hips; and what puts the trunk back where it was once they are quieter
         if (man > 0) {
@@ -794,7 +794,7 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
             fkU[i] = glm::slerp(fkU[i], u, arm); fkF[i] = glm::slerp(fkF[i], f, arm); hnd = glm::slerp(hnd, p.mo.q[J + 3], arm * 0.8f);
         }
         if (const float mine_ = mkU * going * (p.trait == 1 && i || p.trait == 3 ? 0.f : 1.f); mine_ > 0) { // running: elbows at a right angle and clear of the ribs, driven back past the hip, fists loose
-            const float hard = smoothstepf(3.4f, 5.4f, v), beat = std::cos(ph - 0.10f) * (i ? -1.f : 1.f), late = std::cos(ph - 0.55f) * (i ? -1.f : 1.f);
+            const float hard = smoothstepf(3.4f, 5.4f, v), apart = clampf((moAnkle[1].z - moAnkle[0].z) / lerpf(0.62f, 0.86f, hard), -1.f, 1.f), beat = std::sin(apart * PI * 0.5f) * (i ? -1.f : 1.f), late = beat; // with the other leg, wherever that is
             const float swing = beat * lerpf(0.52f, 0.68f, hard) - lerpf(0.16f, 0.10f, hard), fold_ = lerpf(1.36f, 1.50f, hard) + lerpf(0.26f, 0.34f, hard) * late;
             const quat u = qCl * rz(s * 0.33f) * rx(-swing) * ry(-s * (0.04f + 0.16f * smoothstepf(-0.2f, 1.f, beat))), f = u * rx(-fold_);
             fkU[i] = glm::slerp(fkU[i], u, mine_ * 0.90f); fkF[i] = glm::slerp(fkF[i], f, mine_ * 0.90f); hnd = glm::slerp(hnd, rx(-0.05f), mine_); curl[i] = lerpf(curl[i], 1.10f, mine_);

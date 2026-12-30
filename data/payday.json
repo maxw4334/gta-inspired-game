@@ -1,0 +1,9 @@
+{
+  "tray": [320, 460],
+  "drawers": [80, 120],
+  "safe": [7200, 8900],
+  "goods": [260, 420],
+  "fenceRate": 0.6,
+  "restockMinutes": 25,
+  "seconds": { "pickLock": 5, "panel": 3.5, "plant": 2.4, "fuse": 4.5, "safe": 10, "keeperCall": 6, "guardDraw": 1.7, "policeAfterBlast": 22, "policeAfterBlastPanelOff": 45 }
+}

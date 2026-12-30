@@ -40,6 +40,7 @@ static const char* landmarkIcon(LandmarkType t) {
     case LandmarkType::Docks: return "A";
     case LandmarkType::Mansion: return "R";
     case LandmarkType::Airstrip: return "^";
+    case LandmarkType::Payday: return "L";
     }
     return "?";
 }
@@ -744,7 +745,7 @@ void Game::update(float dt) {
         auto& action = input->a;
         action.aim = action.fire = action.firePressed = action.coverPressed = false;
     }
-    heistInput(dt); chaseBot(dt);
+    heistInput(dt); paydayInput(dt); chaseBot(dt);
     updateShop(); // strips movement / combat input while the shop menu is open
     if (bustedTimer >= 0 || transfer.remaining > 0 || tumble.down) {
         Actions& m = input->a; m.coverPressed = false;
@@ -867,7 +868,7 @@ void Game::update(float dt) {
     }
     updateRoad(dt);
     updateStreet(dt);
-    updateHeist(dt);
+    updateHeist(dt); updatePayday(dt);
     if (current) tagged = current->bodyId().GetIndexAndSequenceNumber();
     choiceAge += dt;
     updateTalk(dt);
@@ -1336,7 +1337,7 @@ void Game::render() {
     lap("cars"); renderDebris();
     renderCrews(); lap("crews");
     peds.render(*renderer, cube, cam.pos, alpha); lap("peds");
-    renderClerks(); renderHeist();
+    renderClerks(); renderHeist(); renderPayday();
     if (opts.lineup > 0) renderLineup();
     effects.render(*renderer, cube, cam.pos);
     for (auto& g : grenades) {
@@ -1376,7 +1377,7 @@ void Game::render() {
         } else if (tumble.lying) {
             HumanPose up = player.pose; solveHuman(skeleton(player.outfit.female), up, bp); riseBlend(*tumble.lying, tumble.fall, bp);
             drawHumanPosed(*renderer, glm::rotate(glm::translate(mat4(1.f), player.position()), player.yaw, vec3(0, 1, 0)), bp, up, player.outfit, cam.pos);
-        } else { HumanPose now = player.poseAt(alpha); theftPose(now, root); heistPose(now, root); talkPose(now); climbPose(now); drawHuman(*renderer, root, now, player.outfit, cam.pos); if (take > 0 || goodsHeld() > 0) { BonePose bag; solveHuman(skeleton(player.outfit.female), now, bag); drawDuffel(bag, root); } }
+        } else { HumanPose now = player.poseAt(alpha); theftPose(now, root); heistPose(now, root); paydayPose(now, root); talkPose(now); climbPose(now); drawHuman(*renderer, root, now, player.outfit, cam.pos); if (take > 0 || goodsHeld() > 0 || marked > 0) { BonePose bag; solveHuman(skeleton(player.outfit.female), now, bag); drawDuffel(bag, root); } }
     }
     drawLightning();
     Headlight head;
@@ -1500,7 +1501,7 @@ void Game::drawHud(const Lighting& L) {
             }
         } else if (counterNear(player.position()) >= 0 || shopOpen >= 0) {
             drawShopPrompt(W, H, s);
-        } else if (Vehicle* v = heist.act.what == 0 && wastedTimer < 0 && bustedTimer < 0 && transfer.remaining <= 0 && !traffic.security.attempt.active && !cover.on && !grapple.on && !(aimBlend > 0.4f) ? nearestEnterable(inFight() ? 2.2f : 4.5f) : nullptr) {
+        } else if (Vehicle* v = heist.act.what == 0 && payday.act.what == 0 && wastedTimer < 0 && bustedTimer < 0 && transfer.remaining <= 0 && !traffic.security.attempt.active && !cover.on && !grapple.on && !(aimBlend > 0.4f) ? nearestEnterable(inFight() ? 2.2f : 4.5f) : nullptr) {
             std::string msg = std::string("Press ") + buttonName("enter") + " to drive the " + v->def.name;
             if (input->lastDevice == InputDevice::Touch) msg = "Tap ENTER to drive the " + v->def.name;
             ui::rect(W * 0.5f - ui::textWidth(msg.c_str(), 22 * s) * 0.5f - 18 * s, H * 0.7f - 12 * s, ui::textWidth(msg.c_str(), 22 * s) + 36 * s, 46 * s, vec4(0, 0, 0, 0.5f));
@@ -1523,7 +1524,7 @@ void Game::drawHud(const Lighting& L) {
     if (!showMap && !garage.open) { drawCombatHud(W, H, s); drawGrapple(W, H, s); }
     if (!showMap) drawMissionHud(W, H, s);
     if (!showMap) drawRaceHud(W, H, s);
-    if (!showMap) { drawShop(W, H, s); drawTheft(W, H, s); drawHeist(W, H, s); drawCounter(W, H, s); drawCarCard(W, H, s); }
+    if (!showMap) { drawShop(W, H, s); drawTheft(W, H, s); drawHeist(W, H, s); drawPayday(W, H, s); drawCounter(W, H, s); drawCarCard(W, H, s); }
     input->drawTouchOverlay(W, H);
     if (paused) drawPause();
 }
@@ -2064,6 +2065,7 @@ void Game::shutdown() {
     effects.destroy(*renderer);
     shutdownHumans(*renderer);
     vehicleLib.destroy(*renderer);
+    for (auto* m : ownMeshes) renderer->destroyMesh(m); ownMeshes.clear();
     renderer->destroyMesh(cube); renderer->destroyMesh(helmetMesh);
     world.destroy(*renderer);
     physics.shutdown();
