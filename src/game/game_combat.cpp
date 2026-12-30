@@ -65,12 +65,23 @@ void Game::respawnAtHospital() {
     showToast("Mercy General: hospital bill $" + std::to_string(bill), 4.f);
 }
 
+void Game::punctureWheel(Vehicle& car, int index) {
+    auto* e = entryOf(&car);
+    if (!e || car.wrecked) return;
+    if (!car.flatTyres) e->punctures = 0;
+    unsigned bit = 1u<<index;
+    if (e->punctures & bit) return;
+    e->punctures |= bit;
+    car.flatTyres = true;
+    if (audioOk) audio.play(Sfx::TyrePop, car.position());
+}
+
 void Game::damageVehicle(Vehicle* v, float dmg, vec3 at, vec3 dir) {
     if (!v || v->wrecked) return;
     v->health -= dmg;
     for (auto& e : vehicles)
         if (e.v.get() == v && e.ai && e.ai->enabled && !e.ai->panic) { e.ai->panic = true; e.ai->panicTimer = 10.f; }
-    if (v->health < Vehicle::BURNS_AT && v->burnTimer < 0) v->burnTimer = aiRng.range(16.f, 26.f); // time to get clear
+    if (v->health < Vehicle::BURNS_AT && v->burnTimer < 0) v->burnTimer = aiRng.range(5.f, 9.f); // time to get clear
     if (glm::length(dir) > 0.5f) {
         std::vector<DamageEvent> ev;
         quat inv = glm::conjugate(v->rotation());
@@ -106,6 +117,7 @@ void Game::explodeVehicle(Vehicle* v) {
 }
 
 void Game::explode(vec3 pos, float power, Vehicle* source) {
+    ignitePump(pos, true);
     effects.explosion(pos, power);
     vec3 listener = current ? current->position() : player.position();
     float d = glm::length(pos - listener);
@@ -116,7 +128,7 @@ void Game::explode(vec3 pos, float power, Vehicle* source) {
     peds.explosion(pos, r, 220.f * power);
     for (auto& e : vehicles) {
         Vehicle* v = e.v.get();
-        if (v == source) continue;
+        if (v == source || v->wrecked) continue;
         vec3 dv = v->position() - pos;
         float dist = glm::length(dv);
         if (dist > r) continue;
@@ -125,7 +137,13 @@ void Game::explode(vec3 pos, float power, Vehicle* source) {
         float m = v->def.mass;
         physics.bodies().ActivateBody(v->bodyId());
         v->applyImpulse(dir * m * 6.f * k + vec3(0, m * 4.f * k, 0), v->position() + vec3(0, -0.3f, 0));
-        damageVehicle(v, 520.f * k * power, pos, dir); // neighbours are battered, they don't all go off
+        // A lethal blast lights the car first. Avoid recursive explosions in dense traffic.
+        float damage = (source ? 1250.f : 1670.f) * k*k * power;
+        if (damage >= v->health) {
+            v->health = 1.f;
+            float delay = .22f + .09f*dist;
+            if (v->burnTimer < 0 || v->burnTimer > delay) v->burnTimer = delay;
+        } else damageVehicle(v, damage, pos, dir);
     }
     if (heli.active) {
         float hd = glm::length(heli.pos - pos);
@@ -192,13 +210,47 @@ void Game::fireWeapon() {
         RayHit h = physics.castRay(rayStart, dir, d.range, false, player.innerBody());
         float hd = h.hit ? h.fraction * d.range : d.range;
         body_hit::Hit hitAt; const int pi = peds.raycast(rayStart, dir, d.range, hitAt); const float pd = hitAt.dist;
+        // Jolt wheels are ray contacts, not bullet colliders. Test tyre ellipsoids
+        // against the nearest solid hit, allowing a small overlap with the wheel arch.
+        Vehicle* tyre = nullptr;
+        int wheelIndex = -1;
+        float tyreDist = d.range;
+        for (auto& e : vehicles) {
+            Vehicle& car = *e.v;
+            if (car.wrecked) continue;
+            vec3 delta = car.position()-rayStart;
+            float along = glm::dot(delta,dir);
+            if (along < -5 || along > hd+5 || glm::length(delta-dir*along)>5.f) continue;
+            quat inv = glm::conjugate(car.rotation());
+            vec3 radii(car.def.wheelWidth*.58f, car.def.wheelRadius, car.def.wheelRadius);
+            vec3 axis = (inv*dir)/radii;
+            float aa = glm::dot(axis,axis);
+            for (int i=0; i<4; ++i) {
+                const auto& w = car.wheel(i);
+                if (!w.contact) continue;
+                vec3 center = w.point + w.normal*car.def.wheelRadius;
+                vec3 rel = (inv*(rayStart-center))/radii;
+                float b = glm::dot(rel,axis);
+                float disc = b*b-aa*(glm::dot(rel,rel)-1.f);
+                if (disc < 0) continue;
+                float t = (-b-std::sqrt(disc))/aa;
+                if (t < 0 || t >= tyreDist || t > hd+(h.hit && h.body==car.bodyId() ? .16f : 0.f)) continue;
+                tyreDist=t; tyre=&car; wheelIndex=i;
+            }
+        }
         vec3 point;
         float cd;
-        if (heliRaycast(rayStart, dir, std::min(hd, pi >= 0 ? pd : 1e9f), cd)) {
+        if (heliRaycast(rayStart, dir, std::min(tyre ? tyreDist : hd, pi >= 0 ? pd : 1e9f), cd)) {
             point = rayStart + dir * cd;
             damageHeli(d.damage * 1.2f);
             bulletHit(point, -dir, true);
             hitMarker = 0.12f;
+        } else if (tyre && (pi < 0 || tyreDist < pd)) {
+            point = rayStart + dir*tyreDist;
+            punctureWheel(*tyre,wheelIndex);
+            if (auto* e = entryOf(tyre); e && e->police) reportCrime(12.f,2,ppos);
+            bulletHit(point,-dir,false);
+            hitMarker = .12f;
         } else if (pi >= 0 && pd < hd) {
             point = rayStart + dir * pd;
             bool cop = peds.peds[pi].cop;
@@ -221,6 +273,7 @@ void Game::fireWeapon() {
                 v->applyImpulse(dir * d.damage * 6.f, point);
                 hitMarker = 0.12f;
             }
+            if (!v && ignitePump(point,false)) hitMarker = .12f;
             bulletHit(point, h.normal, v != nullptr);
         } else point = rayStart + dir * d.range;
         if (k == 0) firstPoint = point;
@@ -386,6 +439,19 @@ void Game::updateCombat(float dt) {
         }
     peds.hurtNow.clear();
 
+    // Mark before detonation. The blast may append adjacent pumps and reallocate.
+    for (size_t j=0; j<pumpFires.size();) {
+        if (gameTime >= pumpFires[j].until) {
+            pumpFires[j] = pumpFires.back(); pumpFires.pop_back(); continue;
+        }
+        if (pumpFires[j].due >= 0 && gameTime >= pumpFires[j].due) {
+            vec3 center = pumpFires[j].center;
+            pumpFires[j].due = -1;
+            effects.fire(center, 22.f, 1.1f);
+            explode(center, 1.55f, nullptr);
+        }
+        ++j;
+    }
     // grenades
     for (auto& g : grenades) {
         g.fuse -= dt;
@@ -409,7 +475,7 @@ void Game::updateCombat(float dt) {
             vec3 p = grenades[i].pos;
             grenades[i] = grenades.back(); grenades.pop_back();
             int before = peds.killedThisFrame;
-            explode(p, 1.f, nullptr);
+            explode(p, 1.4f, nullptr);
             int kills = peds.killedThisFrame - before;
             if (kills > 0) reportCrime(45.f * kills, 1, p);
         } else i++;
@@ -421,11 +487,12 @@ void Game::updateCombat(float dt) {
         if (getenv("BK_CRASH_TRACE") && v == current && v->blow > 4.f) LOGI("  crash t=%.1f %.1f g at %.0f,%.1f,%.0f speed %.1f vy %.1f health %.0f %s", gameTime, v->blow, v->position().x, v->position().y, v->position().z, v->speed(), v->velocity().y, v->health, v->debugWheels().c_str());
         float dv = v->blow * 9.81f / 60.f; // m/s of sudden velocity change (once per blow, however many frames are drawn)
         if (dv > 6.f && !v->wrecked) {
-            // crashes dent, smoke and slow a car down; only bullets and blasts can set it alight
+            // Severe impacts can ignite an already battered engine.
             float dmg = (dv - 6.f) * 14.f;
             bool mark = mission.active && mission.type == MissionType::Takedown && v == mission.car;
             if (mark) dmg *= 1.8f; // ramming the target of a takedown wears it down for real
-            else dmg = std::min(dmg, std::max(0.f, v->health - Vehicle::CRASH_FLOOR));
+            else if (dv < 24.f || v->health > Vehicle::CRASH_FLOOR + 1.f) dmg = std::min(dmg, std::max(0.f, v->health - Vehicle::CRASH_FLOOR));
+            else dmg = std::min(dmg, std::max(0.f, v->health - 1.f));
             if (v == current && dv > 11.f) hurtPlayer(std::min((dv - 11.f) * 1.7f, std::max(0.f, playerHealth + playerArmor - 8.f))); // a bad crash hurts, but doesn't kill on its own
             if (dmg > 0) damageVehicle(v, dmg, v->position(), vec3(0));
         }
