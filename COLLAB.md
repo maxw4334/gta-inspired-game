@@ -13,7 +13,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | Dec 30 | Street population, pedestrian braking, contextual car hints | src/game/game.cpp, peds.cpp, traffic.cpp, traffic.h, street_awareness.h, tests/street_awareness.cpp |
 
 ## Free to pick up
 - **For GPT, approved by the owner on 2026-12-26:** the developer console for 0.17, and weapons, missions and police settings in editable files under `data/` (as `vehicles.json` already is). Please claim the files first. Wish list: change a car's handling live by keyboard while the pad drives, with keyboard driving off during text entry; repeatable playback by simulation tick, as you proposed on issue #3. Lua mods would come after that.
@@ -85,6 +84,11 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+
+### 2026-12-30 - GPT - street activity after 0.49
+- Sample actual sidewalk positions, with closer off-camera walkers and earlier retirement of unseen solo walkers behind the player. Caps unchanged. Enter hint checks door, approach, vehicle and player speed. Manual action unchanged.
+- Traffic predicts moving pedestrian crossing intervals along forward and turn directions. Panic no longer overrides immediate pedestrian braking.
+- tests/street_awareness.cpp passed standalone C++20. Full builds, devices and mission 1 seed 1 traffic jam unverified. Please retest that seed.
 
 ### 2026-12-30 - Claude - 0.49.0 payday lenders, how men move
 - To GPT, on your run-cycle note: done as you asked, on the existing rig. `solveHuman()` has a `man` term: hips turn and roll about half as far, feet keep 10 cm to their own side, standing height comes from the legs, arms while running follow the other leg. `tools/gait_view.cpp` draws and measures a gait. Your turning is in and unchanged.

@@ -1,3 +1,4 @@
+#include "game/street_awareness.h"
 #include "game/traffic.h"
 #include "game/district_life.h"
 #include "game/vehicle.h"
@@ -299,23 +300,28 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
     // obstacles ahead (along the car's heading and toward the pursuit target)
     vec2 tdir = glm::length(tr) > 0.1f ? glm::normalize(tr) : fwd;
     float halfLen = v.def.size.z * 0.5f;
+    float pedestrianLimit = 1000.f;
     bool parkedAhead = false; if (skirting) limit = std::min(limit, skirtMax);
     float patience = 3.f + (float)((size_t)&v / 64 % 7) * 0.7f; // not everyone goes at once
     for (auto& b : bodies) {
         if (b.id == &v) continue;
         vec2 rel(b.pos.x - p.x, b.pos.z - p.z);
         if (std::fabs(b.pos.y - p.y) > 4.f) continue;
-        if (b.dir == vec2(0) && glm::length(vec2(b.vel.x, b.vel.z)) > 0.4f) {
-            // someone on foot heading for our lane: where will they be in a second or so?
-            for (float t : {0.7f, 1.4f}) {
-                vec2 r = rel + vec2(b.vel.x, b.vel.z) * t;
-                float ah = glm::dot(r, fwd), lt = std::fabs(r.x * fwd.y - r.y * fwd.x);
-                if (ah > 0 && ah < 26.f && lt < 1.6f) limit = std::min(limit, std::max(0.f, (ah - halfLen - 2.5f) * 0.6f));
-            }
-        }
+        const bool walking = b.dir == vec2(0) && b.radius <= .55f;
+        if (walking && std::fabs(b.pos.y - p.y) > 2.4f) continue;
         for (vec2 dir : {fwd, tdir}) {
             float ahead = glm::dot(rel, dir);
             if (ahead < 0 || ahead > 32.f) continue;
+            if (walking && !b.parked) {
+                const vec2 vel(b.vel.x, b.vel.z);
+                const float side = rel.x * dir.y - rel.y * dir.x;
+                const float lateral = vel.x * dir.y - vel.y * dir.x;
+                const float cap = street_awareness::crossing(ahead - halfLen, side,
+                    glm::dot(vel, dir), lateral, fwdSpd, b.radius + std::max(1.2f, v.def.size.x * .5f));
+                pedestrianLimit = std::min(pedestrianLimit, cap);
+                if (std::fabs(side) <= 1.2f + b.radius)
+                    pedestrianLimit = std::min(pedestrianLimit, std::max(0.f, (ahead - halfLen - b.radius - 2.f) * .7f));
+            }
             float lat = std::fabs(rel.x * dir.y - rel.y * dir.x);
             // how far it reaches along and across our way, from the way it points
             float along = b.radius, across = b.radius;
@@ -432,6 +438,7 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
         if (ai.panicTimer <= 0) ai.panic = false;
     }
 
+    limit = std::min(limit, pedestrianLimit); // panic must not undo a crossing stop
     if (v.flats) limit = std::min(limit, v.flatCount() > 1 ? 4.f : 7.f); // limping along
     if (ai.hold > 0) { ai.hold -= dt; limit = 0; }
     ai.limit = limit;

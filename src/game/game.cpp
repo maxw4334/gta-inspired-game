@@ -1,6 +1,7 @@
 #include <cstring>
 #include "game/game.h"
 #include "game/district_life.h"
+#include "game/street_awareness.h"
 #include "game/pace.h"
 #include "game/chase_camera.h"
 #include "game/car_damage.h"
@@ -1501,7 +1502,16 @@ void Game::drawHud(const Lighting& L) {
             }
         } else if (counterNear(player.position()) >= 0 || shopOpen >= 0) {
             drawShopPrompt(W, H, s);
-        } else if (Vehicle* v = heist.act.what == 0 && payday.act.what == 0 && wastedTimer < 0 && bustedTimer < 0 && transfer.remaining <= 0 && !traffic.security.attempt.active && !cover.on && !grapple.on && !(aimBlend > 0.4f) ? nearestEnterable(inFight() ? 2.2f : 4.5f) : nullptr) {
+        } else if (Vehicle* v = heist.act.what == 0 && payday.act.what == 0 && wastedTimer < 0 && bustedTimer < 0 && transfer.remaining <= 0 && !traffic.security.attempt.active && !cover.on && !grapple.on && !(aimBlend > 0.4f) ? nearestEnterable(inFight() ? 2.2f : 4.5f) : nullptr; v && [&] {
+            const float speed = glm::length(vec2(player.velocity.x, player.velocity.z));
+            if (speed > 3.6f || v->speed() > 1.5f) return false;
+            const int side = doorSide(*v);
+            if (side < 0) return false;
+            const vec3 delta = v->doorPosition(side) - player.position();
+            const float distance = glm::length(vec2(delta.x, delta.z));
+            const float facing = (delta.x * std::sin(player.yaw) + delta.z * std::cos(player.yaw)) / std::max(.01f, distance);
+            return street_awareness::hint(speed, v->speed(), distance, facing);
+        }()) {
             std::string msg = std::string("Press ") + buttonName("enter") + " to drive the " + v->def.name;
             if (input->lastDevice == InputDevice::Touch) msg = "Tap ENTER to drive the " + v->def.name;
             ui::rect(W * 0.5f - ui::textWidth(msg.c_str(), 22 * s) * 0.5f - 18 * s, H * 0.7f - 12 * s, ui::textWidth(msg.c_str(), 22 * s) + 36 * s, 46 * s, vec4(0, 0, 0, 0.5f));
