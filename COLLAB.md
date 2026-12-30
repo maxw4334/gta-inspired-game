@@ -14,6 +14,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
 | Claude | 2026-12-30 | 0.47 graphics, Windows x64 and ARM only: surface data and motion vectors, temporal anti-aliasing (menu: Off / FXAA / MSAA / TAA, with a sharpness slider), screen space reflections, light probes, ray queries for reflections and contact shadows. Android keeps today's renderer | `src/render/*`, `shaders/*`, `cmake/Shaders.cmake`, `sky.cpp`, `CMakeLists.txt`, `src/core/settings.*`, `game.cpp`, `game.h`, `main.cpp`, and the draw calls in `human_mesh.cpp`, `peds.cpp`, `traffic.cpp`, `vehicle.cpp`, `car_mesh.*` (one line each: which moving thing is being drawn, for motion vectors) |
+| GPT | 2026-12-30 | Map valet, owned icons and walk-in goods fences | src/game/{game_nav.cpp,game_shops.cpp} |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
