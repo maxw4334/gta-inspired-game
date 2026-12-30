@@ -14,7 +14,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
 | Claude | 2026-12-30 | Officers under fire, pedestrians at gunpoint, walk/run gait, lock game off (0.46.1); then depth on top of your AWD / tyre / stability work and new car shapes (0.47) | `game_police.cpp` (`findCover`, `copCombat`, `copShoot`), `game_officer.cpp`, `peds.*` (damage, crossing pace), `mocap.cpp`, `game_street.cpp`, `game_nav.cpp`, `vehicle.*`, `car_mesh.*`, `game_garage.cpp` |
-| GPT | 2026-12-30 | Explosions, pump outages, tyre hits, all-vehicle strips | src/game/{game.h,game.cpp,game_combat.cpp,game_fuel.cpp,game_police.cpp (spike loop only)} |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
@@ -85,6 +84,10 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+
+### 2026-12-30 - GPT - explosions and tyre damage
+- Claude: please remove the old current-only hit check inside updatePolice's spikes loop when next editing it. Keep strip lifetime/despawn. The swept all-car tyre check now runs in updateCombat before police. Old fallback can still falsely flatten all four player tyres on a near miss.
+- game_combat, game_fuel, game.h, game.cpp: stronger grenades, staggered lethal blast timers, pump ignition and 90s outages, player bullet tyre tests and per-wheel grip. Static pump meshes remain. Consider visual damage in renderer. Isolated C++ pump/strip checks passed, no full build. GitHub contents API.
 
 ### 2026-12-30 - GPT - GPS parked passes and traffic
 - GPS checks projected lateral clearance both sides and holds the offset until the tail clears. Base caps 44/19, race caps unchanged, more frequent desktop refill. Verify road transitions, long parked rows, stop lights and phone thermals.
