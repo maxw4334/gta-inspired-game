@@ -95,11 +95,17 @@ void Game::updateTalk(float dt) {
             if (talk.asked == 0) { // something friendly
                 if (talk.heat > 0) {
                     const bool ok = aiRng.chance(hard ? 0.65f : 0.9f); talk.heat = ok ? 0 : talk.heat;
-                    answer(ok ? "calmed" : "notCalmed", ok ? Palms : Jab); if (ok) talk.leaving = 2.6f;
+                    answer(ok ? "calmed" : "notCalmed", ok ? Palms : Jab); if (ok) { p->social.memory.remember(gameTime, 0); talk.leaving = 2.6f; }
                 } else if (++talk.said >= 3) { answer("bye", Wave); talk.leaving = 1.8f; }
-                else answer(talk.said == 1 ? "helloBack" : "chatBack", talk.said == 1 ? Wave : aiRng.chance(0.5f) ? Shrug : Chest);
+                else {
+                    const bool again = p->social.memory.friendly(gameTime);
+                    answer(talk.said == 1 ? (again ? "againBack" : "helloBack") : "chatBack", talk.said == 1 ? Wave : aiRng.chance(0.5f) ? Shrug : Chest);
+                    p->social.memory.remember(gameTime, 0);
+                }
             } else { // something that was not
-                talk.heat += 1.f; const float limit = timid ? 1.f : hard ? 3.f : 2.f;
+                talk.heat += 1.f;
+                p->social.memory.remember(gameTime, int(talk.heat));
+                const float limit = timid ? 1.f : hard ? 3.f : 2.f;
                 if (talk.heat < limit) answer(talk.heat < 2.f ? "annoyed" : "angry", hard ? Jab : Shrug);
                 else if (hard) { answer("snap", Jab); talk.leaving = 0.9f; talk.how = p->temper == Ped::Armed && aiRng.chance(0.5f) ? 3 : 2; }
                 else { answer(timid ? "scared" : "leave", Palms); talk.leaving = 1.4f; talk.how = timid ? 1 : 0; }
@@ -120,23 +126,29 @@ void Game::updateTalk(float dt) {
     if (!free_ || violence > 0 || aimingNow() || talk.rest > 0 || counterNear(pp) >= 0 || (mission.active && mission.stage > 1)) return;
     Ped* best = nullptr; float bd = 3.1f; const vec3 look(std::sin(player.yaw), 0, std::cos(player.yaw)); const float pace_ = glm::length(vec2(player.velocity.x, player.velocity.z));
     for (auto& q : peds.peds) {
-        if (!ped_social::calm(q) || q.staff || q.actor || q.id == talk.past) continue;
+        if (!ped_social::calm(q) || q.staff || q.actor) continue;
         const vec3 to = q.pos - pp; const float d = glm::length(to); if (d > 3.1f || std::fabs(to.y) > 1.2f) continue;
-        if (d < 0.72f && pace_ > 1.5f && talk.quiet <= 0) { // walked into them
-            talk.quiet = 20.f; peds.stagger(q, glm::normalize(vec3(player.velocity.x, 0, player.velocity.z)) * std::min(pace_ * 0.35f, 1.1f));
-            const bool cross = (q.temper == Ped::Brave || q.temper == Ped::Armed) && aiRng.chance(0.75f);
-            say("Stranger", line(cross ? "bumped" : "bumpedSoft").c_str(), q.pos, 2.4f);
+        if (d < 0.72f && pace_ > 1.5f && talk.quiet <= 0 && q.social.memory.canBump(gameTime)) { // walked into them
+            const int level = q.social.memory.bump(gameTime);
+            talk.quiet = 1.25f; peds.stagger(q, glm::normalize(vec3(player.velocity.x, 0, player.velocity.z)) * std::min(pace_ * 0.35f, 1.1f));
+            const bool cross = (q.temper == Ped::Brave || q.temper == Ped::Armed) && (level > 1 || aiRng.chance(0.75f));
+            say("Stranger", line(level > 1 ? "repeatBump" : cross ? "bumped" : "bumpedSoft").c_str(), q.pos, 2.4f);
             if (traceTalk()) LOGI("talk %.1f: walked into somebody, temper %d, cross %d", gameTime, q.temper, cross);
-            if (cross) { startTalk(q, 1.f); talk.theirHands = Jab; talk.theirs = 0; return; }
-            continue;
+            if (level >= 2 && !cross) { peds.alarmOne(q, pp); return; }
+            if (cross) { startTalk(q, float(level)); talk.theirHands = Jab; talk.theirs = 0;
+                if (level >= 3) { talk.leaving = 1.1f; talk.how = 2; }
+            }
+            return;
         }
         if (d < bd && glm::dot(to / std::max(d, 0.01f), look) > 0.45f) { bd = d; best = &q; }
     }
     if (!best || pace_ > 3.4f) return;
-    offer("Greet", "Provoke");
+    const int prior = best->social.memory.heat(gameTime);
+    const bool again = best->social.memory.friendly(gameTime);
+    offer(prior ? "Calm down" : again ? "Greet again" : "Greet", "Provoke");
     for (int i = 0; i < 2; i++) if (pressed(i)) {
-        a.choiceA = a.choiceB = false; startTalk(*best, 0); talk.asked = i; talk.due = aiRng.range(1.3f, 1.9f); talk.mine = 0; talk.myHands = i ? Jab : Wave;
-        say("You", line(i ? "provoke" : "hello").c_str(), pp, 2.f); return;
+        a.choiceA = a.choiceB = false; startTalk(*best, float(prior)); talk.asked = i; talk.due = aiRng.range(1.3f, 1.9f); talk.mine = 0; talk.myHands = i ? Jab : prior ? Palms : Wave;
+        say("You", line(i ? "provoke" : prior ? "calm" : again ? "again" : "hello").c_str(), pp, 2.f); return;
     }
 }
 
