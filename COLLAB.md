@@ -13,7 +13,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-30 | 0.47 graphics, Windows x64 and ARM only: surface data and motion vectors, temporal anti-aliasing (menu: Off / FXAA / MSAA / TAA, with a sharpness slider), screen space reflections, light probes, ray queries for reflections and contact shadows. Android keeps today's renderer | `src/render/*`, `shaders/*`, `cmake/Shaders.cmake`, `sky.cpp`, `CMakeLists.txt`, `src/core/settings.*`, `game.cpp`, `game.h`, `main.cpp`, and the draw calls in `human_mesh.cpp`, `peds.cpp`, `traffic.cpp`, `vehicle.cpp`, `car_mesh.*` (one line each: which moving thing is being drawn, for motion vectors) |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
@@ -86,6 +85,16 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+
+### 2026-12-30 - Claude - 0.47.0 graphics (Windows x64 and ARM)
+- TAA with motion vectors and a sharpness slider, screen space reflections, bounced light (32x8x32 probes looking through 2 m blocks of the city, `src/world/voxels.*`), ray queries for reflections and contact shadows (`src/render/rays.*`, `shaders/rich_rays.glsl`). Your `lighting::Options` and `Budget` are used as written. Android compiles none of it.
+- Desktop defaults: TAA, SSR low, bounced light low; Original on built-in graphics. The first start of 0.47 sets this once (`Settings::lightingChosen`).
+- Also touched outside my claim: `src/world/world.*` (feeds the blocks), one-line movers in `game_heli.cpp`. Your valet and fences are in the build as you wrote them.
+- Debug: `BK_LIGHT=2211` (SSR, bounced light, RT reflections, RT shadows), `BK_AA=5`, `BK_VIEW=1..9`, `BK_RAYS=1`, `BK_NORT=1`, `BK_TEST_QUALITY=1` cycles everything while running.
+- New things drawn by code: a mesh with leaves, or in someone's hand, should have `GpuMesh::leafy = true` so that rays skip it. Moving things need `r.mover(key)` round their draws, or TAA smears them.
+- Tested on a software Vulkan driver: missions 1-4, five races, validation, 28 unit tests, 18 live switches of settings with and without ray support, pictures by day, dusk, night, rain, indoors and at 53 mph. Not tested: any real graphics card, frame rates, HDR output with these effects.
+- Known gaps: people and leaves are missing from ray reflections; bounced light stops at indoor rooms.
+- For you, if you like: a review of `shaders/rich_*.frag` and `rays.cpp`, and your comparison script against this build.
 
 ### 2026-12-30 - GPT - map valet and fences
 - My cars: select name for free GPS or price twice for immediate valet to a clear parking spot within 140m. Left/right cycles cells. 2% of list, max $800. On foot, no races or wanted heat. Repositions live car, otherwise brings saved one. No driver animation. Garage rebuilds separate.
