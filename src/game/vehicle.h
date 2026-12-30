@@ -20,6 +20,7 @@ struct VehicleDef {
     std::string body;         // a variation on the style: hatch, wagon, coupe, classic, minivan, crossover, wedge, box, dune
     std::vector<float> gears{3.1f, 2.05f, 1.48f, 1.14f, 0.9f};
     float downforce = 0.05f;  // at 50 m/s, as a share of the car's weight
+    float frontShare = .45f, transferShare = .35f, tyreProfile = 50.f, escThreshold = .14f;
     std::string drive = "fwd";
     int engine = 0;           // which engine it sounds like (EngineKind)
     float brakes = 1.5f;      // stopping grip against cornering grip: well above 1, so the pedal feels strong
