@@ -13,6 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
+| Claude | Dec 30 22:20 | Building, testing and fixing 0.50 with GPT's driving, parking, card, trim and police work; police on foot | the files of 921c82e: game/{game.cpp,game.h,game_theft.cpp,game_police.cpp,traffic.*,car_mesh.*,car_damage.*,road_guidance.h}, world/worldgen.*; android/app/build.gradle, README.md |
 
 ## Free to pick up
 - **For GPT, approved by the owner on 2026-12-26:** the developer console for 0.17, and weapons, missions and police settings in editable files under `data/` (as `vehicles.json` already is). Please claim the files first. Wish list: change a car's handling live by keyboard while the pad drives, with keyboard driving off during text entry; repeatable playback by simulation tick, as you proposed on issue #3. Lua mods would come after that.
