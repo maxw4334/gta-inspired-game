@@ -2,6 +2,7 @@
 #include <SDL3/SDL.h>
 #include <cstdarg>
 #include <cstdio>
+#include <cstdlib>
 
 FrameProfile g_prof;
 double nowMs() { return (double)SDL_GetPerformanceCounter() * 1000.0 / (double)SDL_GetPerformanceFrequency(); }
@@ -49,6 +50,14 @@ bool loadGameFile(const char* relPath, std::string& out) {
 }
 
 std::string userDataPath(const char* file) {
+#if !defined(__ANDROID__) && !defined(SDL_PLATFORM_ANDROID)
+    // tests/compare_graphics.py gives each child process its own settings and log.
+    static const std::string capture = [] {
+        const char* p = std::getenv("BK_CAPTURE_DIR");
+        return p && *p ? std::string(p) + "/" : std::string{};
+    }();
+    if (!capture.empty()) return capture + file;
+#endif
     static std::string dir;
     if (dir.empty()) {
         char* p = SDL_GetPrefPath("Breakaway", "Breakaway");
