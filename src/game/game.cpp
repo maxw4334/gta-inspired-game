@@ -197,8 +197,11 @@ void Game::streamVehicles() {
         } else i++;
     }
     spawnTraffic(pp);
+    if (!racing() && traffic.maxCars > 20) spawnTraffic(pp);
     // parked cars, the nearest first; the first time all at once, then a few at a time
-    const size_t most = renderer->quality.streets == 0 ? 26 : traffic.maxCars < 20 ? 46 : 84;
+    int movingCount = 0;
+    for (const auto& e : vehicles) if (e.ai && e.ai->enabled) ++movingCount;
+    const size_t most = renderer->quality.streets == 0 ? traffic.maxCars + 10 : traffic.maxCars < 20 ? 49 : 98;
     int budget = vehicles.size() < 3 ? 60 : 6;
     std::vector<std::pair<float, size_t>> open;
     for (size_t s = 0; s < world.data.parking.size(); s++) {
@@ -214,7 +217,7 @@ void Game::streamVehicles() {
         // The place stays shut until the player has been away: it would only ever make the same car again, right behind the first.
         bool taken = false; for (auto& e : vehicles) if (vec3 r = e.v->position() - ps.pos; std::fabs(r.y) < 2.5f && r.x * r.x + r.z * r.z < 4.6f * 4.6f) { taken = true; break; }
         if (taken && !old) { slots[s].spawned = slots[s].shut = true; continue; }
-        if (vehicles.size() + (size_t)std::max(0, traffic.maxCars - 14) >= most) { // full: the farthest parked car makes room, if it is a good way farther off
+        if (vehicles.size() + (size_t)std::max(0, traffic.maxCars - movingCount) >= most) { // full: the farthest parked car makes room, if it is a good way farther off
             size_t far_ = vehicles.size(); float fd = std::max(dist + 35.f, 120.f);
             for (size_t i = 0; i < vehicles.size(); i++) {
                 auto& e = vehicles[i];
@@ -242,9 +245,9 @@ void Game::spawnTraffic(vec3 pp) {
     for (auto& e : vehicles) if (e.ai && e.ai->enabled) n++;
     const auto here = district_life::area(world.data.districtAt(pp.x,pp.z),pp.x,pp.z);
     const int localCap = int(traffic.maxCars*district_life::at(here,hour).traffic+.5f);
-    if (n >= (racing() ? traffic.maxCars / 2 : localCap)) return;
+    if (n >= (racing() ? (traffic.maxCars < 20 ? 8 : 15) : localCap)) return;
     vec3 pos; float yaw; DriverAI ai;
-    if (!traffic.pickSpawn(pp, vec3(cam.pos), cam.forward, 80.f, 200.f, aiRng, pos, yaw, ai)) return;
+    if (!traffic.pickSpawn(pp, vec3(cam.pos), cam.forward, 62.f, 178.f, aiRng, pos, yaw, ai)) return;
     if (racing() && raceRoad(vec2(pos.x, pos.z), 3.f)) return; // closed for the race
     for (auto& e : vehicles) if (glm::length(e.v->position() - pos) < 14.f) return;
     RayHit g = physics.castRay(pos + vec3(0, 3.5f, 0), vec3(0, -1, 0), 10, true); // low enough to start under a tunnel roof
