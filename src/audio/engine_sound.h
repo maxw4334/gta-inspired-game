@@ -15,7 +15,7 @@ public:
     void init(float sampleRate, uint32_t seed, const Sample* loops);
     void setKind(EngineKind k, uint64_t key); // key: which car, so each keeps a voice of its own
     // Once per block. rpm 0 = engine off.
-    void control(float rpm, float load, float speed, float slip, float brake, float wet, bool offRoad, float scrape, float doppler, float dt);
+    void control(float rpm, float load, float speed, float slip, float brake, float wet, bool offRoad, float scrape, float doppler, float dt, float motor = -1);
     float tick();
 
 private:
@@ -37,4 +37,6 @@ private:
     float brake = 0, brakeOn = 0, absPh = 0, absEnv = 0, absHz = 12, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0, brLp = 0, padPh = 0;
     float play(Play& p);
     float engine();
+    float motorOn = 0, motorLoad = 0, mph1 = 0, mph2 = 0, mph3 = 0, hum1 = 0, hum2 = 0, hum3 = 0; // the electric side: whine of motor and gears, and the hum that warns people on foot
+    float motorVoice();
 };

@@ -274,10 +274,10 @@ void fineCabin() {
     const vec3 gn = glm::normalize(vec3(0, 0.45f, -1.f)), gu = glm::normalize(vec3(0, 1.f, 0.45f));
     const vec3 g(sx, dy + 0.020f, dz - 0.20f);
     Face gf{g + gn * 0.012f, X, gu, gn};
-    pod(t, g + vec3(0, -0.02f, 0.085f), vec3(0.172f, 0.070f, 0.095f), dark, in(PLASTIC), 0.30f, 1, mat3(1.f), 16);
+    pod(t, g + vec3(0, -0.02f, 0.128f), vec3(0.172f, 0.070f, 0.095f), dark, in(PLASTIC), 0.30f, 1, mat3(1.f), 16);
     surf(t, 18, 4, [&](float u, float v) { // the hood over the dials
-        float a = (u - 0.5f) * 2.f, x = a * 0.170f, h = 0.076f * std::pow(std::max(0.f, 1 - std::pow(std::fabs(a), 3.2f)), 0.45f) - 0.030f;
-        return g + X * x + gu * h + gn * lerpf(-0.10f, 0.055f - 0.03f * a * a, v); }, [&](vec3 p) { return g + X * glm::dot(p - g, X) * 0.8f - gu * 0.05f; }, dark, in(c.seatG == CLOTH ? PLASTIC : LEATHER));
+        float a = (u - 0.5f) * 2.f, x = a * 0.170f, h = 0.096f * std::pow(std::max(0.f, 1 - std::pow(std::fabs(a), 3.2f)), 0.45f) - 0.030f;
+        return g + X * x + gu * h + gn * lerpf(-0.10f, 0.042f - 0.02f * a * a, v); }, [&](vec3 p) { return g + X * glm::dot(p - g, X) * 0.8f - gu * 0.05f; }, dark, in(c.seatG == CLOTH ? PLASTIC : LEATHER));
     slab(t, {g, X, gu, gn}, 0, -0.004f, 0.150f, 0.054f, 0.012f, rgb(0x08090b), in(PLASTIC));
     vec3 face = sporty ? rgb(0x14100e) : muscle ? rgb(0x1a1612) : rgb(0x0b0c0e), ink = muscle ? rgb(0xffd890) : rgb(0xdce8f0);
     const MatParams LIT(MAT_EMISSIVE, 1);
@@ -286,13 +286,14 @@ void fineCabin() {
         disc(t, gf, x, 0, 0, 0.050f, 0, 2 * PI, 0.0010f, face, in(SCREEN));
         disc(t, gf, x, 0, 0.0495f, 0.0550f, 0, 2 * PI, 0.0060f, sporty ? rgb(0x9a2018) : CHROME * 0.85f, in(METAL));
         for (int i = 0; i <= ticks; i++) { float a = -2.2f + 4.4f * i / ticks; bool big = i % (k ? 2 : 4) == 0; disc(t, gf, x, 0, big ? 0.0375f : 0.0425f, 0.0465f, a - (big ? 0.030f : 0.014f), a + (big ? 0.030f : 0.014f), 0.0016f, ink * (big ? 0.55f : 0.32f), LIT); }
-        if (k) disc(t, gf, x, 0, 0.0400f, 0.0470f, 1.58f, 2.2f, 0.0018f, rgb(0xe02010) * 0.6f, LIT);
+        if (k && d.ev) { disc(t, gf, x, 0, 0.0400f, 0.0470f, -2.2f, -0.968f, 0.0018f, rgb(0x20d070) * 0.55f, LIT); disc(t, gf, x, 0, 0.0350f, 0.0475f, -0.990f, -0.945f, 0.0019f, ink * 0.8f, LIT); } // power, and below the mark what comes back
+        else if (k) disc(t, gf, x, 0, 0.0400f, 0.0470f, 1.58f, 2.2f, 0.0018f, rgb(0xe02010) * 0.6f, LIT);
         slab(t, {gf.o + gn * 0.0012f, X, gu, gn}, x, -0.026f, 0.011f, 0.0045f, 0.0006f, glow * 0.10f, LIT);
         out.dialAt[k] = gf.o + X * x + gn * 0.0035f;
         disc(t, gf, x, 0, 0, 0.0075f, 0, 2 * PI, 0.0058f, rgb(0x0a0a0b), in(PLASTIC));
     }
-    for (int k = 0; k < 2; k++) for (int i = 0; i < 5; i++) slab(t, gf, (k ? 0.126f : -0.126f), -0.024f + i * 0.0105f, 0.006f, 0.0034f, 0.0012f, i < (k ? 3 : 4) ? (i == 0 ? rgb(0xe04020) : ink) * 0.45f : rgb(0x202428) * 0.3f, LIT); // fuel, temperature
-    slab(t, gf, 0, 0.034f, 0.008f, 0.0035f, 0.0012f, rgb(0x20c040) * 0.12f, LIT); slab(t, gf, 0, -0.036f, 0.010f, 0.0040f, 0.0012f, rgb(0xd08010) * 0.12f, LIT);
+    for (int k = 0; k < 2; k++) for (int i = 0; i < 5; i++) slab(t, gf, (k ? 0.126f : -0.126f), -0.024f + i * 0.0105f, 0.006f, 0.0034f, 0.0012f, i < (k ? 3 : 5) ? (i == 0 ? rgb(0xe04020) : ink) * 0.45f : rgb(0x202428) * 0.3f, LIT); // fuel, temperature
+    out.dialAt[2] = gf.o - X * 0.126f + gn * 0.0035f; // the tank's pointer runs up and down beside its bars
     out.dialX = X; out.dialU = gu; out.dialN = gn;
     { MeshBuilder& nb = out.needle; Face f{vec3(0), vec3(1, 0, 0), vec3(0, 1, 0), vec3(0, 0, 1)}; slab(nb, f, 0, 0.0155f, 0.0011f, 0.0250f, 0.0012f, rgb(0xff4a20), LIT); }
     // column, stalks, ignition

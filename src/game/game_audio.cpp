@@ -6,7 +6,7 @@
 // range such an engine really has: a heavy diesel is all done where a sports car is getting going.
 static float engineSpeed(const Vehicle& v) {
     const EngineVoice& e = ENGINE_VOICES[v.def.engine];
-    float r = v.engineRevs(); if (r < 50.f) return 0;
+    float r = v.engineRevs(); if (r < 50.f || v.def.ev) return 0;
     return e.idle + clampf((r - 900.f) / (v.def.maxRpm - 900.f), 0.f, 1.02f) * (e.redline - e.idle);
 }
 
@@ -120,7 +120,7 @@ void Game::updateAudio(float dt) {
         c.key = (uint64_t)(uintptr_t)&v;
         c.pos = v.position(); c.vel = v.velocity();
         c.rpm = engineSpeed(v); c.load = v.shifting() ? 0.1f : v.throttleAmount(); // off the gas between gears
-        c.speed = v.speed();
+        c.speed = v.speed(); if (v.def.motor > 0) c.motor = saturate(std::max(v.throttleAmount(), v.regen() * 0.55f));
         c.slip = v.speed() > 1.5f || v.throttleAmount() > 0.6f ? saturate(v.tireSlip()) : 0.f;
         c.brake = v.brakeWork();
         c.wet = saturate(weather.wetnessAt(vec2(c.pos.x, c.pos.z)));

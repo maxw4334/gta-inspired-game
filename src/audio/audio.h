@@ -25,6 +25,7 @@ struct CarSound {              // one running car near the listener
     float rpm = 0, load = 0, speed = 0, slip = 0; // slip 0..1: tyres dragged sideways or spinning
     float brake = 0;           // 0..1: how hard the brakes work against rolling wheels
     float wet = 0, scrape = 0;     // scrape 0..1: bodywork dragged along something
+    float motor = -1;          // electric drive: how hard it works, 0..1; below 0: has none
     EngineKind kind = EngineKind::Four;
     bool offRoad = false, engineOn = true;
 };

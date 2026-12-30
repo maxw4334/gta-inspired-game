@@ -271,6 +271,7 @@ void Game::spawnTraffic(vec3 pp) {
         if (area != district_life::Area::Other)
             if (const char* id = district_life::model(area,aiRng.next()))
                 if (auto* car = vehicleLib.get(id)) return car;
+        if (const auto dd = world.data.districtAt(pos.x, pos.z); (dd == District::Industrial || dd == District::Port) && aiRng.chance(0.4f)) { static const char* const WORK[] = {"pickup", "ridge", "van", "boxtruck", "pickup"}; return vehicleLib.get(WORK[aiRng.next() % 5]); }
         return vehicleLib.randomCivilian(aiRng);
     };
     const VehicleDef* d = choose();
@@ -327,7 +328,7 @@ void Game::enterVehicle(Vehicle* v) {
         audio.play(Sfx::DoorOpen, door);
         if (boardTime <= 0) later(0.5f, Sfx::DoorClose, door); // otherwise when the door gets there
         float on = std::max(0.55f, boardTime - 0.12f);
-        if (!running && !traffic.security.pending) { later(on, Sfx::CarStart, v->position(), 1.f, ENGINE_VOICES[v->def.engine].starter); engineDelay = on + 0.8f; }
+        if (!running && !traffic.security.pending) { if (v->def.motor > 0) later(on, Sfx::Chime, v->position(), 0.6f, 1.25f); else later(on, Sfx::CarStart, v->position(), 1.f, ENGINE_VOICES[v->def.engine].starter); engineDelay = on + 0.8f; }
     }
     if (!v->occupied && !v->wrecked)
         for (auto& e : vehicles) if (e.v.get() == v && e.slot >= 0 && !e.stolen) { e.stolen = true; reportCrime(8.f, 1, v->position(), true); } // breaking into a parked car in front of an officer
@@ -628,13 +629,14 @@ void Game::update(float dt) {
 #endif
         renderer->applyQuality(qualityFromSettings(mobileDevice));
     }
+    if (current) current->esc = g_settings.esc;
     const Actions& a = input->a;
     fpsFrames++; fpsTimer += dt;
     if (fpsTimer > 0.5f) { fps = fpsFrames / fpsTimer; fpsFrames = 0; fpsTimer = 0; }
     if (a.fpsTogglePressed) { g_settings.perfOverlay = (g_settings.perfOverlay + 1) % 3; g_settings.save(); }
     { // the numbers shown, smoothed
         float k = 0.06f;
-        for (auto m : {&FrameProfile::events, &FrameProfile::update, &FrameProfile::physics, &FrameProfile::stream, &FrameProfile::render, &FrameProfile::gpu, &FrameProfile::gpuShadow, &FrameProfile::gpuWorld, &FrameProfile::gpuPost})
+        for (auto m : {&FrameProfile::events, &FrameProfile::update, &FrameProfile::physics, &FrameProfile::stream, &FrameProfile::render, &FrameProfile::gpu, &FrameProfile::gpuShadow, &FrameProfile::gpuWorld, &FrameProfile::gpuPost, &FrameProfile::gpuRich})
             gpuShown.*m += (lastFrame.*m - gpuShown.*m) * k;
     }
     profHistory[profHead] = lastFrame; profHead = (profHead + 1) % 240;
@@ -1327,13 +1329,13 @@ void Game::render() {
         float an = i * PI * 0.25f;
         tight = physics.castRay(vec3(cam.pos), i < 8 ? vec3(std::sin(an), 0, std::cos(an)) : vec3(0, 1, 0), 1.3f, true).hit;
     }
-    world.submit(*renderer, cam.pos, renderer->quality, tight || indoors, alpha);
+    lap("rays"); world.submit(*renderer, cam.pos, renderer->quality, tight || indoors, alpha); lap("world");
     bool lights = L.cityLights > 0.3f;
     Vehicle::bendBudget = 1; // spread over frames: a pile-up must not cause a hitch
     for (auto& v : vehicles) v.v->render(*renderer, vehicleLib, cam.pos, alpha, v.v.get() == current ? lights : (lights && v.v->occupied), (float)gameTime, ((firstPerson && !rearView) || garageInside()) && (v.v.get() == current || (transfer.remaining > 0 && v.v.get() == exitCar)));
-    renderDebris();
-    renderCrews();
-    peds.render(*renderer, cube, cam.pos, alpha);
+    lap("cars"); renderDebris();
+    renderCrews(); lap("crews");
+    peds.render(*renderer, cube, cam.pos, alpha); lap("peds");
     renderClerks(); renderHeist();
     if (opts.lineup > 0) renderLineup();
     effects.render(*renderer, cube, cam.pos);
@@ -1386,7 +1388,7 @@ void Game::render() {
         head.relPos = vec3(dvec3(p + q * vec3(0, 0.1f, current->def.size.z * 0.5f)) - cam.pos);
         head.dir = q * glm::normalize(vec3(0, -0.12f, 1));
     }
-    if (L.cityLights > 0.02f) {
+    lap("other"); if (L.cityLights > 0.02f) {
         world.nightLamps(vec3(cam.pos), L.lamps);
         float lit = 75.f; for (auto& l : L.lamps) lit = std::min(lit, glm::length(vec2(l.pos.x - (float)cam.pos.x, l.pos.z - (float)cam.pos.z))); // to the nearest lamp
         const float want = smoothstepf(13.f, 30.f, lit) * L.night * (current ? 0.45f : 1.f) * (L.hasInterior ? 0.f : 1.f);
@@ -1396,8 +1398,8 @@ void Game::render() {
         L.ambientSky += vec3(0.018f, 0.022f, 0.034f) * darkEye; L.ambientGround += vec3(0.009f, 0.0105f, 0.0145f) * darkEye; L.moonIntensity += 0.20f * darkEye;
         nightCars(L, lights);
     }
-    ui::begin(&renderer->ui(), W, H, H / 1080.f);
-    drawHud(L);
+    lap("lamps"); ui::begin(&renderer->ui(), W, H, H / 1080.f);
+    drawHud(L); lap("hud");
     CameraView shown = cam;
     shown.fovY = clampf(cam.fovY + g_settings.fovOffset * PI / 180.f, 0.5f, 2.2f);
     renderer->renderFrame(shown, L, head, (float)gameTime);
@@ -1483,13 +1485,19 @@ void Game::drawHud(const Lighting& L) {
             if (input->lastDevice == InputDevice::Touch) { bx = W * 0.5f + 60 * s; by = H - 120 * s; }
             ui::text(bx, by, buf, 64 * s, vec4(1, 1, 1, 0.95f), 2);
             int g = current->gear();
-            snprintf(buf, sizeof(buf), "MPH   %s", g < 0 ? "R" : (g == 0 ? "N" : std::to_string(g).c_str()));
+            snprintf(buf, sizeof(buf), "MPH   %s", g < 0 ? "R" : g == 0 ? "N" : current->def.ev ? "D" : ( std::to_string(g).c_str()));
             ui::text(bx, by + 76 * s, buf, 18 * s, vec4(0.8f, 0.9f, 1, 0.9f), 2);
             // rpm bar
-            float rf = saturate(current->engineRevs() / current->def.maxRpm);
+            float rf = current->def.ev ? current->throttleAmount() * 0.85f : saturate(current->engineRevs() / current->def.maxRpm); // an electric one shows the power it draws
             ui::rect(bx - 220 * s, by + 104 * s, 220 * s, 8 * s, vec4(0, 0, 0, 0.4f));
-            ui::rect(bx - 220 * s, by + 104 * s, 220 * s * rf, 8 * s, rf > 0.85f ? vec4(1, 0.3f, 0.3f, 0.9f) : vec4(1, 0.4f, 0.75f, 0.9f));
-            drawFuel(bx - 220 * s, by + 118 * s, 220 * s, s);
+            if (const float back = current->def.ev ? saturate(current->regen() / 1.15f) : 0.f; back > 0.03f) ui::rect(bx - 220 * s, by + 104 * s, 220 * s * back * 0.4f, 8 * s, vec4(0.25f, 0.95f, 0.5f, 0.9f)); // coming back into the battery
+            else ui::rect(bx - 220 * s, by + 104 * s, 220 * s * rf, 8 * s, rf > 0.85f ? vec4(1, 0.3f, 0.3f, 0.9f) : vec4(1, 0.4f, 0.75f, 0.9f));
+            drawFuel(bx - 220 * s, by + 118 * s, 220 * s, s); drawEngineLamp(bx - 218 * s, by + 44 * s, s);
+            // stability control: the lamp flickers while it works, and stays on while it is turned down
+            if (const Vehicle& v = *current; !v.def.esc || v.esc < 2 || v.escWork > 0.12f) {
+                const char* what = !v.def.esc || !v.esc ? "ESC OFF" : v.escWork > 0.12f ? "ESC" : "ESC SPORT"; const bool on = v.escWork > 0.12f;
+                if (!on || std::fmod(gameTime, 0.16) < 0.10) ui::text(bx - 220 * s, by + 78 * s, what, 15 * s, on ? vec4(1, 0.72f, 0.15f, 1) : vec4(1, 0.72f, 0.15f, 0.6f));
+            }
         } else if (counterNear(player.position()) >= 0 || shopOpen >= 0) {
             drawShopPrompt(W, H, s);
         } else if (Vehicle* v = heist.act.what == 0 && wastedTimer < 0 && bustedTimer < 0 && transfer.remaining <= 0 && !traffic.security.attempt.active && !cover.on && !grapple.on && !(aimBlend > 0.4f) ? nearestEnterable(inFight() ? 2.2f : 4.5f) : nullptr) {
@@ -1826,7 +1834,8 @@ std::string Game::pauseItemText(int i) const {
     case 9: { static const char* wm[] = {"Dynamic", "Clear", "Rain", "Storm"}; return std::string("Weather: ") + wm[(int)weather.mode()]; }
     case 10: { static const char* N[] = {"Off", "Light", "Lock on"}; return std::string("Aim assist (controller, touch): ") + N[std::clamp(g_settings.aimAssist, 0, 2)]; }
     case 11: return std::string("Fuel use: ") + (g_settings.fuel ? "On" : "Off");
-    case 12: return newGameConfirm ? "Erase saved progress? Press again" : "New game";
+    case 12: { static const char* N[] = {"Off", "Sport", "On"}; return std::string("Stability control: ") + N[std::clamp(g_settings.esc, 0, 2)]; }
+    case 13: return newGameConfirm ? "Erase saved progress? Press again" : "New game";
     default: return "Quit";
     }
 }
@@ -1934,7 +1943,8 @@ void Game::pauseActivate(int i, int dir) {
     }
     case 10: g_settings.aimAssist = cycle(std::clamp(g_settings.aimAssist, 0, 2), 3, dir); break;
     case 11: g_settings.fuel = !g_settings.fuel; break;
-    case 12:
+    case 12: g_settings.esc = cycle(std::clamp(g_settings.esc, 0, 2), 3, dir); break;
+    case 13:
         if (dir <= 0) { newGameConfirm = 0; return; }
         if (!newGameConfirm) { newGameConfirm = 1; return; }
         newGameConfirm = 0; newGame(); paused = false; return;
@@ -1997,18 +2007,19 @@ void Game::drawPause() {
 // The same figures everywhere: what a phone shows and what a desktop shows can be put side by side.
 void Game::drawPerfOverlay(float x, float y) {
     const float s = ui::scale(), size = 15 * s, line = 21 * s; const vec4 col(1, 1, 0.6f, 0.9f);
-    float avg = 0, worst = 0, cpu = 0, sim = 0, phys = 0, draw = 0, wait = 0, present = 0;
+    int steps = 0; float avg = 0, worst = 0, cpu = 0, sim = 0, phys = 0, draw = 0, wait = 0, present = 0;
     for (auto& p : profHistory) {
         avg += p.frame; worst = std::max(worst, p.frame); cpu += p.events + p.update + p.physics + p.stream + p.render;
-        sim += p.update; phys += p.physics; draw += p.render; wait += p.wait; present += p.present;
+        sim += p.update; phys += p.physics; steps += p.physSteps; draw += p.render; wait += p.wait; present += p.present;
     }
     const float n = 1.f / 240.f; const FrameProfile& gp = gpuShown; const VkExtent2D full = renderer->screenSize(); const float rs = renderer->currentScale();
     char t[5][160];
     snprintf(t[0], sizeof t[0], "%.0f FPS   %d draws   %.1fM tris   %dx%d (%d%%)", fps, renderer->drawCalls, renderer->trianglesDrawn / 1e6, (int)(full.width * rs), (int)(full.height * rs), (int)std::lround(rs * 100));
     snprintf(t[1], sizeof t[1], "frame %.1f ms, worst %.1f", avg * n, worst);
     if (g_heat >= 0) snprintf(t[1] + strlen(t[1]), sizeof t[1] - strlen(t[1]), "   heat %d%%", (int)std::lround(g_heat * 100));
-    snprintf(t[2], sizeof t[2], "CPU %.1f ms: sim %.1f, physics %.1f, draw %.1f", cpu * n, sim * n, phys * n, draw * n);
+    snprintf(t[2], sizeof t[2], "CPU %.1f ms: sim %.1f, draw %.1f   physics %.2f ms a step, %.0f a second", cpu * n, sim * n, draw * n, steps ? phys / steps : 0.f, avg > 1.f ? steps * 1000.f / avg : 0.f); // fewer steps than pictures: shared out over the pictures it rounded to nothing
     snprintf(t[3], sizeof t[3], "GPU %.1f ms: shadows %.1f (%s), world %.1f, finish %.1f", gp.gpu, gp.gpuShadow, SHADOW_NAMES[resolvedShadows(mobileDevice)], gp.gpuWorld, gp.gpuPost);
+    if (gp.gpuRich > 0.005f) snprintf(t[3] + strlen(t[3]), sizeof t[3] - strlen(t[3]), ", light and reflections %.1f", gp.gpuRich);
     snprintf(t[4], sizeof t[4], "wait %.1f, present %.1f", wait * n, present * n);
     float w = 0; for (auto& l : t) w = std::max(w, ui::textWidth(l, size));
     ui::rect(x - 8 * s, y - 6 * s, w + 16 * s, 5 * line + 8 * s, vec4(0, 0, 0, 0.42f));

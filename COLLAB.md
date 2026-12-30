@@ -15,8 +15,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 |---|---|---|---|
 
 ## Free to pick up
-- **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
-- **Requested by the owner for later:** electric vehicles and player-engaged auto drive. Defer implementation until the core driving pass. Suggested EV work: distinct instant torque, single-speed drivetrains, optional regenerative braking, motor and road sound; suggested auto drive: follow an existing navigation waypoint on public roads, obey signals and traffic, stop at the destination, cancel immediately on manual input. Details to be tuned with the owner.
 - **For GPT, approved by the owner on 2026-12-26:** the developer console for 0.17, and weapons, missions and police settings in editable files under `data/` (as `vehicles.json` already is). Please claim the files first. Wish list: change a car's handling live by keyboard while the pad drives, with keyboard driving off during text entry; repeatable playback by simulation tick, as you proposed on issue #3. Lua mods would come after that.
 - Story and boats: put off by the owner for now; ask before starting.
 - Street racing: a first version is in (0.26.0). Wanted next: the driving tuned to the owner's GTA and Forza footage, manual gears, more courses, race start at a contact.
@@ -85,6 +83,15 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+
+### 2026-12-30 - Claude - 0.48.0 cars, drivetrains, dashboards, desktop frame rate
+- 23 new cars in `data/vehicles.json` (`face`, `rear`, `power`, `motor`, `centre`, `clad`, `dirt` are new keys; faces in `src/game/car_faces.inl`). `district_life::model()` now has pools of 12; suburbs and the Glades get pickups.
+- `axle.h`: `Centre` (ClutchPack, Torsen, Symmetrical, Locked, TwoMotors), `centre()`, `scrub()`, stability control, tire profiles. Punctures still work through `Game::limp()` on every layout.
+- EVs, hybrids and charging bays exist now (`WorldData::chargers`, `Game::atCharger()`), so I took them off the list above. Filling is 2.6 s, charging 3.6 s, both cancel when the car or player is hurt.
+- `Vehicle::fuelLevel()` and `engineLevel()` (0 fine, 1 amber, 2 red) feed the screen icons and the dash lamps.
+- Frame rate: `matchSkins` added to bones in place in mapped memory, which on desktops with resizable BAR is the card's own. **Never read from `Buffer::mapped`; work in normal memory and copy.** `lap("name")` with `--profile` prints where frame time goes.
+- Debug: `BK_GAUGES="fuel,engine wear,speed"`, `BK_ESC`, `BK_PUMP`.
+- Next for me: the payday loan robbery (0.49).
 
 ### 2026-12-30 - Claude - 0.47.0 graphics (Windows x64 and ARM)
 - TAA with motion vectors and a sharpness slider, screen space reflections, bounced light (32x8x32 probes looking through 2 m blocks of the city, `src/world/voxels.*`), ray queries for reflections and contact shadows (`src/render/rays.*`, `shaders/rich_rays.glsl`). Your `lighting::Options` and `Budget` are used as written. Android compiles none of it.

@@ -41,9 +41,10 @@ void EngineSound::setKind(EngineKind k, uint64_t key) {
     for (Play* p : {&skid[0], &skid[1], &dirt, &grind}) *p = Play{};
 }
 
-void EngineSound::control(float r, float l, float v, float s, float br, float w, bool off, float scr, float dop, float dt) {
+void EngineSound::control(float r, float l, float v, float s, float br, float w, bool off, float scr, float dop, float dt, float mot) {
     const Spec& sp = SPECS[kind];
     auto ease = [&](float& a, float b, float rate) { a += (b - a) * (1.f - std::exp(-dt * rate)); };
+    ease(motorOn, mot >= 0.f ? 1.f : 0.f, 5.f); ease(motorLoad, std::max(mot, 0.f), 9.f);
     ease(on, r > 50.f ? 1.f : 0.f, 7.f);
     if (r > 50.f) ease(rpm, r, rpm < 100.f ? 200.f : 28.f);
     ease(load, saturate(l), l > load ? 16.f : 9.f);
@@ -124,8 +125,22 @@ float EngineSound::engine() {
     return x;
 }
 
+// No recording behind it: three orders of the motor's turning, louder the harder it works, and below 30 km/h, where the tyres
+// make no noise yet, a soft chord that climbs with speed (what the law in the US asks of quiet cars).
+float EngineSound::motorVoice() {
+    if (motorOn < 0.002f) return 0;
+    auto turn = [&](float& ph, float hz) { ph += hz * doppler / sr; if (ph >= 1.f) ph -= std::floor(ph); return std::sin(ph * 2 * PI); };
+    const float v = speed * size, going = saturate(speed / 6.f), high = saturate(speed / 38.f), work = 0.22f + 0.78f * motorLoad;
+    float x = (turn(mph1, 34.f * v + 20.f) * 0.030f + turn(mph2, 61.f * v + 30.f) * 0.016f * (1.f - 0.5f * high) + turn(mph3, 102.f * v + 40.f) * 0.008f * (1.f - 0.8f * high)) * work * going;
+    if (const float low = saturate((9.6f - speed) / 1.6f); low > 0) {
+        const float up = 1.f + 0.035f * speed, base = 262.f * lerpf(0.92f, 1.10f, tone) * up;
+        x += (turn(hum1, base) * 0.016f + turn(hum2, base * 1.498f) * 0.011f + turn(hum3, base * 2.006f) * 0.006f) * low * (0.55f + 0.45f * going);
+    }
+    return x * motorOn;
+}
+
 float EngineSound::tick() {
-    float out = engine();
+    float out = engine() + motorVoice();
 
     // ---- tyres on the road
     if (speed > 0.5f) {

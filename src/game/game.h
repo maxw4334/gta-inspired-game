@@ -53,7 +53,7 @@ struct GameStartOptions {
     int testWeapon = -1;                        // --weapon n: give everything, hold weapon n, aim and fire after 2 s (testing)                     // --crowd: spawn pedestrians close by (testing)
 };
 
-constexpr int PAUSE_ITEMS = 14, SAVE_SLOTS = 4, GRAPHICS_ITEMS = 14;
+constexpr int PAUSE_ITEMS = 15, SAVE_SLOTS = 4, GRAPHICS_ITEMS = 14;
 // Quality settings from the saved graphics options (mobile picks lighter defaults for "auto").
 QualitySettings qualityFromSettings(bool mobile);
 extern bool rayTracingReady;
@@ -409,8 +409,10 @@ private:
     void offer(const char* a, const char* b);
     void drawChoices(float W, float H, float s);
     // petrol (game_fuel.cpp)
-    struct Pump { int busy = 0; float t = 0, paid = 0; int cost = 0; float dark = 0; bool done = false; } pump; // busy: 1 filling, 2 being repaired
+    struct Pump { int busy = 0; float t = 0, paid = 0; int cost = 0; float dark = 0; bool done = false; float hp = 0, own = 0; } pump; // busy: 1 filling, 2 being repaired
+    void drawEngineLamp(float x, float y, float s) const;
     bool atPump(vec3 at) const;
+    bool atCharger(vec3 at) const;
     void updateFuel(float dt);
     void drawFuel(float x, float y, float w, float s) const;
     VehicleEntry* entryOf(const Vehicle* v);
@@ -576,8 +578,8 @@ private:
     void drawPerfGraph(float x, float y, float w, float h);
     void drawPerfOverlay(float x, float y);
     int menuIndex = 0, menuPage = 0; // page 0: main, 1: graphics, 2: save, 3: load, 4: audio, 5: a job gone wrong
-    bool isSetting(int i) const { return menuPage == 4 ? i < 4 : menuPage == 6 ? i < 8 : menuPage == 1 ? i < GRAPHICS_ITEMS - 2 && (i > 0 || mobileDevice) : (menuPage == 0 && i >= 5 && i <= 10); } // has values to step through
-    float menuStep() const { return menuPage == 6 ? 72.f : menuPage == 1 ? 51.f : menuPage == 0 ? 53.f : menuPage == 4 ? 92.f : 64.f; } // between rows, at 1080 lines
+    bool isSetting(int i) const { return menuPage == 4 ? i < 4 : menuPage == 6 ? i < 8 : menuPage == 1 ? i < GRAPHICS_ITEMS - 2 && (i > 0 || mobileDevice) : (menuPage == 0 && i >= 5 && i <= 12); } // has values to step through
+    float menuStep() const { return menuPage == 6 ? 72.f : menuPage == 1 ? 51.f : menuPage == 0 ? 47.f : menuPage == 4 ? 92.f : 64.f; } // between rows, at 1080 lines
     float menuTop() const { return menuPage == 1 ? 0.215f : menuPage == 6 ? 0.235f : menuPage >= 2 ? 0.3f : 0.235f; }
     int pageItems() const { return menuPage == 5 ? 3 : menuPage == 6 ? 9 : menuPage == 4 ? 5 : menuPage == 1 ? GRAPHICS_ITEMS : menuPage == 2 ? SAVE_SLOTS : menuPage == 3 ? SAVE_SLOTS + 1 : PAUSE_ITEMS; }
     void openMenuPage(int page); // 0 goes back to the row it was opened from

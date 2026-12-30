@@ -23,6 +23,7 @@
       "TURBO",
       "BRAKES",
       "TYRES",
+      "PROFILE",
       "SPRINGS"
     ],
     "priceFactor": 1,
@@ -41,6 +42,7 @@
       "TURBO",
       "BRAKES",
       "TYRES",
+      "PROFILE",
       "SPRINGS",
       "WHEELS",
       "SPOILERS"
@@ -77,6 +79,7 @@
       "TURBO",
       "BRAKES",
       "TYRES",
+      "PROFILE",
       "SPRINGS"
     ],
     "priceFactor": 0.9,

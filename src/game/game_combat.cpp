@@ -82,7 +82,7 @@ void Game::damageVehicle(Vehicle* v, float dmg, vec3 at, vec3 dir) {
                 auto& c = v->damage(); const bool ran = c.engineWear < 0.985f; c.engineWear = std::min(1.f, c.engineWear + dmg / 620.f);
                 if (ran && c.engineWear >= 0.985f && v == current) showToast("The engine is dead. A garage can fix it", 3.5f);
             }
-            if (cap.z != 0 && std::fabs(p.z - cap.z) < 0.19f && std::fabs(p.y - cap.y) < 0.17f && std::fabs(p.x) > half.x * 0.6f && p.x * d.x < 0) { // the fuel cap: maybe
+            if (cap.z != 0 && !v->def.ev && std::fabs(p.z - cap.z) < 0.19f && std::fabs(p.y - cap.y) < 0.17f && std::fabs(p.x) > half.x * 0.6f && p.x * d.x < 0) { // the fuel cap: maybe
                 const bool goes = aiRng.chance(0.34f); effects.fire(at, goes ? 1.f : 2.5f, goes ? 0.6f : 0.3f);
                 if (goes) v->burnTimer = 0.25f;
                 if (getenv("BK_BOOM")) LOGI("fuel cap of %s hit: %s", v->def.id.c_str(), goes ? "up it goes" : "not this time");

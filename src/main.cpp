@@ -281,12 +281,14 @@ int main(int argc, char** argv) {
             if (++frame >= opt.shotFrames && opt.shotPath.empty()) running = false;
             continue;
         }
-        game.render();
+        g_laps = opt.profile && frame > 30; lap(nullptr);
+        game.render(); lap("present");
         g_prof.render = (float)(nowMs() - t1) - g_prof.wait - g_prof.present;
         if (opt.profile && frame > 30) profLog.push_back(g_prof);
         frame++;
         if ((!opt.shotPath.empty() || opt.fast) && frame > opt.shotFrames + 1) running = false;
     }
+    lapReport();
     if (!profLog.empty()) {
         auto stat = [&](const char* name, float FrameProfile::*m) {
             std::vector<float> v; for (auto& p : profLog) v.push_back(p.*m);
@@ -296,7 +298,7 @@ int main(int argc, char** argv) {
         };
         LOGI("Profile over %zu frames:", profLog.size());
         stat("frame", &FrameProfile::frame); stat("update", &FrameProfile::update); stat("physics", &FrameProfile::physics);
-        stat("gpu", &FrameProfile::gpu); stat("g.shadow", &FrameProfile::gpuShadow); stat("g.world", &FrameProfile::gpuWorld); stat("g.post", &FrameProfile::gpuPost);
+        stat("gpu", &FrameProfile::gpu); stat("g.shadow", &FrameProfile::gpuShadow); stat("g.world", &FrameProfile::gpuWorld); stat("g.post", &FrameProfile::gpuPost); stat("g.rich", &FrameProfile::gpuRich);
         stat("stream", &FrameProfile::stream); stat("events", &FrameProfile::events); stat("render", &FrameProfile::render); stat("wait", &FrameProfile::wait); stat("present", &FrameProfile::present);
     }
     game.shutdown();

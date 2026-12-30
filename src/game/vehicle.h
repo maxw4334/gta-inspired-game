@@ -1,4 +1,5 @@
 #pragma once
+#include "game/axle.h"
 #include "game/physics.h"
 #include "render/renderer.h"
 #include "game/car_mesh.h"
@@ -19,13 +20,21 @@ struct VehicleDef {
     float comHeight = 0.45f, comForward = 0.05f; // centre of mass: above the road, ahead of the middle
     float antiRoll = 6.f, topSpeed = 50.f, stability = 1.6f;
     std::string body;         // a variation on the style: hatch, wagon, coupe, classic, minivan, crossover, wedge, box, dune
+    std::string face, rear;             // which front and tail it wears (car_faces.inl); none: its style's own
+    bool ev = false, hybrid = false; float motor = 0, motorForce = 0; // battery only, or engine and motor; kilowatts, and newtons at the road
+    bool clad = false;                  // dark plastic along the bottom and round the arches
+    int wheelPick = -1;                 // wheels it leaves the works on, where the style's own would not do
+    float flare = 0;                    // wheel arches swollen by this much more
     std::vector<float> gears{3.1f, 2.05f, 1.48f, 1.14f, 0.9f};
     float downforce = 0.05f;  // at 50 m/s, as a share of the car's weight
     float frontShare = .45f, transferShare = .35f, tyreProfile = 50.f, escThreshold = .14f;
     std::string drive = "fwd";
+    bool locked = true;       // all-wheel drive: the axles are always coupled (trucks); false: a clutch between them that closes on demand
+    bool esc = true;          // has stability control at all
     int engine = 0;           // which engine it sounds like (EngineKind)
     float brakes = 1.5f;      // stopping grip against cornering grip: well above 1, so the pedal feels strong
     float drop = 0;           // sits this much lower on its springs (m)
+    int centre = 0;                      // axle::Centre: what joins the axles
     float wetGrip = 1.f, dirtGrip = 1.f; // how these tyres do in the rain and off the road, against ordinary ones
     std::vector<vec3> colors;
     int weight = 1;
@@ -57,9 +66,9 @@ public:
     const VehicleDef* get(const std::string& id) const;
     const VehicleDef* randomCivilian(Rng& rng) const;
     std::vector<VehicleDef> defs;
-    GpuMesh* wheelMesh[5][2]{}; // by WheelStyle; full, distant
+    GpuMesh* wheelMesh[5][2][4]{}; // by WheelStyle; full, distant; from tall tyre walls to hardly any
     GpuMesh* roofLoad[3]{};     // a box, boards, ladders
-    GpuMesh *spoiler[8]{}, *glowPatch = nullptr, *glowTube = nullptr; // painted and black part of each; light on the road, and where it comes from
+    GpuMesh *spoiler[8]{}, *dashLamp[3]{}, *glowPatch = nullptr, *glowTube = nullptr; // painted and black part of each; light on the road, and where it comes from
     static vec3 randomPaint(const VehicleDef& d, Rng& r);
 };
 
@@ -74,10 +83,11 @@ struct WheelState { bool contact = false; float slide = 0, heat = 0; /* heat: 0.
 struct CarMods {
     uint8_t engine = 0, turbo = 0, brakes = 0, tyres = 0, springs = 0; // stages; tyres: 1 sport, 2 slick, 3 all-terrain
     uint8_t rim = 0, tint = 0;                                         // rim colour (RIMS in vehicle.cpp), darkness of the windows
+    uint8_t profile = 0;                                               // tyre walls: 1 low, 2 ultra low, 3 tall
     uint8_t spoiler = 0, glow = 0;                                     // 1 none, 2 lip, 3 ducktail, 4 street wing, 5 race wing; colour of the lights under the sills
     bool operator==(const CarMods&) const = default;
-    static constexpr int MOST[5] = {3, 2, 3, 3, 2}, RIM_COLOURS = 8, TINTS = 4, SPOILERS = 6, GLOWS = 8;
-    void clamp() { engine = std::min<uint8_t>(engine, 3); turbo = std::min<uint8_t>(turbo, 2); brakes = std::min<uint8_t>(brakes, 3); tyres = std::min<uint8_t>(tyres, 3); springs = std::min<uint8_t>(springs, 2);
+    static constexpr int MOST[5] = {3, 2, 3, 3, 2}, PROFILES = 4, RIM_COLOURS = 8, TINTS = 4, SPOILERS = 6, GLOWS = 8;
+    void clamp() { engine = std::min<uint8_t>(engine, 3); turbo = std::min<uint8_t>(turbo, 2); brakes = std::min<uint8_t>(brakes, 3); tyres = std::min<uint8_t>(tyres, 3); springs = std::min<uint8_t>(springs, 2); profile = std::min<uint8_t>(profile, PROFILES - 1);
                    rim = std::min<uint8_t>(rim, RIM_COLOURS - 1); tint = std::min<uint8_t>(tint, TINTS - 1);
                    spoiler = std::min<uint8_t>(spoiler, SPOILERS - 1); glow = std::min<uint8_t>(glow, GLOWS - 1); }
 };
@@ -142,6 +152,10 @@ public:
     float bodyBottomOffset() const { return bodyHalfH; }
     JPH::BodyID bodyId() const { return body; }
     float consoleBrakeScale = 1.f; // per instance, never saved
+    int esc = 2;                   // stability control: 2 on, 1 sport (lets it slide some), 0 off. Only the player can turn it down
+    float escWork = 0;             // 0..1 what it is doing right now, for the lamp
+    float tuck = 0;                // front-drive car just let off the pedal in a bend: the tail helps it round
+    float centreLock = 0;          // 0..1 how far the clutch between the axles is closed
     float raceBrakes = 1.f;        // during a race: real stopping distances, and a pedal with more travel
 private:
     const VehicleDef* maker;       // the model in the library
@@ -157,7 +171,7 @@ public:
     // What sets this one apart from others of its model: two-tone and stripes, dirt, wheels, something on the roof.
     void dress(Rng& r);
     uint32_t livery = 0;      // bits for the paint shader: 0-2 scheme, 3-5 dirt, 6-8 second colour, 9-10 finish: metallic, gloss, matte, pearl
-    int8_t wheelChoice = -1, load = -1;
+    int8_t wheelChoice = -1, load = -1, wallShown = -1; // wallShown: a tyre profile being looked at in a workshop, not fitted yet
     bool braking = false;
     bool occupied = false;
     bool gentle = false;      // an ordinary driver: pulls away without spinning the wheels
@@ -192,6 +206,8 @@ public:
     bool dry = false;         // nothing left in it: creeps
     bool flatTyres = false;   // at least one tyre is down, until repaired
     uint8_t flats = 0;        // which: one bit a wheel
+    float regen() const;
+    int fuelLevel() const, engineLevel() const; // 0 fine, 1 amber, 2 red: tank or battery; engine
     float cough = 0; bool engineDead() const; // shot or battered to a standstill, however good the bodywork
     bool popTyre(int i);      // false: it was flat already
     int flatCount() const { int n = 0; for (int i = 0; i < 4; i++) n += flats >> i & 1; return n; }
@@ -229,6 +245,11 @@ private:
     float enginePull = 0, driveUse[4]{};   // newtons at full throttle; the share of each tyre's grip that driving takes
     bool drives(int i) const;
     void drive(float pedal);
+    void steady(float yawError, float want, float slide, float hold, int grounded); // single wheels braked to bring it back in line
+    float pushing = 0;         // seconds it has been going straighter than asked
+    float escCut = 0;          // share of the engine's pull it takes away
+    int wallLook() const;      // which of the four wheel meshes
+    bool engineOn = true; float engineHold = 0; // hybrids
     int gearNow = 1; float shiftWait = 0, shiftTime = 0, thrSmooth = 0, finalDrive = 3.4f;
     WheelState wheels[4];
     vec3 prevPos{0}, curPos{0};

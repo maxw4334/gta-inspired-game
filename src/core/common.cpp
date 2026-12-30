@@ -5,6 +5,16 @@
 #include <cstdlib>
 
 FrameProfile g_prof;
+bool g_laps = false;
+static std::vector<std::pair<const char*, double>> lapSums; static double lapAt = 0; static int lapFrames = 0;
+void lap(const char* name) {
+    if (!g_laps) return;
+    const double t = nowMs();
+    if (!name) { lapAt = t; lapFrames++; return; } // a new frame
+    for (auto& l : lapSums) if (l.first == name || !strcmp(l.first, name)) { l.second += t - lapAt; lapAt = nowMs(); return; }
+    lapSums.push_back({name, t - lapAt}); lapAt = nowMs();
+}
+void lapReport() { for (auto& l : lapSums) LOGI("lap %-12s %7.3f ms", l.first, l.second / std::max(lapFrames, 1)); }
 double nowMs() { return (double)SDL_GetPerformanceCounter() * 1000.0 / (double)SDL_GetPerformanceFrequency(); }
 static std::string g_lastError;
 const std::string& lastErrorMessage() { return g_lastError; }

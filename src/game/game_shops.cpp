@@ -32,7 +32,10 @@ const Pick GLASSES[] = {{"Bare face", 0, 0}, {"Sunglasses", 60, 1}, {"Clear fram
 struct CarPrice { const char* id; int price; };
 const CarPrice CARS[] = {{"sedan", 3500}, {"van", 5000}, {"pickup", 6500}, {"suv", 9000}, {"muscle", 14000}, {"sports", 24000},
                          {"hatch", 2800}, {"coupe", 11000}, {"exec", 16000}, {"dune", 12000}, {"classic", 19000}, {"super", 65000},
-                         {"rally", 13500}, {"estate", 31500}, {"trail", 12000}, {"ridge", 17500}};
+                         {"rally", 13500}, {"estate", 31500}, {"trail", 12000}, {"ridge", 17500},
+                         {"regal", 5500}, {"barge", 3200}, {"boxer", 6500}, {"boxst", 14500}, {"quat", 17500}, {"quatw", 19000}, {"rover", 11000}, {"ix", 26000}, {"tower", 3400}, {"towerx", 5200},
+                         {"long", 17000}, {"three", 12500}, {"pixel", 14500}, {"sweep", 13500}, {"hybrid", 9500}, {"nordic", 19500},
+                         {"lift", 46000}, {"boxy", 13000}, {"slope", 42000}, {"grand", 26000}, {"micro", 2400}, {"pony", 21000}, {"mid", 38000}};
 
 } // namespace
 int carPrice(const std::string& id) { for (auto& c : CARS) if (id == c.id) return c.price; return id == "box" || id == "boxtruck" ? 7000 : id == "minivan" || id == "wagon" ? 4200 : 6000; }
@@ -310,7 +313,7 @@ bool Game::updateShop() {
             } else if (!showMap && !paused) lock.cabin(seated && !(lock.premium && sec.keyCloner) ? frameDt * workHands(frameDt, true, lock.premium) * (circuitKit ? 1.25f : 1.f) : frameDt, seated, sec.keyCloner);
             if (lock.stage == Stage::Done) {
                 sec.unlock(id); hands = {}; engineDelay = 0.8f;
-                if (audioOk) audio.play(Sfx::CarStart, current->position(), 1.f, ENGINE_VOICES[current->def.engine].starter);
+                if (audioOk) { if (current->def.motor > 0) audio.play(Sfx::Chime, current->position(), 0.6f, 1.25f); else audio.play(Sfx::CarStart, current->position(), 1.f, ENGINE_VOICES[current->def.engine].starter); }
             }
             else { a.throttle = a.brake = a.steer = 0; a.handbrake = true; a.move = vec2(0); engineDelay = 0.5f; }
         }

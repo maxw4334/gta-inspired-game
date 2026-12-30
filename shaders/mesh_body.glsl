@@ -504,14 +504,14 @@ void main() {
     } else if (mat == MAT_EMISSIVE) {
         // vParams.y: 1 = always on, 2 = only at night, 3 = brake/tail (instance driven)
         float on = vParams.y == 2u ? night : 1.0;
-        emissive += albedo * on * (vParams.y == 2u ? 6.0 : 2.5) * (vParams.y == 3u ? vInst.x * 2.2 : 1.0);
+        emissive += albedo * on * (vParams.y == 2u ? 6.0 : 2.5) * (vParams.y == 3u ? vInst.x * mix(1.5, 2.2, night) : 1.0);
         if (vParams.y == 4u) emissive = albedo * vInst.z * 6.0; // headlights
         if (vParams.y >= 5u) { // reversing lamp, then indicators (vInst.w: 1 reverse, 2 left, 4 right)
             uint bits = uint(vInst.w + 0.5);
             uint need = vParams.y == 5u ? 1u : (vLocal.x > 0.0 ? 2u : 4u);
             emissive = albedo * ((bits & need) != 0u ? 4.0 : 0.0);
         }
-        if (vParams.y >= 3u) { spec = 0.5; gloss = 90.0; }
+        if (vParams.y >= 3u) { spec = vParams.y == 4u || vParams.y == 5u ? 0.5 : 0.12; gloss = 90.0; } // coloured lenses keep their colour in the sun
     } else if (mat == MAT_NEON) {
         float flick = 0.85 + 0.15 * sin(g.camPos.w * 2.0 + float(vParams.w));
         emissive += albedo * (0.4 + night * 2.2) * flick;

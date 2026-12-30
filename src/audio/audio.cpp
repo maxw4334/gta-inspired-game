@@ -250,7 +250,7 @@ private:
             if (live) { s.c = c; s.to = place(c.pos, i == 0 ? 7.f : 4.5f); s.doppler = i == 0 ? 1.f : dopplerFor(c.pos, c.vel); }
             s.fade += ((live ? 1.f : 0.f) - s.fade) * (1.f - std::exp(-bt * 9.f));
             if (s.fade < 0.002f && !live) s.fade = 0;
-            s.synth.control(s.c.engineOn ? s.c.rpm : 0.f, s.c.load, s.c.speed, s.c.slip, s.c.brake, s.c.wet, s.c.offRoad, s.c.scrape, s.doppler, bt);
+            s.synth.control(s.c.engineOn ? s.c.rpm : 0.f, s.c.load, s.c.speed, s.c.slip, s.c.brake, s.c.wet, s.c.offRoad, s.c.scrape, s.doppler, bt, s.c.engineOn ? s.c.motor : -1.f);
         }
         for (int i = 0; i < AUDIO_SIRENS; i++) {
             SirenSlot& s = sirens[i]; const SirenSound& c = sc.sirens[i];

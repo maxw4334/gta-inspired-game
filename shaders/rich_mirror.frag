@@ -8,6 +8,7 @@ layout(location = 0) out vec4 outColor;
 void main() {
     ivec2 p = ivec2(gl_FragCoord.xy); vec4 m = texelFetch(mirrorImage, p, 0);
     if (m.a <= 0.0) discard;
+    if (m.a < 0.012) { outColor = vec4(m.rgb, 0.0); return; }
     vec4 r = vec4(0.0);
     if (pc.size.z < 1.5) r = texelFetch(tracedNow, p, 0);
     else { // made at half the size: from the nearest four, those that lie on the same surface

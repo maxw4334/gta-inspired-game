@@ -39,7 +39,7 @@ vec3 shade(vec3 from, vec3 d, Met m) {
 }
 #endif
 
-vec4 inPicture(vec3 rel, vec3 n, vec3 R, vec3 from, float dist) {
+vec4 inPicture(vec3 rel, vec3 n, vec3 R, vec3 from, float dist, float most) {
     vec4 none = vec4(0.0);
     vec3 ahead = normalize(vec3(g.viewProj[0][3], g.viewProj[1][3], g.viewProj[2][3])); float along = dot(R, ahead), w0 = dot(from, ahead);
     float reach = min(8.0 + dist * 3.0, 400.0); if (along < 0.0) reach = min(reach, (w0 - pc.size.w * 1.5) / -along);
@@ -48,7 +48,7 @@ vec4 inPicture(vec3 rel, vec3 n, vec3 R, vec3 from, float dist) {
     // no further than the edge of the picture
     vec2 lim = mix((g.frame.xy - 1.0 - a.xy) / max(d.xy, vec2(1e-5)), (1.0 - a.xy) / min(d.xy, vec2(-1e-5)), lessThan(d.xy, vec2(0.0)));
     float cut = clamp(min(lim.x, lim.y), 0.0, 1.0); d *= cut; float len = max(abs(d.x), abs(d.y)); if (len < 1.0) return none;
-    int steps = int(min(pc.how.y, len)); float wander = grain(gl_FragCoord.xy + 11.3, pc.how.x), before = 0.0;
+    int steps = int(min(most, len)); float wander = grain(gl_FragCoord.xy + 11.3, pc.how.x), before = 0.0;
     for (int i = 0; i < steps; i++) {
         float k = (float(i) + wander) / float(steps); k = k * mix(k, 1.0, 0.35); // small steps first
         vec3 q = a + d * k; float there = texelFetch(depthImage, ivec2(q.xy), 0).r;
@@ -83,7 +83,7 @@ void main() {
     vec3 h = normalize(n + (t * cos(turn) + b * sin(turn)) * off), R = reflect(-V, h);
     if (dot(R, n) < 0.02) R = normalize(R + n * (0.04 - dot(R, n)));
     vec3 from = rel + n * (0.015 + dist * 0.0015);
-    vec4 got = pc.how.y > 0.5 ? inPicture(rel, n, R, from, dist) : vec4(0.0);
+    vec4 got = pc.how.y > 0.5 ? inPicture(rel, n, R, from, dist, pc.how.y * mix(0.45, 1.0, smoothstep(0.03, 0.25, strength)) * mix(1.0, 0.6, smoothstep(0.1, 0.4, rough))) : vec4(0.0);
 #ifdef RAYS // whatever the picture doesn't show: out of it, behind something, or its far side. more.y: how much of this the graphics card has time for
     if (got.a < 0.95 && strength > mix(0.20, 0.03, pc.more.y) && dist < mix(60.0, 220.0, pc.more.y)) {
         Met m = follow(from, R, 0.01, 350.0);
