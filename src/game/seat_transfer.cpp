@@ -30,6 +30,9 @@ SeatTransfer SeatTransfer::make(const Vehicle& car, int place, vec3 from, float 
             if (std::fabs(l.z) < hl && l.x * sx < 0) add(-sx * out, end);
             add(sx * out, end);
         }
+        // His own door stands open and he comes from the front: round the tip of it, not through it.
+        const float len = std::fabs(door.hinge.z - door.z1), tip = hw + len * 0.95f + 0.38f; const vec3 at = glm::inverse(car.rotation()) * (s.path[s.points - 1] - car.position());
+        if (place < 2 && car.doorOpen(place) > 0.3f && at.z > door.hinge.z - len * 0.55f && s.points < 4) { add(sx * tip, door.hinge.z + 0.05f); }
         s.path[s.points++] = s.threshold;
         for (int i = 1; i < s.points; i++) s.walk += glm::length(s.path[i] - s.path[i - 1]);
         s.walk = s.walk < 0.25f ? 0.f : std::max(0.16f, s.walk / pace::TO_DOOR);

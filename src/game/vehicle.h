@@ -130,6 +130,7 @@ public:
     int gear() const;
     // Front doors, 0 left 1 right. openDoor asks for it to stand open; it swings there and back by itself.
     void openDoor(int side, bool open) { doorWant[side & 1] = open ? 1.f : 0.f; }
+    JPH::BodyID doorBody[2]; // the panels in the physics world while they stand open
     bool swingDoors(float dt);      // once per frame; true when one has just shut
     bool openDoorBox(int side, CollisionBox& out) const; // the panel of a door that stands open. False: it is shut, or gone
     float doorOpen(int side) const { return doorAt[side & 1]; }

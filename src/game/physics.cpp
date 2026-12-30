@@ -21,6 +21,7 @@ namespace BPL { constexpr BroadPhaseLayer NON_MOVING(0); constexpr BroadPhaseLay
 class ObjectLayerPairFilterImpl final : public ObjectLayerPairFilter {
 public:
     bool ShouldCollide(ObjectLayer a, ObjectLayer b) const override {
+        if (a == Layers::DOOR || b == Layers::DOOR) { const ObjectLayer o = a == Layers::DOOR ? b : a; return o == Layers::RAGDOLL || o == Layers::PERSON; }
         if (a == Layers::NON_MOVING) return b != Layers::NON_MOVING;
         if (a == Layers::LITTER || b == Layers::LITTER) return b == Layers::NON_MOVING;
         if (a == Layers::RAGDOLL) return b == Layers::NON_MOVING || b == Layers::MOVING;
@@ -150,6 +151,14 @@ BodyID Physics::addFallingPost(vec3 foot, float height, vec3 vel, vec3 spin, boo
     return id;
 }
 
+void Physics::setDoor(BodyID& id, const CollisionBox* b) {
+    if (!b) { removeBody(id); id = BodyID(); return; }
+    if (id.IsInvalid()) {
+        BodyCreationSettings bs(new BoxShape(toJ(b->half), 0.02f), toJR(b->center), toJ(b->rot), EMotionType::Kinematic, Layers::DOOR);
+        bs.mFriction = 0.4f; id = bodies().CreateAndAddBody(bs, EActivation::DontActivate);
+    } else bodies().SetPositionAndRotationWhenChanged(id, toJR(b->center), toJ(b->rot), EActivation::DontActivate);
+}
+
 void Physics::removeBody(BodyID id) { if (id.IsInvalid()) return; bodies().RemoveBody(id); bodies().DestroyBody(id); }
 void Physics::bodyPose(BodyID id, vec3& p, quat& q) {
     RVec3 jp; Quat jq; bodies().GetPositionAndRotation(id, jp, jq);
@@ -167,7 +176,7 @@ public:
 namespace {
 class NoRagdolls final : public ObjectLayerFilter {
 public:
-    bool ShouldCollide(ObjectLayer l) const override { return l != Layers::RAGDOLL && l != Layers::LITTER; }
+    bool ShouldCollide(ObjectLayer l) const override { return l != Layers::RAGDOLL && l != Layers::LITTER && l != Layers::DOOR; } // bullets ask Game::doorRay about doors
 };
 }
 

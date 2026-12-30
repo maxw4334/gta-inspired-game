@@ -56,6 +56,7 @@ int Ragdolls::spawn(const BonePose& bp, vec3 pos, quat rq, float s, bool female,
     // Someone hit by a car is thrown. Anyone else loses their legs first: the knees go, the hips drop, the arms fall.
     d->alive = alive; d->life = alive ? 3.2f : d->id % 3 == 0 ? 2.6f : 0.45f; // some of the dying take a moment over it
     if (out) d->life = 0;
+    d->lift = std::max(0.f, vel.y + kick.y) + 0.9f;
     d->manner = d->id % 4; // 0 on the spot, 1 back onto the seat, 2 forward onto the knees, 3 twisting to one side
     d->slump = glm::length(vel) < 7.f && glm::length(kick) < 6.f ? 0.55f : 0.f;
     if (vec3 way(kick.x + vel.x * 0.6f, 0, kick.z + vel.z * 0.6f); d->slump > 0 && glm::length(way) > 0.9f) { d->push = way; d->slump = 0.30f; } // carried over by it, no kneeling first
@@ -293,6 +294,7 @@ void Ragdolls::postStep(float dt) {
         d.age += dt;
         if (d.frozen) continue;
         d.prev = d.cur;
+        if (d.age < 0.45f) for (auto& b : d.body) if (const Vec3 v = bi.GetLinearVelocity(b); v.GetY() > d.lift) bi.SetLinearVelocity(b, Vec3(v.GetX(), d.lift, v.GetZ())); // squeezed out of a car door: sideways, not over the roof
         if (d.slump > 0) {
             d.slump -= dt;
             float k = saturate(d.slump / 0.25f), chest = d.cur[P_CHEST].p.y;

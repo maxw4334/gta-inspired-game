@@ -1,3 +1,4 @@
+#include <map>
 #include "game/street_awareness.h"
 #include "game/peds.h"
 #include "game/district_life.h"
@@ -593,6 +594,35 @@ static vec3 giveOut(const Ped& p) {
 }
 
 // Past saving: over they go, awake or not.
+// Nobody walks through anything: pushed out of what he is in, and along it if it is square in his way.
+void PedSystem::keepOut(Ped& p, vec3 from, bool world_) {
+    const float r = 0.27f;
+    if (world_ && glm::length(vec2(p.pos.x, p.pos.z) - p.solidsAt) > 2.5f) {
+        p.solidsAt = vec2(p.pos.x, p.pos.z); p.solids.clear(); const ChunkData* seen[9]; int n = 0;
+        for (int o = 0; o < 9; o++) { // a big building may belong to the next chunk but one
+            const vec2 q = p.solidsAt + vec2(o % 3 - 1, o / 3 - 1) * 42.f; if (std::fabs(q.x) >= WORLD_HALF || std::fabs(q.y) >= WORLD_HALF) continue;
+            const ChunkData* c = &const_cast<WorldData*>(world)->chunkAt(q.x, q.y); if (std::find(seen, seen + n, c) != seen + n) continue; seen[n++] = c;
+            for (const CollisionBox& b : c->boxes) if (glm::length(vec2(b.center.x, b.center.z) - p.solidsAt) < glm::length(vec2(b.half.x, b.half.z)) + 3.5f) p.solids.push_back(b);
+        }
+    }
+    const vec3 step(p.pos.x - from.x, 0, p.pos.z - from.z); const float went = glm::length(step);
+    auto out = [&](const CollisionBox& c, bool vehicle) {
+        const vec3 up = c.rot * vec3(0, 1, 0); if (up.y < 0.8f) return;                    // a ramp, a leaning thing
+        const float top = c.center.y + c.half.y, low = c.center.y - c.half.y;
+        if (vehicle ? std::fabs(p.pos.y - c.center.y) > c.half.y + 1.f : top < p.pos.y + 0.45f || low > p.pos.y + 1.55f) return; // stepped over, or well overhead
+        const vec3 l = glm::conjugate(c.rot) * (p.pos - c.center); const float px = c.half.x + r - std::fabs(l.x), pz = c.half.z + r - std::fabs(l.z);
+        if (px <= 0 || pz <= 0) return;
+        if (std::min(px, pz) > 0.9f) return;                                              // deep inside: he was put there
+        const bool x = px < pz; vec3 push = x ? vec3(l.x >= 0 ? px : -px, 0, 0) : vec3(0, 0, l.z >= 0 ? pz : -pz);
+        if (went > 1e-3f) { // walking square into it: along it, to the nearer end
+            const vec3 d = glm::conjugate(c.rot) * step / went; const float into = x ? -d.x * (l.x >= 0 ? 1.f : -1.f) : -d.z * (l.z >= 0 ? 1.f : -1.f);
+            if (into > 0.75f && (x ? c.half.z : c.half.x) < 3.f) { const float side = x ? (std::fabs(d.z) > 0.12f ? d.z : l.z) : (std::fabs(d.x) > 0.12f ? d.x : l.x), s = (side >= 0 ? 1.f : -1.f) * went * 0.8f; if (x) push.z += s; else push.x += s; }
+        }
+        push = c.rot * push; p.pos.x += push.x; p.pos.z += push.z;
+    };
+    for (int k = 0; k < 2; k++) { for (auto& c : cars) if (std::fabs(c.center.x - p.pos.x) < 8.f && std::fabs(c.center.z - p.pos.z) < 8.f) out(c, true); if (world_) for (auto& c : p.solids) out(c, false); }
+}
+
 void PedSystem::topple(Ped& p, vec3 v) {
     if (p.state != Ped::Dead) p.state = Ped::Down;
     p.upright = false; p.balance.stop(); p.unsteady = std::min(p.unsteady, 0.5f); p.spin = 0;
@@ -794,6 +824,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
                 solveHuman(skeleton(p.outfit.female), p.pose, bp);
                 blendRecovery(p, bp);
                 p.rise.reset();
+                keepOut(p, p.pos, false); // a body that starts inside a car is thrown out of it, over the roof
                 quat q = glm::angleAxis(p.yaw, vec3(0, 1, 0));
                 if (p.dive > 0) q = q * glm::angleAxis(p.dive * PI * 0.46f, vec3(1, 0, 0));
                 p.rag = rags->spawn(bp, p.pos + vec3(0, 0.03f + 0.16f * p.dive, 0), q, p.scale, p.outfit.female, p.vel + p.stumble, p.kick, p.state == Ped::Down, p.lights);
@@ -1060,14 +1091,8 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
             p.vel = (p.pos - prev) / std::max(dt, 1e-4f);
         }
         // out of any car he has ended up inside
-        for (auto& c : cars) {
-            vec3 l = glm::conjugate(c.rot) * (p.pos - c.center);
-            float px = c.half.x + 0.3f - std::fabs(l.x), pz = c.half.z + 0.3f - std::fabs(l.z);
-            if (px <= 0 || pz <= 0 || std::fabs(p.pos.y - c.center.y) > c.half.y + 1.f) continue;
-            vec3 out = px < pz ? vec3(l.x >= 0 ? px : -px, 0, 0) : vec3(0, 0, l.z >= 0 ? pz : -pz);
-            out = c.rot * out; out.y = 0;
-            p.pos += out;
-        }
+        const bool heeds = !p.staff; // indoors the routes are laid by hand
+        keepOut(p, prev, heeds);
         // separation from other peds and the player
         if (onFoot && ped_recovery::sameLevel(p.pos.y, pp.y)) {
             vec2 d(p.pos.x - pp.x, p.pos.z - pp.z);
@@ -1160,6 +1185,25 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
                 b.pos.x -= push.x + sidev.x * 0.5f; b.pos.z -= push.y + sidev.y * 0.5f;
             }
         }
+    for (auto& p : peds) if (p.alive() && p.state != Ped::Down && p.transfer.remaining <= 0) keepOut(p, p.pos, false); // and not pushed into them by each other
+    if (static const bool tell = getenv("BK_SOLID") != nullptr; tell) { // debug: who stands in a car, in an open door, or went through a wall
+        static std::map<uint32_t, vec3> was; static int seen = 0, inCar = 0, inDoor = 0, through = 0; static float say = 0;
+        for (auto& p : peds) {
+            if (!p.alive() || p.state == Ped::Down) { was.erase(p.id); continue; }
+            const bool seat = p.transfer.remaining > 0; vec3 at = p.pos; if (seat) { BonePose bp; mat4 root; bones(p, bp, root); at = vec3(root * vec4(bp.b[B_PELVIS].p, 1)); at.y = p.pos.y; }
+            seen++; bool car = false, door = false;
+            for (auto& c : cars) { const vec3 l = glm::conjugate(c.rot) * (at - c.center); const bool d = c.half.x < 0.3f; if (std::fabs(p.pos.y - c.center.y) > c.half.y + 1.f) continue;
+                if (std::fabs(l.x) < c.half.x + (d ? 0.12f : -0.10f) && std::fabs(l.z) < c.half.z + (d ? -0.05f : -0.10f)) (d ? door : car) = true; }
+            if (car && !seat) { inCar++; } if (door) { inDoor++; static int told = 0; if (told++ % 10 == 0) LOGI("solid: %s %u in a door, seat %d entering %d state %d way %d tactic %d", p.cop ? "officer" : "somebody", p.id, seat, p.transfer.entering, (int)p.state, p.copMove, (int)p.tactic); }
+            if (auto it = was.find(p.id); it != was.end() && !seat) { const vec3 d = at - it->second; const float l = glm::length(d); if (l > 0.02f && l < 2.f) if (const RayHit h = phys->castRay(it->second + vec3(0, 1.f, 0), d / l, l, true); h.hit) { through++; { std::string w; for (auto& c : p.solids) { const vec3 q = glm::conjugate(c.rot) * (h.point - c.center); if (std::fabs(q.x) < c.half.x + 0.05f && std::fabs(q.y) < c.half.y + 0.05f && std::fabs(q.z) < c.half.z + 0.05f) w += " box " + std::to_string(c.half.x) + " " + std::to_string(c.half.y) + " " + std::to_string(c.half.z); }
+                LOGI("solid: %s %u through a wall at %.1f %.1f state %d n %.1f %.1f %.1f%s", p.cop ? "officer" : "somebody", p.id, at.x, at.z, (int)p.state, h.normal.x, h.normal.y, h.normal.z, w.c_str()); } } }
+            was[p.id] = at;
+        }
+        static int near_ = 0, seats = 0, copsUp = 0; for (auto& p : peds) if (p.alive() && p.state != Ped::Down) { if (p.cop) copsUp++; if (p.transfer.remaining > 0) seats++; for (auto& c : cars) if (c.half.x < 0.3f && glm::length(vec2(p.pos.x - c.center.x, p.pos.z - c.center.z)) < 1.3f) { near_++;
+            if (static int n = 0; p.cop && n++ % 20 == 0) { const vec3 l = glm::conjugate(c.rot) * (p.pos - c.center); LOGI("solid: officer %u by a door: %.2f across %.2f along (half %.2f), box y %.2f, up %.2f, seat %.2f", p.id, l.x, l.z, c.half.z, c.center.y - p.pos.y, (c.rot * vec3(0, 1, 0)).y, p.transfer.remaining); } } }
+        if (say + dt > 10.f) LOGI("solid: %d by an open door, %d in seats, %d officers up", near_, seats, copsUp);
+        if ((say += dt) > 10.f) { say = 0; LOGI("solid: %d looks, %d in a car, %d in an open door, %d through a wall", seen, inCar, inDoor, through); }
+    }
     // despawn far / old bodies
     peds.erase(std::remove_if(peds.begin(), peds.end(), [&](Ped& p) {
         float d = glm::length(p.pos - pp);

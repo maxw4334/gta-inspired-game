@@ -448,6 +448,7 @@ Vehicle::~Vehicle() {
     dropDrive();
     phys.bodies().RemoveBody(body);
     phys.bodies().DestroyBody(body);
+    for (auto& d : doorBody) phys.setDoor(d, nullptr);
 }
 
 int Vehicle::wheelsDown() const { int n = 0; for (auto& w : wheels) n += w.contact; return n; }
@@ -917,6 +918,7 @@ bool Vehicle::swingDoors(float dt) {
         float was = doorAt[k], v = want > was ? (flung[k] > 0 ? 6.f : 3.4f) * (1.15f - was) : 3.0f; // pushed open and slowing at the stop, pulled shut
         doorAt[k] = want > was ? std::min(want, was + v * dt) : std::max(want, was - v * dt);
         if (was > 0 && doorAt[k] <= 0) shut = true;
+        CollisionBox b; phys.setDoor(doorBody[k], openDoorBox(k, b) ? &b : nullptr);
     }
     return shut;
 }
