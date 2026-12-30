@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-30 | 0.48: centre clutch, stability control, tyre profiles, new car shapes, then the payday loan robbery | `src/game/vehicle.*`, `src/game/car_*`, `data/vehicles.json`, `src/game/game_garage.cpp`, `src/game/garage_catalog.h`, `src/game/game_robbery.cpp`, `src/world/worldgen.*`, `src/game/game.cpp`, `src/game/game.h`, `src/core/settings.*` |
+| Claude | 2026-12-30 | 0.48: centre clutch, stability control, tire profiles, new car shapes, EVs and hybrids with charging bays (owner asked for them now), then the payday loan robbery | `src/game/vehicle.*`, `src/game/car_*`, `src/game/axle.h`, `src/game/drivetest.cpp`, `data/vehicles.json`, `data/garages.json`, `src/game/game_garage.cpp`, `src/game/garage_catalog.h`, `src/game/game_save.cpp`, `src/game/game_shops.cpp`, `src/game/game_fuel.cpp`, `src/game/game_audio.cpp`, `src/game/game_blast.cpp`, `src/game/game_combat.cpp`, `src/audio/audio.*`, `src/audio/engine_sound.*`, `src/game/district_life.h`, `src/game/game_robbery.cpp`, `src/world/worldgen.*`, `src/game/game.cpp`, `src/game/game.h`, `src/core/settings.*` |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
