@@ -24,7 +24,8 @@ vec3 shade(vec3 from, vec3 d, Met m) {
         uint shape = m.mat.w & 3u; vec2 cell = vec2(m.uv.x / w[shape], m.uv.y / FLOOR_H), f = fract(cell), id = floor(cell); float fx = style == 3u ? 0.04 : vec4(0.16, 0.24, 0.09, 0.20)[shape], lo = vec4(0.25, 0.20, 0.30, 0.08)[shape], seed = float(m.mat.w);
         float win = step(fx, f.x) * step(f.x, 1.0 - fx) * step(lo, f.y) * step(f.y, 0.88); if (m.uv.y < 3.6 && style != 3u) win = 0.0;
         c = mix(c, vec3(0.10, 0.14, 0.19), win); spec = win * 0.6; glow = win * step(style == 3u ? 0.66 : 0.72, hash12(id * 1.7 + seed)) * night * mix(vec3(1.0, 0.75, 0.45), vec3(0.75, 0.85, 1.0), hash12(id + 3.1)) * 0.55;
-    } else if (m.mat.x == 5u) glow = m.mat.y == 2u ? c * night * 5.0 : m.mat.y == 3u ? c * m.inst.x * 5.0 : m.mat.y == 4u ? c * m.inst.z * 5.0 : m.mat.y == 1u ? c * 2.0 : vec3(0.0);
+    } else if (m.mat.x == 2u) { c = (0.112 + 0.040 * noise2(world.xz * 0.11)) * vec3(1.0, 0.955, 0.905); } // tarmac gets its colour from the material, not the mesh
+    else if (m.mat.x == 5u) glow = m.mat.y == 2u ? c * night * 5.0 : m.mat.y == 3u ? c * m.inst.x * 5.0 : m.mat.y == 4u ? c * m.inst.z * 5.0 : m.mat.y == 1u ? c * 2.0 : vec3(0.0);
     else if (m.mat.x == 9u) glow = c * (0.4 + night * 2.2);
     else if (m.mat.x == 6u) spec = 0.25;
     else if (m.mat.x == 4u) { c = vec3(0.05); spec = 0.6; }

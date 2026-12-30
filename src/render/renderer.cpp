@@ -400,6 +400,7 @@ void Renderer::applyQuality(const QualitySettings& nq) {
     if (newMsaa) {
         destroyPipelines();
         createPipelines();
+        if (rays && !tracing) rays->drop();
         destroyTargets();
         createTargets();
     }

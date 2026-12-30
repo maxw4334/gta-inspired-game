@@ -18,6 +18,8 @@ struct Settings {
     bool pacing = true;     // present-wait frame pacing (when the driver supports it)
     int fpsLimit = 0;       // 0 = unlimited, else frames per second
     // graphics (-1 = the platform's default)
+    bool lightingChosen = false; // false until settings with a lighting part have been read: main() then picks what suits the graphics card
+    void suitLighting() { lighting = {}; if (!builtInGpu) lighting.ssr = lighting.gi = 1; }
     int antiAliasing = -1;  // 0 off, 1 FXAA, 2 MSAA 2x, 3 MSAA 4x, 4 MSAA 8x, 5 TAA (not on phones)
     int sharpness = 5;      // 0..10, with TAA
     int renderScale = -1;   // index into RENDER_SCALES

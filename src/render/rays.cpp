@@ -2,6 +2,7 @@
 #ifdef __ANDROID__
 void Rays::init(VkContext*) {}
 void Rays::shutdown() {}
+void Rays::drop() {}
 void Rays::update(VkCommandBuffer, std::vector<Thing>&, uint64_t) {}
 void Rays::forget(VkBuffer) {}
 #else
@@ -37,14 +38,20 @@ void Rays::forget(VkBuffer v) {
     for (auto i = blas.lower_bound({v, 0, 0}); i != blas.end() && std::get<0>(i->first) == v;) { retire(i->second); i = blas.erase(i); }
 }
 
-void Rays::shutdown() {
+void Rays::drop() {
     if (!ctx) return;
     auto gone = [&](Tree& t) { if (t.as) vkDestroyAccelerationStructureKHR(ctx->device, t.as, nullptr); ctx->destroyBuffer(t.buf); t = {}; };
     for (auto& b : blas) gone(b.second);
     for (auto& o : old) gone(o.t);
     for (auto& s : oldScratch) ctx->destroyBuffer(s.first);
-    for (int i = 0; i < FRAMES_IN_FLIGHT; i++) { gone(tops[i]); ctx->destroyBuffer(topScratch[i]); ctx->destroyBuffer(insts[i]); ctx->destroyBuffer(lists[i]); }
-    blas.clear(); old.clear(); oldScratch.clear(); ctx = nullptr;
+    blas.clear(); old.clear(); oldScratch.clear();
+}
+
+void Rays::shutdown() {
+    if (!ctx) return;
+    drop();
+    for (int i = 0; i < FRAMES_IN_FLIGHT; i++) { if (tops[i].as) vkDestroyAccelerationStructureKHR(ctx->device, tops[i].as, nullptr); ctx->destroyBuffer(tops[i].buf); ctx->destroyBuffer(topScratch[i]); ctx->destroyBuffer(insts[i]); ctx->destroyBuffer(lists[i]); }
+    ctx = nullptr;
 }
 
 void Rays::update(VkCommandBuffer cmd, std::vector<Thing>& things, uint64_t frame) {

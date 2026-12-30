@@ -30,7 +30,7 @@ void Settings::load() {
         lighting.rtReflections=flag("rtReflections");
         lighting.rtShadows=flag("rtShadows");
         lighting.targetFps=number("targetFps",120);
-        lighting.sanitize();
+        lighting.sanitize(); lightingChosen = true;
     }
 #endif
     levels.set(0, j.value("sfxVolume", levels.sfx));
@@ -42,6 +42,9 @@ void Settings::load() {
     pacing = j.value("pacing", pacing);
     fpsLimit = j.value("fpsLimit", fpsLimit);
     antiAliasing = j.value("antiAliasing", antiAliasing); sharpness = std::min(10, std::max(0, j.value("sharpness", sharpness)));
+#if !defined(__ANDROID__)
+    if (!lightingChosen) antiAliasing = -1; // once, in 0.47: MSAA leaves no room for the new light and reflections
+#endif
     renderScale = j.value("renderScale", renderScale);
     shadows = j.value("shadows", shadows);
     phoneShadows = j.value("phoneShadows", phoneShadows);

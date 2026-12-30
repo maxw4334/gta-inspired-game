@@ -1869,7 +1869,7 @@ void Game::pauseActivate(int i, int dir) {
             Settings d;
             g_settings.antiAliasing = d.antiAliasing; g_settings.sharpness = d.sharpness;
 #ifndef __ANDROID__
-            g_settings.lighting = d.lighting;
+            g_settings.suitLighting();
 #endif
             g_settings.renderScale = d.renderScale; g_settings.shadows = d.shadows;
             g_settings.viewDistance = d.viewDistance; g_settings.fovOffset = d.fovOffset; g_settings.bloom = d.bloom; g_settings.vignette = d.vignette;

@@ -9,6 +9,7 @@ class Rays {
 public:
     void init(VkContext* c);
     void shutdown();
+    void drop();                                         // rays turned off, and the graphics card idle: gives the memory back
     bool ready() const { return ctx != nullptr; }
     struct Thing { const GpuMesh* mesh; InstanceData inst; float d; };
     // Before the world is drawn. Makes a few of the trees still missing, nearest first, then the one over all of them.
