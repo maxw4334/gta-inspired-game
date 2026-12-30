@@ -83,7 +83,8 @@ void Game::facedWithGun(Ped& p, float d) {
 // The driver gets out: to run for it, or to have it out with the player.
 void Game::driverOut(VehicleEntry& e, bool angry) {
     Vehicle* v = e.v.get();
-    vec3 door = v->doorPosition() + v->rotation() * vec3(-0.5f, 0, 0);
+    const int side = doorSide(*v) == 1 ? 1 : 0;
+    vec3 door = v->doorPosition(side) + v->rotation() * vec3(side ? .5f : -.5f, 0, 0);
     e.ai.reset();
     v->occupied = false;
     v->setInput({0, 0, 0, true}, 1.f / 60.f);
@@ -224,9 +225,18 @@ void Game::updateStreet(float dt) {
                 vec3 c = e.v->position() + vec3(0, 0.3f, 0) - camP;
                 float along = glm::dot(c, fwd), d = glm::length(e.v->position() - pp);
                 if (d > 16.f || along < 0 || glm::length(c - fwd * along) > 1.5f) continue;
+                if (!lineOfSight(camP,camP + c * std::max(0.f,1.f - 1.2f / std::max(along,.1f)))) continue;
                 e.gunpoint = true;
                 atSomeone = true;
-                if (e.v->speed() < 5.f && aiRng.chance(0.5f)) { driverOut(e, false); break; }
+                if (e.v->speed() < 5.f && doorSide(*e.v) >= 0) {
+                    driverOut(e,false);
+                    Ped& driver = peds.peds.back();
+                    peds.cower(driver,pp,3.f);
+                    driver.pose.handsUp = 1.f;
+                    driver.witness = true;
+                    oustedId = driver.id;
+                    break;
+                }
                 e.ai->panic = true; e.ai->panicTimer = 9.f;
             }
         if (raised && (atSomeone || copSaw) && aimCrime <= 0) {
@@ -324,13 +334,13 @@ void Game::updateStreet(float dt) {
             }
             continue;
         }
-        if (!p.witness || !p.alive() || p.cop || p.gang || p.hostile || p.state == Ped::Down) continue;
+        if (p.id == jack.driver || !p.witness || !p.alive() || p.cop || p.gang || p.hostile || p.state == Ped::Down) continue;
         if (wantedStars > 0 || reports.pending.stars || !out) { p.witness = false; continue; }
         if (reports.caller || callCooldown > 0 || p.state != Ped::Flee || p.fledFor < witnessRules.flee || glm::length(p.pos - pp) < witnessRules.distance) continue;
         p.witness = false;
         vec3 threat = p.threat;
         const auto region = district_life::area(world.data.districtAt(threat.x,threat.z),threat.x,threat.z);
-        if (!aiRng.chance(witnessRules.chance * district_life::at(region,hour).calls)) continue;
+        if (p.id != oustedId && !aiRng.chance(witnessRules.chance * district_life::at(region,hour).calls)) continue;
         peds.cower(p, threat, witnessRules.call + 1.5f);
         reports.caller = p.id; reports.incident = threat; reports.stars = 1;
         p.calling = 0; p.pose.trait = 1;
