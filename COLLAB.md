@@ -13,6 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
+| GPT | 2026-12-30 | Fist combat, robbery labels, electronics | src/game/{game.h,game_combat.cpp,game_street.cpp,game_shops.cpp,game_nav.cpp,game_save.cpp,melee.h}, tests/melee.cpp |
 | Claude | 2026-12-30 | Asked for by the owner: officers on foot from the owner's footage | src/game/{game_police.cpp,peds.cpp,peds.h} |
 
 ## Free to pick up
