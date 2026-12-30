@@ -936,7 +936,9 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
                     RayHit w = phys->castRay(p.pos + vec3(0, 1.0f, 0), glm::normalize(hv), 2.2f, true);
                     if (w.hit) {
                         float turn = (rng.chance(0.5f) ? 1.f : -1.f) * rng.range(1.0f, 2.0f);
-                        p.vel = glm::angleAxis(turn, vec3(0, 1, 0)) * p.vel;
+                        vec3 left = glm::angleAxis(turn, vec3(0, 1, 0)) * p.vel;
+                        vec3 right = glm::angleAxis(-turn, vec3(0, 1, 0)) * p.vel;
+                        p.vel = glm::dot(left-right,p.pos-p.threat) >= 0 ? left : right;
                     }
                 }
             }
@@ -1100,6 +1102,25 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
             if (!ped_recovery::sameLevel(a.pos.y, b.pos.y)) continue;
             vec2 d(a.pos.x - b.pos.x, a.pos.z - b.pos.z);
             float l = glm::length(d);
+            // Give approaching walkers room before contact, including at crosswalks.
+            if (l >= .55f && l < 2.4f &&
+                (a.state == Ped::Walk || a.state == Ped::Cross) &&
+                (b.state == Ped::Walk || b.state == Ped::Cross) &&
+                a.companion != b.id && a.waitNode < 0 && b.waitNode < 0) {
+                vec2 rel(a.vel.x-b.vel.x, a.vel.z-b.vel.z);
+                float closing = -glm::dot(d,rel);
+                if (closing > .1f) {
+                    float t = closing / std::max(.01f,glm::dot(rel,rel));
+                    if (t < .85f) {
+                        vec2 side = glm::normalize(vec2(-rel.y,rel.x));
+                        float gap = glm::dot(d,side);
+                        float step = std::max(0.f,.83f-std::fabs(gap)) * std::min(.5f,dt*1.3f) * (1.f-t/.85f);
+                        vec2 offset = side * (gap < 0 ? -step : step);
+                        a.pos.x += offset.x; a.pos.z += offset.y;
+                        b.pos.x -= offset.x; b.pos.z -= offset.y;
+                    }
+                }
+            }
             if (l < 0.55f && l > 0.001f) {
                 vec2 push = d / l * (0.55f - l) * 0.5f;
                 // step sideways rather than straight back so walkers slip past each other
