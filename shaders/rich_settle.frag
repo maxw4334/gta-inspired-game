@@ -9,7 +9,7 @@ float bright(vec3 c) { return max(c.r, max(c.g, c.b)); }
 void main() {
     ivec2 c = ivec2(gl_FragCoord.xy), last = ivec2(pc.size.xy) - 1, p = min(ivec2(gl_FragCoord.xy * pc.size.z), lastPixel());
     outColor = vec4(0.0);
-    if (texelFetch(mirrorImage, p, 0).a < 0.02) return;
+    if (texelFetch(mirrorImage, p, 0).a < 0.012) return;
     float z = texelFetch(depthImage, p, 0).r; vec3 n = unpackDir(texelFetch(surfaceImage, p, 0).xy); float rough = texelFetch(surfaceImage, p, 0).z;
     // colours count by how sure they are (premultiplied); neighbours on the same surface help each other out
     vec4 sum = vec4(0.0), m1 = vec4(0.0), m2 = vec4(0.0); float w = 0.0, spread = rough > 0.05 ? 1.0 : 0.5;

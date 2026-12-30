@@ -226,7 +226,7 @@ private:
     bool rich = false, richMirror = false;                // the pipelines and images in use write surface data; and reflections apart
     bool wantRich(const QualitySettings& q) const;
     Image motion, surface, mirror, fresh, history[FRAMES_IN_FLIGHT]; bool historyValid = false;
-    Image traced, settled[FRAMES_IN_FLIGHT]; bool settledValid = false; vec2 settledArea{1}; uint32_t tracedPer = 2; // reflections: raw, laid over each other; drawn pixels to one of theirs
+    Image traced, settled[FRAMES_IN_FLIGHT]; bool settledValid = false; vec2 settledArea{1}; uint32_t lightPer = 2, tracedPer = 2; // reflections: raw, laid over each other; drawn pixels to one of theirs
     Buffer wasBuf[FRAMES_IN_FLIGHT];                      // Rows for each instance of the main pass
     Image base, lightRaw, light[FRAMES_IN_FLIGHT], probes[FRAMES_IN_FLIGHT][6], voxelTex; bool richLight = false, probesValid = false;
     std::vector<uint32_t> voxelPixels; glm::uvec3 voxelDim{0}; float voxelSize = 2; dvec3 voxelCorner{0}, probeCorner{0}; bool voxelDirty = false, voxelReady = false; Buffer voxelStaging[FRAMES_IN_FLIGHT];

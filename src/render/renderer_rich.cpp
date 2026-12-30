@@ -119,7 +119,8 @@ void Renderer::richTargets(uint32_t w, uint32_t h) {
     }
     if (richLight) {
         base = ctx->createImage(w, h, VK_FORMAT_R8G8B8A8_UNORM, both, VK_IMAGE_ASPECT_COLOR_BIT);
-        const uint32_t lw = (w + 1) / 2, lh = (h + 1) / 2;
+        lightPer = quality.gi >= 2 || (uint64_t)w * h <= 4000000 ? 2 : 3; // on Low at 4K every third pixel each way: 720p of light, under half the work
+        const uint32_t lw = (w + lightPer - 1) / lightPer, lh = (h + lightPer - 1) / lightPer;
         lightRaw = ctx->createImage(lw, lh, f16, both, VK_IMAGE_ASPECT_COLOR_BIT);
         for (auto& i : light) i = ctx->createImage(lw, lh, f16, both, VK_IMAGE_ASPECT_COLOR_BIT);
         for (auto& set : probes) for (auto& i : set) i = ctx->createImage(PROBES_X * PROBES_Y, PROBES_Z, f16, both, VK_IMAGE_ASPECT_COLOR_BIT);
@@ -152,8 +153,8 @@ void Renderer::richReflect(VkCommandBuffer cmd, VkExtent2D ext, float nearZ) {
     struct { vec4 size, how, more; } pc{vec4(0, 0, per, nearZ), vec4((float)(frameNo % 1024), quality.ssr >= 2 ? 56.f : quality.ssr ? 32.f : 0.f, settledArea), vec4(0)};
     const float still = settledValid && haveBefore ? 1.f : 0.f; const bool mirrors = quality.ssr > 0 || (tracing && quality.rtReflections);
     if (richLight && voxelReady) { // first, so that mirrors show it too
-        const uint32_t w = (ext.width + 1) / 2, h = (ext.height + 1) / 2; auto lp = pc;
-        lp.size = vec4(w, h, 2, nearZ); lp.how.y = quality.gi >= 2 ? 3.f : 1.f; lp.more.x = still;
+        const uint32_t w = std::min((ext.width + lightPer - 1) / lightPer, lightRaw.w), h = std::min((ext.height + lightPer - 1) / lightPer, lightRaw.h); auto lp = pc;
+        lp.size = vec4(w, h, lightPer, nearZ); lp.how.y = quality.gi >= 2 ? 3.f : 1.f; lp.more.x = still;
         richPass(cmd, {&lightRaw}, w, h, lightPipe, &lp, sizeof lp);
         richPass(cmd, {&light[fi]}, w, h, lightSettlePipe, &lp, sizeof lp);
         richPass(cmd, {&hdr}, ext.width, ext.height, bouncePipe, &lp, sizeof lp, true);
@@ -315,8 +316,11 @@ void Renderer::matchSkins(SkinInstance* to, dvec3 cam) {
             const float d = glm::length(vec3(skinBoundsBefore[k]) + shift - vec3(skinBounds[i]));
             if (d < bestD && !memcmp(skins[i].palette, skinsBefore[k].palette, sizeof skins[i].palette) && !memcmp(&skins[i].params[2], &skinsBefore[k].params[2], sizeof(vec4) * 5)) { bestD = d; best = (int)k; }
         }
-        memcpy(to[i].bones, best < 0 ? skins[i].bones : skinsBefore[best].bones, sizeof to[i].bones);
-        if (best >= 0) for (int b = 0; b < MAX_SKIN_BONES; b++) for (int c = 0; c < 3; c++) to[i].bones[b * 3 + c].w += shift[c];
+        // Worked out here and then sent in one go. `to` is the graphics card's own memory: writing is quick, but every single read goes over
+        // the bus and back, and adding the shift in place cost 3 ms a frame on a desktop.
+        static thread_local decltype(skins[i].bones) bones; memcpy(bones, best < 0 ? skins[i].bones : skinsBefore[best].bones, sizeof bones);
+        if (best >= 0) for (int b = 0; b < MAX_SKIN_BONES; b++) for (int c = 0; c < 3; c++) bones[b * 3 + c].w += shift[c];
+        memcpy(to[i].bones, bones, sizeof bones);
     }
 }
 

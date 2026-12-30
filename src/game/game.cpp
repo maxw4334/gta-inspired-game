@@ -1329,13 +1329,13 @@ void Game::render() {
         float an = i * PI * 0.25f;
         tight = physics.castRay(vec3(cam.pos), i < 8 ? vec3(std::sin(an), 0, std::cos(an)) : vec3(0, 1, 0), 1.3f, true).hit;
     }
-    world.submit(*renderer, cam.pos, renderer->quality, tight || indoors, alpha);
+    lap("rays"); world.submit(*renderer, cam.pos, renderer->quality, tight || indoors, alpha); lap("world");
     bool lights = L.cityLights > 0.3f;
     Vehicle::bendBudget = 1; // spread over frames: a pile-up must not cause a hitch
     for (auto& v : vehicles) v.v->render(*renderer, vehicleLib, cam.pos, alpha, v.v.get() == current ? lights : (lights && v.v->occupied), (float)gameTime, ((firstPerson && !rearView) || garageInside()) && (v.v.get() == current || (transfer.remaining > 0 && v.v.get() == exitCar)));
-    renderDebris();
-    renderCrews();
-    peds.render(*renderer, cube, cam.pos, alpha);
+    lap("cars"); renderDebris();
+    renderCrews(); lap("crews");
+    peds.render(*renderer, cube, cam.pos, alpha); lap("peds");
     renderClerks(); renderHeist();
     if (opts.lineup > 0) renderLineup();
     effects.render(*renderer, cube, cam.pos);
@@ -1388,7 +1388,7 @@ void Game::render() {
         head.relPos = vec3(dvec3(p + q * vec3(0, 0.1f, current->def.size.z * 0.5f)) - cam.pos);
         head.dir = q * glm::normalize(vec3(0, -0.12f, 1));
     }
-    if (L.cityLights > 0.02f) {
+    lap("other"); if (L.cityLights > 0.02f) {
         world.nightLamps(vec3(cam.pos), L.lamps);
         float lit = 75.f; for (auto& l : L.lamps) lit = std::min(lit, glm::length(vec2(l.pos.x - (float)cam.pos.x, l.pos.z - (float)cam.pos.z))); // to the nearest lamp
         const float want = smoothstepf(13.f, 30.f, lit) * L.night * (current ? 0.45f : 1.f) * (L.hasInterior ? 0.f : 1.f);
@@ -1398,8 +1398,8 @@ void Game::render() {
         L.ambientSky += vec3(0.018f, 0.022f, 0.034f) * darkEye; L.ambientGround += vec3(0.009f, 0.0105f, 0.0145f) * darkEye; L.moonIntensity += 0.20f * darkEye;
         nightCars(L, lights);
     }
-    ui::begin(&renderer->ui(), W, H, H / 1080.f);
-    drawHud(L);
+    lap("lamps"); ui::begin(&renderer->ui(), W, H, H / 1080.f);
+    drawHud(L); lap("hud");
     CameraView shown = cam;
     shown.fovY = clampf(cam.fovY + g_settings.fovOffset * PI / 180.f, 0.5f, 2.2f);
     renderer->renderFrame(shown, L, head, (float)gameTime);

@@ -73,7 +73,7 @@ void main() {
     ivec2 p = min(ivec2(gl_FragCoord.xy * pc.size.z), lastPixel());
     outColor = vec4(0.0);
     float z = texelFetch(depthImage, p, 0).r; if (z <= 0.0) return;
-    float strength = texelFetch(mirrorImage, p, 0).a; if (strength < 0.02) return; // rich_mirror.frag fades to what the material painted there
+    float strength = texelFetch(mirrorImage, p, 0).a; if (strength < 0.012) return;
     vec4 s = texelFetch(surfaceImage, p, 0);
     vec3 rel = placeOf(vec2(p) + 0.5, z), V = normalize(-rel), n = unpackDir(s.xy); float dist = length(rel);
     float u1 = grain(gl_FragCoord.xy, pc.how.x), u2 = grain(gl_FragCoord.yx + 31.7, pc.how.x), rough = s.z;

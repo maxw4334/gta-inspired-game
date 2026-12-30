@@ -789,7 +789,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
     // ---- Shadows of single lights: people and vehicles only, from the nearest lamps, the headlights and the searchlight,
     // and once from straight below, which tells how close the ground is to what stands on it ----
     struct Local { bool on = false; mat4 vp{1.f}; vec3 at{0}, dir{0, -1, 0}; float reach = 0, own = 0; } local[TILE_COUNT];
-    if (quality.localShadow > 0) {
+    lap("r.setup"); if (quality.localShadow > 0) {
         auto look = [](vec3 at, vec3 dir) { return glm::lookAt(at, at + dir, std::fabs(dir.y) > 0.9f ? vec3(0, 0, 1) : vec3(0, 1, 0)); };
         // What stands on the ground near the camera, and where in the grid it puts its shadows.
         struct Caster { vec2 at; float foot, tall, r; bool post; }; std::vector<Caster> casters;
@@ -866,7 +866,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         t.vp = glm::ortho(-r, r, -r, r, 0.f, 80.f) * look(t.at, t.dir);
         for (int i = 0; i < TILE_COUNT; i++) { mat4 b(1.f); b[0][0] = b[1][1] = b[3][0] = b[3][1] = 0.5f; u.localMat[i] = b * local[i].vp; }
     }
-    int nGlints = 0; // lamps mirrored in a wet street
+    lap("r.local"); int nGlints = 0; // lamps mirrored in a wet street
     if (L.cityLights > 0.02f && L.wetness > 0.04f) {
         std::vector<std::pair<float, int>> near_;
         for (int i = 0; i < (int)L.lamps.size(); i++) { vec3 at = vec3(dvec3(L.lamps[i].pos) - cam.pos); float f = glm::dot(at, cam.forward), d = glm::length(at); if (d < 70.f && f > d * 0.35f) near_.push_back({d, i}); }
@@ -892,7 +892,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
     memcpy(ubo[fi].mapped, &u, sizeof(u));
     vmaFlushAllocation(ctx->allocator, ubo[fi].alloc, 0, VK_WHOLE_SIZE);
 
-    // ---- Build instance buffer, sorted by mesh for batching ----
+    lap("r.rich"); // ---- Build instance buffer, sorted by mesh for batching ----
     // Things that can't come near the camera go through the solid shader; within each kind the nearest batches come first,
     // so the GPU can throw away what they hide before shading it.
     for (auto& it : items) {
@@ -903,6 +903,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         if (it.key < 0) it.key = std::max(d, 0.f);
     }
     std::sort(items.begin(), items.end(), [](const DrawItem& a, const DrawItem& b) { return a.mesh != b.mesh ? a.mesh < b.mesh : a.fade != b.fade ? a.fade < b.fade : a.key < b.key; });
+    lap("r.sort"); if (g_laps && frameNo % 8 == 0) { size_t a = 0, b = 0, c = 0; for (auto& it : items) { a += it.seen; b += it.shadow; c += it.mesh->parts.size(); } LOGI("items %zu seen %zu shadow %zu parts %zu trans %zu moved %zu skins %zu lamps %zu", items.size(), a, b, c, transItems.size(), moved.size(), skins.size(), L.lamps.size()); }
     size_t casters = 0; for (auto& it : items) casters += !it.seen || it.post; // stand-ins for vehicles, and posts
     size_t need = items.size() * 3 + casters * TILE_COUNT + transItems.size() + 16;
     if (need > instanceCapacity || !instanceBuf[fi].buf) {
@@ -956,7 +957,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         n++;
     }
     for (auto& l : mainBatches) std::sort(l.begin(), l.end(), [](const Batch& a, const Batch& b) { return a.key < b.key; });
-    for (int c = 0; c < 2; c++) {
+    lap("r.main"); for (int c = 0; c < 2; c++) {
         if (!redraw[c]) continue;
         for (auto& it : items) {
             if (!it.shadow) continue;
@@ -983,7 +984,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         LOGI("shadow half %d: %zu batches, %zu instances, %zu triangles", c, by.size(), inst_, tris);
         for (size_t i = 0; i < std::min<size_t>(by.size(), 12); i++) LOGI("   %zu tris: %u each x%u, radius %.1f", by[i].first, by[i].second->mesh->indexCount / 3, by[i].second->count, by[i].second->mesh->radius);
     }
-    std::vector<Batch> localBatches[TILE_COUNT], localSkins[TILE_COUNT];
+    lap("r.shadow"); std::vector<Batch> localBatches[TILE_COUNT], localSkins[TILE_COUNT];
     auto lit = [&](const Local& t, bool contact, vec3 p, float r) { // could its shadow be seen in this light?
         vec3 d = p - t.at;
         if (contact) return std::fabs(d.x) < t.reach + r && std::fabs(d.z) < t.reach + r;
@@ -1004,7 +1005,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
             if (!list.empty() && list.back().mesh == m) list.back().count++; else list.push_back({m, n, 1});
             n++;
         }
-    if (!transItems.empty()) { // far to near, so nearer glass and smoke cover what is behind them
+    lap("r.lampsh"); if (!transItems.empty()) { // far to near, so nearer glass and smoke cover what is behind them
         std::vector<std::pair<float, uint32_t>> order;
         for (uint32_t i = 0; i < transItems.size(); i++) {
             const DrawItem& it = transItems[i];
@@ -1015,7 +1016,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         std::sort(order.begin(), order.end(), [](auto& a, auto& b) { return a.first > b.first; });
         for (auto& [d, i] : order) {
             inst[n] = transItems[i].inst;
-            if (was) was[n] = {{inst[n].row0, inst[n].row1, inst[n].row2}};
+            if (was) { const auto& t = transItems[i].inst; was[n] = {{t.row0, t.row1, t.row2}}; } // not from inst: that is slow to read back
             if (!transBatches.empty() && transBatches.back().mesh == transItems[i].mesh) transBatches.back().count++;
             else transBatches.push_back({transItems[i].mesh, n, 1});
             n++;
@@ -1024,7 +1025,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
     vmaFlushAllocation(ctx->allocator, instanceBuf[fi].alloc, 0, VK_WHOLE_SIZE);
     if (rich) vmaFlushAllocation(ctx->allocator, wasBuf[fi].alloc, 0, VK_WHOLE_SIZE);
 
-    // ---- People: bones into the storage buffer, one instance index per part drawn ----
+    lap("r.trans"); // ---- People: bones into the storage buffer, one instance index per part drawn ----
     std::vector<Batch> skinBatches[2], skinShadowBatches[2];
     if (!skins.empty()) {
         memcpy(skinBuf[fi].mapped, skins.data(), skins.size() * sizeof(SkinInstance));
@@ -1084,7 +1085,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
             drawCalls++; trianglesDrawn += (uint64_t)b.mesh->indexCount / 3 * b.count;
         }
     };
-    drawCalls = 0; trianglesDrawn = 0;
+    lap("r.skins"); drawCalls = 0; trianglesDrawn = 0;
 
     if (queries) {
         vkCmdResetQueryPool(cmd, queries, fi * 6, 6);

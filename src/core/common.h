@@ -23,6 +23,8 @@ struct FrameProfile { float frame = 0, events = 0, update = 0, physics = 0, stre
     float gpu = 0, gpuShadow = 0, gpuWorld = 0, gpuPost = 0, gpuRich = 0; }; // GPU times are those of a frame or two ago (0: not measured)
 extern FrameProfile g_prof;
 double nowMs();
+// --profile: where the time of a frame goes, by name. lap("x") counts everything since the last lap as x.
+void lap(const char* name); void lapReport(); extern bool g_laps;
 const std::string& lastErrorMessage(); // most recent LOGE text (for error dialogs)
 std::string logFilePath();
 #define LOGI(...) logInfo(__VA_ARGS__)

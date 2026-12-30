@@ -9,9 +9,10 @@ This is a personal test project and is not distributed.
 | ![Aerial](docs/aerial.jpg) | ![Night](docs/night.jpg) |
 | ![Coral Keys](docs/keys.jpg) | ![Touch controls](docs/touchcar.jpg) |
 
-## Status: version 0.47.0
+## Status: version 0.48.0
 
 Latest changes:
+- **0.48:** 23 new cars with faces of their own (big SUVs, electric cars, hybrids, 1990s luxury sedans, all-wheel-drive wagons, boxy 4x4s), five kinds of all-wheel drive that behave differently, stability control and tire profiles, front-, rear- and all-wheel-drive cars that each handle their own way, charging bays and quick filling, working dashboards with warning lamps, more pickups in the suburbs and the Glades, and about 3 ms less processor time per frame expected on desktops.
 - **0.47 (Windows x64 and ARM; the phone version keeps its own renderer):** temporal anti-aliasing with a sharpness slider, reflections of the scene in wet streets, windows and car paint, light that bounces between streets and walls, and optional light ray tracing for reflections beyond the picture and fine contact shadows. Everyone: call one of your own cars to you or find it with GPS, and sell stolen goods at bars.
 - **0.46.1:** explosions that matter (grenades, gas pumps, fuel caps, cars that set each other off), tires that can be shot out one by one and spike strips that work on every car, engines that wear out apart from the bodywork, harder-hitting guns, SWAT helmets that come off, officers who use car doors as cover, far denser traffic around the player, Auto Drive that goes round parked cars, darker places you can see in at night, performance parts at Afterglow Customs, four all-wheel-drive cars, and no more mini game for locks.
 - **0.46:** real hand-to-hand fighting (punches, knees, kicks, guard, counter, a blow with the pistol), a green $ on the map and over the door of every shop that can be robbed, clerks who are real people, Circuit Cove electronics stores with eight gadgets, and officers who stop short, give orders and use a stun gun before anything worse.
@@ -33,7 +34,7 @@ Latest changes:
 - **0.31:** saves where you are, cover, bailing out of moving cars, locks, alarms and trackers on parked cars.
 - **0.30:** Fresh Coat Auto workshop: performance parts, paint, wheels, tint, owned cars.
 
-Next: how cars put power down (centre clutch, stability control, tire profiles), new car shapes, then a payday loan robbery.
+Next: a payday loan robbery with a lobby, back office and safe, then people and leaves in ray-traced reflections.
 
 Working now:
 - **World:** a procedural 4×4 km map (seed 1337).
