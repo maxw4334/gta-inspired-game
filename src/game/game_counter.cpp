@@ -81,7 +81,7 @@ void Game::updateCounter(float dt) {
     if (sec.storeRestock.size() < shops.size()) sec.storeRestock.resize(shops.size());
     auto start = [&] {
         auto config = shop_loot::defaults(l.type == LandmarkType::Store ? shop_loot::Tier::Low : shop_loot::Tier::Medium); config.hasValuables = true; config.hasKeypad = false;
-        if (!job.begin(C.lm, config, (int)(aiRng.f() * 100), (int)(aiRng.f() * 100))) return false;
+        static const char* fix = getenv("BK_ROBREACT"); if (!job.begin(C.lm, config, fix ? atoi(fix) : (int)(aiRng.f() * 100), (int)(aiRng.f() * 100))) return false;
         job.counterJob = true; job.identify(player.outfit.shades ? "Suspect wearing shades" : player.outfit.hat != HAT_NONE ? "Suspect wearing a hat" : "Suspect on foot", false);
         sec.storeRestock[C.lm] = gameTime + 300; return true; };
     const bool open = robbable && !job.active() && !wantedStars && !mission.active && gameTime >= sec.storeRestock[C.lm];
@@ -113,7 +113,8 @@ void Game::updateCounter(float dt) {
         else if (job.staff == Staff::Flee) { say("Clerk", "Keep it! I'm gone!", c->pos, 2.5f); C.mode = RUNNING; wayOut(true); }
         else say("Clerk", "Okay, okay! Take it easy!", c->pos, 2.5f);
     }
-    if (atCounter && glm::length(player.velocity) < 1.f && (onClerk || wantedStars || job.staff != Staff::HandOver)) {
+    C.fight = C.mode == COMING || (c && c->hostile && c->alive() && c->state != Ped::Down && flat(c->pos, l.clerk) < 12.f);
+    if (!C.fight && atCounter && glm::length(player.velocity) < 1.f && (onClerk || wantedStars || job.staff != Staff::HandOver)) {
         job.timeAtCounter += dt;
         if (!job.till && job.timeAtCounter >= (job.staff == Staff::HandOver ? 1.6f : 3.f)) {
             const int cash = job.takeCash(); money += std::min(cash, std::numeric_limits<int>::max() - std::max(0, money));
@@ -131,6 +132,7 @@ void Game::drawCounter(float W, float H, float s) {
     const bool given = job.staff == Staff::HandOver; const float y = H * 0.10f, need = given ? 1.6f : 3.f; float k = -1;
     if (job.staff == Staff::Threaten || job.staff == Staff::Hesitate) note(job.staff == Staff::Hesitate ? "They are stalling: keep the gun on them" : "Keep the gun on them, or lower it to back off", y, amber, 20.f);
     else if (job.staff == Staff::Defuse) note("You backed off. Leave before the police get here", y, white, 20.f);
+    else if (counter.fight) note("The clerk is fighting back", y, amber, 20.f);
     else if (!job.till) { note(given ? "Clerk is emptying the register" : "Nobody at the till: stay at the counter to empty it", y, white, 20.f); k = job.timeAtCounter / need; }
     else if (!job.baggedValuables) { note(given ? "Keep aiming: they are bagging the goods too" : "Bagging the goods", y, white, 20.f); k = (job.timeAtCounter - need) / (5.f - need); }
     else note("That is everything. Get out", y, green, 20.f);

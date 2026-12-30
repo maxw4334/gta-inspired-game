@@ -480,7 +480,7 @@ vec3 packet(Rng& r) { static const uint32_t C[] = {0xb23a2e, 0xd98a2b, 0xe0c25a,
 #include "world/electronics_shop.inl"
 // The same green sign over the door of every place that can be robbed.
 void cashSign(BuildCtx& b, const Wall& w, float u, float v, float out) {
-    w.box(b.c.main, u, v, out, 1.05f, 0.18f, 0.04f, rgb(0x14201a)); letters(b.c.main, w, "$  CASH ONLY  $", u, v - 0.10f, out + 0.05f, 0.20f, rgb(0x30e070), MatParams(MAT_NEON, 0, 0, 7));
+    w.box(b.c.main, u, v, out, 1.5f, 0.18f, 0.04f, rgb(0x14201a)); letters(b.c.main, w, "$  CASH ONLY  $", u, v - 0.10f, out + 0.05f, 0.20f, rgb(0x30e070), MatParams(MAT_NEON, 0, 0, 7));
 }
 
 // Furniture for walk-in landmarks. Front (door) is +z; the counter stands near the back wall.
@@ -603,14 +603,14 @@ void furnish(BuildCtx& b, const Interior& in, LandmarkType t, Landmark& lm) {
     }
     case LandmarkType::Store: case LandmarkType::Pharmacy: {
         bool store = t == LandmarkType::Store;
-        counterCol = store ? rgb(0xc83a2a) : rgb(0xe8f0ec);
+        counterCol = store ? rgb(0x8f4436) : rgb(0xe8f0ec);
         for (float x : {cx - 3.4f, cx + 3.4f}) // two islands of shelves
             for (float zz = cz + 3.f; zz < in.iz.y - 2.6f; zz += 2.6f) {
                 m.addBox(vec3(x, y + 0.75f, zz), vec3(0.45f, 0.75f, 1.0f), rgb(0xd8dad8), ip);
                 addCollisionBox(b.c, vec3(x, y + 0.75f, zz), vec3(0.45f, 0.75f, 1.0f));
                 Rng r(hash2i((int)(x * 7), (int)(zz * 7), store ? 21 : 22));
-                for (int row = 0; row < 3; row++) for (float s : {-1.f, 1.f}) for (float u = -0.8f; u < 0.85f; u += 0.32f)
-                    m.addBox(vec3(x + s * 0.40f, y + 0.32f + row * 0.46f, zz + u), vec3(0.10f, r.range(0.10f, 0.17f), 0.13f), store ? packet(r) : r.chance(0.6f) ? rgb(0xf4f6f4) : pick(r, PAL_PASTEL), im);
+                for (int row = 0; row < 3; row++) for (float s : {-1.f, 1.f}) for (float u = -0.9f; u < 0.93f; u += 0.165f) if (const float h = r.range(0.08f, 0.17f); r.chance(0.94f))
+                    b.c.detail.addBox(vec3(x + s * 0.40f, y + 0.18f + row * 0.46f + h, zz + u), vec3(0.10f, h, 0.07f), store ? packet(r) : r.chance(0.6f) ? rgb(0xf4f6f4) : pick(r, PAL_PASTEL), im);
             }
         // glass-fronted cold cabinets along one wall, lit from inside
         for (float zz = cz + 1.6f; zz < in.iz.y - 1.6f; zz += 1.5f) {
@@ -619,7 +619,8 @@ void furnish(BuildCtx& b, const Interior& in, LandmarkType t, Landmark& lm) {
             Rng r(hash2i((int)(zz * 9), 31, 4));
             for (int row = 0; row < 4; row++) for (float u = -0.5f; u < 0.55f; u += 0.2f) m.addBox(vec3(in.ia.x + 0.82f, y + 0.45f + row * 0.46f, zz + u), vec3(0.03f, 0.13f, 0.055f), packet(r), im);
         }
-        for (float x = cx - cw; x < cx + cw; x += 0.7f) { Rng r(hash2i((int)(x * 9), 3, 8)); for (int k = 0; k < 4; k++) m.addBox(vec3(x, y + 1.0f + k * 0.5f, in.ia.y + 0.2f), vec3(0.28f, 0.15f, 0.12f), store ? packet(r) : rgb(0xeef2f0), im); }
+        { Rng r(hash2i((int)(cx * 9), 3, 8)); for (int k = 0; k < 4; k++) { const float v = y + 0.95f + k * 0.42f; m.addBox(vec3(cx, v - 0.02f, in.ia.y + 0.15f), vec3(cw, 0.015f, 0.15f), rgb(0xc8cac6), ip);
+            for (float x = cx - cw + 0.05f; x < cx + cw - 0.2f;) { const float w = r.range(0.09f, 0.17f), h = r.range(0.14f, 0.32f); if (r.chance(0.94f)) b.c.detail.addBox(vec3(x + w * 0.5f, v + h * 0.5f, in.ia.y + 0.15f), vec3(w * 0.5f, h * 0.5f, 0.09f), store ? packet(r) : r.chance(0.7f) ? rgb(0xeef2f0) : packet(r), im); x += w + 0.015f; } } }
         break;
     }
     case LandmarkType::Electronics: counterCol = rgb(0xb9c0c0); electronicsShop(b, in, cx, cw, cz); break;

@@ -113,8 +113,9 @@ int Game::heistChoice(vec3& at) const {
 
 // Before anything else gets to see the buttons.
 void Game::heistInput(float dt) {
+    arrestTest();
     if (static const char* store = getenv("BK_STORE"); store && gameTime > 5) { // debug: BK_STORE=landmark's name: at its counter, gun on the clerk
-        static bool there = false; for (auto& l : world.data.landmarks) if (l.enterable && l.shop.empty() && l.name == store) { if (!there) { there = true; LOGI("store: counter %.1f %.1f %.1f, inside %.1f %.1f to %.1f %.1f", l.counter.x, l.counter.y, l.counter.z, l.inMn.x, l.inMn.y, l.inMx.x, l.inMx.y); player.teleport(l.counter + vec3(0, 0.1f, 0.3f), PI); arsenal.current = W_PISTOL; } const vec3 d = l.clerk + vec3(0, 1.3f, 0) - vec3(cam.pos); camYaw = std::atan2(d.x, d.z); camPitch = std::atan2(d.y, glm::length(vec2(d.x, d.z))); static const bool look = getenv("BK_STORELOOK") != nullptr; if (!look) input->a.aim = true; break; }
+        static bool there = false; for (auto& l : world.data.landmarks) if (l.enterable && l.shop.empty() && l.name == store) { if (!there) { there = true; LOGI("store: counter %.1f %.1f %.1f, inside %.1f %.1f to %.1f %.1f", l.counter.x, l.counter.y, l.counter.z, l.inMn.x, l.inMn.y, l.inMx.x, l.inMx.y); player.teleport(l.counter + vec3(0, 0.1f, 0.3f), PI); arsenal.current = W_PISTOL; } const vec3 d = l.clerk + vec3(0, 1.3f, 0) - vec3(cam.pos); camYaw = std::atan2(d.x, d.z); camPitch = std::atan2(d.y, glm::length(vec2(d.x, d.z))); static const bool look = getenv("BK_STORELOOK") != nullptr; if (!look) input->a.aim = true; if (look && getenv("BK_STOREHIT") && counter.mode == 0) { static bool by = false; if (!by) { by = true; player.teleport(l.clerk + vec3(1.0f, 0.1f, 0), -PI * 0.5f); } arsenal.current = W_FIST; if (gameTime > 6) input->a.firePressed = std::fmod(gameTime, 0.5) < dt; } break; }
     }
     auto& h = heist; if (h.lm < 0) return; Actions& a = input->a; const Rules& R = rules(); const Landmark& l = world.data.landmarks[h.lm];
     robberyBot(dt);

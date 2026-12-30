@@ -120,7 +120,7 @@ private:
     bool circuitKit = false, storeScanner = false;
     struct Gadgets { bool laser = false, scanner = false, tag = false; int jammers = 0; } gadgets; // from Circuit Cove: steadier shots, hearing when units are sent, the last car on the map, alarm calls held up (one each)
     uint32_t tagged = 0; // the car last driven
-    struct Counter { int lm = -1, mode = 0, seen = 0, jammed = -1; uint32_t who = 0; std::vector<vec3> way; size_t at = 0; float t = 0; bool told = false; vec3 ease{0}; } counter; // game_counter.cpp: the shop he is near, and who works there
+    struct Counter { int lm = -1, mode = 0, seen = 0, jammed = -1; uint32_t who = 0; std::vector<vec3> way; size_t at = 0; float t = 0; bool told = false, fight = false; vec3 ease{0}; } counter; // game_counter.cpp: the shop he is near, and who works there
     bool clerkServes(int lm) const;
     void closeCounter(); void updateCounter(float dt); void jamAlarm();
     void drawCounter(float W, float H, float s);
@@ -332,6 +332,13 @@ private:
     void retryJob(bool fromCheckpoint);
     bool bustTackled = false;           // the current bust started with a tackle (the player is on the ground)
     float armedSeen = 0;                // seconds the cops still treat the player as armed
+    struct Orders { // game_officer.cpp: one or two stars, officers who can see him
+        enum Stage : uint8_t { Tell, Cuff, Chase } stage = Tell; uint32_t contact = 0, by = 0; // who goes over to him; who has the stun gun out
+        float since = 0, still = 0, away = 0, quiet = 0, speak = 0.6f, shock = -1, rest = 0; int told = 0; bool fired = false, hit = false; vec3 miss{0};
+    } orders;
+    bool lethalForce() const;
+    void updateOrders(float dt); void arrestTest();
+    bool copOrders(Ped& c, float d, vec3 pp, vec3 post, bool hasCar, bool sees, float dt);
     vec3 playerTargetPos() const { return current ? current->position() : player.position(); }
 
     void forceWanted(int stars, vec3 at);
