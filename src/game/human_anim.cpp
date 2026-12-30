@@ -43,7 +43,7 @@ void Skeleton::build() {
 
 const Skeleton& skeleton(bool female) {
     static const Skeleton both[2] = {
-        [] { Skeleton s{0.168f, 1.430f, 0.092f, 0.925f, 0.285f, 0.255f, 0.43f, 0.415f, 0.083f, 0.97f, 1.07f, 1.23f, 1.50f, 1.585f, 0.75f, 0.10f, {}}; s.build(); return s; }(),
+        [] { Skeleton s{0.183f, 1.430f, 0.092f, 0.925f, 0.285f, 0.255f, 0.43f, 0.415f, 0.083f, 0.97f, 1.07f, 1.23f, 1.50f, 1.585f, 0.75f, 0.10f, {}}; s.build(); return s; }(),
         [] { Skeleton s{0.144f, 1.420f, 0.096f, 0.925f, 0.27f, 0.24f, 0.43f, 0.415f, 0.083f, 0.97f, 1.07f, 1.23f, 1.495f, 1.585f, 0.75f, 0.10f, {}}; s.build(); return s; }()};
     return both[female];
 }
@@ -513,18 +513,28 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
     const float mk = p.mo.k * (1 - air) * (1 - p.dive) * (1 - saturate(p.seat)) * (1 - gnd) * (1 - cr) * (p.coverKind == 2 ? 1.f : 1 - p.cover) * (1 - saturate(off * 1.5f));
     const float mkL = mk * lerpf(1.f, m, std::max(aim, brawl)), mkU = mk * (1 - aim) * (1 - guard) * (1 - brawl); // legs, trunk and arms
     quat legQ[2][3], moQ[3]; vec3 moAnkle[2];
+    // How men carry it: hips that stay level and square under shoulders that do the turning. (The recordings are of whoever was in the
+    // room, and tools/mocap/gaits.py has them swing their hips further still, which suits some people and not him.)
+    const float man = fem ? 0.f : (1 - 0.7f * saturate(p.limp)) * (1 - saturate(p.stoop)) * (dir.y > -0.2f ? 1.f : 0.4f);
+    const float going = smoothstepf(1.9f, 2.9f, v) * m * man; // he runs, rather than walks
     if (mk > 0) {
+        quat rec0 = p.mo.q[0], hold(1, 0, 0, 0); // the recorded hips; and what puts the trunk back where it was once they are quieter
+        if (man > 0) {
+            const vec3 x = rec0 * vec3(1, 0, 0); const float y = std::atan2(-x.z, x.x), k = man * m * (1 - smoothstepf(0.35f, 0.8f, std::fabs(y)));
+            rec0 = ry(-y * 0.55f * k) * rz(-std::asin(clampf(x.y, -1.f, 1.f)) * 0.50f * k) * rec0;
+            hold = glm::conjugate(rec0) * p.mo.q[0];
+        }
         const float upright = p.carry.y + p.shove.y * 0.34f ; // the clips lean into a run already
         const quat lay = rz(-leanS * 0.5f) * rx(upright * 0.5f + bend * 0.4f + p.fold * 0.22f + p.stoop * (p.woundAt == 3 ? 0.32f : 0.26f) + 0.06f * steady);
-        moQ[0] = lay * p.mo.q[0];
-        moQ[1] = moQ[0] * rx(upright * 0.25f + bend * 0.35f) * rz(-leanS * 0.25f) * ry(p.lead * 0.2f) * p.mo.q[1];
+        moQ[0] = lay * rec0;
+        moQ[1] = moQ[0] * rx(upright * 0.25f + bend * 0.35f) * rz(-leanS * 0.25f) * ry(p.lead * 0.2f) * hold * rx(0.045f * going) * p.mo.q[1];
         moQ[2] = moQ[1] * rx(upright * 0.25f + bend * 0.35f + breathe * 0.012f - p.hit * 0.22f + p.wound * 0.20f + p.fold * 0.42f + p.stoop * (p.woundAt == 3 ? 0.42f : 0.38f) + slouch * 0.6f * (1 - run)) * ry(p.lead * 0.25f + p.hit * 0.55f * p.hitTwist) * p.mo.q[2];
         const float past = std::max(0.f, p.mo.reach - 1.f);
         const vec3 hips = p.mo.hip - vec3(0, 0.05f * past * m, 0);
         for (int i = 0; i < 2; i++) { // the legs as recorded, on these bones; then longer or shorter steps, turned the way he goes
             const int J = i ? 17 : 13; const float s = i ? -1.f : 1.f;
             quat a = p.mo.q[0] * p.mo.q[J], b = a * p.mo.q[J + 1], c = b * p.mo.q[J + 2];
-            vec3 an = hips + p.mo.q[0] * vec3(s * sk.hipX, 0, 0) + a * vec3(0, -sk.thigh, 0) + b * vec3(0, -sk.shin, 0);
+            vec3 an = hips + rec0 * vec3(s * sk.hipX, 0, 0) + a * vec3(0, -sk.thigh, 0) + b * vec3(0, -sk.shin, 0);
             const vec3 mid0(hips.x + s * 0.085f, 0, hips.z); vec3 d = an - mid0; d.y = 0;
             const quat to = ry(p.mo.side); d = to * d * p.mo.reach; an = vec3(mid0.x + d.x, an.y, mid0.z + d.z);
             c = ry(p.mo.side * 0.6f) * c;
@@ -534,7 +544,15 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
             moAnkle[i] = an; legQ[i][0] = ry(p.mo.side * 0.4f) * a; legQ[i][1] = ry(p.mo.side * 0.4f) * b; legQ[i][2] = c;
         }
         const float give = 0.07f * off + 0.075f * p.fold + 0.055f * p.stoop + p.sink + 0.085f * steady + 0.15f * p.land + (0.16f * p.kick.a[Kick::Body] + 0.02f * p.kick.a[Kick::Up]);
-        const vec3 mp = hips + moQ[0] * vec3(0, sk.pelvisY - sk.hipY, 0) - vec3(0, give, 0.24f * p.kick.a[Kick::Body]);
+        // Standing he stands: as tall as his legs allow, give or take a little in the knees. The clips stand about half crouched.
+        vec3 stood = hips;
+        if (const float tall = idle * (1 - steady) * (1 - brawl) * (1 - saturate(p.land * 2.f)); tall > 0) {
+            stood.z = lerpf(hips.z, (moAnkle[0].z + moAnkle[1].z) * 0.5f + 0.045f, tall * 0.9f); // and over his feet, not ahead of them
+            float y = 9.f; const float long_ = (sk.thigh + sk.shin) * 0.9965f;
+            for (int i = 0; i < 2; i++) { const vec3 d = moAnkle[i] - (vec3(hips.x, hips.y, stood.z) + moQ[0] * vec3(i ? -sk.hipX : sk.hipX, 0, 0)); y = std::min(y, moAnkle[i].y + std::sqrt(std::max(0.2f, long_ * long_ - d.x * d.x - d.z * d.z))); }
+            stood.y = lerpf(hips.y, std::max(hips.y, y), tall * 0.92f);
+        }
+        const vec3 mp = stood + moQ[0] * vec3(0, sk.pelvisY - sk.hipY, 0) - vec3(0, give, 0.24f * p.kick.a[Kick::Body]);
         pel = mixv(pel, mp, mkL);
         qPel = glm::slerp(qPel, moQ[0], mkL); qSp = glm::slerp(qSp, moQ[1], mkL * (1 - 0.6f * aim)); qCh = glm::slerp(qCh, moQ[2], mkU);
     }
@@ -672,7 +690,7 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
         // Each foot keeps to its own side, however the body turns over it. Standing they are under the hips, not together.
         const float upright = (1 - air) * (1 - p.dive) * (1 - gnd) * (1 - p.swim) * (1 - cr) * (1 - saturate(p.seat)) * (cv > 0 && ck == 2 ? 1 - cv : 1.f);
         if (upright > 0) {
-            const float least = lerpf(0.108f, lerpf(0.082f, 0.076f, run), m), soft = 0.02f, mine = s * (ankle.x - pel.x * 0.6f) - least;
+            const float least = lerpf(0.108f, lerpf(0.082f, 0.076f, run) + 0.018f * man, m), soft = 0.02f, mine = s * (ankle.x - pel.x * 0.6f) - least;
             if (mine < soft) ankle.x += s * upright * ((mine > -soft ? (mine + soft) * (mine + soft) / (4 * soft) : 0.f) - mine);
         }
         vec3 hip = pel + qPel * rel(L, B_PELVIS);
@@ -730,7 +748,7 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
         vec3 a = B[B_PELVIS].p - qPel * vec3(0, 0.06f, 0), up = B[B_CHEST].p + qCh * vec3(0, 0.10f, 0) - a;
         float t = saturate(glm::dot(q - a, up) / glm::dot(up, up));
         quat qt = glm::slerp(qPel, qCh, t); vec3 c = a + up * t, l = glm::conjugate(qt) * (q - c);
-        float hx = lerpf(0.172f, 0.160f, t) + p.girth + r, hz = lerpf(0.112f, 0.118f, t) + p.girth + r, z = (l.z + 0.005f) / hz;
+        float hx = lerpf(0.164f, fem ? 0.160f : 0.172f, t) + p.girth + r, hz = lerpf(0.112f, 0.118f, t) + p.girth + r, z = (l.z + 0.005f) / hz;
         if (std::fabs(z) >= 1.f) return q;
         float d = hx * std::sqrt(1.f - z * z) - l.x * s; // eased in, so nothing pops
         d = d > 0.02f ? d : d > -0.02f ? (d + 0.02f) * (d + 0.02f) / 0.08f : 0.f;
@@ -775,6 +793,12 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
             const int J = i ? 9 : 5; const quat u = qCl * p.mo.q[J + 1], f = u * p.mo.q[J + 2];
             fkU[i] = glm::slerp(fkU[i], u, arm); fkF[i] = glm::slerp(fkF[i], f, arm); hnd = glm::slerp(hnd, p.mo.q[J + 3], arm * 0.8f);
         }
+        if (const float mine_ = mkU * going * (p.trait == 1 && i || p.trait == 3 ? 0.f : 1.f); mine_ > 0) { // running: elbows at a right angle and clear of the ribs, driven back past the hip, fists loose
+            const float hard = smoothstepf(3.4f, 5.4f, v), beat = std::cos(ph - 0.10f) * (i ? -1.f : 1.f), late = std::cos(ph - 0.55f) * (i ? -1.f : 1.f);
+            const float swing = beat * lerpf(0.52f, 0.68f, hard) - lerpf(0.16f, 0.10f, hard), fold_ = lerpf(1.36f, 1.50f, hard) + lerpf(0.26f, 0.34f, hard) * late;
+            const quat u = qCl * rz(s * 0.33f) * rx(-swing) * ry(-s * (0.04f + 0.16f * smoothstepf(-0.2f, 1.f, beat))), f = u * rx(-fold_);
+            fkU[i] = glm::slerp(fkU[i], u, mine_ * 0.90f); fkF[i] = glm::slerp(fkF[i], f, mine_ * 0.90f); hnd = glm::slerp(hnd, rx(-0.05f), mine_); curl[i] = lerpf(curl[i], 1.10f, mine_);
+        } else if (man > 0 && mkU > 0) { const quat out_ = qCh * rz(s * 0.07f * man * mkU) * glm::conjugate(qCh); fkU[i] = out_ * fkU[i]; fkF[i] = out_ * fkF[i]; }
         vec3 el = shoulder[i] + fkU[i] * vec3(0, -sk.upperArm, 0);
         wrist[i] = el + fkF[i] * vec3(0, -sk.foreArm, 0);
         if (p.seat <= 0) { // an arm goes round the body, never through it
