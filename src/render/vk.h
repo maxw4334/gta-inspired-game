@@ -57,6 +57,7 @@ public:
     // Uploads through a staging buffer, blocking. Only for load-time data.
     Buffer createStaticBuffer(const void* data, VkDeviceSize size, VkBufferUsageFlags usage);
     Image createImage(uint32_t w, uint32_t h, VkFormat fmt, VkImageUsageFlags usage, VkImageAspectFlags aspect, VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT);
+    Image createVolume(uint32_t w, uint32_t h, uint32_t d, VkFormat fmt);  // three-dimensional, to be read; filled by copying
     void destroyImage(Image& i);
     void uploadImage(Image& img, const void* data, size_t bytes); // whole mip 0, leaves SHADER_READ_ONLY
     void immediateSubmit(const std::function<void(VkCommandBuffer)>& fn);
@@ -116,6 +117,8 @@ public:
     uint64_t frameCounter = 0;
     uint32_t imageIndex = 0;   // current swapchain image
     VkFormat depthFormat = VK_FORMAT_D32_SFLOAT, shadowFormat = VK_FORMAT_D32_SFLOAT; // the second one can be read smoothed
+    bool rayQuery = false;        // the graphics card can follow rays (not looked for on phones)
+    bool canWriteSurface = false; // several images at once, each blended its own way
     bool sceneFloat16 = false;   // the screen can show finer steps than hdrFormat holds
     VkFormat smallHdrFormat = VK_FORMAT_B10G11R11_UFLOAT_PACK32;
     VkFormat hdrFormat = VK_FORMAT_B10G11R11_UFLOAT_PACK32;

@@ -82,6 +82,7 @@ bool VkContext::init(SDL_Window* win, bool validation) {
     f2.pNext = &f13;
     f2.features.samplerAnisotropy = supported.samplerAnisotropy;
     f2.features.depthClamp = supported.depthClamp;
+    f2.features.independentBlend = supported.independentBlend; canWriteSurface = supported.independentBlend && gpuProps.limits.maxColorAttachments >= 6;
     std::vector<const char*> devExts = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
     {
         uint32_t en = 0; vkEnumerateDeviceExtensionProperties(gpu, nullptr, &en, nullptr);
@@ -98,10 +99,31 @@ bool VkContext::init(SDL_Window* win, bool validation) {
         if (has(VK_EXT_HDR_METADATA_EXTENSION_NAME)) { hdrMetadata = true; devExts.push_back(VK_EXT_HDR_METADATA_EXTENSION_NAME); }
         if (presentWaitSupported) { devExts.push_back(VK_KHR_PRESENT_ID_EXTENSION_NAME); devExts.push_back(VK_KHR_PRESENT_WAIT_EXTENSION_NAME); }
     }
+    VkPhysicalDeviceAccelerationStructureFeaturesKHR asOn{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR};
+    VkPhysicalDeviceRayQueryFeaturesKHR rqOn{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR};
+    VkPhysicalDeviceBufferDeviceAddressFeatures daOn{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES};
+#ifndef __ANDROID__
+    {
+        uint32_t en = 0; vkEnumerateDeviceExtensionProperties(gpu, nullptr, &en, nullptr);
+        std::vector<VkExtensionProperties> ep(en); vkEnumerateDeviceExtensionProperties(gpu, nullptr, &en, ep.data());
+        auto has = [&](const char* name) { for (auto& e : ep) if (!strcmp(e.extensionName, name)) return true; return false; };
+        if (!getenv("BK_NORT") && has(VK_KHR_RAY_QUERY_EXTENSION_NAME) && has(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) && has(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME)) {
+            asOn.pNext = &rqOn; rqOn.pNext = &daOn;
+            VkPhysicalDeviceFeatures2 q2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2}; q2.pNext = &asOn; vkGetPhysicalDeviceFeatures2(gpu, &q2);
+            rayQuery = asOn.accelerationStructure && rqOn.rayQuery && daOn.bufferDeviceAddress;
+        }
+        LOGI("Ray tracing: %s", rayQuery ? "available" : "not available");
+    }
+#endif
     VkPhysicalDevicePresentWaitFeaturesKHR pwOn{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR};
     VkPhysicalDevicePresentIdFeaturesKHR pidOn{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR};
     if (presentWaitSupported) { pwOn.presentWait = VK_TRUE; pidOn.presentId = VK_TRUE; pidOn.pNext = &pwOn; f13.pNext = &pidOn; }
     LOGI("Present-wait frame pacing: %s", presentWaitSupported ? "available" : "not available");
+    if (rayQuery) {
+        for (const char* e : {VK_KHR_RAY_QUERY_EXTENSION_NAME, VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME, VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME}) devExts.push_back(e);
+        asOn = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR}; rqOn = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR}; daOn = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES};
+        asOn.accelerationStructure = rqOn.rayQuery = daOn.bufferDeviceAddress = VK_TRUE; asOn.pNext = &rqOn; rqOn.pNext = &daOn; daOn.pNext = f13.pNext; f13.pNext = &asOn;
+    }
     VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     dci.pNext = &f2; dci.queueCreateInfoCount = 1; dci.pQueueCreateInfos = &qci;
     dci.enabledExtensionCount = (uint32_t)devExts.size(); dci.ppEnabledExtensionNames = devExts.data();
@@ -114,6 +136,7 @@ bool VkContext::init(SDL_Window* win, bool validation) {
     VmaAllocatorCreateInfo aci{};
     aci.physicalDevice = gpu; aci.device = device; aci.instance = instance;
     aci.vulkanApiVersion = VK_API_VERSION_1_3; aci.pVulkanFunctions = &vf;
+    if (rayQuery) aci.flags |= VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT;
     if (vmaCreateAllocator(&aci, &allocator) != VK_SUCCESS) { LOGE("VMA init failed"); return false; }
 
     auto fmtOk = [&](VkFormat f, VkFormatFeatureFlags need) {
@@ -377,6 +400,7 @@ void VkContext::endFrame() {
 Buffer VkContext::createBuffer(VkDeviceSize size, VkBufferUsageFlags usage, bool hostVisible) {
     Buffer b; b.size = size;
     VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    if (rayQuery && (usage & (VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT))) usage |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
     bci.size = size; bci.usage = usage;
     VmaAllocationCreateInfo aci{};
     aci.usage = VMA_MEMORY_USAGE_AUTO;
@@ -435,6 +459,19 @@ Image VkContext::createImage(uint32_t w, uint32_t h, VkFormat fmt, VkImageUsageF
     VkImageViewCreateInfo vci{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
     vci.image = i.img; vci.viewType = VK_IMAGE_VIEW_TYPE_2D; vci.format = fmt;
     vci.subresourceRange = {aspect, 0, 1, 0, 1};
+    vkCreateImageView(device, &vci, nullptr, &i.view);
+    return i;
+}
+
+Image VkContext::createVolume(uint32_t w, uint32_t h, uint32_t d, VkFormat fmt) {
+    Image i; i.w = w; i.h = h; i.format = fmt;
+    VkImageCreateInfo ici{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    ici.imageType = VK_IMAGE_TYPE_3D; ici.format = fmt; ici.extent = {w, h, d}; ici.mipLevels = 1; ici.arrayLayers = 1; ici.samples = VK_SAMPLE_COUNT_1_BIT;
+    ici.tiling = VK_IMAGE_TILING_OPTIMAL; ici.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    VmaAllocationCreateInfo aci{}; aci.usage = VMA_MEMORY_USAGE_AUTO;
+    if (vmaCreateImage(allocator, &ici, &aci, &i.img, &i.alloc, nullptr) != VK_SUCCESS) { LOGE("Volume alloc failed"); return {}; }
+    VkImageViewCreateInfo vci{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    vci.image = i.img; vci.viewType = VK_IMAGE_VIEW_TYPE_3D; vci.format = fmt; vci.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     vkCreateImageView(device, &vci, nullptr, &i.view);
     return i;
 }

@@ -153,7 +153,7 @@ void Game::updateNav(float dt) {
     vec3 p3 = current ? current->position() : player.position(); vec2 p(p3.x, p3.z), to;
     if (racing()) { raceNav(); return; }
     if (!navTarget(to)) { nav.path.clear(); return; }
-    if (nav.picked && !traffic.autoDrive.active && (glm::length(to - p) < 22.f || traffic.autoDrive.reason == "Arrived")) { traffic.autoDrive.reason.clear(); nav.picked = false; nav.path.clear(); nav.fresh(); showToast("You have arrived", 2.5f); return; }
+    if (nav.picked && !traffic.autoDrive.active && (glm::length(to - p) < 22.f || traffic.autoDrive.reason == "Arrived")) { traffic.autoDrive.reason.clear(); nav.picked = false; nav.path.clear(); nav.fresh(); if (toastTimer<=0 || toast.rfind("Valet:",0)!=0) showToast("You have arrived", 2.5f); return; }
     nav.timer -= dt;
     // along the route: which leg are we on, and how far off it
     float off = 1e30f; size_t leg = nav.at;
@@ -263,8 +263,15 @@ const Sort SORTS[] = {
     {"Food and drink", {LT::Store, LT::Burger, LT::Diner, LT::Bar}, 0},
     {"Clothes and style", {LT::Clothes, LT::Sneakers, LT::Hats, LT::Barber, LT::Tattoo}, 0},
     {"Police and fire", {LT::Police, LT::Fire}, 0},
-    {"Places", {LT::Safehouse, LT::Nightclub, LT::Motel, LT::Bank, LT::Construction, LT::Docks, LT::Mansion, LT::Airstrip}, 0}};
+    {"Places", {LT::Safehouse, LT::Nightclub, LT::Motel, LT::Bank, LT::Construction, LT::Docks, LT::Mansion, LT::Airstrip}, 0},
+    {"Fences", {LT::Bar, LT::Garage}, 8},
+    {"My cars", {}, 0}};
 constexpr int SORT_N = (int)std::size(SORTS);
+constexpr int OWNED = SORT_N-1;
+int valetCursor = 0; // alternating locate and deliver cells
+uint32_t pendingValet = 0;
+double confirmUntil = 0;
+int valetPrice(const std::string& model) { return std::clamp(carPrice(model)/50,1,800); }
 bool matchesSort(int index, const Landmark& l) {
     const Sort& c = SORTS[index];
     if (!index) return true;
@@ -279,6 +286,7 @@ Game::MapPage Game::mapPage() const {
     if (m.x < 372 * s) m.x = std::max(10 * s, sc.x - m.size - 372 * s);
     m.lx = m.x + m.size + 22 * s; m.lw = std::min(400 * s, sc.x - m.lx - 12 * s); m.ly = m.y; m.row = 34 * s;
     const vec3 p = current ? current->position() : player.position();
+    if (nav.sort == OWNED) m.row = std::min(m.row,m.size/29.f);
     if (nav.sort) for (size_t i = 0; i < world.data.landmarks.size(); i++) { const Landmark& l = world.data.landmarks[i]; if (onMap(l)) m.near_.push_back({glm::length(vec2(l.pos.x - p.x, l.pos.z - p.z)), (int)i}); }
     std::sort(m.near_.begin(), m.near_.end());
     m.listY = m.ly + 44 * s + SORT_N * m.row + 16 * s; m.rows = std::min((int)m.near_.size(), (int)((m.y + m.size - m.listY - 40 * s) / m.row));
@@ -293,10 +301,48 @@ void Game::drawMapList(const MapPage& m) const {
     for (int i = 0; i < SORT_N; i++) {
         int n = i == nav.sort && i ? int(m.near_.size()) : 0;
         if (!i || i != nav.sort) for (auto& l : world.data.landmarks) n += matchesSort(i, l);
+        if (i == OWNED) n = int(myCars.size());
         const float y = y0 + i * m.row; const bool on = i == nav.sort;
         if (on) ui::rect(m.lx - 4 * s, y, m.lw - 2 * s, m.row - 3 * s, vec4(1, 0.4f, 0.7f, 0.32f));
         ui::text(m.lx + 6 * s, y + 7 * s, SORTS[i].name, 17 * s, on ? white : soft);
         ui::text(m.lx + m.lw - 14 * s, y + 7 * s, std::to_string(n).c_str(), 17 * s, soft, 2);
+    }
+    if (!nav.sort || nav.sort == OWNED) {
+        for (size_t i=0; i<myCars.size(); ++i) {
+            const auto& car = myCars[i];
+            vec3 pos = car.pos;
+            bool lost = car.wrecked;
+            for (const auto& e : vehicles) if (e.v->kept == car.id) {
+                pos = e.v->position(); lost = e.v->wrecked; break;
+            }
+            bool driving = current && current->kept == car.id;
+            bool selected = nav.sort == OWNED && valetCursor/2 == int(i);
+            const vec4 mint(.34f,1.f,.72f,1.f);
+            if (!lost && !driving) {
+                vec2 q = vec2(m.x,m.y) + (vec2(pos.x,pos.z)+WORLD_HALF)/(2*WORLD_HALF)*m.size;
+                ui::circle(q.x,q.y,(selected?15:12)*s,selected?pink:mint);
+                ui::circle(q.x,q.y,10*s,vec4(.03f,.07f,.09f,1));
+                ui::rect(q.x-7*s,q.y-2*s,14*s,4*s,mint);
+                ui::rect(q.x-4*s,q.y-5*s,8*s,3*s,mint);
+                for (float side : {-1.f,1.f}) ui::circle(q.x+side*4*s,q.y+3*s,2*s,mint);
+            }
+            if (nav.sort != OWNED) continue;
+            const float y = m.listY+i*m.row, split = m.lw*.64f;
+            if (selected) ui::rect(m.lx+(valetCursor%2?split:0.f),y-4*s,valetCursor%2?m.lw-split:split,m.row-2*s,vec4(1,.4f,.7f,.32f));
+            const auto* model = vehicleLib.get(car.model);
+            std::string name = std::to_string(i+1)+". "+(model?model->name:car.model);
+            if (!lost && !driving) name += "  "+howFar(glm::length(pos-playerTargetPos()));
+            float font = 15*s*std::min(1.f,(split-14*s)/std::max(1.f,ui::textWidth(name.c_str(),15*s)));
+            ui::text(m.lx+5*s,y+3*s,name.c_str(),font,white);
+            std::string action = lost?"Rebuild at garage":driving?"Driving":std::string(pendingValet==car.id && gameTime<confirmUntil?"Confirm $":"Deliver $")+std::to_string(valetPrice(car.model));
+            ui::text(m.lx+split+5*s,y+3*s,action.c_str(),14*s,mint);
+        }
+        if (nav.sort == OWNED) {
+            if (toastTimer > 0 && !toast.empty())
+                ui::text(m.x+16*s,m.y+55*s,toast.c_str(),18*s,white);
+            ui::text(m.lx+4*s,m.listY+myCars.size()*m.row+4*s,myCars.empty()?"Buy or register a car first":"Name: GPS   Price: valet   Left/right: select",14*s,soft);
+            return;
+        }
     }
     if (!nav.sort) { ui::text(m.lx + 6 * s, m.listY, "Pick a kind to see the nearest", 14 * s, soft); return; }
     for (int i = 0; i < m.rows; i++) {
@@ -306,7 +352,8 @@ void Game::drawMapList(const MapPage& m) const {
         ui::circle(m.lx + 12 * s, y + 9 * s, 6 * s, vec4(l.color, 1));
         const std::string far_ = howFar(m.near_[i].first); const float room = m.lw - 54 * s - ui::textWidth(far_.c_str(), 14 * s);
         std::string name = l.name; if (ui::textWidth(name.c_str(), 15 * s) > room * 1.15f) name = name.substr(0, name.find(',')); // the map shows where
-        if (l.type == LT::Garage && current && (l.garage == 1 || l.garage == 3)) {
+        if (nav.sort == OWNED-1) name += " - Fence";
+        if (nav.sort != OWNED-1 && l.type == LT::Garage && current && (l.garage == 1 || l.garage == 3)) {
             bool eligible = false;
             for (auto& e : vehicles) if (e.v.get() == current)
                 eligible = !e.mission && !e.police && !current->wrecked && current->stock().colors.size() != 1 && !(mission.active && mission.car == current);
@@ -330,9 +377,71 @@ void Game::drawMapList(const MapPage& m) const {
 void Game::updateMapPointer(float dt) {
     Actions& a = input->a;
     if (a.menuUp || a.menuDown) { nav.sort = (nav.sort + (a.menuUp ? SORT_N - 1 : 1)) % SORT_N; nav.pointing = false; }
+    if (nav.sort != OWNED || a.menuUp || a.menuDown) { valetCursor = 0; pendingValet=0; }
     const MapPage m = mapPage(); const float size = m.size; const vec2 o(m.x, m.y);
     vec2 look = a.lookStick;
     if (glm::length(look) > 0.12f) { nav.pointer = glm::clamp(nav.pointer + vec2(look.x, look.y) * (glm::length(look) * dt * 0.55f), vec2(0), vec2(1)); nav.pointing = true; }
+    auto valet = [&](int cell) {
+        if (cell < 0 || cell/2 >= int(myCars.size())) return;
+        valetCursor = cell;
+        MyCar& car = myCars[cell/2];
+        Vehicle* live = liveCar(car.id);
+        if (live && live == current) { showToast("Already driving this car"); return; }
+        if (live ? live->wrecked : car.wrecked) { showToast("Rebuild this car at a garage"); return; }
+        vec3 at = live ? live->position() : car.pos;
+        if (cell%2) {
+            int price = valetPrice(car.model);
+            if (money < price) { showToast("Not enough cash"); return; }
+            if (current || afloat() || wastedTimer >= 0 || bustedTimer >= 0 || transfer.remaining > 0) {
+                showToast("Request delivery on foot"); return;
+            }
+            if (wantedStars || racing()) { showToast("Valet unavailable during pursuits or races"); return; }
+            const auto* def = vehicleLib.get(car.model);
+            if (!def || def->id != car.model) { showToast("Car unavailable"); return; }
+            if (live && (live->occupied || live->burnTimer >= 0 || live->speed()>1.f ||
+                         (mission.active && mission.car == live))) { showToast("Car in use or unsafe"); return; }
+            const vec3 here = player.position();
+            if (glm::length(at-here)<10.f) { showToast("Already nearby - no charge"); return; }
+            if (pendingValet != car.id || gameTime >= confirmUntil) {
+                pendingValet=car.id; confirmUntil=gameTime+5.;
+                showToast("Confirm delivery for $"+std::to_string(price), 2.f);
+                return;
+            }
+            pendingValet=0;
+            float nearest = 140.f, yaw = 0;
+            bool found = false;
+            for (const auto& spot : world.data.parking) {
+                float d = glm::length(spot.pos-here);
+                if (d >= nearest || d < 5.f || std::fabs(spot.pos.y-here.y)>5.f) continue;
+                bool clear = true;
+                for (const auto& e : vehicles) if (glm::length(e.v->position()-spot.pos) <
+                    (def->size.z+e.v->def.size.z)*.5f+.65f) { clear=false; break; }
+                if (!clear) continue;
+                for (const auto& ped : peds.peds) if (glm::length(ped.pos-spot.pos)<def->size.z*.5f+.6f) { clear=false; break; }
+                if (!clear) continue;
+                nearest=d; at=spot.pos; yaw=spot.yaw; found=true;
+            }
+            if (!found) { showToast("No clear parking nearby - try another block"); return; }
+            if (live) { live->place(at,yaw); noteCar(*live); }
+            else if (!bringCar(car,at,yaw)) { showToast("Delivery unavailable"); return; }
+            money -= price;
+            saveProgress();
+            showToast("Valet: "+howFar(nearest)+" away - $"+std::to_string(price),3.f);
+        } else showToast("Car marked on GPS",2.f);
+        pendingValet=0; valetCursor=0;
+        traffic.autoDrive.reason.clear();
+        nav.dest = vec2(at.x,at.z); nav.picked=true; nav.timer=0;
+        nav.path.clear(); nav.plannedTo=vec2(1e9f); nav.fresh();
+        showMap=false;
+    };
+    if (nav.sort == OWNED && !myCars.empty()) {
+        int count = int(myCars.size())*2;
+        if (a.menuLeft || a.menuRight) {
+            valetCursor = (valetCursor+count+(a.menuLeft?-1:1))%count;
+            nav.pointing=false;
+        }
+        if (!nav.pointing && a.confirm && !a.pointerPressed) { valet(valetCursor%count); a.confirm=false; }
+    }
     bool pick = nav.pointing && input->lastDevice == InputDevice::Gamepad && a.confirm;
     auto go = [&](int i) { const vec3& p = world.data.landmarks[m.near_[i].second].pos; setDestination(vec2(p.x, p.z)); };
     if (!nav.pointing && nav.sort && !m.near_.empty() && a.confirm) go(0); // the nearest of them
@@ -341,7 +450,10 @@ void Game::updateMapPointer(float dt) {
         if (p.x >= 0 && p.y >= 0 && p.x <= 1 && p.y <= 1) { nav.pointer = p; pick = true; }
         else if (q.x > m.lx - 10 * ui::scale() && q.x < m.lx + m.lw && q.y >= m.ly && q.y <= m.ly + size) {
             const int c = (int)std::floor((q.y - m.ly - 44 * ui::scale()) / m.row), l = (int)std::floor((q.y - m.listY + 6 * ui::scale()) / m.row);
-            if (c >= 0 && c < SORT_N) nav.sort = c; else if (l >= 0 && l < m.rows) go(l);
+            if (c >= 0 && c < SORT_N) { nav.sort = c; nav.pointing=false; valetCursor=0; }
+            else if (nav.sort == OWNED && l >= 0 && l < int(myCars.size()))
+                valet(2*l + (q.x >= m.lx+m.lw*.64f ? 1 : 0));
+            else if (l >= 0 && l < m.rows) go(l);
         }
         else if (input->lastDevice == InputDevice::Touch) showMap = false; // a tap beside the map closes it
     }

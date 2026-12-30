@@ -25,6 +25,9 @@ layout(location = 11) flat out vec4 vPat;   // pattern, its size, beard, trouser
 layout(location = 12) flat out vec4 vExtra; // second hair colour, w: 1 lipstick, 2 inked arms
 
 layout(location = 13) flat out vec4 vHeld;
+#ifdef RICH
+layout(location = 14) out vec4 vBefore;
+#endif
 
 void main() {
     vec4 a, b, c, p;
@@ -46,5 +49,9 @@ void main() {
     vPat = skins[inSkin].params[6];
     vHeld = skins[inSkin].params[9];
     vExtra = skins[inSkin].params[8];
+#ifdef RICH // last frame's bones lie behind this frame's people (renderer.cpp)
+    skinMatrix(inSkin + 192u, inJoints, inWeights, a, b, c);
+    vBefore = g.reproj * vec4(dot(a, p), dot(b, p), dot(c, p), 1.0);
+#endif
     gl_Position = g.viewProj * vec4(vRel, 1.0);
 }

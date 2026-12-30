@@ -41,7 +41,19 @@ layout(set = 0, binding = 0, std140) uniform Globals {
     vec4 dome;          // from where the picture of the clouds was taken to where we are now, among the clouds; w = which half holds it
     vec4 domeWork;      // the one being drawn: xz among the clouds, y height it is seen from
     uvec4 shade[576];   // 48 x 48 squares: up to six lamps (+1, four bits each) whose shadows fall there; top bit: something stands there
+#ifdef RICH
+    mat4 reproj;        // from here (camera-relative now) to where it was in the last picture's clip space
+    mat4 steady;        // viewProj without the jitter
+    vec4 frame;         // xy = size of the picture being drawn (pixels), zw = one over that
+    vec4 jitter;        // xy = this frame's offset (clip space), z = 1: reflections go to their own image, w = time of the last frame
+    vec4 voxelAt;       // corner of the blocks round the camera (camera-relative), w = size of one; 0: no bounced light
+    vec4 probeAt;       // the first light probe (camera-relative)
+    vec4 probeShift;    // where a probe of this frame stood in the last one's grid; w: frame number
+#endif
 } g;
+#ifdef RICH
+#include "rich.glsl"
+#endif
 
 // Distance in from the nearer mouth of the undersea tunnel, or -1 off to the side of it.
 float tunnelIn(vec3 rel) {
@@ -262,6 +274,11 @@ vec3 applyFog(vec3 col, vec3 rel, vec3 viewDir) {
     float veil = 1.0 - exp(-dist * rainPath * 0.0016);
     vec3 rainCol = g.ambientSky.rgb * 0.75 + g.fogColor.rgb * 0.25;
     return mix(col, rainCol, clamp(veil, 0.0, 0.92));
+}
+
+// How much of what lies there is left after the haze in between.
+float fogKeep(vec3 rel) {
+    return clamp(exp(-length(rel) * g.ambientGround.w * exp(-max(rel.y + g.camPos.y, 0.0) * g.fogColor.w)), 0.0, 1.0);
 }
 
 // One look into the near (0) or far (1) half of the big shadow map. plain: two taps in place of four.

@@ -9,9 +9,10 @@ This is a personal test project and is not distributed.
 | ![Aerial](docs/aerial.jpg) | ![Night](docs/night.jpg) |
 | ![Coral Keys](docs/keys.jpg) | ![Touch controls](docs/touchcar.jpg) |
 
-## Status: version 0.46.1
+## Status: version 0.47.0
 
 Latest changes:
+- **0.47 (Windows x64 and ARM; the phone version keeps its own renderer):** temporal anti-aliasing with a sharpness slider, reflections of the scene in wet streets, windows and car paint, light that bounces between streets and walls, and optional light ray tracing for reflections beyond the picture and fine contact shadows. Everyone: call one of your own cars to you or find it with GPS, and sell stolen goods at bars.
 - **0.46.1:** explosions that matter (grenades, gas pumps, fuel caps, cars that set each other off), tires that can be shot out one by one and spike strips that work on every car, engines that wear out apart from the bodywork, harder-hitting guns, SWAT helmets that come off, officers who use car doors as cover, far denser traffic around the player, Auto Drive that goes round parked cars, darker places you can see in at night, performance parts at Afterglow Customs, four all-wheel-drive cars, and no more mini game for locks.
 - **0.46:** real hand-to-hand fighting (punches, knees, kicks, guard, counter, a blow with the pistol), a green $ on the map and over the door of every shop that can be robbed, clerks who are real people, Circuit Cove electronics stores with eight gadgets, and officers who stop short, give orders and use a stun gun before anything worse.
 - **0.45:** talk to strangers (greet, chat, provoke, calm down) and mind who you bump into, gas pumps that fill up and repair, a real beach at Neon Beach, warmer sun with deeper shade, a gun that goes away when nothing is going on, wading, climbing out of pools, and police who no longer turn up on your way out once you have lost them.
@@ -32,7 +33,7 @@ Latest changes:
 - **0.31:** saves where you are, cover, bailing out of moving cars, locks, alarms and trackers on parked cars.
 - **0.30:** Fresh Coat Auto workshop: performance parts, paint, wheels, tint, owned cars.
 
-Next: graphics on Windows (x64 and ARM): screen space reflections, bounced light from a grid of probes, and optional light ray tracing for reflections and contact shadows.
+Next: how cars put power down (centre clutch, stability control, tire profiles), new car shapes, then a payday loan robbery.
 
 Working now:
 - **World:** a procedural 4×4 km map (seed 1337).
@@ -42,6 +43,7 @@ Working now:
 - **Rendering:**
   - Vulkan 1.3 (dynamic rendering, sync2), volk and VMA, with a reversed-Z infinite projection and camera-relative coordinates.
   - Two-cascade shadows from the sun and moon, shadows of people, cars, posts and signs from street lamps, headlights and the police searchlight, contact shadows, and an HDR pipeline with ACES tonemapping.
+  - Windows only: every pixel knows how it moved, which feeds temporal anti-aliasing that also upscales; screen space reflections; bounced light from 8,192 probes that look through a coarse block model of the city; and, where the graphics card has it (`VK_KHR_ray_query`), rays for what the picture can't show in reflections and for contact shadows, held to a frame rate you choose.
   - Automatic render scale (the default on phones): the resolution follows the GPU's load to hold 60 fps. The frame-rate line on phones shows GPU time by stage.
   - Procedural facade windows that light up at night, and lamp light pools on the streets.
   - Gerstner-wave ocean with depth colour and foam, and a physically based sky with a 48-minute day/night cycle, moon and stars.

@@ -16,10 +16,20 @@ layout(location = 12) flat in vec4 vExtra;
 layout(location = 13) flat in vec4 vHeld;
 #endif
 layout(location = 0) out vec4 outColor;
+#ifdef RICH
+layout(location = 14) in vec4 vBefore;
+layout(location = 1) out vec2 outMotion;
+layout(location = 2) out vec4 outSurface; // direction, roughness, kind
+layout(location = 4) out vec4 outBase;    // root of the colour that bounced light falls on, a = 1: there is any
+layout(location = 3) out vec4 outMirror;  // what the sky and the painted surroundings put there as a reflection, and how strong a mirror it is
+#endif
 
 const uint MAT_DEFAULT = 0u, MAT_FACADE = 1u, MAT_ROAD = 2u, MAT_TERRAIN = 3u, MAT_GLASS = 4u,
            MAT_EMISSIVE = 5u, MAT_PAINT = 6u, MAT_FOLIAGE = 7u, MAT_SIDEWALK = 8u, MAT_NEON = 9u, MAT_ROOF = 10u, MAT_SIGN = 11u;
 
+#ifdef RAYS
+#include "rich_rays.glsl"
+#endif
 #ifdef CHARACTER
 #include "character.glsl"
 #endif
@@ -570,6 +580,13 @@ void main() {
     bool sunUp = g.sunDir.w > 0.0; // after dark none of this is worked out
     float ndl = sunUp ? max(dot(n, L), 0.0) : 0.0;
     float sh = ndl > 0.0 ? sampleShadow(vRel, n) : 0.0;
+#ifdef RAYS // what the shadow map is too coarse for: the last centimetres under things, thin edges, grilles
+    if (sh > 0.01 && camDist < 25.0 + 45.0 * g.probeAt.w && !indoor && !cabin) {
+        float a = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * mod(g.probeShift.w, 64.0), vec2(0.06711056, 0.00583715)))), r = 0.006 * sqrt(fract(a * 7.13));
+        vec3 t = normalize(cross(L, vec3(0.0, 0.0, 1.0))), d = normalize(L + (t * cos(a) + cross(L, t) * sin(a)) * r); // the sun is a disc: a soft edge once frames are laid over each other
+        if (blocked(vRel + n * (0.012 + camDist * 0.0008), d, 0.01, 12.0)) sh *= smoothstep(15.0 + 35.0 * g.probeAt.w, 25.0 + 45.0 * g.probeAt.w, camDist);
+    }
+#endif
     if (ndl > 0.0) sh *= cloudShade(world);
     vec3 sunLight = g.sunColor.rgb * ndl * sh * g.sunDir.w;
 #ifdef CHARACTER
@@ -599,6 +616,7 @@ void main() {
     vec3 amb = mix(g.ambientGround.rgb, g.ambientSky.rgb, n.y * 0.5 + 0.5) * ao;
     // walls in a shaded street still get the light thrown back by the sunny side and the pavement
     amb += g.sunColor.rgb * g.sunDir.w * max(g.sunDir.y, 0.0) * vec3(0.074, 0.066, 0.055) * (1.0 - abs(n.y)) * ao;
+    vec3 skyPart = amb;
     amb += lightningLight(vRel) * (n.y * 0.4 + 0.6) * ao;
     // ceiling lamps: constant after tone mapping (divide out the sky-driven auto exposure) so a shop looks the same day or night
     if (indoor) amb = amb * 0.15 + vec3(1.0, 0.94, 0.84) * (0.78 + 0.18 * max(-n.y, 0.0) + 0.12 * n.y) * ao * 0.4 / max(g.ambientSky.w, 0.2);
@@ -762,6 +780,28 @@ void main() {
     } else if (mat == MAT_SIGN) { emissive += albedo * head * 1.6; if (vParams.y == 1u) emissive += albedo * night * 0.34; } // the coating sends headlights back
     if (!indoor && (mat == MAT_ROAD || mat == MAT_SIDEWALK))
         amb *= 1.0 - 0.18 * night * (1.0 - smoothstep(0.0, 0.38, street.r));
+#ifdef RICH
+    // How strong a mirror this is, by the same figures as above. Kept apart, so that a real reflection can take the place of the painted one.
+#ifdef CHARACTER
+    float mirror = 0.0; const bool moves = true;
+#else
+    float mirror = cabin || leaf || indoor && !bore ? 0.0 : mat == MAT_PAINT ? (burnt ? 0.0 : (0.045 + 0.75 * fres) * mix(0.4, 1.0, ao) * (1.0 - worn)) : spec > 0.03 && gloss > 30.0 ? shine : 0.0;
+    const bool moves = !still && !indoor && !cabin;
+#endif
+    if (g.jitter.z < 0.5) mirror = 0.0;
+    float haze = mirror > 0.0 ? fogKeep(vRel) : 0.0;
+    outMirror = mirror > 0.0 ? vec4(min(refl, vec3(60.0)) * haze, mirror * haze) : vec4(0.0);
+    if (mirror > 0.0) refl = vec3(0.0);
+    outMotion = motionOf(vBefore);
+    outSurface = vec4(packDir(n), clamp(mat == MAT_PAINT ? 0.02 : !ground_ && gloss > 55.0 ? 0.03 : sqrt(2.0 / (gloss + 2.0)), 0.0, 1.0), moves ? KIND_MOVES : KIND_STILL);
+#endif
+#ifdef RICH
+    outBase = vec4(0.0);
+    if (g.voxelAt.w > 0.0 && !indoor && !cabin && !bore && tube < 0.0) { // its share of sky and bounced light comes later (rich_bounce.frag)
+        float lamps = mix(1.0, kept, 0.6 * night) * (mat == MAT_ROAD || mat == MAT_SIDEWALK ? 1.0 - 0.18 * night * (1.0 - smoothstep(0.0, 0.38, street.r)) : 1.0);
+        amb = max(amb - skyPart * lamps, vec3(0.0)); outBase = vec4(sqrt(clamp(albedo * ao * lamps, 0.0, 1.0)), 1.0);
+    }
+#endif
     vec3 col = albedo * (sunLight + moonLight + amb + head + street + pointLightAt(vRel, n)) + specular + refl + emissive;
     if (g.weatherInfo2.z > 0.5) { outColor = vec4(vec3(kept * contact) * 0.12, 1.0); return; }
     col = applyFog(col, vRel, -V);

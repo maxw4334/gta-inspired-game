@@ -3,6 +3,8 @@
 #include "game/vehicle.h"
 #include <SDL3/SDL.h>
 #include <cstring>
+#include <atomic>
+#include <thread>
 
 static uint16_t toHalf(float f) {
     uint32_t x; memcpy(&x, &f, 4);
@@ -28,6 +30,16 @@ bool World::init(Renderer& r, Physics& p, uint32_t seed) {
     for (auto& s : data.signs) signMesh.push_back(r.createMesh(s));
     r.setNightLight(bakeNightLight(data), NIGHT_N);
     mapCover();
+#ifndef __ANDROID__
+    if (r.quality.fineSky) { // blocks for bounced light, several chunks at a time
+        const double t = nowMs(); std::atomic<int> next{0}; std::vector<std::thread> pool;
+        auto work = [&] { for (int i; (i = next++) < CHUNKS * CHUNKS;) voxels.add(i, data.chunks[i / CHUNKS][i % CHUNKS]); };
+        for (int i = 1; i < std::clamp((int)std::thread::hardware_concurrency(), 1, 12); i++) pool.emplace_back(work);
+        work(); for (auto& th : pool) th.join();
+        voxels.ground(data);
+        LOGI("Blocks for bounced light: %.0f ms", nowMs() - t);
+    }
+#endif
     for (int z = 0; z < CHUNKS; z++)
         for (int x = 0; x < CHUNKS; x++) {
             ChunkData& c = data.chunks[z][x];
@@ -91,6 +103,7 @@ void World::nightLamps(vec3 focus, std::vector<Lighting::Lamp>& out) const {
 }
 
 void World::submit(Renderer& r, dvec3 cam, const QualitySettings& q, bool tight, float alpha) {
+    if (q.gi > 0) { std::vector<uint32_t> blocks; dvec3 corner; if (voxels.follow(data, cam, blocks, corner)) r.setVoxels(std::move(blocks), Voxels::NX, Voxels::NY, Voxels::NZ, Voxels::SIZE, corner); }
     InstanceData inst;
     vec3 t = -vec3(cam);
     inst.row0 = vec4(1, 0, 0, t.x); inst.row1 = vec4(0, 1, 0, t.y); inst.row2 = vec4(0, 0, 1, t.z);

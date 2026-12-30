@@ -3,7 +3,14 @@
 #include <string>
 #include "audio/levels.h"
 
+#if !defined(__ANDROID__)
+#include "core/lighting.h"
+#endif
+
 struct Settings {
+#if !defined(__ANDROID__)
+    lighting::Options lighting;
+#endif
     AudioLevels levels;
     bool radioEnabled = true;
     int perfOverlay = 2;    // 0 off, 1 FPS counter, 2 FPS + frame-time graph
@@ -11,7 +18,12 @@ struct Settings {
     bool pacing = true;     // present-wait frame pacing (when the driver supports it)
     int fpsLimit = 0;       // 0 = unlimited, else frames per second
     // graphics (-1 = the platform's default)
-    int antiAliasing = -1;  // 0 off, 1 FXAA, 2 MSAA 2x, 3 MSAA 4x, 4 MSAA 8x
+    bool lightingChosen = false; // false until settings with a lighting part have been read: main() then picks what suits the graphics card
+#ifndef __ANDROID__
+    void suitLighting() { lighting = {}; if (!builtInGpu) lighting.ssr = lighting.gi = 1; }
+#endif
+    int antiAliasing = -1;  // 0 off, 1 FXAA, 2 MSAA 2x, 3 MSAA 4x, 4 MSAA 8x, 5 TAA (not on phones)
+    int sharpness = 5;      // 0..10, with TAA
     int renderScale = -1;   // index into RENDER_SCALES
     int phoneShadows = 0;   // 1: the phone's shadow setting was put back to its default in 0.34.1
     int shadows = -1;       // 0 off, 1 low, 2 medium, 3 high, 4 ultra

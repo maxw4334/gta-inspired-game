@@ -740,7 +740,7 @@ void initHumans(Renderer& r, bool lowEnd) {
         p->mesh[l] = r.createMesh(p->out[l]);
         p->out[l] = MeshBuilder();
     }
-    for (int w = 1; w < W_COUNT; w++) { MeshBuilder mb; buildWeapon(w, mb); L.weapons[w] = r.createMesh(mb); }
+    for (int w = 1; w < W_COUNT; w++) { MeshBuilder mb; buildWeapon(w, mb); L.weapons[w] = r.createMesh(mb); if (L.weapons[w]) L.weapons[w]->leafy = true; } // rays leave people out, so their guns as well
     {
         MeshBuilder mb;
         const int N = 72;
@@ -850,7 +850,7 @@ void drawHumanPosed(Renderer& r, const mat4& root, const BonePose& bp, const Hum
 
     if (pose.weapon > 0 && pose.weapon < W_COUNT && dist < 90.f) {
         mat4 gm = root * glm::translate(mat4(1.f), bp.gun.p) * glm::mat4_cast(bp.gun.q);
-        r.draw(L.weapons[pose.weapon], makeInstance(gm, cam), dist < 30.f);
+        r.mover(&o); r.draw(L.weapons[pose.weapon], makeInstance(gm, cam), dist < 30.f); r.mover(nullptr);
     }
 }
 

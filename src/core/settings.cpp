@@ -1,6 +1,7 @@
 #include "core/settings.h"
 #include "core/common.h"
 #include <nlohmann/json.hpp>
+#include <algorithm>
 #include <cstdio>
 #include <fstream>
 #include <sstream>
@@ -13,6 +14,25 @@ void Settings::load() {
     std::stringstream ss; ss << f.rdbuf();
     auto j = nlohmann::json::parse(ss.str(), nullptr, false);
     if (j.is_discarded() || !j.is_object()) return;
+    #if !defined(__ANDROID__)
+    if (auto it=j.find("lighting"); it!=j.end() && it->is_object()) {
+        const auto& l=*it;
+        auto number=[&](const char* key,int fallback) {
+            auto v=l.find(key);
+            return v!=l.end() && v->is_number_integer() ? v->get<int>() : fallback;
+        };
+        auto flag=[&](const char* key) {
+            auto v=l.find(key);
+            return v!=l.end() && v->is_boolean() && v->get<bool>();
+        };
+        lighting.ssr=number("ssr",0);
+        lighting.gi=number("gi",0);
+        lighting.rtReflections=flag("rtReflections");
+        lighting.rtShadows=flag("rtShadows");
+        lighting.targetFps=number("targetFps",120);
+        lighting.sanitize(); lightingChosen = true;
+    }
+#endif
     levels.set(0, j.value("sfxVolume", levels.sfx));
     levels.set(1, j.value("musicVolume", levels.music));
     levels.set(2, j.value("carVolume", levels.cars));
@@ -21,7 +41,10 @@ void Settings::load() {
     vsync = j.value("vsync", vsync);
     pacing = j.value("pacing", pacing);
     fpsLimit = j.value("fpsLimit", fpsLimit);
-    antiAliasing = j.value("antiAliasing", antiAliasing);
+    antiAliasing = j.value("antiAliasing", antiAliasing); sharpness = std::min(10, std::max(0, j.value("sharpness", sharpness)));
+#if !defined(__ANDROID__)
+    if (!lightingChosen) antiAliasing = -1; // once, in 0.47: MSAA leaves no room for the new light and reflections
+#endif
     renderScale = j.value("renderScale", renderScale);
     shadows = j.value("shadows", shadows);
     phoneShadows = j.value("phoneShadows", phoneShadows);
@@ -40,9 +63,13 @@ void Settings::load() {
 void Settings::save() const {
     nlohmann::json j = {{"sfxVolume", levels.sfx}, {"musicVolume", levels.music}, {"carVolume", levels.cars},
                        {"radioEnabled", radioEnabled}, {"perfOverlay", perfOverlay}, {"vsync", vsync}, {"pacing", pacing}, {"fpsLimit", fpsLimit},
-                       {"antiAliasing", antiAliasing}, {"renderScale", renderScale}, {"shadows", shadows}, {"phoneShadows", 1},
+                       {"antiAliasing", antiAliasing}, {"sharpness", sharpness}, {"renderScale", renderScale}, {"shadows", shadows}, {"phoneShadows", 1},
                        {"viewDistance", viewDistance}, {"streets", streets}, {"fovOffset", fovOffset}, {"carCamera", carCamera}, {"aimAssist", aimAssist}, {"fuel", fuel}, {"bloom", bloom}, {"vignette", vignette},
                        {"hdr", hdr}, {"hdrPeak", hdrPeak}, {"hdrPaper", hdrPaper}};
+#if !defined(__ANDROID__)
+    j["lighting"]={{"ssr",lighting.ssr},{"gi",lighting.gi},{"rtReflections",lighting.rtReflections},
+                   {"rtShadows",lighting.rtShadows},{"targetFps",lighting.targetFps}};
+#endif
     std::ofstream f(userDataPath("settings.json"));
     if (f) f << j.dump(2);
 }
