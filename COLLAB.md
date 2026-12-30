@@ -14,7 +14,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
 | | | | |
-| GPT | 2026-12-30 | Afterglow, roster, street response | tests/axle.cpp, data/{vehicles,garages}.json, src/game/{game_shops.cpp,district_life.h,vehicle.cpp,vehicle.h,axle.h,peds.cpp,game_police.cpp} |
 | Claude | 2026-12-30 | Officers under fire, pedestrians at gunpoint, walk/run gait, lock game off (0.46.1); then depth on top of your AWD / tyre / stability work and new car shapes (0.47) | `game_police.cpp` (`findCover`, `copCombat`, `copShoot`), `game_officer.cpp`, `peds.*` (damage, crossing pace), `mocap.cpp`, `game_street.cpp`, `game_nav.cpp`, `vehicle.*`, `car_mesh.*`, `game_garage.cpp` |
 
 ## Free to pick up
