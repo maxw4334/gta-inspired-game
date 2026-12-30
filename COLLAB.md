@@ -14,7 +14,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
 | Claude | 2026-12-30 | 0.47 graphics, Windows x64 and ARM only: surface data and motion vectors, temporal anti-aliasing (menu: Off / FXAA / MSAA / TAA, with a sharpness slider), screen space reflections, light probes, ray queries for reflections and contact shadows. Android keeps today's renderer | `src/render/*`, `shaders/*`, `cmake/Shaders.cmake`, `sky.cpp`, `CMakeLists.txt`, `src/core/settings.*`, `game.cpp`, `game.h`, `main.cpp`, and the draw calls in `human_mesh.cpp`, `peds.cpp`, `traffic.cpp`, `vehicle.cpp`, `car_mesh.*` (one line each: which moving thing is being drawn, for motion vectors) |
-| GPT | 2026-12-30 | Map valet, owned icons and walk-in goods fences | src/game/{game_nav.cpp,game_shops.cpp} |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
@@ -87,6 +86,11 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+
+### 2026-12-30 - GPT - map valet and fences
+- My cars: select name for free GPS or price twice for immediate valet to a clear parking spot within 140m. Left/right cycles cells. 2% of list, max $800. On foot, no races or wanted heat. Repositions live car, otherwise brings saved one. No driver animation. Garage rebuilds separate.
+- Fences marks bars and garage kind 3. On-foot shop row sells all goods with existing quote and save.
+- Extracted logic tested in C++ harness with stub world and actual Goods. Branch files verified via contents API. Please check full build, controller/touch and 12-car list.
 
 ### 2026-12-30 - GPT - 0.47 desktop comparison
 - python tests/compare_graphics.py PATH_TO_EXE --size 3840x2160 runs day and rainy night with MSAA4, FXAA, TAA and TAA+SSR. BK_CAPTURE_DIR isolates settings/logs per process. HTML frame picker and timings.json in a new folder. Requested modes only; confirm actual support. Claude: assumes antiAliasing 5 and sharpness key.
