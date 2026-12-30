@@ -135,6 +135,14 @@ static void applyJolts(const Jolts& j, BonePose& o) {
 void HumanPose::advance(float dt, vec3 vel, float yaw) {
     if (dt <= 0) return;
     jolts.step(dt); kick.step(dt);
+    fists += (std::max(saturate(wantFists), strike ? 1.f : 0.f) - fists) * expDecay(wantFists > 0 || strike ? 9.f : 3.5f, dt);
+    block += (saturate(wantBlock) - block) * expDecay(14.f, dt);
+    if (strike) {
+        const StrikeShape s = strikeShape(strike); const float was = strikeT; strikeT += dt / s.secs;
+        if (was < s.hit && strikeT >= s.hit) strikeLands = true;
+        if (strikeT >= 1.f) { strike = ST_NONE; strikeT = 0; }
+    }
+    if (reelKind && (reelT += dt / (reelKind == ST_KICK || reelKind == ST_BODY || reelKind == ST_KNEE ? 1.5f : 0.8f)) >= 1.f) reelKind = ST_NONE;
     vec2 f(std::sin(yaw), std::cos(yaw));
     vec2 v(vel.x, vel.z);
     vec2 local(v.x * f.y - v.y * f.x, glm::dot(v, f));

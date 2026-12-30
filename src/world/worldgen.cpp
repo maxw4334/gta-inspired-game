@@ -414,7 +414,7 @@ void buildParkingLot(BuildCtx& b, vec2 mn, vec2 mx) {
 
 const char* LANDMARK_NAMES[] = {"Safehouse", "Police HQ", "Fire Station", "Mercy General Hospital", "Gulf Coast Arms",
                                  "Threadline Clothing", "Sunset Motors", "Fresh Coat Auto", "The Rusty Pelican",
-                                 "Corner 24", "Sharp Fades Barbers", "Cura Pharmacy", "Big Wave Burgers", "Sole Supply", "Shade Shack", "Black Tide Tattoo",
+                                 "Corner 24", "Sharp Fades Barbers", "Cura Pharmacy", "Big Wave Burgers", "Sole Supply", "Shade Shack", "Black Tide Tattoo", "Circuit Cove",
                                  "Gulf Gas", "Starlite Diner", "Club Neon", "Palm Court Motel", "First Calusa Bank",
                                  "Meridian Tower Site", "Port Solace Docks", "Bayside Mansion", "Glades Airstrip"};
 
@@ -1114,6 +1114,7 @@ void buildLandmark(BuildCtx& b, vec2 mn, vec2 mx, LandmarkType t, vec2& outMn, v
     case LandmarkType::Sneakers: col = rgb(0x4a5058); sign = rgb(0x40b8ff); hgt = 5; break;
     case LandmarkType::Hats: col = rgb(0xe0b088); sign = rgb(0xffe060); hgt = 5; break;
     case LandmarkType::Tattoo: col = rgb(0x34303a); sign = rgb(0xb060ff); hgt = 5; break;
+    case LandmarkType::Electronics: col = rgb(0x2b3038); sign = rgb(0x28d8c8); hgt = 5; break;
     case LandmarkType::Safehouse: col = rgb(0xf6e3a1); sign = rgb(0x40ffa0); hgt = 16; break;
     default: break;
     }
@@ -2343,10 +2344,10 @@ void generateWorld(WorldData& w, uint32_t seed) {
         // shops, several of a kind: around the start, downtown, along Neon Beach and on the islands
         {LandmarkType::Store, {-440, -800}}, {LandmarkType::Barber, {-620, -760}}, {LandmarkType::Burger, {-440, -920}}, {LandmarkType::Clothes, {-620, -1000}},
         {LandmarkType::Sneakers, {-440, -680}}, {LandmarkType::GunShop, {-680, -860}}, {LandmarkType::Pharmacy, {-560, -620}}, {LandmarkType::Hats, {-330, -760}}, {LandmarkType::Tattoo, {-330, -900}},
-        {LandmarkType::Store, {200, -640}}, {LandmarkType::Barber, {-60, -760}}, {LandmarkType::Sneakers, {200, -400}}, {LandmarkType::Burger, {60, -640}}, {LandmarkType::Pharmacy, {-60, -240}}, {LandmarkType::Clothes, {200, -520}}, {LandmarkType::Bar, {-180, -400}},
-        {LandmarkType::Hats, {1230, -700}}, {LandmarkType::Tattoo, {1230, -900}}, {LandmarkType::Burger, {1230, -560}}, {LandmarkType::Store, {1140, -800}}, {LandmarkType::Barber, {1140, -960}}, {LandmarkType::Sneakers, {1230, -440}}, {LandmarkType::Bar, {1230, -1040}}, {LandmarkType::Pharmacy, {1140, -440}},
+        {LandmarkType::Electronics, {200, -640}}, {LandmarkType::Barber, {-60, -760}}, {LandmarkType::Sneakers, {200, -400}}, {LandmarkType::Burger, {60, -640}}, {LandmarkType::Pharmacy, {-60, -240}}, {LandmarkType::Clothes, {200, -520}}, {LandmarkType::Bar, {-180, -400}},
+        {LandmarkType::Hats, {1230, -700}}, {LandmarkType::Tattoo, {1230, -900}}, {LandmarkType::Burger, {1230, -560}}, {LandmarkType::Electronics, {1140, -800}}, {LandmarkType::Barber, {1140, -960}}, {LandmarkType::Sneakers, {1230, -440}}, {LandmarkType::Bar, {1230, -1040}}, {LandmarkType::Pharmacy, {1140, -440}},
         {LandmarkType::Store, {-760, 1230}}, {LandmarkType::Burger, {-660, 1130}}, {LandmarkType::Tattoo, {-840, 1130}}, {LandmarkType::Hats, {-660, 1340}},
-        {LandmarkType::Store, {1690, 640}}, {LandmarkType::Barber, {1790, 460}}, {LandmarkType::Burger, {1690, 760}}, {LandmarkType::Sneakers, {1790, 860}},
+        {LandmarkType::Electronics, {1690, 640}}, {LandmarkType::Barber, {1790, 460}}, {LandmarkType::Burger, {1690, 760}}, {LandmarkType::Sneakers, {1790, 860}},
         // the other workshops, each its own trade, and more places to buy a car, a gun, a bandage or a tank of gas
         {LandmarkType::Garage, {60, -900}, 1}, {LandmarkType::Garage, {1140, -240}, 2}, {LandmarkType::Garage, {-660, -1560}, 3},
         {LandmarkType::Garage, {-760, 1130}, 2}, {LandmarkType::Garage, {1790, 1120}, 3}, {LandmarkType::Garage, {-680, -420}, 0},
@@ -2354,7 +2355,7 @@ void generateWorld(WorldData& w, uint32_t seed) {
         {LandmarkType::GunShop, {1230, -1240}}, {LandmarkType::GunShop, {1690, 1060}}, {LandmarkType::GunShop, {-60, -1300}},
         {LandmarkType::GasStation, {300, -1100}}, {LandmarkType::GasStation, {60, -160}}, {LandmarkType::GasStation, {1140, -1360}}, {LandmarkType::GasStation, {1790, 360}},
         {LandmarkType::Pharmacy, {-300, -1300}}, {LandmarkType::Pharmacy, {-760, 960}}, {LandmarkType::Pharmacy, {1690, 380}}, {LandmarkType::Hospital, {1140, -640}},
-        {LandmarkType::Store, {300, -1300}}, {LandmarkType::Burger, {-560, -1400}}, {LandmarkType::Diner, {200, -1000}}, {LandmarkType::Store, {-560, -260}},
+        {LandmarkType::Store, {300, -1300}}, {LandmarkType::Burger, {-560, -1400}}, {LandmarkType::Diner, {200, -1000}}, {LandmarkType::Electronics, {-560, -260}},
     };
     std::vector<int> landmarkFor(g.blocks.size(), -1);
     for (auto& wt : wants) {

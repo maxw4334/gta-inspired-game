@@ -30,6 +30,7 @@ static const char* landmarkIcon(LandmarkType t) {
     case LandmarkType::Sneakers: return "K";
     case LandmarkType::Hats: return "O";
     case LandmarkType::Tattoo: return "I";
+    case LandmarkType::Electronics: return "Z";
     case LandmarkType::GasStation: return "U";
     case LandmarkType::Diner: return "D";
     case LandmarkType::Nightclub: return "*";
