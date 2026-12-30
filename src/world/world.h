@@ -1,6 +1,7 @@
 #pragma once
 #include "world/worldgen.h"
 #include "render/renderer.h"
+#include "world/voxels.h"
 #include "game/physics.h"
 #include <climits>
 
@@ -27,6 +28,7 @@ public:
 
 private:
     std::vector<std::vector<int>> lampCells; // by chunk
+    Voxels voxels;                           // for bounced light on desktops
     GpuMesh* lampMesh = nullptr;
     std::vector<GpuMesh*> signMesh;
     JPH::BodyID standPost(Physics& p, const Lamp& l) const;

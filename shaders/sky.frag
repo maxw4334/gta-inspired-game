@@ -6,6 +6,7 @@ layout(location = 0) out vec4 outColor;
 #ifdef RICH
 layout(location = 1) out vec2 outMotion;
 layout(location = 2) out vec4 outSurface;
+layout(location = 4) out vec4 outBase;    // root of the colour that bounced light falls on, a = 1: there is any
 layout(location = 3) out vec4 outMirror;
 #endif
 void main() {
@@ -35,6 +36,6 @@ void main() {
     }
     outColor = vec4(col, 1.0);
 #ifdef RICH
-    outMotion = motionOf(g.reproj * vec4(dir, 0.0)); outSurface = vec4(0.5, 0.5, 1.0, KIND_NONE); outMirror = vec4(0.0);
+    outMotion = motionOf(g.reproj * vec4(dir, 0.0)); outSurface = vec4(0.5, 0.5, 1.0, KIND_NONE); outMirror = vec4(0.0); outBase = vec4(0.0);
 #endif
 }

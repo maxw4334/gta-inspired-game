@@ -125,6 +125,9 @@ public:
     // Copied now, uploaded inside the next frame's command buffer.
     void setWeatherMap(const uint8_t* rgba, uint32_t n, float origin, float size);
 
+    // The city in blocks round the camera (world/voxels.h), for bounced light. corner: world position of the first block.
+    void setVoxels(std::vector<uint32_t>&& rgba, uint32_t nx, uint32_t ny, uint32_t nz, float size, dvec3 corner);
+
     // Per-frame submission. Instances are camera-relative.
     // fade: may it come within a metre of the camera (0 no, 1 yes, -1 decide from its size)? Those are drawn with a version of
     // the shader that dissolves what blocks the view, which costs more. key: distance used to draw near things first (-1: work it out).
@@ -220,8 +223,12 @@ private:
     Image motion, surface, mirror, fresh, history[FRAMES_IN_FLIGHT]; bool historyValid = false;
     Image traced, settled[FRAMES_IN_FLIGHT]; bool settledValid = false; vec2 settledArea{1}; uint32_t tracedPer = 2; // reflections: raw, laid over each other; drawn pixels to one of theirs
     Buffer wasBuf[FRAMES_IN_FLIGHT];                      // Rows for each instance of the main pass
+    Image base, lightRaw, light[FRAMES_IN_FLIGHT], probes[FRAMES_IN_FLIGHT][6], voxelTex; bool richLight = false, probesValid = false;
+    std::vector<uint32_t> voxelPixels; glm::uvec3 voxelDim{0}; float voxelSize = 2; dvec3 voxelCorner{0}, probeCorner{0}; bool voxelDirty = false, voxelReady = false; Buffer voxelStaging[FRAMES_IN_FLIGHT];
+    void richUpdateLight(VkCommandBuffer cmd, dvec3 cam, struct GlobalsUBO& u); // blocks and probes, before the world is drawn
+    void richProbes(VkCommandBuffer cmd);
     VkDescriptorSetLayout richSetLayout = VK_NULL_HANDLE; VkDescriptorPool richPool = VK_NULL_HANDLE; VkDescriptorSet richSets[FRAMES_IN_FLIGHT]{};
-    VkPipelineLayout richLayout = VK_NULL_HANDLE; VkPipeline taaPipe = VK_NULL_HANDLE, ssrPipe = VK_NULL_HANDLE, settlePipe = VK_NULL_HANDLE, mirrorPipe = VK_NULL_HANDLE, viewPipe = VK_NULL_HANDLE; VkSampler pointClamp = VK_NULL_HANDLE;
+    VkPipelineLayout richLayout = VK_NULL_HANDLE; VkPipeline taaPipe = VK_NULL_HANDLE, ssrPipe = VK_NULL_HANDLE, settlePipe = VK_NULL_HANDLE, mirrorPipe = VK_NULL_HANDLE, viewPipe = VK_NULL_HANDLE, probePipe = VK_NULL_HANDLE, lightPipe = VK_NULL_HANDLE, lightSettlePipe = VK_NULL_HANDLE, bouncePipe = VK_NULL_HANDLE; VkSampler pointClamp = VK_NULL_HANDLE;
     void richInit(); void richShutdown(); void richDescriptors();
     void matchSkins(SkinInstance* to, dvec3 cam);
     void matchMovers(dvec3 cam);                          // where everything was in the last frame

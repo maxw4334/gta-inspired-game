@@ -54,22 +54,7 @@ constexpr int SKIN_FRAMES = 1;
 constexpr int SKIN_FRAMES = 2; // this frame's people and, behind them, their bones of the last one
 #endif
 
-struct GlobalsUBO {
-    mat4 viewProj, invViewProj, shadowMat[2];
-    vec4 camPos, sunDir, sunColor, ambientSky, ambientGround, fogColor, skyZenith, moonDir, headlightPos, headlightDir, params, worldInfo;
-    vec4 wind, cloudInfo, strike, weatherInfo;
-    vec4 pointLight, pointColor;
-    vec4 interiorMin, interiorMax;
-    vec4 spotPos, spotDir;
-    vec4 weatherInfo2, tunnel, tunnelInfo;
-    vec4 localInfo;
-    mat4 localMat[TILE_COUNT];
-    vec4 lampPos[MAX_LAMP_SHADOWS], lampInfo[MAX_LAMP_SHADOWS];
-    vec4 carPos[MAX_CAR_LIGHTS], carDir[MAX_CAR_LIGHTS];
-    vec4 glintPos[MAX_GLINTS], glintCol[MAX_GLINTS], shadeInfo, dome, domeWork;
-    uint32_t shade[SHADE_CELLS * SHADE_CELLS];
-    mat4 reproj, steady; vec4 frame, jitter; // desktops (shaders/rich.glsl)
-};
+#include "render/globals.h"
 
 static uint16_t floatToHalf(float f) {
     uint32_t x; memcpy(&x, &f, 4);
@@ -187,7 +172,7 @@ bool Renderer::init(VkContext* c, const QualitySettings& q) {
 
 #include "render/pipe.inl"
 bool Renderer::createPipelines() {
-    rich = wantRich(quality); richMirror = rich && (quality.ssr > 0 || quality.rtReflections);
+    rich = wantRich(quality); richLight = rich && quality.gi > 0; richMirror = rich && (quality.ssr > 0 || quality.rtReflections || richLight);
     VkDevice d = ctx->device;
     auto layout = [&](uint32_t pushSize, VkShaderStageFlags stages, bool withSet) {
         VkPushConstantRange pr{stages, 0, pushSize};
@@ -219,7 +204,10 @@ bool Renderer::createPipelines() {
     }
 #endif
     // beside the colour: motion, direction and roughness, reflections; things you can see through only say how fresh the picture is there
-    const std::vector<VkFormat> also = !rich ? std::vector<VkFormat>{} : richMirror ? std::vector<VkFormat>{VK_FORMAT_R16G16_SFLOAT, VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_FORMAT_R16G16B16A16_SFLOAT} : std::vector<VkFormat>{VK_FORMAT_R16G16_SFLOAT, VK_FORMAT_A2B10G10R10_UNORM_PACK32};
+    std::vector<VkFormat> also;
+    if (rich) also = {VK_FORMAT_R16G16_SFLOAT, VK_FORMAT_A2B10G10R10_UNORM_PACK32};
+    if (richMirror) also.push_back(VK_FORMAT_R16G16B16A16_SFLOAT);
+    if (richLight) also.push_back(VK_FORMAT_R8G8B8A8_UNORM); // needs the one before it too
     const std::vector<VkFormat> alsoTrans = rich ? std::vector<VkFormat>{VK_FORMAT_R8_UNORM} : std::vector<VkFormat>{};
 
     std::vector<VkVertexInputBindingDescription> meshBind = {
@@ -387,7 +375,7 @@ void Renderer::applyQuality(const QualitySettings& nq) {
     if (q.msaa == 2 && !(lim.framebufferColorSampleCounts & lim.framebufferDepthSampleCounts & VK_SAMPLE_COUNT_2_BIT)) q.msaa = maxMsaa() >= 4 ? 4 : 1; // a few drivers skip 2x
     bool newShadow = q.shadowSize != quality.shadowSize || q.localShadow != quality.localShadow;
     if (q.msaa > 1) q.taa = false;
-    bool newMsaa = q.msaa != quality.msaa || q.taa != quality.taa || wantRich(q) != rich || (rich && (q.ssr != quality.ssr || q.gi != quality.gi || q.rtReflections != quality.rtReflections || q.rtShadows != quality.rtShadows)) || (wantRich(q) && (q.ssr > 0 || q.rtReflections)) != richMirror;
+    bool newMsaa = q.msaa != quality.msaa || q.taa != quality.taa || wantRich(q) != rich || (rich && (q.ssr != quality.ssr || q.gi != quality.gi || q.rtReflections != quality.rtReflections || q.rtShadows != quality.rtShadows)) || false;
     if (newShadow || newMsaa) vkDeviceWaitIdle(ctx->device);
     quality = q;
     if (!quality.autoScale) liveScale = quality.renderScale;
@@ -881,7 +869,8 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
     if (rich) {
         u.steady = steady; u.frame = vec4((float)ext.width, (float)ext.height, 1.f / ext.width, 1.f / ext.height);
         u.reproj = haveBefore ? steadyBefore * glm::translate(mat4(1.f), vec3(cam.pos - camBefore)) : steady;
-        u.jitter = vec4(jitter.x * 2.f / ext.width, jitter.y * 2.f / ext.height, richMirror ? 1.f : 0.f, haveBefore ? timeBefore : time);
+        u.jitter = vec4(jitter.x * 2.f / ext.width, jitter.y * 2.f / ext.height, quality.ssr > 0 || quality.rtReflections ? 1.f : 0.f, haveBefore ? timeBefore : time);
+        richUpdateLight(cmd, cam.pos, u);
     }
     const int nCars = std::min({(int)L.cars.size(), quality.carLights, MAX_CAR_LIGHTS});
     for (int i = 0; i < nCars; i++) { const auto& c = L.cars[i]; u.carPos[i] = vec4(vec3(dvec3(c.pos) - cam.pos), c.head); u.carDir[i] = vec4(c.dir * c.half, c.brake); }
@@ -1188,6 +1177,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
 
     if (queries) vkCmdWriteTimestamp2(cmd, VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT, queries, fi * 4 + 1);
 
+    if (richLight) richProbes(cmd);
     // ---- Main HDR pass ----
     VkContext::imageBarrier(cmd, hdr.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                             VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT,
@@ -1196,7 +1186,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         VkContext::imageBarrier(cmd, hdrMsaa.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
                                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
-    if (rich) for (Image* i : {&motion, &surface, &mirror, &fresh}) if (i->img)
+    if (rich) for (Image* i : {&motion, &surface, &mirror, &base, &fresh}) if (i->img)
         VkContext::imageBarrier(cmd, i->img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                                 VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
     VkContext::imageBarrier(cmd, depth.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
@@ -1219,9 +1209,9 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         if (rich) da.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
         VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
         ri.renderArea = {{0, 0}, ext}; ri.layerCount = 1;
-        VkRenderingAttachmentInfo many[4] = {ca, ca, ca, ca};
-        if (rich) { many[1].imageView = motion.view; many[2].imageView = surface.view; many[3].imageView = mirror.view; }
-        ri.colorAttachmentCount = !rich ? 1 : richMirror ? 4 : 3; ri.pColorAttachments = many; ri.pDepthAttachment = &da;
+        VkRenderingAttachmentInfo many[5] = {ca, ca, ca, ca, ca};
+        if (rich) { many[1].imageView = motion.view; many[2].imageView = surface.view; many[3].imageView = mirror.view; many[4].imageView = base.view; }
+        ri.colorAttachmentCount = !rich ? 1 : richLight ? 5 : richMirror ? 4 : 3; ri.pColorAttachments = many; ri.pDepthAttachment = &da;
         vkCmdBeginRendering(cmd, &ri);
         VkViewport v{0, 0, (float)ext.width, (float)ext.height, 0, 1};
         VkRect2D sc{{0, 0}, ext};
@@ -1257,7 +1247,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
 
         if (rich) { // what can be seen through comes in a pass of its own, once the solid world has been looked at
             vkCmdEndRendering(cmd);
-            for (Image* i : {&motion, &surface, &mirror}) if (i->img)
+            for (Image* i : {&motion, &surface, &mirror, &base}) if (i->img)
                 VkContext::imageBarrier(cmd, i->img, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                                         VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
             VkContext::imageBarrier(cmd, depth.img, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL,

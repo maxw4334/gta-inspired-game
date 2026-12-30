@@ -82,7 +82,7 @@ bool VkContext::init(SDL_Window* win, bool validation) {
     f2.pNext = &f13;
     f2.features.samplerAnisotropy = supported.samplerAnisotropy;
     f2.features.depthClamp = supported.depthClamp;
-    f2.features.independentBlend = supported.independentBlend; canWriteSurface = supported.independentBlend;
+    f2.features.independentBlend = supported.independentBlend; canWriteSurface = supported.independentBlend && gpuProps.limits.maxColorAttachments >= 6;
     std::vector<const char*> devExts = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
     {
         uint32_t en = 0; vkEnumerateDeviceExtensionProperties(gpu, nullptr, &en, nullptr);
@@ -436,6 +436,19 @@ Image VkContext::createImage(uint32_t w, uint32_t h, VkFormat fmt, VkImageUsageF
     VkImageViewCreateInfo vci{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
     vci.image = i.img; vci.viewType = VK_IMAGE_VIEW_TYPE_2D; vci.format = fmt;
     vci.subresourceRange = {aspect, 0, 1, 0, 1};
+    vkCreateImageView(device, &vci, nullptr, &i.view);
+    return i;
+}
+
+Image VkContext::createVolume(uint32_t w, uint32_t h, uint32_t d, VkFormat fmt) {
+    Image i; i.w = w; i.h = h; i.format = fmt;
+    VkImageCreateInfo ici{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    ici.imageType = VK_IMAGE_TYPE_3D; ici.format = fmt; ici.extent = {w, h, d}; ici.mipLevels = 1; ici.arrayLayers = 1; ici.samples = VK_SAMPLE_COUNT_1_BIT;
+    ici.tiling = VK_IMAGE_TILING_OPTIMAL; ici.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    VmaAllocationCreateInfo aci{}; aci.usage = VMA_MEMORY_USAGE_AUTO;
+    if (vmaCreateImage(allocator, &ici, &aci, &i.img, &i.alloc, nullptr) != VK_SUCCESS) { LOGE("Volume alloc failed"); return {}; }
+    VkImageViewCreateInfo vci{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    vci.image = i.img; vci.viewType = VK_IMAGE_VIEW_TYPE_3D; vci.format = fmt; vci.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     vkCreateImageView(device, &vci, nullptr, &i.view);
     return i;
 }

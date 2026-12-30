@@ -1,6 +1,6 @@
 // Desktops: what lies behind temporal anti-aliasing, reflections of the picture itself and bounced light. Where everything was a frame
 // ago, the images those passes share, and a helper to run them. Phones keep the plain path: wantRich() says no there.
-#include "render/renderer.h"
+#include "render/globals.h"
 #include <unordered_map>
 #ifndef __ANDROID__
 #include "render/pipe.inl"
@@ -9,6 +9,10 @@
 #include "shaders/rich_settle.frag.h"
 #include "shaders/rich_mirror.frag.h"
 #include "shaders/rich_view.frag.h"
+#include "shaders/rich_probes.frag.h"
+#include "shaders/rich_light.frag.h"
+#include "shaders/rich_lightsettle.frag.h"
+#include "shaders/rich_bounce.frag.h"
 extern VkPipelineCache pipeCache;
 #endif
 
@@ -25,10 +29,14 @@ void Renderer::richTargets(uint32_t, uint32_t) {}
 void Renderer::richDestroyTargets() {}
 void Renderer::richDestroyPipelines() {}
 void Renderer::richReflect(VkCommandBuffer, VkExtent2D, float) {}
+void Renderer::setVoxels(std::vector<uint32_t>&&, uint32_t, uint32_t, uint32_t, float, dvec3) {}
+void Renderer::richUpdateLight(VkCommandBuffer, dvec3, GlobalsUBO&) {}
+void Renderer::richProbes(VkCommandBuffer) {}
 void Renderer::richPass(VkCommandBuffer, std::initializer_list<Image*>, uint32_t, uint32_t, VkPipeline, const void*, uint32_t, bool) {}
 #else
 
-constexpr uint32_t RICH_IMAGES = 16;
+constexpr uint32_t RICH_IMAGES = 28;
+constexpr int PROBES_X = 32, PROBES_Y = 8, PROBES_Z = 32; constexpr double PROBE_GAP = 6, PROBE_UP = 5; // shaders/rich_probes.glsl
 
 bool Renderer::wantRich(const QualitySettings& q) const { return ctx->canWriteSurface && q.msaa <= 1 && (q.taa || q.ssr > 0 || q.gi > 0 || q.rtReflections || q.rtShadows); }
 
@@ -56,6 +64,8 @@ void Renderer::richInit() {
 void Renderer::richShutdown() {
     VkDevice d = ctx->device;
     for (auto& b : wasBuf) ctx->destroyBuffer(b);
+    for (auto& b : voxelStaging) ctx->destroyBuffer(b);
+    ctx->destroyImage(voxelTex);
     if (richPool) vkDestroyDescriptorPool(d, richPool, nullptr);
     if (richSetLayout) vkDestroyDescriptorSetLayout(d, richSetLayout, nullptr);
     if (pointClamp) vkDestroySampler(d, pointClamp, nullptr);
@@ -69,19 +79,20 @@ void Renderer::richPipelines(VkShaderModule vs) {
     VkPipelineLayoutCreateInfo li{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     li.setLayoutCount = 2; li.pSetLayouts = two; li.pushConstantRangeCount = 1; li.pPushConstantRanges = &pr;
     vkCreatePipelineLayout(d, &li, nullptr, &richLayout);
-    auto make = [&](const uint32_t* code, size_t bytes, VkFormat to, bool adds = false) {
-        PipeDesc p; p.vs = vs; p.fs = ctx->createShader(code, bytes); p.layout = richLayout; p.color = to; p.adds = adds;
+    auto make = [&](const uint32_t* code, size_t bytes, VkFormat to, bool adds = false, int outputs = 1) {
+        PipeDesc p; p.vs = vs; p.fs = ctx->createShader(code, bytes); p.layout = richLayout; p.color = to; p.adds = adds; p.also.assign(outputs - 1, to);
         VkPipeline out = buildPipeline(d, p, pipeCache); vkDestroyShaderModule(d, p.fs, nullptr); return out;
     };
 #define PASS(name, ...) make(spv_##name, sizeof(spv_##name), __VA_ARGS__)
     const VkFormat f16 = VK_FORMAT_R16G16B16A16_SFLOAT;
     if (quality.taa) taaPipe = PASS(rich_taa_frag, f16);
     if (richMirror) { ssrPipe = PASS(rich_ssr_frag, f16); settlePipe = PASS(rich_settle_frag, f16); mirrorPipe = PASS(rich_mirror_frag, ctx->hdrFormat, true); }
+    if (richLight) { probePipe = PASS(rich_probes_frag, f16, false, 6); lightPipe = PASS(rich_light_frag, f16); lightSettlePipe = PASS(rich_lightsettle_frag, f16); bouncePipe = PASS(rich_bounce_frag, ctx->hdrFormat, true); }
     if (getenv("BK_VIEW")) viewPipe = PASS(rich_view_frag, ctx->hdrFormat);
 }
 
 void Renderer::richDestroyPipelines() {
-    for (auto* p : {&taaPipe, &ssrPipe, &settlePipe, &mirrorPipe, &viewPipe}) if (*p) { vkDestroyPipeline(ctx->device, *p, nullptr); *p = VK_NULL_HANDLE; }
+    for (auto* p : {&taaPipe, &ssrPipe, &settlePipe, &mirrorPipe, &viewPipe, &probePipe, &lightPipe, &lightSettlePipe, &bouncePipe}) if (*p) { vkDestroyPipeline(ctx->device, *p, nullptr); *p = VK_NULL_HANDLE; }
     if (richLayout) { vkDestroyPipelineLayout(ctx->device, richLayout, nullptr); richLayout = VK_NULL_HANDLE; }
 }
 
@@ -93,19 +104,30 @@ void Renderer::richTargets(uint32_t w, uint32_t h) {
         traced = ctx->createImage(tw, th, f16, both, VK_IMAGE_ASPECT_COLOR_BIT);
         for (auto& i : settled) i = ctx->createImage(tw, th, f16, both, VK_IMAGE_ASPECT_COLOR_BIT);
     }
+    if (richLight) {
+        base = ctx->createImage(w, h, VK_FORMAT_R8G8B8A8_UNORM, both, VK_IMAGE_ASPECT_COLOR_BIT);
+        const uint32_t lw = (w + 1) / 2, lh = (h + 1) / 2;
+        lightRaw = ctx->createImage(lw, lh, f16, both, VK_IMAGE_ASPECT_COLOR_BIT);
+        for (auto& i : light) i = ctx->createImage(lw, lh, f16, both, VK_IMAGE_ASPECT_COLOR_BIT);
+        for (auto& set : probes) for (auto& i : set) i = ctx->createImage(PROBES_X * PROBES_Y, PROBES_Z, f16, both, VK_IMAGE_ASPECT_COLOR_BIT);
+    }
     ctx->immediateSubmit([&](VkCommandBuffer cb) {
-        for (auto* set : {history, settled}) for (int k = 0; k < FRAMES_IN_FLIGHT; k++) if (set[k].img)
+        for (auto& set : probes) for (auto& i : set) if (i.img)
+            VkContext::imageBarrier(cb, i.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, 0, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
+        for (auto* set : {history, settled, light}) for (int k = 0; k < FRAMES_IN_FLIGHT; k++) if (set[k].img)
             VkContext::imageBarrier(cb, set[k].img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, 0, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
     });
-    historyValid = settledValid = false;
+    historyValid = settledValid = probesValid = false;
 }
 
-void Renderer::richDestroyTargets() { ctx->destroyImage(traced); for (auto& i : settled) ctx->destroyImage(i); }
+void Renderer::richDestroyTargets() {
+    ctx->destroyImage(base); ctx->destroyImage(lightRaw); for (auto& i : light) ctx->destroyImage(i); for (auto& set : probes) for (auto& i : set) ctx->destroyImage(i);
+    ctx->destroyImage(traced); for (auto& i : settled) ctx->destroyImage(i); }
 
 // The solid world is drawn: reflections are looked for in it and added before glass, smoke and rain go over the top.
 void Renderer::richReflect(VkCommandBuffer cmd, VkExtent2D ext, float nearZ) {
     static const int view = getenv("BK_VIEW") ? atoi(getenv("BK_VIEW")) : 0;
-    if (!richMirror && !view) return;
+    if (!richMirror && !richLight && !view) return;
     const int fi = ctx->frameIndex; const float per = (float)tracedPer;
     auto scene = [&](bool read) {
         const VkImageLayout a = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, b = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
@@ -115,16 +137,57 @@ void Renderer::richReflect(VkCommandBuffer cmd, VkExtent2D ext, float nearZ) {
     };
     scene(true);
     struct { vec4 size, how, more; } pc{vec4(0, 0, per, nearZ), vec4((float)(frameNo % 1024), quality.ssr >= 2 ? 56.f : 32.f, settledArea), vec4(0)};
-    if (richMirror) {
+    const float still = settledValid && haveBefore ? 1.f : 0.f; const bool mirrors = quality.ssr > 0;
+    if (richLight && voxelReady) { // first, so that mirrors show it too
+        const uint32_t w = (ext.width + 1) / 2, h = (ext.height + 1) / 2; auto lp = pc;
+        lp.size = vec4(w, h, 2, nearZ); lp.how.y = quality.gi >= 2 ? 3.f : 1.f; lp.more.x = still;
+        richPass(cmd, {&lightRaw}, w, h, lightPipe, &lp, sizeof lp);
+        richPass(cmd, {&light[fi]}, w, h, lightSettlePipe, &lp, sizeof lp);
+        richPass(cmd, {&hdr}, ext.width, ext.height, bouncePipe, &lp, sizeof lp, true);
+    }
+    settledValid = true; settledArea = vec2((float)((ext.width + 1) / 2) / ((hdr.w + 1) / 2), (float)((ext.height + 1) / 2) / ((hdr.h + 1) / 2));
+    if (mirrors) {
         const uint32_t w = std::min((ext.width + tracedPer - 1) / tracedPer, traced.w), h = std::min((ext.height + tracedPer - 1) / tracedPer, traced.h);
-        pc.size.x = (float)w; pc.size.y = (float)h; pc.more.x = settledValid && haveBefore ? 1.f : 0.f;
+        pc.size.x = (float)w; pc.size.y = (float)h; pc.more.x = still;
         richPass(cmd, {&traced}, w, h, ssrPipe, &pc, sizeof pc);
         richPass(cmd, {&settled[fi]}, w, h, settlePipe, &pc, sizeof pc);
-        settledValid = true; settledArea = vec2((float)w / traced.w, (float)h / traced.h);
         richPass(cmd, {&hdr}, ext.width, ext.height, mirrorPipe, &pc, sizeof pc, true);
     }
     if (view && viewPipe) { pc.more = vec4((float)view, 1, 0, 0); richPass(cmd, {&hdr}, ext.width, ext.height, viewPipe, &pc, sizeof pc, true); }
     scene(false);
+}
+
+void Renderer::setVoxels(std::vector<uint32_t>&& rgba, uint32_t nx, uint32_t ny, uint32_t nz, float size, dvec3 corner) {
+    voxelPixels = std::move(rgba); voxelDim = {nx, ny, nz}; voxelSize = size; voxelCorner = corner; voxelDirty = true;
+}
+
+// Brings new blocks in and works out where the probes stand. Whole steps, so that a probe stays where it is while the camera moves.
+void Renderer::richUpdateLight(VkCommandBuffer cmd, dvec3 cam, GlobalsUBO& u) {
+    if (!richLight) return;
+    const int fi = ctx->frameIndex;
+    if (voxelDirty) {
+        const VkDeviceSize bytes = voxelPixels.size() * 4; const bool fresh_ = !voxelTex.img;
+        if (fresh_) { voxelTex = ctx->createVolume(voxelDim.x, voxelDim.y, voxelDim.z, VK_FORMAT_R8G8B8A8_UNORM); for (auto& b : voxelStaging) b = ctx->createBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true); vkDeviceWaitIdle(ctx->device); richDescriptors(); }
+        memcpy(voxelStaging[fi].mapped, voxelPixels.data(), bytes); vmaFlushAllocation(ctx->allocator, voxelStaging[fi].alloc, 0, VK_WHOLE_SIZE);
+        VkContext::imageBarrier(cmd, voxelTex.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+        VkBufferImageCopy c{}; c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}; c.imageExtent = {voxelDim.x, voxelDim.y, voxelDim.z};
+        vkCmdCopyBufferToImage(cmd, voxelStaging[fi].buf, voxelTex.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+        VkContext::imageBarrier(cmd, voxelTex.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
+        voxelDirty = false; voxelReady = true; voxelPixels = {};
+    }
+    if (!voxelReady) return;
+    const dvec3 first((std::floor(cam.x / PROBE_GAP) - PROBES_X / 2) * PROBE_GAP + 3, std::floor(cam.y / PROBE_UP) * PROBE_UP - 7.5, (std::floor(cam.z / PROBE_GAP) - PROBES_Z / 2) * PROBE_GAP + 3);
+    const dvec3 moved_ = (first - probeCorner) / dvec3(PROBE_GAP, PROBE_UP, PROBE_GAP); probeCorner = first;
+    u.voxelAt = vec4(vec3(voxelCorner - cam), voxelSize); u.probeAt = vec4(vec3(first - cam), 0);
+    u.probeShift = vec4(glm::clamp(glm::round(vec3(moved_)), vec3(-100), vec3(100)), 0);
+}
+
+void Renderer::richProbes(VkCommandBuffer cmd) {
+    if (!voxelReady) return;
+    auto& p = probes[ctx->frameIndex];
+    const vec4 pc[3] = {vec4(PROBES_X * PROBES_Y, PROBES_Z, 1, 0), vec4((float)(frameNo % 4096), quality.gi >= 2 ? 32.f : 16.f, probesValid ? 1.f : 0.f, 0), vec4(0)};
+    richPass(cmd, {&p[0], &p[1], &p[2], &p[3], &p[4], &p[5]}, PROBES_X * PROBES_Y, PROBES_Z, probePipe, pc, sizeof pc);
+    probesValid = true;
 }
 
 // Frames take turns with the two history images: set i is for the frame that writes history[i] and reads the other.
@@ -143,6 +206,9 @@ void Renderer::richDescriptors() {
         put(5, linearClamp, history[(i + 1) % FRAMES_IN_FLIGHT], ro);
         put(6, pointClamp, fresh, ro);
         put(7, pointClamp, traced, ro); put(8, linearClamp, settled[(i + 1) % FRAMES_IN_FLIGHT], ro); put(9, pointClamp, settled[i], ro);
+        put(10, pointClamp, voxelTex, ro);
+        for (int k = 0; k < 6; k++) { put(11 + k, pointClamp, probes[(i + 1) % FRAMES_IN_FLIGHT][k], ro); put(17 + k, pointClamp, probes[i][k], ro); }
+        put(23, pointClamp, base, ro); put(24, pointClamp, lightRaw, ro); put(25, linearClamp, light[(i + 1) % FRAMES_IN_FLIGHT], ro); put(26, pointClamp, light[i], ro);
         VkWriteDescriptorSet w[RICH_IMAGES]{};
         for (uint32_t k = 0; k < RICH_IMAGES; k++) {
             w[k].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w[k].dstSet = richSets[i]; w[k].dstBinding = k; w[k].descriptorCount = 1;
@@ -153,7 +219,7 @@ void Renderer::richDescriptors() {
 }
 
 void Renderer::richPass(VkCommandBuffer cmd, std::initializer_list<Image*> out, uint32_t w, uint32_t h, VkPipeline pipe, const void* push, uint32_t bytes, bool keep) {
-    VkRenderingAttachmentInfo ca[4]; uint32_t n = 0;
+    VkRenderingAttachmentInfo ca[8]; uint32_t n = 0;
     for (Image* i : out) {
         VkContext::imageBarrier(cmd, i->img, keep ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                                 VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,

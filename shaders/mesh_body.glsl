@@ -20,6 +20,7 @@ layout(location = 0) out vec4 outColor;
 layout(location = 14) in vec4 vBefore;
 layout(location = 1) out vec2 outMotion;
 layout(location = 2) out vec4 outSurface; // direction, roughness, kind
+layout(location = 4) out vec4 outBase;    // root of the colour that bounced light falls on, a = 1: there is any
 layout(location = 3) out vec4 outMirror;  // what the sky and the painted surroundings put there as a reflection, and how strong a mirror it is
 #endif
 
@@ -605,6 +606,7 @@ void main() {
     vec3 amb = mix(g.ambientGround.rgb, g.ambientSky.rgb, n.y * 0.5 + 0.5) * ao;
     // walls in a shaded street still get the light thrown back by the sunny side and the pavement
     amb += g.sunColor.rgb * g.sunDir.w * max(g.sunDir.y, 0.0) * vec3(0.074, 0.066, 0.055) * (1.0 - abs(n.y)) * ao;
+    vec3 skyPart = amb;
     amb += lightningLight(vRel) * (n.y * 0.4 + 0.6) * ao;
     // ceiling lamps: constant after tone mapping (divide out the sky-driven auto exposure) so a shop looks the same day or night
     if (indoor) amb = amb * 0.15 + vec3(1.0, 0.94, 0.84) * (0.78 + 0.18 * max(-n.y, 0.0) + 0.12 * n.y) * ao * 0.4 / max(g.ambientSky.w, 0.2);
@@ -782,6 +784,13 @@ void main() {
     if (mirror > 0.0) refl = vec3(0.0);
     outMotion = motionOf(vBefore);
     outSurface = vec4(packDir(n), clamp(mat == MAT_PAINT ? 0.02 : !ground_ && gloss > 55.0 ? 0.03 : sqrt(2.0 / (gloss + 2.0)), 0.0, 1.0), moves ? KIND_MOVES : KIND_STILL);
+#endif
+#ifdef RICH
+    outBase = vec4(0.0);
+    if (g.voxelAt.w > 0.0 && !indoor && !cabin && !bore && tube < 0.0) { // its share of sky and bounced light comes later (rich_bounce.frag)
+        float lamps = mix(1.0, kept, 0.6 * night) * (mat == MAT_ROAD || mat == MAT_SIDEWALK ? 1.0 - 0.18 * night * (1.0 - smoothstep(0.0, 0.38, street.r)) : 1.0);
+        amb = max(amb - skyPart * lamps, vec3(0.0)); outBase = vec4(sqrt(clamp(albedo * ao * lamps, 0.0, 1.0)), 1.0);
+    }
 #endif
     vec3 col = albedo * (sunLight + moonLight + amb + head + street + pointLightAt(vRel, n)) + specular + refl + emissive;
     if (g.weatherInfo2.z > 0.5) { outColor = vec4(vec3(kept * contact) * 0.12, 1.0); return; }
