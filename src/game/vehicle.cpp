@@ -395,11 +395,25 @@ void Vehicle::buildDrive() {
         });
 }
 
+bool Vehicle::engineDead() const { return dmg && dmg->engineWear >= 0.985f; }
 int Vehicle::bendBudget = 0;
 float Vehicle::peakPower(const VehicleDef& d) { return topPower(d); }
 CarDamage& Vehicle::damage() { if (!dmg) dmg = std::make_unique<CarDamage>(def); return *dmg; }
 float Vehicle::condition() const { return 0.55f * (1.f - (dmg ? dmg->bodyWear : 0.f)) + 0.25f * (1.f - (dmg ? dmg->engineWear : 0.f)) + 0.20f * saturate(health / HEALTH); }
-void Vehicle::repair() { dmg.reset(); health = HEALTH; flatTyres = false; burnTimer = -1.f; }
+void Vehicle::repair() { dmg.reset(); health = HEALTH; flatTyres = false; flats = 0; burnTimer = -1.f; }
+bool Vehicle::popTyre(int i) { if (flats >> i & 1) return false; flats |= 1 << i; flatTyres = true; return true; }
+vec3 Vehicle::wheelAt(int i) const { return position() + rotation() * vec3(wheelLocal[i][3]); }
+int Vehicle::tyreOnRay(vec3 from, vec3 dir, float reach, float& at) const {
+    const quat inv = glm::conjugate(rotation()); const vec3 o = inv * (from - position()), d = inv * dir; int best = -1; at = reach;
+    for (int i = 0; i < 4; i++) {
+        const vec3 c(wheelLocal[i][3]); const float side = c.x > 0 ? 1.f : -1.f, half = def.wheelWidth * 0.5f + 0.02f, r = def.wheelRadius * 1.02f;
+        if (d.x * side < -0.05f) { const float t = (c.x + side * half - o.x) / d.x; const vec3 q = o + d * t - c; if (t > 0 && t < at && q.y * q.y + q.z * q.z < r * r) { at = t; best = i; continue; } } // the side wall
+        const float a = d.y * d.y + d.z * d.z; if (a < 1e-4f) continue; // the tread, from in front or behind
+        const float b = (o.y - c.y) * d.y + (o.z - c.z) * d.z, e = (o.y - c.y) * (o.y - c.y) + (o.z - c.z) * (o.z - c.z) - r * r, k = b * b - a * e; if (k < 0) continue;
+        const float t = (-b - std::sqrt(k)) / a; if (t > 0 && t < at && std::fabs(o.x + d.x * t - c.x) < half) { at = t; best = i; }
+    }
+    return best;
+}
 
 Vehicle::~Vehicle() {
     dropDrive();
@@ -573,7 +587,13 @@ void Vehicle::prePhysics(float dt) {
         angle += over * (input.handbrake ? 0.15f : playerDriving ? 0.60f : 0.75f);
     }
     if (dry && forwardIn > 0) forwardIn *= 0.35f * saturate(1.f - (spd - 5.f) / 3.f);
-    if (dmg) { angle += dmg->steerPull * saturate(spd / 6.f); if (forwardIn > 0) forwardIn *= 1.f - 0.42f * dmg->engineWear; } // a crash leaves its mark
+    if (dmg) { angle += dmg->steerPull * saturate(spd / 6.f); 
+        if (const float w = dmg->engineWear; w > 0.08f && forwardIn != 0) { // the engine goes on its own account: weak, then coughing, then not at all
+            forwardIn *= w >= 0.985f ? 0.f : 1.f - 0.72f * smoothstepf(0.08f, 0.9f, w);
+            if (w > 0.5f) { cough += 1.f / 60.f; const float gap = lerpf(2.6f, 0.75f, saturate((w - 0.5f) / 0.45f)); if (std::fmod(cough, gap) < lerpf(0.14f, 0.34f, w)) forwardIn = 0; }
+            if (w > 0.6f) forwardIn *= 1.f - 0.75f * saturate((spd - lerpf(24.f, 7.f, saturate((w - 0.6f) / 0.3f))) / 4.f); // and it won't rev out
+        }
+    } // a crash leaves its mark
     angle = clampf(angle, -def.maxSteer, def.maxSteer);
     auto* c = static_cast<WheeledVehicleController*>(constraint->GetController());
     shiftGears(forwardIn, dt);
@@ -806,6 +826,7 @@ InstanceData makeInstance(const mat4& m, dvec3 cam) {
 
 mat4 Vehicle::bodyMatrix(float a) const {
     vec2 s = glm::mix(swayPrev, sway, a);
+    for (int i = 0; i < 4; i++) if (flats >> i & 1) { s.x += i < 2 ? 0.011f : -0.011f; s.y += wheelLocal[i][3].x > 0 ? -0.016f : 0.016f; } // down on the flat corner
     vec3 pivot(0, -bodyHalfH * 0.6f, 0);
     return glm::translate(mat4(1.f), interpPosition(a)) * glm::mat4_cast(interpRotation(a)) * glm::translate(mat4(1.f), pivot) *
            glm::mat4_cast(glm::angleAxis(s.x, vec3(1, 0, 0)) * glm::angleAxis(s.y, vec3(0, 0, 1))) * glm::translate(mat4(1.f), -pivot);
@@ -949,7 +970,8 @@ void Vehicle::render(Renderer& r, const VehicleLibrary& lib, dvec3 cam, float al
     for (int i = 0; i < 4; i++) {
         mat4 wm = chassis * wheelLocal[i];
         if (dmg && dmg->bent[i] > 0) wm = wm * glm::mat4_cast(glm::angleAxis(dmg->bent[i] * (i & 1 ? 1.f : -1.f), glm::normalize(vec3(glm::inverse(mat3(wheelLocal[i])) * vec3(0, 0.45f, 0.9f)))));
-        wm = wm * glm::scale(mat4(1.f), vec3(def.wheelRadius, def.wheelWidth, def.wheelRadius));
+        const bool down = flats >> i & 1; if (down) wm = glm::translate(mat4(1.f), -vec3(chassis[1]) * def.wheelRadius * 0.11f) * wm; // on what is left of the tyre
+        wm = wm * glm::scale(mat4(1.f), down ? vec3(def.wheelRadius * 0.89f, def.wheelWidth * 1.10f, def.wheelRadius * 0.89f) : vec3(def.wheelRadius, def.wheelWidth, def.wheelRadius));
         InstanceData wi = makeInstance(wm, cam);
         if (wrecked) wi.color = vec4(vec3(0.2f), 1);
         else if (mods.rim) { wi.color = vec4(RIMS[mods.rim], 1); wi.params.w = 32.f; } // painted rims: see mesh.vert

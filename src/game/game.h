@@ -146,6 +146,15 @@ private:
     void fireWeapon();
     vec3 muzzlePos() const;
     void explode(vec3 pos, float power, Vehicle* source);
+    // game_blast.cpp: petrol pumps that go up, tyres that go down
+    struct GasPump { vec3 at; float hurt = 0, fuse = -1, since = 0; bool blown = false; };
+    std::vector<GasPump> gasPumps; Vehicle* shootAt = nullptr; // (the second for tests only)
+    GasPump* pumpNear(vec3 at, float within);
+    void updateBlasts(float dt);
+    void renderBlasts();
+    void popTyre(Vehicle& v, int i);
+    void limp(Vehicle& v, float dt);
+    void crossSpikes(float dt);
     void damageVehicle(Vehicle* v, float dmg, vec3 at, vec3 dir);
     void explodeVehicle(Vehicle* v);
     // crashes (game_crash.cpp)

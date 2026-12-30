@@ -62,7 +62,9 @@ public:
     void pilot(Vehicle&, const std::vector<TrafficBody>&, float, Rng&, const std::vector<vec2>&,
                size_t, int, float&, float&, float&, bool&);
     dispatch::State<vec3> reports;
-    void init(const WorldData* w, bool lowEnd) { world = w; maxCars = lowEnd ? 21 : 58; }
+    vec2 focus{0}; bool filling = false; // where the player is; true: just arrived, so cars may stand anywhere
+    mutable std::vector<int> nearEdges; mutable vec2 nearFrom{1e9f};
+    void init(const WorldData* w, bool lowEnd) { world = w; maxCars = lowEnd ? 23 : 64; }
     int turnSignal(const DriverAI& ai, vec2 at) const; // 1 left, -1 right, 0 straight on
     int turnSide(const DriverAI& ai) const;            // the turn planned at the next junction, however far
     // Lane geometry of edge e travelled from node `from`; k: 0 by the middle, 1 by the kerb (the same on narrow roads).

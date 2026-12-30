@@ -855,6 +855,7 @@ void Game::policeDrive(PoliceUnit& u, float dt, VehicleInput& vi) {
         vi = {0, fs > 1.5f ? 1.f : 0.f, 0, fs <= 1.5f};
         return;
     }
+    if (const int n = v.flatCount()) want = std::min(want, n >= 3 ? 9.f : n == 2 ? 15.f : 23.f); // on the rims
     // stuck against something: back up and turn
     if (pursuitCar && u.reverse > 0 && std::fabs(ang)<.55f && u.reverse < .65f) u.reverse = 0;
     if (u.reverse > 0) {
@@ -1089,29 +1090,10 @@ void Game::updatePolice(float dt) {
         if (trace && !ok) LOGI("roadblock: no straight road ahead of %.0f,%.0f", pp.x, pp.z);
     }
     // spike strips
+    crossSpikes(dt);
     for (size_t i = 0; i < spikes.size();) {
         SpikeStrip& sk = spikes[i];
         sk.life -= dt;
-        if (current && !current->flatTyres && current->speed() > 2.f) {
-            vec2 a(sk.a.x, sk.a.z), ab = vec2(sk.b.x, sk.b.z) - a, cp(current->position().x, current->position().z);
-            vec3 v3 = current->velocity();
-            vec2 step = vec2(v3.x, v3.z) * dt;
-            // sweep back along this frame's travel so a fast car at a low frame rate can't skip the strip
-            bool hit = false;
-            for (int k = 0; k <= 4 && !hit; k++) {
-                vec2 q = cp - step * (k / 4.f);
-                float t = clampf(glm::dot(q - a, ab) / std::max(glm::dot(ab, ab), 1e-3f), 0.f, 1.f);
-                hit = glm::length(a + ab * t - q) < current->def.size.z * 0.45f;
-            }
-            if (hit) {
-                static const bool trace = getenv("BK_POLICE_TRACE") != nullptr;
-                if (trace) LOGI("spike strip hit at %.0f,%.0f", cp.x, cp.y);
-                current->flatTyres = true;
-                showToast("Spike strip! Your tyres are shredded - a respray shop can fix them", 4.f);
-                if (audioOk) { audio.play(Sfx::TyrePop, current->position()); later(0.11f, Sfx::TyrePop, current->position(), 0.8f); }
-                input->rumble(0.5f, 0.7f, 400);
-            }
-        }
         if (sk.life <= 0 || glm::length(sk.a - pp) > 300.f) { spikes[i] = spikes.back(); spikes.pop_back(); } else i++;
     }
 

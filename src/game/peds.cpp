@@ -435,6 +435,7 @@ void PedSystem::damage(int idx, float amount, vec3 impulse, const body_hit::Hit*
     const float vest = shot && p.swat && (part == Chest || part == Belly || part == Shoulder) ? 0.36f : 1.f; // plates in front, behind and over the shoulders; arms, legs and hips have nothing
     if (shot && part == Head && (p.helmet || p.dazed > 0) && p.state != Ped::Dead) { // the helmet takes it and goes flying. Whatever comes next finds a head
         if (p.helmet) {
+            if (getenv("BK_PED_TRACE")) LOGI("helmet off, health %.0f", p.health);
             p.helmet = false; p.dazed = 0.12f; p.outfit.hat = HAT_NONE;
             helmets.push_back({shot->at, impulse * 0.9f + vec3(rng.range(-0.8f, 0.8f), rng.range(2.2f, 3.4f), rng.range(-0.8f, 0.8f))});
             p.unsteady = std::min(0.95f, p.unsteady + 0.35f); p.pose.jolts.knock(Jolts::Head, glm::cross(shot->lever, inv * impulse / std::max(glm::length(impulse), 0.01f)) * 90.f); stagger(p, flat * 1.2f);
@@ -620,14 +621,15 @@ bool PedSystem::reel(Ped& p, float dt) {
     return r != Balance::Steady || p.state != Ped::Dead; // the dying don't get to stand still
 }
 
-void PedSystem::explosion(vec3 at, float radius, float dmg) {
+void PedSystem::explosion(vec3 at, float radius, float dmg, const std::function<bool(vec3)>& sheltered) {
     for (size_t i = 0; i < peds.size(); i++) {
         vec3 d = peds[i].pos + vec3(0, 0.9f, 0) - at;
         float dist = glm::length(d);
         if (dist > radius) continue;
         float k = 1.f - dist / radius;
         vec3 dir = dist > 0.1f ? d / dist : vec3(0, 1, 0);
-        damage((int)i, dmg * k, dir * (4.f + 10.f * k) + vec3(0, 3.f + 6.f * k, 0));
+        if (sheltered(peds[i].pos + vec3(0, 1.1f, 0))) { damage((int)i, dmg * k * 0.12f, dir * 2.f * k); continue; } // a wall in between
+        damage((int)i, dmg * std::min(1.f, k * 1.7f), dir * (2.5f + 4.5f * k) + vec3(0, 1.5f + 2.8f * k, 0)); // within half the reach nobody walks away
     }
     alarm(at, radius * 3.f);
 }

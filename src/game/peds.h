@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 // Pedestrians: walk the sidewalk loops around blocks, cross at corners, flee from danger,
 // get knocked down by cars and can be killed (dropping cash). Kinematic (no physics bodies).
 #include "game/body_hit.h"
@@ -125,7 +126,7 @@ public:
     void damage(int idx, float amount, vec3 impulse, const body_hit::Hit* shot = nullptr); // shot: a bullet, and where it went in; amount is the weapon's, before the part it met
     void shootAt(int idx, int part, int side, vec3 from, float amount, float push); // debug: straight at one part of somebody
     // Blast damage falling off with distance.
-    void explosion(vec3 at, float radius, float dmg);
+    void explosion(vec3 at, float radius, float dmg, const std::function<bool(vec3)>& sheltered);
     // Spawn a specific ped (e.g. a driver thrown out of a car) who runs away from `from`.
     void spawnFleeing(vec3 pos, vec3 from, const Outfit* who = nullptr);
     int collectPickups(vec3 playerPos); // returns money collected this frame
@@ -153,7 +154,9 @@ private:
     Physics* phys = nullptr;
     Ragdolls* rags = nullptr;
     void dropRag(Ped& p);
+public:
     void bones(const Ped& p, BonePose& bp, mat4& root) const; // as they are right now, wherever they are lying
+private:
     void wounded(Ped& p, float dt);             // bleeding, numb arms; every tick
     void died(Ped& p);
     bool reel(Ped& p, float dt);                // one tick of staying up; false: they are going down

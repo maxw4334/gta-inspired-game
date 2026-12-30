@@ -190,7 +190,13 @@ public:
     float burnTimer = -1.f;
     float fuel = 0.7f;        // 0..1 of a tank (game_fuel.cpp)
     bool dry = false;         // nothing left in it: creeps
-    bool flatTyres = false;   // ran over a police spike strip: little grip until repaired
+    bool flatTyres = false;   // at least one tyre is down, until repaired
+    uint8_t flats = 0;        // which: one bit a wheel
+    float cough = 0; bool engineDead() const; // shot or battered to a standstill, however good the bodywork
+    bool popTyre(int i);      // false: it was flat already
+    int flatCount() const { int n = 0; for (int i = 0; i < 4; i++) n += flats >> i & 1; return n; }
+    vec3 wheelAt(int i) const;
+    int tyreOnRay(vec3 from, vec3 dir, float reach, float& at) const; // the first tyre a bullet meets, -1 for none
     void applyImpulse(vec3 impulse, vec3 at);
     CarDamage& damage();                 // made on first use
     const CarDamage* damaged() const { return dmg.get(); }
