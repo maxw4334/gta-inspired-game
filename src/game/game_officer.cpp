@@ -14,7 +14,7 @@ bool Game::lethalForce() const { return wantedStars >= 3 || armedSeen > 0; }
 
 void Game::arrestTest() {
     if (static const char* how = getenv("BK_ARREST"); how && gameTime > 2.5) { // debug: stars, then s stands still / w walks off / r runs
-        static bool set = false; if (!set) { set = true; { vec3 at = world.nearestRoadPoint(player.position()); if (RayHit g = physics.castRay(at + vec3(0, 6, 0), vec3(0, -1, 0), 20, true); g.hit) at.y = g.point.y; player.teleport(at + vec3(0, 0.1f, 0), player.yaw); } forceWanted(how[0] - '0', playerTargetPos()); arsenal.current = W_FIST; } if (wantedStars && wantedStars < how[0] - '0') forceWanted(how[0] - '0', playerTargetPos());
+        static bool set = false; if (!set) { set = true; { vec3 at = world.nearestRoadPoint(player.position()); if (RayHit g = physics.castRay(at + vec3(0, 6, 0), vec3(0, -1, 0), 20, true); g.hit) at.y = g.point.y; if (current) current->place(at + vec3(0, 0.8f, 0), 0.f); else player.teleport(at + vec3(0, 0.1f, 0), player.yaw); } forceWanted(how[0] - '0', playerTargetPos()); arsenal.current = W_FIST; } if (wantedStars && wantedStars < how[0] - '0') forceWanted(how[0] - '0', playerTargetPos());
         if (how[1] && how[2] == 'c') { float bd = 1e9f; for (auto& c : peds.peds) if (c.cop && c.unit >= 0) if (const float d = glm::length(c.pos - player.position()); d < bd) { bd = d; const vec3 v = c.pos - player.position(); camYaw = std::atan2(v.x, v.z) - 0.12f; } } // c: looking at them
         if (how[1] != 's' && orders.since > 2.f) { input->a.move = vec2(0, 1); input->a.sprint = how[1] == 'r'; }
     }

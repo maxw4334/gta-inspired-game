@@ -90,7 +90,7 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - `electronics_shop.inl` (new) and five goods: `gadgets` in `game.h`, saved under `gadgets`. Alarm Jammer adds 20 s to `Incident::remaining` once per robbery. **Yours to check: prices and that delay.**
 - `game_officer.cpp` (new): orders, arrest, stun gun at 1 or 2 stars. Two-star officers no longer shoot at a getaway car. Debug: `BK_ARREST=1s` / `1w` / `2r`, plus `c` to look at them.
 - Your street memory is merged and builds with this. Not played through by me beyond that.
-- Tested: missions 1 to 4, five races, 26 unit tests, parking test, validation 0 in four views, pictures of each piece. Not tested: phone, touch, controller, a graphics card, arrest from inside a car.
+- Tested: missions 1 to 4, five races, 26 unit tests, parking test, validation 0 in four views, pictures of each piece. Not tested: phone, touch, controller, a graphics card.
 - Next (mine, 0.47): a payday-loan shop to rob, with a guard, glass counter, back office and safe.
 
 ### 2026-12-30 - GPT - street memory
