@@ -1,9 +1,11 @@
 """Run the real parking loop with deterministic fixtures, without Jolt or Vulkan."""
+import os
 import pathlib
 import subprocess
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+GLM = pathlib.Path(os.environ.get("GLM", "/home/user/deps/glm"))
 source = (ROOT / "src/game/game.cpp").read_text()
 start = source.index("void Game::streamVehicles() {")
 loop = source[start:source.index("\n}", start)+2]
@@ -16,18 +18,11 @@ fixture = r"""
 #include <cstdio>
 #include <cstdlib>
 using std::size_t;
-struct vec2 { float x,z; };
-struct vec3 {
-    float x=0,y=0,z=0;
-    vec3 operator-(vec3 b) const { return {x-b.x,y-b.y,z-b.z}; }
-    vec3 operator/(float n) const { return {x/n,y/n,z/n}; }
-};
-namespace glm {
-float dot(vec3 a,vec3 b){return a.x*b.x+a.y*b.y+a.z*b.z;}
-float length(vec3 a){return std::sqrt(dot(a,a));}
-}
+#include <glm/glm.hpp>
+#include "game/road_guidance.h"
+using glm::vec2; using glm::vec3;
 struct Rng { explicit Rng(size_t){} bool chance(float){return true;} };
-struct VehicleDef { int id=0; std::vector<int> colors{1,2}; };
+struct VehicleDef { int id=0; vec3 size{1.8f,1.4f,4.6f}; std::vector<int> colors{1,2}; };
 struct VehicleLibrary {
     VehicleDef d;
     const VehicleDef* randomCivilian(Rng&){return &d;}
@@ -35,29 +30,31 @@ struct VehicleLibrary {
     static vec3 randomPaint(const VehicleDef&,Rng&){return {};}
 };
 enum class District { Downtown };
-struct Parking { vec3 pos; float yaw=0; District district{}; };
+struct Parking { vec3 pos; float yaw=0; District district{}; bool lot=false; float aisle=0; };
 struct Vehicle {
     vec3 p, paint{};
-    bool driven=false; int kept=0;
+    bool driven=false; int kept=0; bool occupied=false;
     VehicleDef def;
     vec3 position() const {return p;}
+    vec3 forward() const {return {0,0,1};}
     void dress(Rng&){}
 };
-struct AI { bool enabled=true; float blocked=0; };
+struct DriverAI { bool enabled=true; float blocked=0; int bay=-1; };
 struct Entry {
     std::unique_ptr<Vehicle> v;
     int slot;
-    AI* ai=nullptr;
+    std::unique_ptr<DriverAI> ai{};
     bool police=false,mission=false,stolen=false;
 };
 struct Slot { bool spawned=false, shut=false; };
 struct Game {
     struct { struct { std::vector<Parking> parking; } data; } world;
-    struct { vec3 pos,forward; } cam;
+    struct { vec3 pos{0},forward{0}; } cam;
+    int wantedStars=0; struct { struct P { vec3 pos; }; std::vector<P> peds; } peds;
     struct Renderer { struct { int streets=0; } quality; } rendererStub, *renderer=&rendererStub;
     struct { int maxCars=0; } traffic;
     VehicleLibrary vehicleLib;
-    Vehicle player, *current=nullptr;
+    Vehicle player{vec3(0)}, *current=nullptr;
     std::vector<Entry> vehicles;
     std::vector<Slot> slots;
     int evictions=0;
@@ -65,7 +62,7 @@ struct Game {
     bool racing(){return false;}
     bool raceRoad(vec2,float){return false;}
     Vehicle* spawnVehicle(const VehicleDef&,vec3 p,float,vec3,int slot){
-        vehicles.push_back({std::make_unique<Vehicle>(Vehicle{p}),slot});
+        vehicles.push_back({std::make_unique<Vehicle>(Vehicle{p}),slot,nullptr});
         if(slot>=0) slots.at(slot).spawned=true;
         return vehicles.back().v.get();
     }
@@ -85,7 +82,7 @@ int main(){
     int errors=0;
     for(bool seated:{false,true}) for(bool full:{false,true}){
         Game g;
-        g.world.data.parking.push_back({{}});
+        g.world.data.parking.push_back({vec3(0)});
         g.slots.resize(1);
         // Model the post-load state after the original parked car was removed.
         auto restored=g.spawnVehicle({}, {0,.05f,0},0,{},-1);
@@ -122,6 +119,6 @@ int main(){
 """
 with tempfile.TemporaryDirectory() as directory:
     exe = pathlib.Path(directory) / "parking"
-    subprocess.run(["g++", "-std=c++20", "-x", "c++", "-", "-o", exe],
+    subprocess.run(["g++", "-std=c++20", f"-I{ROOT / 'src'}", *(f"-I{d}" for d in (GLM,) if d.exists()), "-x", "c++", "-", "-o", exe],
                    input=fixture + loop + cases, text=True, check=True)
     raise SystemExit(subprocess.run([exe]).returncode)

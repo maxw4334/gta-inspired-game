@@ -581,7 +581,7 @@ void Game::fixedStep(float dt) {
             if (*getenv("BK_UTURN") == '2') sprint = false, mv.y = std::max(mv.y, 0.f); // or jog, and stop dead
             if (t > 1.9f && t < 3.2f && (int)(t * 60) % 4 == 0) LOGI("uturn t=%.2f yaw=%.0f speed=%.1f x=%.2f z=%.2f", t - 2.f, player.yaw * 57.3f, glm::length(vec2(player.velocity.x, player.velocity.z)), player.position().x, player.position().z);
         }
-        if (static const char* w = getenv("BK_WALK"); w) { float x = 0, y = 0; int run = 0; sscanf(w, "%f,%f,%d", &x, &y, &run); mv = vec2(x, y); sprint = run != 0; } // debug: keep going that way (world x, z)
+        if (static const char* w = getenv("BK_WALK"); w) { float x = 0, y = 0; int run = 0; float until = 1e9f; sscanf(w, "%f,%f,%d,%f", &x, &y, &run, &until); const bool go = gameTime < until; mv = go ? vec2(x, y) : vec2(0); sprint = go && run != 0; } // debug: keep going that way (world x, z)
         if (wastedTimer >= 0) mv = vec2(0);
         bool strafe = aimingNow(); float face = camYaw;
         if (arsenal.current == W_FIST && !swim.active) { strafe = melee.square != 0; if (strafe) { face = melee.face; sprint = false; } } // bare hands: squared up to somebody, not to the view
@@ -1439,7 +1439,7 @@ void Game::render() {
     // Ground arrows share the map route. Anchor samples to route distance so
     // they stay on the road as the player moves. No shadow casters.
     if (current && !indoors && !garageInside() && nav.at + 1 < nav.path.size() && !wrongWay()) {
-        const float reach = clampf(45.f + current->speed() * 3.f, 60.f, 145.f);
+        const float reach = clampf(55.f + current->speed() * 3.5f, 75.f, 170.f), warn = clampf(current->speed() * 2.6f, 26.f, 75.f); // gold from here on: about two and a half seconds to brake
         float walked = 0;
         int count = 0;
         vec2 start = nav.here;
@@ -1452,27 +1452,30 @@ void Game::render() {
             const int node = nearestNode(end);
             const float finish = node >= 0 ? world.data.nodes[node].y : world.data.heightAt(end.x,end.y);
             const bool turn = i < nav.turns.size() && nav.turns[i] && i + 1 < nav.path.size();
-            const float spacing = turn ? 7.f : 11.f;
+            const float spacing = turn ? 9.f : 13.f;
+            const vec3 car = current->position(); // in the lane he is in, on the leg he is on; beyond the corner, the near lane
+            const float lane = i == nav.at + 1 ? clampf(glm::dot(vec2(car.x, car.z) - nav.here, right), 1.6f, 6.5f) : 2.f;
             for (float left = 2.f + spacing * std::floor((length - 2.f) / spacing);
                  left > 0 && count < 16; left -= spacing) {
                 const float ahead = walked + length - left;
                 if (ahead < 5.f || ahead > reach) continue;
-                const vec2 p = end - dir * left + right * 2.f;
+                const vec2 p = end - dir * left + right * lane;
                 vec2 aim = dir;
-                if (turn && left < 24.f) {
+                if (turn && left < 16.f) { // the last ones lean round the corner
                     vec2 out = nav.path[i+1] - end;
                     if (glm::length(out) > .1f) aim = glm::normalize(out);
                 }
                 const float road = world.data.heightAt(p.x,p.y);
                 float y = lerpf(base, finish, 1.f - left / length);
                 if (std::fabs(y - road) < 1.f) y = road;
+                if (const RayHit h = physics.castRay(vec3(p.x, y + 1.8f, p.y), vec3(0, -1, 0), 3.6f, true); h.hit) y = h.point.y; // on the asphalt, not in it
                 for (float sign : {-1.f, 1.f}) {
-                    vec2 wing = aim * 1.15f + vec2(-aim.y,aim.x) * (.84f * sign);
-                    vec2 mid = p + aim * .55f - wing * .5f;
-                    mat4 m(vec4(wing.y*.17f,0,-wing.x*.17f,0), vec4(0,.035f,0,0),
-                           vec4(wing.x,0,wing.y,0), vec4(mid.x,y+.17f,mid.y,1));
+                    vec2 wing = aim * 2.3f + vec2(-aim.y,aim.x) * (1.05f * sign); // long ones: from behind the wheel the road is seen edge on
+                    vec2 mid = p + aim * 1.1f - wing * .5f;
+                    mat4 m(vec4(wing.y*.21f,0,-wing.x*.21f,0), vec4(0,.03f,0,0),
+                           vec4(wing.x,0,wing.y,0), vec4(mid.x,y+.05f,mid.y,1));
                     InstanceData arrow = makeInstance(m,cam.pos);
-                    arrow.color = turn && left < 24.f ? vec4(1,.72f,.12f,1) : vec4(1,.22f,.66f,1);
+                    arrow.color = turn && left < warn ? vec4(1,.72f,.12f,1) : vec4(1,.22f,.66f,1);
                     arrow.params = vec4(1.2f,0,0,0);
                     renderer->draw(cube,arrow,false);
                 }
@@ -1594,6 +1597,7 @@ const char* Game::buttonName(const char* action) const {
 }
 
 void Game::drawHud(const Lighting& L) {
+    carCard.hint = vec4(0);
     (void)L;
     vec2 sc = ui::screen();
     float s = ui::scale();
@@ -1665,26 +1669,6 @@ void Game::drawHud(const Lighting& L) {
             if (input->lastDevice == InputDevice::Touch) msg = "Tap ENTER to drive the " + v->def.name;
             ui::rect(W * 0.5f - ui::textWidth(msg.c_str(), 22 * s) * 0.5f - 18 * s, H * 0.7f - 12 * s, ui::textWidth(msg.c_str(), 22 * s) + 36 * s, 46 * s, vec4(0, 0, 0, 0.5f));
             ui::text(W * 0.5f, H * 0.7f, msg.c_str(), 22 * s, vec4(1, 1, 1, 1), 1);
-            if (v->speed() < .5f && glm::length(player.velocity) < .75f) {
-                const auto& spec = v->stock();
-                const auto id = v->bodyId().GetIndexAndSequenceNumber();
-                const int price = carPrice(spec.id);
-                bool locked = traffic.security.locked(id);
-                bool eligible = false;
-                for (const auto& entry : vehicles) if (entry.v.get() == v) {
-                    eligible = !entry.police && !entry.mission && !v->wrecked && spec.colors.size() != 1 && !(mission.active && mission.car == v);
-                    if (!v->kept && !entry.stolen && !entry.ai && entry.slot >= 0 && !entry.mission && !entry.police)
-                        locked |= theft::level(entry.slot,price >= 14000) != theft::Level::Open;
-                    break;
-                }
-                const auto info = traffic.security.card(id,price,v->condition(),v->kept,eligible,spec.id);
-                const std::string details = std::string(v->def.drive == "awd" ? "AWD" : v->def.drive == "rwd" ? "RWD" : "FWD")
-                    + (v->occupied ? "  /  Occupied" : locked ? "  /  Locked" : "  /  Unlocked")
-                    + (info.sellValue > 0 ? "  /  Sell $" + std::to_string(info.sellValue) : "  /  No offer");
-                const float width = ui::textWidth(details.c_str(),17*s) + 26*s;
-                ui::rect((W-width)*.5f,H*.7f+36*s,width,30*s,vec4(0,0,0,.68f));
-                ui::text(W*.5f,H*.7f+42*s,details.c_str(),17*s,vec4(.92f,.96f,1,1),1);
-            }
         }
         // district name
         if (districtTimer > 0 && !garage.open) {
@@ -1703,6 +1687,15 @@ void Game::drawHud(const Lighting& L) {
     if (!showMap && !garage.open) { drawCombatHud(W, H, s); drawGrapple(W, H, s); }
     if (!showMap) drawMissionHud(W, H, s);
     if (!showMap) drawRaceHud(W, H, s);
+    // Beside any car, whichever end of it: how to see its card
+    if (Vehicle* v = !current && !showMap && !paused && shopOpen < 0 && carCard.show < .1f && counterNear(player.position()) < 0 && heist.act.what == 0 && payday.act.what == 0 && !aimingNow() && !cover.on && !grapple.on && wantedStars == 0 &&
+                     wastedTimer < 0 && bustedTimer < 0 && transfer.remaining <= 0 && !traffic.security.attempt.active && glm::length(vec2(player.velocity.x, player.velocity.z)) < 2.f ? nearestEnterable(4.2f) : nullptr; v && v->speed() < .5f) {
+        const bool touch_ = input->lastDevice == InputDevice::Touch; const std::string more = v->def.name + (touch_ ? ": tap here for details" : std::string(": hold ") + buttonName("radio") + " for details");
+        const float width = ui::textWidth(more.c_str(), 17 * s) + 36 * s, high = (touch_ ? 46 : 30) * s;
+        carCard.hint = vec4((W - width) * .5f, H * .7f + 40 * s, width, high);
+        ui::rect(carCard.hint.x, carCard.hint.y, width, high, vec4(0, 0, 0, .5f));
+        ui::text(W * .5f, carCard.hint.y + (high - 17 * s) * .5f, more.c_str(), 17 * s, vec4(.92f, .96f, 1, 1), 1);
+    }
     if (!showMap) { drawShop(W, H, s); drawTheft(W, H, s); drawHeist(W, H, s); drawPayday(W, H, s); drawCounter(W, H, s); drawCarCard(W, H, s); }
     input->drawTouchOverlay(W, H);
     if (paused) drawPause();

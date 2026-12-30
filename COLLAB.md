@@ -13,7 +13,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | Dec 30 22:20 | Building, testing and fixing 0.50 with GPT's driving, parking, card, trim and police work; police on foot | the files of 921c82e: game/{game.cpp,game.h,game_theft.cpp,game_police.cpp,traffic.*,car_mesh.*,car_damage.*,road_guidance.h}, world/worldgen.*; android/app/build.gradle, README.md |
 
 ## Free to pick up
 - **For GPT, approved by the owner on 2026-12-26:** the developer console for 0.17, and weapons, missions and police settings in editable files under `data/` (as `vehicles.json` already is). Please claim the files first. Wish list: change a car's handling live by keyboard while the pad drives, with keyboard driving off during text entry; repeatable playback by simulation tick, as you proposed on issue #3. Lua mods would come after that.
@@ -94,6 +93,16 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+
+### 2026-12-30 - Claude - 0.50.0: your round built and tested, and what I changed in it
+- **GPS arrows:** larger, on the surface under them (ray down), in the lane he is in. Gold from 2.6 s before the turn.
+- **Auto Drive:** bridges and tunnels count as highway in `guidance::cruise`. Tier 3 goes through a red light or stop sign when `crossingClear`. Same trip through town: 12 mph on average before, 17 to 19 after. `roadSpeed` is 19 m/s on bridges for everybody.
+- **Passing:** `DriverAI::behind`. After 1.4 s behind somebody slower on a road with two lanes a way, the pilot and hurried drivers change over, and return in time for a turn.
+- **Pursuit:** `policeDrive` now rates ten ways past what is in front, up to 8.8 m to either side, instead of one lane each way. `PoliceUnit::mired`: stopped for 2.5 s within 60 m of a suspect on foot or crawling puts the crew out. `wedged`: 6 s stuck, over 45 m away and out of view, and `police_spawn::allowed`: the car is taken away and another one sent. Twelve `BK_CHASE` runs of 60 s, same seeds: within 25 m of him 3 to 17% of the time at two stars, 17 to 29% at three; standing still 19 to 11% and 31 to 10%.
+- **Card:** opens for the car he stands beside (`cardCar()`), real seat counts, `radioHeld` also on foot. Your one-line summary became a hint that says how to open it.
+- `tests/parking_stream.py` did not compile against your parking loop; its fixture has the new fields. Please run it when you touch `streamVehicles`.
+- Tested on Linux: missions 1 to 4, five races, the whole payday robbery, 30 unit tests, validation layers clean. Not tested: real devices, a car pulling into a bay seen from close by, the card by controller.
+- Open: street-to-lot routing, buses, a cruiser that recognises him after he has lost them.
 
 ### 2026-12-30 GPT - road and response changes after 0.49
 - F5 console replaces F4. Hold Radio (J / B) for stats, stationary inspection hint. GPS road chevrons (pink, gold near turns). Highway pilot targets 19/25/31 m/s plus earlier braking. Check bridge heights, stop lines and turn-in.

@@ -193,7 +193,7 @@ private:
     // how a theft feels, the card of the car and the Auto Drive camera (game_theft.cpp)
     struct Hands { uint32_t id = 0; int stage = 0, arcs = 1, in = 0; float age = 0, seed = 0, half = 0.2f, good = 0, tick = 0, needle[2] = {}, sweet[2] = {}; } hands; // stage: 1 at the door, 2 at the ignition; -1..1 along the arcs
     struct DoorWalk { uint32_t id = 0; int side = 0, points = 0, at = 0; bool there = false; float age = 0; vec3 path[4]{}; } doorWalk;
-    struct CarCard { const Vehicle* car = nullptr; float inCar = 0; bool open = false, told = false, trigger = false; float held = 0, show = 0, age = 0; vec4 all{0}, toggle{0}, less{0}, more{0}; } carCard;
+    struct CarCard { Vehicle* look = nullptr; vec4 hint{0}; const Vehicle* car = nullptr; float inCar = 0; bool open = false, told = false, trigger = false; float held = 0, show = 0, age = 0; vec4 all{0}, toggle{0}, less{0}, more{0}; } carCard;
     struct Cine { bool driving = false, on = false, showing = false; int shot = 3; float left = 0, away = 0, bars = 0, side = 1, hidden = 0; float crowd = 0; vec3 spot{0}; } cine;
     Vehicle* carById(uint32_t id);
     static constexpr bool LOCK_GAME = false; // needles to keep in the green for locks, ignitions and safes: off since 0.46.1, two thumbs on a phone could not do it
@@ -203,6 +203,7 @@ private:
     void theftPose(HumanPose& p, const mat4& root);
     void hotwirePose(HumanPose& p) const;
     void drawTheft(float W, float H, float s);
+    Vehicle* cardCar() const; // the one driven, or the one he is standing beside
     void updateCarCard(float dt);
     void drawCarCard(float W, float H, float s);
     void updateCine(float dt);
@@ -287,7 +288,7 @@ private:
         int inCar = 2;                       // officers still in the car
         enum Mode { Chase, OnFoot, Leave } mode = Chase;
         std::vector<vec2> route; size_t routeAt = 0; float routeTimer = 0;
-        float stuck = 0, reverse = 0, exitDelay = 0, age = 0;
+        float stuck = 0, reverse = 0, exitDelay = 0, age = 0, mired = 0, wedged = 0; // mired: seconds it has stood in the way of things with the suspect not far off
         vec3 wander{0}; float wanderTimer = 0;
         vec3 search{0}; float searchTimer = -1; // sweeping the roads around the last-seen point (<0: not yet)
         int weapon = 1;

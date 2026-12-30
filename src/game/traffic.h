@@ -23,6 +23,7 @@ struct DriverAI {
     bool enabled = true;
     int bay = -1;
     float bayScan = 4.f, bayTime = 0;
+    float behind = 0; // seconds held up by somebody slower in this lane
     float blocked = 0;        // seconds held up by something in the way
     float hold = 0;           // seconds to stand on the brakes whatever else
     float pass = 0;           // seconds left pulling out round a parked car
