@@ -94,6 +94,15 @@ struct Captured {
     uint16_t strikes = 0;         // counts up as a foot comes down
 };
 
+// ---- blows. Each runs by itself once started: a wind-up, the moment it lands, and the way back to the guard.
+enum Strike : uint8_t { ST_NONE, ST_JAB, ST_CROSS, ST_HOOK, ST_BODY, ST_KNEE, ST_SHOVE, ST_KICK, ST_STOMP, ST_LOW, ST_WHIP, ST_COUNT };
+struct StrikeShape { float secs, hit, reach, step; }; // how long; when it lands (share of that); how far off the other may be then; how far the body goes in before
+inline StrikeShape strikeShape(int s) {
+    static const StrikeShape S[ST_COUNT] = {{0, 0, 0, 0}, {0.50f, 0.36f, 1.15f, 0.25f}, {0.66f, 0.42f, 1.20f, 0.40f}, {0.76f, 0.46f, 1.05f, 0.45f}, {0.70f, 0.44f, 1.00f, 0.40f},
+        {1.05f, 0.56f, 0.85f, 0.45f}, {0.70f, 0.42f, 1.00f, 0.30f}, {0.95f, 0.46f, 1.35f, 0.20f}, {0.95f, 0.52f, 0.95f, 0.10f}, {0.72f, 0.46f, 1.05f, 0.30f}, {0.86f, 0.46f, 1.05f, 0.35f}}; // the last: with the pistol in his hand
+    return S[s < ST_COUNT ? s : 0];
+}
+
 struct HumanPose {
     Jolts jolts;
     Captured mo;
@@ -152,6 +161,19 @@ struct HumanPose {
     bool driving = false;
     vec3 reach[2]{};      // a point for the left / right palm, in the body's frame
     float reachK[2]{};    // how far the hand has got to it
+
+    // ---- fighting with bare hands
+    float wantFists = 0, wantBlock = 0; // 0..1, set by whoever is in charge: a loose guard while a fight is on, arms up in front of the head
+    float fists = 0, block = 0;         // eased from those
+    float hitch = 0, rate = 1;          // seconds for which a blow hangs where it landed; and how quick this one's blows are
+    float grabbed = 0;                  // 0..1 held by the head and pulled down
+    uint8_t strike = ST_NONE; uint8_t strikeArm = 0; // which blow is on its way, with which side (0 right, 1 left)
+    float strikeT = 0; bool strikeLands = false; vec3 strikeAt{0}; // how far along 0..1; it has landed and nobody has asked yet; where it goes, in the body's frame (0: whatever suits)
+    uint8_t reelKind = ST_NONE; float reelT = 1, reelSide = 1; // taking one: what hit, how far along, from which side (1 from the left)
+    void strikeOut(int kind, int arm = 0, vec3 at = vec3(0)) { strike = (uint8_t)kind; strikeArm = (uint8_t)(arm & 1); strikeT = 0; strikeLands = false; strikeAt = at; }
+    bool striking() const { return strike != ST_NONE; }
+    bool struck() { const bool l = strikeLands; strikeLands = false; return l; } // it lands now: true once, whatever the frame rate; ask every frame
+    void reelFrom(int kind, float side) { reelKind = (uint8_t)kind; reelT = 0; reelSide = side < 0 ? -1.f : 1.f; strike = ST_NONE; strikeLands = false; }
 
     // Moves the gait and the smoothed state on. vel is world space.
     void advance(float dt, vec3 vel, float yaw);

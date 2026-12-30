@@ -159,23 +159,7 @@ void Game::fireWeapon() {
     vec3 fwd = watched ? vec3(std::sin(camYaw) * std::cos(camPitch), std::sin(camPitch), std::cos(camYaw) * std::cos(camPitch)) : glm::normalize(cam.forward);
 
     if (w == W_FIST) {
-        player.pose.punch = 0.001f; player.pose.punchArm ^= 1;
-        vec3 f(std::sin(camYaw), 0, std::cos(camYaw));
-        int best = -1; float bd = d.range;
-        for (size_t i = 0; i < peds.peds.size(); i++) {
-            const Ped& p = peds.peds[i];
-            if (p.state == Ped::Dead) continue;
-            vec3 rel = p.pos - ppos; rel.y = 0;
-            float dist = glm::length(rel);
-            if (dist < bd && dist > 0.05f && glm::dot(rel / dist, f) > 0.5f) { bd = dist; best = (int)i; }
-        }
-        if (best >= 0) {
-            bool cop = peds.peds[best].cop;
-            peds.damage(best, d.damage, f * d.impulse + vec3(0, 1.5f, 0));
-            if (!peds.peds[best].gang && !peds.peds[best].hostile) { reportCrime(cop ? 40.f : 8.f, cop ? 2 : 1, ppos, !cop); peds.peds[best].witness = !cop; } // a punch: only if an officer sees it, or somebody rings in
-            hitMarker = 0.2f;
-            shotSound(0, peds.peds[best].pos + vec3(0, 1.4f, 0));
-        }
+        throwBlow();
         return;
     }
     if (w == W_GRENADE) {
@@ -191,9 +175,9 @@ void Game::fireWeapon() {
     }
 
     arsenal.clip[w]--;
-    bloom = std::min(1.6f, bloom + (w == W_SHOTGUN ? 1.2f : w == W_PISTOL ? 0.55f : 0.30f));
+    bloom = std::min(1.6f, bloom + (w == W_SHOTGUN ? 1.2f : w == W_PISTOL ? 0.55f : 0.30f) * (gadgets.laser ? 0.6f : 1.f));
     bool moving = glm::length(vec2(player.velocity.x, player.velocity.z)) > 1.f;
-    float spread = d.spread * (aimBlend > 0.6f ? 1.f : 2.5f) * (moving ? 1.6f : 1.f);
+    float spread = d.spread * (gadgets.laser ? 0.65f : 1.f) * (aimBlend > 0.6f ? 1.f : 2.5f) * (moving ? 1.6f : 1.f);
     vec3 camP(cam.pos);
     // start the ray level with the player so nothing between the camera and the player gets shot
     float t0 = std::max(0.f, glm::dot(ppos + vec3(0, 1.4f, 0) - camP, fwd));
@@ -317,6 +301,8 @@ void Game::updateCombat(float dt) {
         arsenal.recoil = {};
     else arsenal.recoil.update(dt, camPitch, camYaw);
     arsenal.update(dt);
+    updateMelee(dt);
+    if (!canBrawl() || arsenal.current != W_FIST) fists = {};
     if (!current && wastedTimer < 0 && !tumble.down) {
         if (a.weaponNext || a.weaponPrev)
             if (!arsenal.cycle(a.weaponNext ? 1 : -1)) showToast("No ammo for your guns: the gun shop sells it", 3.f);
@@ -324,13 +310,21 @@ void Game::updateCombat(float dt) {
         if (a.reloadPressed) arsenal.startReload();
         const WeaponDef& d = arsenal.def();
         bool trigger = d.automatic ? a.fire : a.firePressed;
+        if (arsenal.current == W_FIST) {
+            heldShot = trigger = false;
+            if (a.firePressed) fists.buffer = .30f;
+            if (a.reloadPressed) throwBlow(ST_KICK);
+            else if (fists.buffer > 0 && throwBlow()) fists.buffer = 0;
+        } else if (arsenal.current == W_PISTOL && !a.aim && fireHold <= 0 && !heldShot) { // nobody that close is shot from the hip: they get the butt of it
+            if (a.firePressed && throwBlow(ST_WHIP)) trigger = false; else if (player.pose.strike == ST_WHIP) trigger = false;
+        } else if (player.pose.strike == ST_WHIP) trigger = false;
         // From the hip the gun comes up first, and the shot goes off as it arrives.
         const bool gun = arsenal.current != W_FIST && arsenal.current != W_GRENADE;
         if (gun && aimBlend < 0.62f && (trigger || heldShot) && arsenal.reloadTimer <= 0) { heldShot = true; fireHold = std::max(fireHold, 0.8f); }
         else if (trigger || heldShot) { heldShot = false; fireWeapon(); }
     }
     static const bool reloads = getenv("BK_RELOAD") != nullptr; if (reloads && gameTime > 2.5 && gameTime - dt <= 2.5) { arsenal.clip[arsenal.current] = 1; arsenal.startReload(); } // debug
-    bool aiming = aimingNow();
+    bool aiming = aimingNow() && arsenal.current != W_FIST; // bare hands go up in front of the face instead
     pace::ease(aimBlend, aimRise, aiming ? 1.f : 0.f, heldShot ? 15.f : aiming ? 9.5f : 7.f, dt); aimBlend = saturate(aimBlend); // the gun and the view come up together, from rest and into rest
     player.pose.aim = (arsenal.current == W_FIST || arsenal.current == W_GRENADE) ? 0.f : aimBlend;
     player.pose.aimPitch = camPitch - arsenal.recoil.pitch.offset; // the muzzle's own jump is in the pose
@@ -381,78 +375,12 @@ void Game::updateCombat(float dt) {
         player.pose.handsUp += ((bustedTimer >= 0 && !bustTackled ? 1.f : 0.f) - player.pose.handsUp) * expDecay(7.f, dt);
     }
 
-    // Ordinary walk-in counters. Gas stations have their own front and rear interaction driver.
-    {
-        using namespace shop_loot;
-        auto& sec = traffic.security;
-        auto& job = sec.shop;
-        const bool onFoot = !current && !tumble.down && !grapple.on && !afloat() && wastedTimer < 0 && bustedTimer < 0 && !mission.active && shopOpen < 0;
-        const bool aimed = onFoot && arsenal.current >= W_PISTOL && arsenal.current <= W_RIFLE && a.aim && player.pose.aim > .55f;
-        const int lm = aimed ? counterNear(player.position()) : -1;
-        const auto& shops = world.data.landmarks;
-        bool onClerk = false;
-        if (lm >= 0 && (!job.active() || job.counterJob) && !wantedStars) {
-            const auto& place = shops[lm];
-            const bool ordinary = place.type == LandmarkType::Store || place.type == LandmarkType::Sneakers;
-            const vec3 delta = place.clerk + vec3(0,1.25f,0) - vec3(cam.pos);
-            if (ordinary && glm::length(delta) > .1f && glm::dot(glm::normalize(delta), cam.forward) > .978f &&
-                lineOfSight(player.position()+vec3(0,1.5f,0),place.clerk+vec3(0,1.25f,0))) {
-                onClerk = true;
-                if (sec.storeRestock.size() < shops.size()) sec.storeRestock.resize(shops.size());
-                if (!job.active() && gameTime >= sec.storeRestock[lm]) {
-                    auto config = defaults(place.type == LandmarkType::Store ? Tier::Low : Tier::Medium);
-                    config.hasValuables = true;
-                    config.hasKeypad = false;
-                    if (job.begin(lm,config,int(aiRng.f()*100),int(aiRng.f()*100))) {
-                        job.counterJob = true;
-                        job.identify(player.outfit.shades ? "Suspect wearing shades" :
-                            player.outfit.hat != HAT_NONE ? "Suspect wearing a hat" : "Suspect on foot", false);
-                        job.threaten(glm::length(player.position()-place.clerk));
-                        sec.storeRestock[lm] = gameTime + 300;
-                        showToast("Hold aim to demand cash, lower to defuse", 1.5f);
-                    }
-                }
-            }
-        }
-        if (job.counterJob && !job.outside && job.store >= 0 && job.store < int(shops.size())) {
-            const auto& place = shops[job.store];
-            const float distance = glm::length(player.position()-place.counter);
-            if (!onFoot || distance > 5.f) job.exit();
-            else if (job.staff == Staff::Threaten || job.staff == Staff::Hesitate) {
-                if (!aimed || (!onClerk && !wantedStars)) { job.defuse(); showToast("Clerk backs away", 1.5f); }
-            } else if (job.staff != Staff::Defuse) {
-                if (!job.workerMoved) {
-                    job.workerMoved = true;
-                    if (job.staff == Staff::Rush || job.staff == Staff::Draw) {
-                        // A second employee intervenes from the shop floor. The static till clerk stays put.
-                        const vec3 spot = place.counter + vec3(1.2f,0,0);
-                        if (Ped* worker = peds.find(peds.spawnActor(spot,0.f))) {
-                            worker->actor = false;
-                            provoke(*worker,job.staff == Staff::Draw);
-                        }
-                        showToast("Staff fighting back", 1.5f);
-                    } else showToast(job.staff == Staff::Flee ? "Till unattended" : "Clerk opening register", 1.5f);
-                }
-                if (lm == job.store && glm::length(player.velocity) < 1.f && (onClerk || wantedStars || job.staff != Staff::HandOver)) {
-                    job.timeAtCounter += dt;
-                    if (!job.till && job.timeAtCounter >= (job.staff == Staff::HandOver ? 1.6f : 3.f)) {
-                        const int take = job.takeCash();
-                        money += std::min(take, std::numeric_limits<int>::max()-std::max(0,money));
-                        if (audioOk) audio.playUI(Sfx::Cash);
-                        showToast("+$" + std::to_string(take) + " / keep aiming for goods", 2.f);
-                    }
-                    if (job.till && !job.baggedValuables && job.timeAtCounter >= 5.f &&
-                        job.bag(place.type == LandmarkType::Store ? 60 : 180,sec.goods))
-                        showToast("Goods bagged / sell at Low Tide Salvage", 3.f);
-                }
-            }
-        }
-    }
+    updateCounter(dt); // ordinary walk-in shops; gas stations have their own (game_robbery.cpp)
 
     // hurt but standing: some of them hit back
     violence -= dt;
     for (uint32_t id : peds.hurtNow)
-        if (Ped* p = peds.find(id); p && !p->hostile && !p->cop && !p->gang && glm::length(p->pos - player.position()) < 25.f && !current && violence > 0) {
+        if (Ped* p = peds.find(id); p && !p->hostile && !p->cop && !p->gang && !p->staff && glm::length(p->pos - player.position()) < 25.f && !current && violence > 0) {
             if (p->temper == Ped::Armed && aiRng.chance(0.8f)) provoke(*p, true);
             else if (arsenal.current == W_FIST && (p->temper == Ped::Brave ? aiRng.chance(0.9f) : p->temper == Ped::Runner && aiRng.chance(0.25f))) provoke(*p, false);
         }
@@ -560,7 +488,7 @@ void Game::drawCombatHud(float W, float H, float s) {
         bool show = aimBlend > 0.3f || (arsenal.current != W_FIST && fireHold > 0);
         if (show && arsenal.current != W_FIST) {
             float cx = W * 0.5f, cy = H * 0.5f;
-            float gap = (7.f + arsenal.def().spread * (aimBlend > 0.6f ? 1.f : 2.5f) * 900.f + 26.f * bloom) * s;
+            float gap = (7.f + arsenal.def().spread * (gadgets.laser ? 0.65f : 1.f) * (aimBlend > 0.6f ? 1.f : 2.5f) * 900.f + 26.f * bloom) * s;
             vec4 c = hitMarker > 0 ? vec4(1, 0.25f, 0.25f, 1.f) : vec4(1, 1, 1, 0.95f);
             if (Ped* held = aimLock.id && g_settings.aimAssist == 2 ? peds.find(aimLock.id) : nullptr; held && held->alive()) { // held on somebody: a ring round the sights, as much of it as they have life left
                 const float left = saturate(held->health / 100.f), R = 27.f * s; const vec4 on = isThreat(*held) ? vec4(1, 0.32f, 0.25f, 0.95f) : vec4(1, 1, 1, 0.9f);

@@ -85,6 +85,8 @@ struct Ped {
     Temper temper = Runner;
     bool hostile = false;         // a civilian fighting back: state Police, weapon 0 for fists
     float react = 0.3f, gunSeen = 0, held = 0, angry = 0, swing = 0, fledFor = 0, spook = -1; // spook: about to notice that others are running
+    // bare hands (game_melee.cpp): facing somebody (aimYaw) while walking any way, carried along by a blow, dazed, arms up, blows still to come in this go
+    bool squared = false; vec3 drive{0}; float stun = 0, guardFor = 0, circle = 1; int combo = 0; bool out = false; // out: knocked cold
     bool faced = false;           // has already thought better of it, or not
     bool witness = false;         // will ring the police once clear
     float calling = -1;           // seconds into that call
@@ -116,6 +118,7 @@ public:
     // Hitscan: nearest ped hit by the ray within maxDist; returns index or -1 and the distance.
     int raycast(vec3 from, vec3 dir, float maxDist, body_hit::Hit& hit) const; // and which part of them
     void stagger(Ped& p, vec3 v);
+    bool blow(Ped& p, int kind, float side, vec3 dir, float dmg, bool fells); // a fist or a foot; true if it puts them on the ground
     void topple(Ped& p, vec3 v);
     void damage(int idx, float amount, vec3 impulse, const body_hit::Hit* shot = nullptr); // shot: a bullet, and where it went in; amount is the weapon's, before the part it met
     void shootAt(int idx, int part, int side, vec3 from, float amount, float push); // debug: straight at one part of somebody

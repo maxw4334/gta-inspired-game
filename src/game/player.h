@@ -24,6 +24,7 @@ public:
     Outfit outfit, ownLook; // the second: what they start the story in
     bool enabled = true;
     vec3 velocity{0};
+    vec2 drive{0}; float driven = 0;   // 0..1 carried along at that speed (world xz, m/s) instead of where the stick says: into a blow, or back from one
     bool grounded() const { return airTime < 0.1f; }
     JPH::BodyID innerBody() const { return character ? character->GetInnerBodyID() : JPH::BodyID(); }
 

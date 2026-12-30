@@ -88,6 +88,7 @@ void Player::fixedUpdate(float dt, vec2 move, bool sprint, bool jump, bool straf
             }
         }
     }
+    if (driven > 0) desired = glm::mix(desired, vec3(drive.x, 0, drive.y), saturate(driven));
     if (strafe) yaw += clampf(wrapAngle(faceYaw - yaw) * expDecay(14.f, dt), -pace::FACE * dt, pace::FACE * dt);
     yaw = wrapAngle(yaw);
     vec3 cur = fromJ(character->GetLinearVelocity());
@@ -97,7 +98,8 @@ void Player::fixedUpdate(float dt, vec2 move, bool sprint, bool jump, bool straf
     const bool stopping = glm::dot(desired, desired) < 0.04f; const float going = glm::length(horiz);
     vec3 push = (desired - horiz) * saturate((!grounded ? 3.f : stopping ? 7.f : 11.f) * dt);
     const float most = (glm::dot(desired, desired) > glm::dot(horiz, horiz) ? pace::OFF : stopping ? lerpf(pace::STOP_SLOW, pace::STOP_FAST, saturate((going - 0.8f) / 3.5f)) : pace::ROUND) * dt;
-    if (float l = glm::length(push); l > most) push *= most / l;
+    if (driven > 0) push = glm::mix(push, desired - horiz, saturate(driven * 14.f * dt)); // a lunge has the legs behind it
+    else if (float l = glm::length(push); l > most) push *= most / l;
     horiz += push;
     if (grounded) {
         verticalVel = std::min(0.f, cur.y);

@@ -1,5 +1,6 @@
 #pragma once
 #include <map>
+#include "game/melee.h"
 #include "game/police_spawn.h"
 #include "game/race_line.h"
 #include "game/race_timing.h"
@@ -57,6 +58,12 @@ constexpr int PAUSE_ITEMS = 14, SAVE_SLOTS = 4, GRAPHICS_ITEMS = 14;
 QualitySettings qualityFromSettings(bool mobile);
 
 CarLook lookOf(const Vehicle& v); // paint, parts and cabin as they are now
+// Combined counters on older maps, separate Circuit Cove on newer ones.
+template<class T = LandmarkType> constexpr T electronicsCounter() {
+    if constexpr (requires { T::Electronics; }) return T::Electronics;
+    else return T::Store;
+}
+
 class Game {
 public:
     FrameProfile lastFrame; // timings of the last whole frame, for the overlay (set by main)
@@ -96,6 +103,33 @@ private:
     Effects effects;
     Arsenal arsenal;
     float playerHealth = 100, playerArmor = 0;
+    brawl::State fists; // GPT's: when a block was well timed, and the buttons held over
+    struct Melee { // game_melee.cpp
+        uint32_t foe = 0, held = 0, turn = 0, body = 0;            // who he is at it with; whose head he has hold of; whose go it is among the others; who is being gone through
+        float hot = 0, stun = 0, stepT = 0, knock = 0, near_ = 0, face = 0, leave = 0, loot = -1; vec3 back{0}; // hot: seconds since the last blow, counted down
+        int step = 0, last = 0, square = 0, taught = 0; bool riposte = false, swing = false;
+    } melee;
+    bool canBrawl() const;
+    Ped* brawlTarget(float reach);
+    bool throwBlow(int asked = 0);
+    void blowLands();
+    void updateMelee(float dt);
+    void foeBrawls(Ped& p, float d, float dt);
+    void foeLands(Ped& p, float d);
+    void updateLoot(float dt);
+    bool circuitKit = false, storeScanner = false;
+    struct Gadgets { bool laser = false, scanner = false, tag = false; int jammers = 0; } gadgets; // from Circuit Cove: steadier shots, hearing when units are sent, the last car on the map, alarm calls held up (one each)
+    uint32_t tagged = 0; // the car last driven
+    struct Counter { int lm = -1, mode = 0, seen = 0, jammed = -1; uint32_t who = 0; std::vector<vec3> way; size_t at = 0; float t = 0; bool told = false, fight = false; vec3 ease{0}; } counter; // game_counter.cpp: the shop he is near, and who works there
+    bool clerkServes(int lm) const;
+    void closeCounter(); void updateCounter(float dt); void jamAlarm();
+    void drawCounter(float W, float H, float s);
+    void robMark(int index, float x, float y, float r) const;
+    static bool counterTarget(const Landmark& l) {
+        return l.enterable && l.shop.empty() &&
+            (l.type == LandmarkType::Store || l.type == LandmarkType::Sneakers || l.type == electronicsCounter());
+    }
+    const char* robberyLabel(int index) const;
     bool heldShot = false; // the trigger is pulled, the gun still on its way up
     float bloom = 0;        // the crosshair spreading with each shot
     float aimBlend = 0, fireHold = 0, shake = 0, hitMarker = 0, hurtFlash = 0, playerHitCooldown = 0;
@@ -298,6 +332,13 @@ private:
     void retryJob(bool fromCheckpoint);
     bool bustTackled = false;           // the current bust started with a tackle (the player is on the ground)
     float armedSeen = 0;                // seconds the cops still treat the player as armed
+    struct Orders { // game_officer.cpp: one or two stars, officers who can see him
+        enum Stage : uint8_t { Tell, Cuff, Chase } stage = Tell; uint32_t contact = 0, by = 0; // who goes over to him; who has the stun gun out
+        float since = 0, still = 0, away = 0, quiet = 0, speak = 0.6f, shock = -1, rest = 0; int told = 0; bool fired = false, hit = false; vec3 miss{0};
+    } orders;
+    bool lethalForce() const;
+    void updateOrders(float dt); void arrestTest();
+    bool copOrders(Ped& c, float d, vec3 pp, vec3 post, bool hasCar, bool sees, float dt);
     vec3 playerTargetPos() const { return current ? current->position() : player.position(); }
 
     void forceWanted(int stars, vec3 at);

@@ -518,6 +518,36 @@ void PedSystem::damage(int idx, float amount, vec3 impulse, const body_hit::Hit*
     alarm(p.pos, 30.f);
 }
 
+// By hand or foot. Nobody dies of it standing: they are knocked cold first, and only what is done to them on the ground kills.
+bool PedSystem::blow(Ped& p, int kind, float side, vec3 dir, float dmg, bool fells) {
+    if (p.state == Ped::Dead) { p.kick += dir * 1.2f; return false; }
+    p.pose.reachK[0] = p.pose.reachK[1] = 0; if (p.pose.trait == 1 || p.pose.trait == 3) p.pose.trait = 0;
+    if (p.state == Ped::Down) {
+        p.health -= dmg; if (p.rise) p.timer = 0;
+        p.stayDown = std::max(p.stayDown, p.timer + 3.5f); p.kick += dir * 0.9f + vec3(0, 0.35f, 0);
+        if (p.rag) rags->hurtAt(p.rag, kind == ST_LOW ? B_HEAD : B_CHEST, 4.f);
+        if (p.health <= 0) died(p);
+        return false;
+    }
+    if (p.swat) dmg *= 0.55f;
+    static const float PUSH[ST_COUNT] = {0, 0.45f, 0.95f, 0.85f, 0.60f, 0.90f, 2.10f, 1.90f, 0.8f, 0.7f, 1.0f}, DAZE[ST_COUNT] = {0, 0.40f, 0.70f, 0.95f, 0.95f, 1.35f, 0.80f, 1.35f, 0.8f, 0.8f, 1.30f};
+    const bool head = kind == ST_JAB || kind == ST_CROSS || kind == ST_HOOK || kind == ST_LOW || kind == ST_WHIP;
+    p.health -= dmg; p.unsteady = std::min(0.90f, p.unsteady + dmg * 0.012f); p.stun = std::max(p.stun, DAZE[kind]); p.pose.hit = 0.5f; p.pose.hitTwist = -side;
+    p.fireTimer = std::max(p.fireTimer, p.stun); p.aiming = false; p.pose.reelFrom(kind, side); p.drive = vec3(0); p.combo = 0;
+    if (!head) { p.pose.woundAt = 0; p.hurt = std::max(p.hurt, 0.8f); p.hurtIn = 0.05f; }
+    const bool cold = p.health <= 0; if (cold) p.health = 14.f;
+    if (cold || fells) {
+        topple(p, dir * (kind == ST_KICK ? 2.6f : 1.7f) + vec3(dir.z, 0, -dir.x) * (side * (kind == ST_HOOK || kind == ST_WHIP ? 0.9f : 0.2f)));
+        p.stayDown = cold ? rng.range(26.f, 40.f) : rng.range(2.8f, 4.6f); p.out = cold; p.lights = cold; falls.push_back(p.pos);
+        if (cold) { p.hostile = p.squared = false; }
+        return true;
+    }
+    stagger(p, (dir + vec3(dir.z, 0, -dir.x) * (kind == ST_HOOK || kind == ST_WHIP ? side * 0.45f : 0.f)) * PUSH[kind]);
+    if (kind == ST_HOOK || kind == ST_WHIP) p.spin += -side * 1.1f;
+    if (!p.hostile) { const bool w = p.witness; startFlee(p, p.pos - dir); p.witness = w; hurtNow.push_back(p.id); }
+    return false;
+}
+
 // Knocked off balance: they have to keep stepping to stay up.
 void PedSystem::stagger(Ped& p, vec3 v) {
     if (glm::length(v) < 0.05f) return;
@@ -766,7 +796,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
                 p.fall -= dt / ((p.cop || p.gang ? 1.6f : p.health < 50.f ? 2.6f : 2.1f) * (1.f + 0.6f * std::max(p.lame[0], p.lame[1])));
                 risePose(p.pose, p.fall);
                 if (p.fall <= 0) {
-                    p.fall = 0; p.rise.reset(); p.pose.crouch = 0; p.pose.ground = 0; p.going = 0; p.unsteady = std::max(p.unsteady, 0.35f);
+                    p.fall = 0; p.rise.reset(); p.pose.crouch = 0; p.pose.ground = 0; p.out = p.lights = false; p.stun = 0.6f; p.going = 0; p.unsteady = std::max(p.unsteady, 0.35f);
                     // on their feet before they are told to run: startFlee leaves people who are lying down alone
                     if (p.cop || p.gang || p.hostile || p.staff) p.state = Ped::Police; else { p.state = Ped::Walk; p.haltIn = rng.range(1.5f, 3.f); startFlee(p, p.threat); }
                 }
@@ -886,6 +916,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
                 if (p.going > 0.3f && phys->castRay(p.pos + vec3(0, 0.9f, 0), on, 0.55f, true).hit) p.going = 0;
                 p.pos += on * (p.going * dt);
             }
+            if (const float l = glm::length(p.drive); l > 0.05f && !phys->castRay(p.pos + vec3(0, 0.9f, 0), p.drive / l, 0.45f, true).hit) p.pos += vec3(p.drive.x, 0, p.drive.z) * dt;
             float g = groundAt(p);
             p.pos.y += (g - p.pos.y) * saturate(dt * 15.f);
             if (p.diveT < 0) p.vel = (p.pos - prev) / std::max(dt, 1e-4f);
@@ -894,7 +925,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
             p.pose.weapon = p.weapon;
             p.pose.twoHanded = p.weapon == 2 || p.weapon == 4;
             { vec3 t = pp - p.pos; p.pose.aimPitch = clampf(std::atan2(t.y, std::max(glm::length(vec2(t.x, t.z)), 0.5f)), -0.7f, 0.7f); }
-            if (p.aiming) p.yaw += clampf(wrapAngle(p.aimYaw - p.yaw) * expDecay(8.f, dt), -pace::BODY_TURN * dt, pace::BODY_TURN * dt);
+            if (p.aiming || p.squared) p.yaw += clampf(wrapAngle(p.aimYaw - p.yaw) * expDecay(8.f, dt), -pace::BODY_TURN * dt, pace::BODY_TURN * dt);
         } else if (p.state == Ped::Flee) {
             p.panic -= dt; p.fledFor += dt;
             p.probe -= dt;
@@ -1024,6 +1055,8 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
         } else { p.balance.stop(); p.stumble = vec3(0); p.pose.stride += (1.f - p.pose.stride) * expDecay(6.f, dt); }
         p.unsteady = std::max(0.f, p.unsteady - (p.balance.on ? 0.f : 0.14f) * dt);
         ouch(p, dt);
+        p.stun = std::max(0.f, p.stun - dt); p.guardFor = std::max(0.f, p.guardFor - dt); p.pose.grabbed = std::max(0.f, p.pose.grabbed - dt * 3.5f);
+        if (!p.hostile && !p.actor) { p.pose.wantFists = p.pose.wantBlock = 0; p.squared = false; p.drive = vec3(0); }
         if (p.wallK > 0) {
             if (!p.balance.on) p.wallK = std::max(0.f, p.wallK - dt * 1.6f);
             quat inv = glm::angleAxis(-p.yaw, vec3(0, 1, 0)); vec3 w = inv * (p.wall - p.pos) / p.scale;
@@ -1032,7 +1065,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
         const bool offBalance = glm::dot(p.stumble, p.stumble) > 0.2f || p.wallK > 0.3f;
         vec3 mv = p.pos - prev; mv.y = 0;
         float hs = glm::length(mv) / std::max(dt, 1e-4f);
-        if (hs > 0.2f && !offBalance && !(p.state == Ped::Police && (p.aiming || p.diveT >= 0))) {
+        if (hs > 0.2f && !offBalance && !(p.state == Ped::Police && (p.aiming || p.squared || p.diveT >= 0))) {
             float ty = std::atan2(mv.x, mv.z);
             p.yaw += clampf(wrapAngle(ty - p.yaw) * expDecay(8.f, dt), -pace::BODY_TURN * dt, pace::BODY_TURN * dt);
         }

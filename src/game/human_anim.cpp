@@ -135,6 +135,14 @@ static void applyJolts(const Jolts& j, BonePose& o) {
 void HumanPose::advance(float dt, vec3 vel, float yaw) {
     if (dt <= 0) return;
     jolts.step(dt); kick.step(dt);
+    fists += (std::max(saturate(wantFists), strike ? 1.f : 0.f) - fists) * expDecay(wantFists > 0 || strike ? 9.f : 3.5f, dt);
+    block += (saturate(wantBlock) - block) * expDecay(14.f, dt);
+    if (strike) {
+        const StrikeShape s = strikeShape(strike); const float was = strikeT; if (hitch > 0) hitch -= dt; else strikeT += dt * rate / s.secs;
+        if (was < s.hit && strikeT >= s.hit) strikeLands = true;
+        if (strikeT >= 1.f) { strike = ST_NONE; strikeT = 0; }
+    }
+    if (reelKind && (reelT += dt / (reelKind == ST_KICK || reelKind == ST_BODY || reelKind == ST_KNEE ? 1.5f : 0.8f)) >= 1.f) reelKind = ST_NONE;
     vec2 f(std::sin(yaw), std::cos(yaw));
     vec2 v(vel.x, vel.z);
     vec2 local(v.x * f.y - v.y * f.x, glm::dot(v, f));
@@ -192,7 +200,7 @@ void FootPlanter::step(const Skeleton& sk, HumanPose& p, vec3 pos, float yaw, fl
         if (std::fabs(now - u - std::round(now - u)) > 0.01f) p.phase = (u + std::ceil(now - u)) * TAU;
     }
     moving = go;
-    HumanPose q = p; q.sink = 0;
+    HumanPose q = p; q.sink = 0; q.strike = q.reelKind = ST_NONE; // a kick leaves the ground of its own accord
     for (int i = 0; i < 2; i++) { q.plant[i] = vec3(0); q.plantYaw[i] = 0; }
     BonePose b; solveHuman(sk, q, b);
     const vec2 fw(std::sin(yaw), std::cos(yaw)), lf(fw.y, -fw.x), here(pos.x, pos.z);
@@ -328,7 +336,35 @@ void risePose(HumanPose& pose, float fall) {
     pose.crouch = smoothstepf(0.0f, 0.42f, fall) * (pose.groundKind ? 1.f : 0.9f);
 }
 
+// A blow in progress, or one just taken, as things for the body to do.
+namespace {
+struct Blow {
+    float drawn = 0, out = 0; // back for it; into it (1 when it lands)
+    float yaw = 0, pitch = 0, sink = 0, fwd = 0, hands = 0, leg = 0; int side = -1, legSide = -1; // side: +1 left
+};
+Blow blowOf(const HumanPose& p) {
+    Blow b; if (!p.strike) return b;
+    const float T = p.strikeT, H = strikeShape(p.strike).hit, x = saturate((T - H * 0.45f) / (H * 0.55f)), go = x * x * (1.5f - 0.5f * x);
+    const bool hold = p.strike == ST_KNEE;
+    b.out = go * (1 - smoothstepf(H + (hold ? 0.12f : 0.07f), 0.96f, T)); b.drawn = smoothstepf(0.f, H * 0.6f, T) * (1 - go) * (T < H ? 1.f : 0.f);
+    b.side = p.strikeArm ? 1 : -1; b.legSide = p.strike == ST_STOMP ? -1 : b.side; b.hands = smoothstepf(0.f, 0.12f, T) * (1 - smoothstepf(0.72f, 1.f, T));
+    //                                 yaw   pitch  sink  fwd      drawn: yaw  pitch  sink
+    static const float M[ST_COUNT][7] = {{}, {.36f, .12f, .02f, .06f, -.08f, .02f, .02f}, {.72f, .20f, .04f, .11f, -.34f, .04f, .04f}, {.92f, .16f, .06f, .09f, -.62f, .06f, .05f}, {.58f, .48f, .14f, .10f, -.40f, .30f, .13f},
+        {.10f, .06f, .0f, .07f, 0.f, .42f, .04f}, {0.f, .34f, .06f, .13f, 0.f, -.06f, .03f}, {-.30f, -.40f, .0f, .05f, .16f, .06f, .02f}, {0.f, .34f, .03f, .05f, 0.f, -.04f, 0.f}, {.50f, .80f, .22f, .06f, -.36f, .0f, .04f}, {.66f, .40f, .10f, .09f, -.44f, -.08f, .02f}};
+    const float* m = M[p.strike]; const float s = -(float)b.side;
+    b.yaw = s * (m[0] * b.out + m[4] * b.drawn); b.pitch = m[1] * b.out + m[5] * b.drawn; b.sink = m[2] * b.out + m[6] * b.drawn; b.fwd = m[3] * b.out - 0.03f * b.drawn;
+    if (p.strike == ST_KICK || p.strike == ST_STOMP || p.strike == ST_KNEE) b.leg = std::max(b.out, smoothstepf(0.f, H * 0.5f, T) * (T < H ? 1.f : 0.f));
+    return b;
+}
+}
+
 void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
+    if (p.reelKind == ST_BODY || p.reelKind == ST_KICK || p.reelKind == ST_KNEE) { // the wind is out of them: folded over it, both hands there, then slowly up
+        HumanPose q = p; const float e = smoothstepf(0.f, 0.07f, p.reelT) * (1 - smoothstepf(0.35f, 1.f, p.reelT));
+        q.reelKind = ST_NONE; q.fold = std::max(p.fold, e * (p.reelKind == ST_BODY ? 0.75f : 1.f)); q.wound = std::max(p.wound, saturate(e * 1.5f)); if (e > 0.05f) q.woundAt = 0; q.fists *= 1 - saturate(e * 1.6f); q.strike = ST_NONE;
+        solveHuman(sk, q, o); return;
+    }
+    const Blow blow = blowOf(p);
     const float TAU = 2.f * PI;
     float v = glm::length(p.move);
     vec2 dir = v > 0.05f ? p.move / v : vec2(0, 1);
@@ -351,7 +387,7 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
     const float hasGun = p.weapon >= W_PISTOL && p.weapon <= W_RIFLE ? 1.f : 0.f, aim = p.aim * hasGun;
     const float steady = aim * (1 - cr) * (1 - air) * (1 - saturate(p.seat)) * (1 - 0.7f * run);
     // standing: the weight is on one leg (+1 left) and moves over to the other every few seconds
-    const float loose = idle * (1 - cr) * (1 - p.aim) * (1 - saturate(p.seat)) * (1 - 0.6f * saturate(p.handsUp));
+    const float loose = idle * (1 - cr) * (1 - p.aim) * (1 - p.fists) * (1 - saturate(p.seat)) * (1 - 0.6f * saturate(p.handsUp));
     const float onLeg = clampf(3.2f * std::sin(t * 2.f * PI / lerpf(13.f, 24.f, own(4)) + own(5) * 6.f), -1.f, 1.f), weight = onLeg * (1.5f - 0.5f * onLeg * onLeg) * rest * loose;
     const float off = std::min(glm::length(p.shove), 1.2f), brake = m * saturate(-p.accel.y / 6.f) * (dir.y > 0 ? 1.f : 0.f);
 
@@ -454,6 +490,11 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
     float breathe = std::sin(t * 1.7f) * (1 - p.tired) + 3.4f * p.tired * std::sin(t * 4.3f);
     float bend = cr * 0.55f + p.land * 0.22f + air * 0.08f;
     quat qPel = ry(yawP) * rz(rollP - leanS * 0.5f) * rx(leanF * 0.5f + bend * 0.4f + p.fold * 0.22f + p.stoop * (p.woundAt == 3 ? 0.32f : 0.26f));
+    // a loose stance for a fight: a foot forward, that shoulder with it, knees easy, fists in front of the chest rather than the chin
+    const float brawl = p.fists * (1 - air) * (1 - p.dive) * (1 - saturate(p.seat)) * (1 - p.swim) * (1 - p.ground) * (1 - aim) * (1 - saturate(p.handsUp));
+    const float shield = p.block * brawl, stance = brawl * (1 - 0.65f * m);
+    // the head and shoulders go with what hits them
+    const float jar = p.reelKind ? smoothstepf(0.f, 0.09f, p.reelT) * (1 - smoothstepf(0.22f, 0.85f, p.reelT)) : 0.f; const bool round = p.reelKind == ST_HOOK || p.reelKind == ST_LOW || p.reelKind == ST_WHIP, back2 = p.reelKind && !round;
     // aiming turns the shoulders: a long gun side-on, a pistol square
     float punchK = p.punch > 0 ? std::sin(saturate(p.punch * 1.15f) * PI) : 0.f;
     float guard = p.punch > 0 ? smoothstepf(0.f, 0.15f, p.punch) * (1 - smoothstepf(0.75f, 1.f, p.punch)) : 0.f;
@@ -470,7 +511,7 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
     const float gnd = p.ground, gs = p.groundSide; const bool fours = p.groundKind == 0;
     // ---- the capture, where there is one: it takes the gait's place, and everything the moment asks for goes on top of it
     const float mk = p.mo.k * (1 - air) * (1 - p.dive) * (1 - saturate(p.seat)) * (1 - gnd) * (1 - cr) * (p.coverKind == 2 ? 1.f : 1 - p.cover) * (1 - saturate(off * 1.5f));
-    const float mkL = mk * lerpf(1.f, m, aim), mkU = mk * (1 - aim) * (1 - guard); // legs, trunk and arms
+    const float mkL = mk * lerpf(1.f, m, std::max(aim, brawl)), mkU = mk * (1 - aim) * (1 - guard) * (1 - brawl); // legs, trunk and arms
     quat legQ[2][3], moQ[3]; vec3 moAnkle[2];
     if (mk > 0) {
         const float upright = p.carry.y + p.shove.y * 0.34f ; // the clips lean into a run already
@@ -537,6 +578,15 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
         qPel = glm::slerp(qPel, rx(lerpf(0.10f, 1.36f, lay)) * ry(roll * 0.5f), w); qSp = glm::slerp(qSp, rx(lerpf(0.08f, 1.33f, lay)) * ry(roll * 0.8f), w); qCh = glm::slerp(qCh, rx(lerpf(0.06f, 1.24f, lay)) * ry(roll), w);
     }
 
+    if (brawl > 0.001f || jar > 0.001f || p.grabbed > 0.001f) {
+        const float rock = std::sin(t * 3.1f) * 0.5f + std::sin(t * 1.7f + 1.f) * 0.5f, g = p.grabbed; // never quite still
+        const float yaw = brawl * blow.yaw - stance * (0.40f - 0.03f * rock) * (1 - 0.6f * shield) - jar * p.reelSide * (round ? 0.55f : 0.16f);
+        const float pit = brawl * blow.pitch + 0.13f * stance + 0.12f * shield + 0.80f * g - jar * (back2 ? 0.34f : -0.05f), rol = -jar * p.reelSide * (round ? 0.18f : 0.05f) + 0.02f * rock * stance;
+        qPel = ry(yaw * 0.40f) * rx(pit * 0.22f) * qPel; qSp = ry(yaw * 0.70f) * rx(pit * 0.62f) * rz(rol * 0.5f) * qSp; qCh = ry(yaw) * rx(pit) * rz(rol) * qCh;
+        pel += vec3(0.f, -(0.045f + 0.008f * rock) * stance - brawl * blow.sink - 0.05f * g - 0.03f * jar, brawl * blow.fwd - 0.10f * g - 0.06f * std::max(0.f, pit - 0.2f));
+        if (blow.leg > 0) pel.x -= blow.legSide * 0.055f * blow.leg * brawl; // over the leg he stands on
+    }
+
     const float cv = p.seat > 0 ? 0.f : p.cover, cs = p.coverSide; const int ck = p.coverKind; // 2 is the ordinary crouch with a hand on the car
     if (cv > 0 && ck != 2) {
         const bool sat = ck == 0;
@@ -575,6 +625,10 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
         qHead = glm::slerp(quat(1, 0, 0, 0), ry(yaw) * rx(nod), on) * qHead * rz(tip * on);
         qNeck = glm::slerp(qNeck, qHead, 0.30f * on) * rx(carried + nod * 0.5f * on) * rz(tip * 0.6f * on);
     }
+    if (jar > 0.001f || p.grabbed > 0.001f || shield > 0.001f || brawl > 0.001f) { // snapped back or round, pulled down, or tucked in behind the arms
+        const quat k = ry(-jar * p.reelSide * (round ? 0.95f : 0.20f)) * rx(0.70f * p.grabbed + 0.22f * shield + 0.10f * stance + brawl * std::max(0.f, blow.pitch) * 0.35f - jar * (back2 ? 0.62f : -0.05f)) * rz(-jar * p.reelSide * (round ? 0.30f : 0.08f));
+        qHead = k * qHead; qNeck = glm::slerp(quat(1, 0, 0, 0), k, 0.6f) * qNeck;
+    }
     B[B_NECK] = {B[B_CHEST].p + qCh * rel(B_NECK, B_CHEST), qNeck};
     B[B_HEAD] = {B[B_NECK].p + qNeck * rel(B_HEAD, B_NECK), qHead};
 
@@ -595,6 +649,7 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
         stand = mixv(stand, low, cr); standPitch = lowPitch * cr;
         // feet spread to brace while aiming
         if (aim > 0) stand = mixv(stand, i ? vec3(-0.175f, h, -0.19f) : vec3(0.125f, h, 0.21f), aim * (1 - cr));
+        if (brawl > 0) stand = mixv(stand, i ? vec3(-0.165f, h, -0.17f) : vec3(0.120f, h, 0.17f), brawl * (1 - cr));
         vec3 ankle = mixv(stand, gait, m);
         float fp = lerpf(standPitch, pitch, m);
         ankle = mixv(ankle, moAnkle[i], mkL);
@@ -641,6 +696,15 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
             const vec3 d = safeNorm(ankle - hip, vec3(0, -1, 0)); vec3 k = safeNorm(pole - d * glm::dot(pole, d), vec3(0, 0, 1));
             const float least = lerpf(0.09f, 0.06f, m), soft = 0.08f, mine = s * k.x - least;
             if (mine < soft) { k.x += s * ((mine > -soft ? (mine + soft) * (mine + soft) / (4 * soft) : 0.f) - mine); k.z = std::max(k.z, 0.3f); pole = mixv(pole, k, upright); }
+        }
+        if (const float k = brawl * blow.leg; k > 0 && s == (float)blow.legSide) { // the leg that does the kicking: drawn up, then out and down again
+            const float g = blow.out / std::max(blow.leg, 1e-3f); vec3 from, to, pf(s * 0.10f, 0.45f, 1.f), pt; float a0, a1;
+            if (p.strike == ST_KICK) { from = vec3(s * 0.10f, 0.52f, 0.26f); to = p.strikeAt.z > 0 ? p.strikeAt : vec3(s * 0.03f, 0.98f, 0.86f); pt = vec3(s * 0.2f, 1.f, 0.35f); a0 = -0.15f; a1 = -1.25f; }
+            else if (p.strike == ST_KNEE) { from = vec3(s * 0.11f, 0.24f, -0.34f); to = vec3(s * 0.05f, 0.60f, 0.10f); pt = vec3(0, 0.7f, 1.f); a0 = 0.95f; a1 = 0.75f; }
+            else if (p.strikeArm == 0) { from = vec3(s * 0.10f, 0.56f, 0.20f); to = vec3(s * 0.05f, 0.17f, 0.44f); pt = vec3(s * 0.1f, 0.6f, 1.f); a0 = -0.25f; a1 = 0.f; }
+            else { from = vec3(s * 0.12f, 0.34f, -0.46f); to = vec3(s * 0.02f, 0.20f, 0.64f); pt = vec3(s * 0.05f, 0.5f, 1.f); a0 = 1.05f; a1 = 0.25f; }
+            const vec3 at = mixv(from, to, g) + vec3(0, 0, 0); ankle = mixv(ankle, at, k); fp = lerpf(fp, lerpf(a0, a1, g), k); pole = mixv(pole, mixv(pf, pt, g), k);
+            footYaw = lerpf(footYaw, 0.f, k); if (mkL > 0) legQ[i][2] = glm::slerp(legQ[i][2], rx(fp), k);
         }
         vec3 knee = solveLimb(hip, ankle, sk.thigh, sk.shin, pole);
         vec3 front = glm::cross(glm::cross(ankle - hip, pole), ankle - hip);
@@ -856,6 +920,48 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
         }
     }
 
+    // ---- bare hands
+    const float smart = p.reelKind && hasGun <= 0 && p.seat <= 0 ? smoothstepf(0.18f, 0.34f, p.reelT) * (1 - smoothstepf(0.65f, 1.f, p.reelT)) * (1 - gnd) * (1 - saturate(p.handsUp)) : 0.f; // a hand to the face afterwards
+    if ((brawl > 0 || smart > 0) && hasGun <= 0) {
+        const float bob = 0.012f * std::sin(t * 2.6f); const int K = p.strike;
+        for (int i = 0; i < 2; i++) {
+            const float s = i ? -1.f : 1.f; const bool mine = blow.side == (int)s;
+            // hanging ready in front of him, the forward hand further out and higher
+            vec3 at = chestP + qCh * (i ? vec3(-0.115f, 0.015f - bob, 0.235f) : vec3(0.105f, 0.075f + bob, 0.325f)), dir = vec3(-s * 0.35f, 0.62f, 0.75f), palm = vec3(-s, 0.1f, -0.2f), pole = vec3(s * 0.65f, -1.f, -0.25f); float c = 1.35f;
+            if (shield > 0) { at = mixv(at, headP + qHead * vec3(s * 0.085f, -0.035f, 0.185f), shield); dir = mixv(dir, vec3(-s * 0.12f, 1.f, 0.10f), shield); palm = mixv(palm, vec3(-s * 0.3f, 0, -1.f), shield); pole = mixv(pole, vec3(s * 0.35f, -1.f, 0.35f), shield); }
+            if (K == ST_KNEE) { // both hands behind the head, and down with it
+                const float g = blow.hands; at = mixv(at, vec3(s * 0.085f, lerpf(1.46f, 1.20f, blow.out), lerpf(0.50f, 0.40f, blow.out)), g); dir = mixv(dir, vec3(-s * 0.45f, 0.35f, 0.8f), g); palm = mixv(palm, vec3(-s, -0.5f, -0.2f), g); pole = mixv(pole, vec3(s, -0.7f, 0.f), g); c = lerpf(c, 0.75f, g);
+            } else if (K == ST_SHOVE) {
+                const vec3 in = chestP + qCh * vec3(s * 0.13f, 0.04f, 0.17f), push = vec3(s * 0.13f, 1.30f, 0.66f); const float g = blow.hands;
+                at = mixv(at, mixv(in, push, blow.out), g); dir = mixv(dir, vec3(0, 1.f, 0.25f), g); palm = mixv(palm, vec3(0, -0.1f, 1.f), g); c = lerpf(c, 0.15f, g);
+            } else if (K == ST_KICK || K == ST_STOMP) { at += qCh * vec3(s * 0.10f, 0.03f, -0.05f) * blow.leg; } // arms out a little, for balance
+            else if (K && mine) {
+                vec3 wind, to; const vec3 sh = shoulder[i];
+                switch (K) {
+                case ST_JAB: wind = at + qCh * vec3(0, 0.05f, -0.05f); to = vec3(s * 0.015f, headP.y - 0.03f, chestP.z + 0.62f); break;
+                case ST_CROSS: wind = sh + qCh * vec3(s * 0.07f, -0.10f, -0.04f); to = vec3(s * 0.01f, headP.y - 0.02f, chestP.z + 0.66f); break;
+                case ST_HOOK: wind = sh + qCh * vec3(s * 0.24f, -0.10f, 0.02f); to = vec3(-s * 0.09f, headP.y - 0.02f, chestP.z + 0.48f); break;
+                case ST_BODY: wind = sh + qCh * vec3(s * 0.12f, -0.34f, -0.02f); to = vec3(-s * 0.01f, 1.10f, chestP.z + 0.50f); break;
+                default: wind = sh + qCh * vec3(s * 0.08f, 0.16f, -0.02f); to = vec3(0, 0.82f, chestP.z + 0.40f); break; // ST_LOW: down at somebody
+                }
+                if (p.strikeAt.z > 0) to = p.strikeAt; // that is where the knuckles go; the wrist stays short of it
+                const vec3 way = safeNorm(to - sh, vec3(0, 0, 1)); if (p.strikeAt.z > 0) to -= way * 0.09f;
+                const float sweep = K == ST_HOOK ? 0.24f : K == ST_BODY ? 0.10f : 0.02f; const vec3 fist = mixv(wind, to, blow.out) + vec3(s * sweep, K == ST_LOW ? 0.10f : 0.f, 0) * std::sin(PI * saturate(blow.out)) * (blow.drawn > 0 ? 1.f : 0.35f);
+                const float g = std::max(blow.out, blow.drawn);
+                at = mixv(at, fist, g); dir = mixv(dir, K == ST_HOOK ? vec3(-s * 0.85f, 0.f, 0.6f) : way, g); palm = mixv(palm, K == ST_BODY ? vec3(-s * 0.3f, 1.f, 0) : vec3(0, -1.f, 0), g); pole = mixv(pole, K == ST_HOOK ? vec3(s, 0.25f, -0.4f) : vec3(s * 0.7f, -0.8f, -0.4f), g); c = 1.55f;
+            } else if (K) { at = mixv(at, chestP + qCh * vec3(s * 0.10f, 0.22f, 0.21f), blow.hands * 0.8f); dir = mixv(dir, vec3(-s * 0.25f, 1.f, 0.25f), blow.hands * 0.8f); } // the other one stays home
+            if (jar > 0) { at += qCh * vec3(s * 0.16f, back2 ? 0.02f : 0.06f, 0.05f) * jar; c = lerpf(c, 0.5f, jar); }
+            const float sore2 = s == p.reelSide ? smart : 0.f; if (sore2 > 0) { at = mixv(at, headP + qHead * vec3(s * 0.085f, -0.03f, 0.10f), sore2); dir = mixv(dir, vec3(-s * 0.3f, 1.f, -0.1f), sore2); palm = mixv(palm, vec3(-s * 0.7f, 0, -0.7f), sore2); c = lerpf(c, 0.35f, sore2); }
+            const float k = std::max(brawl, sore2); blend(i, at, handRot(s, dir, palm), pole, k); curl[i] = lerpf(curl[i], c, k);
+        }
+    }
+    if (p.strike == ST_WHIP && hasGun > 0 && !longGun && brawl > 0) { // the pistol, brought down on somebody
+        const vec3 sh = shoulder[1], wind = sh + qCh * vec3(-0.17f, 0.30f, -0.03f); vec3 to = p.strikeAt.z > 0 ? p.strikeAt : vec3(-0.01f, headP.y - 0.03f, chestP.z + 0.56f); to -= safeNorm(to - sh, vec3(0, 0, 1)) * 0.12f;
+        const float g = std::max(blow.out, blow.drawn) * brawl; const vec3 at = mixv(wind, to, blow.out) + vec3(-0.05f, 0.13f, 0) * std::sin(PI * saturate(blow.out)) * (blow.drawn > 0 ? 1.f : 0.3f);
+        blend(1, at, handRot(-1, mixv(vec3(0.1f, 1.f, -0.35f), vec3(0.15f, 0.25f, 1.f), blow.out), mixv(vec3(0.3f, 0.2f, 1.f), vec3(0.2f, -1.f, 0.2f), blow.out)), vec3(-1.f, -0.2f, -0.35f), g); curl[1] = 1.35f;
+        blend(0, chestP + qCh * vec3(0.13f, 0.12f, 0.27f), handRot(1, vec3(-0.3f, 0.9f, 0.5f), vec3(-0.6f, 0, -0.5f)), vec3(0.6f, -1, 0), blow.hands * brawl); curl[0] = lerpf(curl[0], 0.8f, blow.hands * brawl);
+        gun.q = glm::slerp(gun.q, handQ[1] * rx(PI * 0.5f), g); gun.p = mixv(gun.p, wrist[1] + handQ[1] * vec3(0, -0.088f, 0.012f), g);
+    }
     // ---- punches and throws
     if (guard > 0 && !throwing) {
         int hitI = ps < 0 ? 1 : 0, offI = 1 - hitI;

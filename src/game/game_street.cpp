@@ -55,6 +55,7 @@ static bool traceStreet() { static const bool t = getenv("BK_STREET_TRACE") != n
 void Game::provoke(Ped& p, bool draw) {
     if (!p.alive() || p.cop || p.gang || p.state == Ped::Down) return;
     p.hostile = true; p.state = Ped::Police;
+    if (!draw && arsenal.current == W_FIST) if (melee.taught < 2) { melee.taught++; showToast(std::string("Hit: ") + buttonName("fire") + "   Kick: " + buttonName("reload") + "   Guard: hold aim", 4.f); }
     p.weapon = draw ? W_PISTOL : W_FIST;
     p.angry = aiRng.range(16.f, 28.f);
     p.goal = p.pos; p.path.clear(); p.repath = 0;
@@ -253,7 +254,8 @@ void Game::updateStreet(float dt) {
             p.seenTimer = sees ? p.seenTimer + 0.25f : 0.f;
             p.blind = sees ? 0.f : p.blind + 0.25f;
         }
-        bool hurt = p.health < 38.f && p.weapon == W_FIST;
+        static const float ENOUGH[4] = {40.f, 60.f, 0.f, 22.f}; // by temper: the brave ones have to be knocked out
+        bool hurt = p.health < ENOUGH[p.temper] && p.weapon == W_FIST && p.stun <= 0 && !p.pose.striking();
         if (!out || p.angry <= 0 || p.blind > 6.f || d > 45.f || hurt || (current && current->speed() > 6.f && p.weapon == W_FIST)) {
             p.hostile = false; p.aiming = false; p.crouch = 0; p.tactic = TacNone;
             if (hurt) { peds.alarmOne(p, pp); p.witness = true; } else peds.resumeWalk(p);
@@ -264,26 +266,7 @@ void Game::updateStreet(float dt) {
             else { p.goal = pp; p.copMove = 1; p.aiming = false; p.crouch = 0; p.tactic = TacNone; }
             continue;
         }
-        // fists: close in, swing, step back out for a moment
-        vec3 to = pp - p.pos; to.y = 0;
-        p.goal = pp; p.aiming = false; p.crouch = 0;
-        float reach = current ? 2.3f : 1.15f;
-        p.copMove = d > 6.f ? 1 : d > reach ? 2 : 0;
-        p.fireTimer -= dt;
-        if (d < reach + 0.35f) {
-            p.yaw += wrapAngle(std::atan2(to.x, to.z) - p.yaw) * expDecay(12.f, dt);
-            if (p.fireTimer <= 0 && !current) {
-                p.fireTimer = aiRng.range(0.85f, 1.5f);
-                p.pose.punch = 0.001f; p.pose.punchArm ^= 1; p.swing = 0.17f;
-            }
-        }
-        if (p.swing > 0) {
-            p.swing -= dt;
-            if (p.swing <= 0 && d < 1.7f && !current) {
-                hurtPlayer(aiRng.range(5.f, 9.f), to / std::max(glm::length(to), 0.1f) * 2.f);
-                shotSound(0, pp + vec3(0, 1.4f, 0));
-            }
-        }
+        foeBrawls(p, d, dt); // game_melee.cpp
     }
 
     // ---- drivers who have had enough

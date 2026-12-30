@@ -32,9 +32,9 @@ struct StreetLamp { vec3 pos; vec2 arm; int sign = -1; int node = -1; }; // foot
 vec3 lampColour(vec3 pos); // white downtown and on the bridges, amber elsewhere
 
 enum class LandmarkType : uint8_t { Safehouse, Police, Fire, Hospital, GunShop, Clothes, CarDealer, Garage, Bar,
-                                   Store, Barber, Pharmacy, Burger, Sneakers, Hats, Tattoo, // small walk-in shops
+                                   Store, Barber, Pharmacy, Burger, Sneakers, Hats, Tattoo, Electronics, // small walk-in shops
                                    GasStation, Diner, Nightclub, Motel, Bank, Construction, Docks, Mansion, Airstrip };
-inline bool isShop(LandmarkType t) { return t >= LandmarkType::Bar && t <= LandmarkType::Tattoo; } // kinds there are many of
+inline bool isShop(LandmarkType t) { return t >= LandmarkType::Bar && t <= LandmarkType::Electronics; } // kinds there are many of
 struct Landmark {
     LandmarkType type; std::string name; vec3 pos; vec3 color;
     // walk-in interior (shops, hospital, bar): a hollow ground floor with a counter

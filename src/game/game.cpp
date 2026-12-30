@@ -20,7 +20,7 @@ static const char* landmarkIcon(LandmarkType t) {
     case LandmarkType::Hospital: return "+";
     case LandmarkType::GunShop: return "G";
     case LandmarkType::Clothes: return "C";
-    case LandmarkType::CarDealer: return "$";
+    case LandmarkType::CarDealer: return "W";
     case LandmarkType::Garage: return "S";
     case LandmarkType::Bar: return "B";
     case LandmarkType::Store: return "N";
@@ -30,6 +30,7 @@ static const char* landmarkIcon(LandmarkType t) {
     case LandmarkType::Sneakers: return "K";
     case LandmarkType::Hats: return "O";
     case LandmarkType::Tattoo: return "I";
+    case LandmarkType::Electronics: return "Z";
     case LandmarkType::GasStation: return "U";
     case LandmarkType::Diner: return "D";
     case LandmarkType::Nightclub: return "*";
@@ -459,6 +460,7 @@ void Game::fixedStep(float dt) {
         if (static const char* w = getenv("BK_WALK"); w) { float x = 0, y = 0; int run = 0; sscanf(w, "%f,%f,%d", &x, &y, &run); mv = vec2(x, y); sprint = run != 0; } // debug: keep going that way (world x, z)
         if (wastedTimer >= 0) mv = vec2(0);
         bool strafe = aimingNow(); float face = camYaw;
+        if (arsenal.current == W_FIST && !swim.active) { strafe = melee.square != 0; if (strafe) { face = melee.face; sprint = false; } } // bare hands: squared up to somebody, not to the view
         if (cover.on && jumpQueued) { leaveCover(); jumpQueued = false; }
         if (cover.on && !stepCover(dt, mv, sprint, strafe, face)) sprint = a.sprint;
         if (static const char* pl = getenv("BK_POOL"); pl) { // debug: into the pool with that number, near the side towards +x
@@ -840,8 +842,10 @@ void Game::update(float dt) {
     updateRoad(dt);
     updateStreet(dt);
     updateHeist(dt);
+    if (current) tagged = current->bodyId().GetIndexAndSequenceNumber();
     choiceAge += dt;
     updateTalk(dt);
+    updateLoot(dt);
     updateFuel(dt);
     input->choices[0] = choiceAge <= 0 ? choice[0] : std::string(); input->choices[1] = choiceAge <= 0 ? choice[1] : std::string();
     updateEvents(dt);
@@ -1036,7 +1040,8 @@ void Game::updateCamera(float dt) {
             if (!firstPerson) p = camTrail;
         }
         pivot = p + vec3(0, 1.55f + 0.08f * aimBlend - (cover.kind == 0 || cover.kind == 2 ? 0.38f : 0.f) * cover.blend, 0);
-        dist = lerpf(camDist, 2.15f, aimBlend);
+        const float close = melee.near_ * (1 - aimBlend); pivot.y -= 0.16f * close;
+        dist = lerpf(lerpf(camDist, 2.9f, close), 2.15f, aimBlend);
         fovBoost += (0.f - fovBoost) * expDecay(2.f, dt);
         if (firstPerson && wastedTimer < 0 && !tumble.down) {
             vec3 eye = p + vec3(0, 1.68f, 0) + vec3(std::sin(player.yaw), 0, std::cos(player.yaw)) * 0.12f;
@@ -1052,7 +1057,7 @@ void Game::updateCamera(float dt) {
     float viewPitch = rearView ? rearPitch : camPitch;
     vec3 f(std::sin(viewYaw) * std::cos(viewPitch), std::sin(viewPitch), std::cos(viewYaw) * std::cos(viewPitch));
     vec3 right = glm::normalize(glm::cross(f, vec3(0, 1, 0)));
-    if (!current) pivot += right * lerpf(0.35f, 0.76f, std::max({aimBlend, cover.blend * 0.8f, talk.near_})) * cover.shoulder; // over-the-shoulder
+    if (!current) pivot += right * lerpf(0.35f, 0.76f, std::max({aimBlend, cover.blend * 0.8f, talk.near_, melee.near_ * 0.7f})) * cover.shoulder; // over-the-shoulder
     vec3 want;
     RayHit h = physics.castRay(pivot, -f, dist + 0.3f, true);
     float clearDist = h.hit ? std::max(0.4f, h.fraction * (dist + 0.3f) - 0.3f) : dist;
@@ -1171,6 +1176,12 @@ void Game::renderLineup(bool spawnOnly) {
             if (i == 7) { p.move = vec2(0, 2.f); p.accel = vec2(0, -8.f); }
             if (opts.lineupGap < 1.f && getenv("BK_WOUND")) { p = HumanPose{}; p.seed = i * 0.77f; p.time = (float)gameTime; p.wound = 1; p.woundAt = i % 4; if (i > 5) { p.weapon = W_PISTOL; p.aim = i == 8; } }
             if (i == 8) p.tired = 1;
+        }
+        if (opts.lineup == 10) { // a blow from start to end (BK_BLOW=kind,arm), or taking one (kind < 0); 0: standing ready, blocking, held
+            int k = 0, arm = 0; if (const char* e = getenv("BK_BLOW")) sscanf(e, "%d,%d", &k, &arm); p.fists = 1; o = player.outfit;
+            if (k > 0) { p.strike = (uint8_t)k; p.strikeArm = (uint8_t)arm; p.strikeT = strikeShape(k).hit * i / 5.f; if (i > 5) p.strikeT = lerpf(strikeShape(k).hit, 1.f, (i - 5) / 4.f); }
+            else if (k < 0) { p.reelKind = (uint8_t)-k; p.reelSide = arm ? -1.f : 1.f; p.reelT = i / 9.f; p.fists = i % 2 ? 0.f : 1.f; }
+            else { p.block = i == 2 || i == 3; p.grabbed = i == 4 ? 1.f : 0.f; if (i > 4) { static const vec2 W[] = {{0, 1.3f}, {0, -1.f}, {1, 0}, {-1, 0}}; p.move = W[i - 5]; p.phase = i; } }
         }
         if (opts.lineup == 9) { // getting up: off hands and knees, then from sitting, propped on either hand
             static const float G[] = {1, 0.5f, 0, 1, 1, 0.5f, 0, 0, 0};
@@ -1473,7 +1484,7 @@ void Game::drawHud(const Lighting& L) {
     if (!showMap && !garage.open) { drawCombatHud(W, H, s); drawGrapple(W, H, s); }
     if (!showMap) drawMissionHud(W, H, s);
     if (!showMap) drawRaceHud(W, H, s);
-    if (!showMap) { drawShop(W, H, s); drawTheft(W, H, s); drawHeist(W, H, s); drawCarCard(W, H, s); }
+    if (!showMap) { drawShop(W, H, s); drawTheft(W, H, s); drawHeist(W, H, s); drawCounter(W, H, s); drawCarCard(W, H, s); }
     input->drawTouchOverlay(W, H);
     if (paused) drawPause();
 }
@@ -1498,6 +1509,7 @@ void Game::drawMinimap(float cx, float cy, float r, float alphaV) {
         float ir = 9.5f * ui::scale();
         ui::circle(cx + sp.x, cy + sp.y, ir, vec4(0.05f, 0.05f, 0.08f, 0.9f));
         ui::text(cx + sp.x, cy + sp.y - ir * 0.45f, landmarkIcon(l.type), ir * 0.95f, vec4(l.color, 1), 1, false);
+        robMark(int(&l - world.data.landmarks.data()), cx + sp.x + ir * 0.85f, cy + sp.y - ir * 0.75f, ir * 0.62f);
     }
     // police: flashing red / blue blips
     {
@@ -1513,6 +1525,10 @@ void Game::drawMinimap(float cx, float cy, float r, float alphaV) {
         for (auto& u : units) if (u.car) blip(u.car->position(), 6 * ui::scale());
         for (auto& c : peds.peds) if (c.cop && c.alive()) blip(c.pos, 4 * ui::scale());
         if (heli.active) blip(heli.pos, 7 * ui::scale());
+    }
+    if (gadgets.tag && !current) if (const Vehicle* v = carById(tagged)) {
+        const vec2 d(v->position().x - pp.x, v->position().z - pp.z); vec2 sp(glm::dot(d, camR) * k, -glm::dot(d, camF) * k); if (const float len = glm::length(sp); len > r * 0.95f) sp *= r * 0.95f / len;
+        ui::circle(cx + sp.x, cy + sp.y, 7 * ui::scale(), vec4(0, 0, 0, 0.8f)); ui::circle(cx + sp.x, cy + sp.y, 5 * ui::scale(), vec4(0.16f, 0.85f, 0.78f, 1));
     }
     // missions: contacts when free; the objective, enemies and target car on a job
     {
@@ -1638,12 +1654,14 @@ void Game::drawFullMap() {
         if (nav.sort) ui::circle(m.x, m.y, 15 * s, vec4(l.color, 0.9f));
         ui::circle(m.x, m.y, 11 * s, vec4(0.05f, 0.05f, 0.08f, 0.9f));
         ui::text(m.x, m.y - 5 * s, landmarkIcon(l.type), 11 * s, vec4(l.color, 1), 1, false);
+        robMark(int(&l - world.data.landmarks.data()), m.x + 11 * s, m.y - 10 * s, 9 * s);
     }
     vec3 pp = current ? current->position() : player.position();
     if (!mission.active) for (auto& e : raceEvents) mark(e.pos, 6 * s, vec4(0.15f, 0.85f, 1.f, 1.f));
     if (!mission.active) for (auto& c : contacts) mark(c.pos, 6 * s, c.bigReady() ? vec4(1.f, 0.4f, 0.7f, 1.f) : vec4(1.f, 0.8f, 0.1f, 1.f));
     else if (vec2 to; !nav.picked && navTarget(to)) mark(vec3(to.x, 0, to.y), 8 * s, vec4(1.f, 0.8f, 0.1f, 1.f));
     if (nav.picked) mark(vec3(nav.dest.x, 0, nav.dest.y), 9 * s, vec4(1.f, 0.42f, 0.78f, 1.f));
+    if (gadgets.tag && !current) if (const Vehicle* v = carById(tagged)) mark(v->position(), 7 * s, vec4(0.16f, 0.85f, 0.78f, 1.f));
     vec2 m = toMap(pp);
     ui::circle(m.x, m.y, 9 * s, vec4(1, 1, 1, 1));
     ui::circle(m.x, m.y, 5 * s, vec4(0.15f, 0.35f, 1.f, 1));
@@ -1654,6 +1672,7 @@ void Game::drawFullMap() {
     const char* how = input->lastDevice == InputDevice::Gamepad ? "RIGHT STICK + A: destination   D-PAD: sort   A: nearest" : input->lastDevice == InputDevice::Touch ? "TAP the map or the list to go there, beside it to close" : "CLICK the map or the list to go there   UP / DOWN: sort";
     ui::rect(x0 + size * 0.5f - ui::textWidth(how, 16 * s) * 0.5f - 12 * s, y0 + size - 40 * s, ui::textWidth(how, 16 * s) + 24 * s, 32 * s, vec4(0, 0, 0, 0.6f));
     ui::text(x0 + size * 0.5f, y0 + size - 32 * s, how, 16 * s, vec4(1, 1, 1, 0.95f), 1);
+    { const char* key = "$  can be robbed"; const float w = ui::textWidth(key, 15 * s); ui::rect(x0 + 10 * s, y0 + 10 * s, w + 20 * s, 28 * s, vec4(0, 0, 0, 0.6f)); ui::text(x0 + 20 * s, y0 + 16 * s, key, 15 * s, vec4(0.36f, 1.f, 0.56f, 1.f)); }
     drawMapList(page);
 }
 

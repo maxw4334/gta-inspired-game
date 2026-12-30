@@ -414,7 +414,7 @@ void buildParkingLot(BuildCtx& b, vec2 mn, vec2 mx) {
 
 const char* LANDMARK_NAMES[] = {"Safehouse", "Police HQ", "Fire Station", "Mercy General Hospital", "Gulf Coast Arms",
                                  "Threadline Clothing", "Sunset Motors", "Fresh Coat Auto", "The Rusty Pelican",
-                                 "Corner 24", "Sharp Fades Barbers", "Cura Pharmacy", "Big Wave Burgers", "Sole Supply", "Shade Shack", "Black Tide Tattoo",
+                                 "Corner 24", "Sharp Fades Barbers", "Cura Pharmacy", "Big Wave Burgers", "Sole Supply", "Shade Shack", "Black Tide Tattoo", "Circuit Cove",
                                  "Gulf Gas", "Starlite Diner", "Club Neon", "Palm Court Motel", "First Calusa Bank",
                                  "Meridian Tower Site", "Port Solace Docks", "Bayside Mansion", "Glades Airstrip"};
 
@@ -473,6 +473,14 @@ Interior hollowShell(BuildCtx& b, vec2 a, vec2 z, float y0, float hgt, vec3 col,
     addCollisionBox(b.c, vec3(cx, (yd + y1) * 0.5f, z.y - t * 0.5f), vec3(doorW * 0.5f, (y1 - yd) * 0.5f, t * 0.5f));
     addCollisionBox(b.c, vec3(cx, (yc + y1) * 0.5f, (a.y + z.y) * 0.5f), vec3(W * 0.5f, (y1 - yc) * 0.5f, D * 0.5f));
     return {ia, iz, yf, yc, d0, d1};
+}
+
+// What is printed on packets and tins: a few inks, none of them glowing.
+vec3 packet(Rng& r) { static const uint32_t C[] = {0xb23a2e, 0xd98a2b, 0xe0c25a, 0x5f8f4e, 0x3d6f94, 0x7a4a72, 0xe6e0d2, 0xcfc4ae, 0x8c5a3a, 0x2f4a5a, 0xd46a5a, 0xf0efe8}; return rgb(C[r.irange(0, 11)]) * r.range(0.8f, 1.05f); }
+#include "world/electronics_shop.inl"
+// The same green sign over the door of every place that can be robbed.
+void cashSign(BuildCtx& b, const Wall& w, float u, float v, float out) {
+    w.box(b.c.main, u, v, out, 1.5f, 0.18f, 0.04f, rgb(0x14201a)); letters(b.c.main, w, "$  CASH ONLY  $", u, v - 0.10f, out + 0.05f, 0.20f, rgb(0x30e070), MatParams(MAT_NEON, 0, 0, 7));
 }
 
 // Furniture for walk-in landmarks. Front (door) is +z; the counter stands near the back wall.
@@ -595,25 +603,27 @@ void furnish(BuildCtx& b, const Interior& in, LandmarkType t, Landmark& lm) {
     }
     case LandmarkType::Store: case LandmarkType::Pharmacy: {
         bool store = t == LandmarkType::Store;
-        counterCol = store ? rgb(0xc83a2a) : rgb(0xe8f0ec);
+        counterCol = store ? rgb(0x8f4436) : rgb(0xe8f0ec);
         for (float x : {cx - 3.4f, cx + 3.4f}) // two islands of shelves
             for (float zz = cz + 3.f; zz < in.iz.y - 2.6f; zz += 2.6f) {
                 m.addBox(vec3(x, y + 0.75f, zz), vec3(0.45f, 0.75f, 1.0f), rgb(0xd8dad8), ip);
                 addCollisionBox(b.c, vec3(x, y + 0.75f, zz), vec3(0.45f, 0.75f, 1.0f));
                 Rng r(hash2i((int)(x * 7), (int)(zz * 7), store ? 21 : 22));
-                for (int row = 0; row < 3; row++) for (float s : {-1.f, 1.f}) for (float u = -0.8f; u < 0.85f; u += 0.32f)
-                    m.addBox(vec3(x + s * 0.40f, y + 0.32f + row * 0.46f, zz + u), vec3(0.10f, r.range(0.10f, 0.17f), 0.13f), store ? pick(r, PAL_NEON) * 0.75f + 0.12f : r.chance(0.6f) ? rgb(0xf4f6f4) : pick(r, PAL_PASTEL), im);
+                for (int row = 0; row < 3; row++) for (float s : {-1.f, 1.f}) for (float u = -0.9f; u < 0.93f; u += 0.165f) if (const float h = r.range(0.08f, 0.17f); r.chance(0.94f))
+                    b.c.detail.addBox(vec3(x + s * 0.40f, y + 0.18f + row * 0.46f + h, zz + u), vec3(0.10f, h, 0.07f), store ? packet(r) : r.chance(0.6f) ? rgb(0xf4f6f4) : pick(r, PAL_PASTEL), im);
             }
         // glass-fronted cold cabinets along one wall, lit from inside
         for (float zz = cz + 1.6f; zz < in.iz.y - 1.6f; zz += 1.5f) {
             box(vec3(in.ia.x + 0.4f, y + 1.1f, zz), vec3(0.38f, 1.1f, 0.72f), store ? rgb(0x2a2d32) : rgb(0xf0f2f2), ip);
             m.addBox(vec3(in.ia.x + 0.79f, y + 1.15f, zz), vec3(0.01f, 0.95f, 0.62f), store ? rgb(0xbfe4f4) : rgb(0xe4f4ea), MatParams(MAT_EMISSIVE, 1));
             Rng r(hash2i((int)(zz * 9), 31, 4));
-            for (int row = 0; row < 4; row++) for (float u = -0.5f; u < 0.55f; u += 0.2f) m.addBox(vec3(in.ia.x + 0.82f, y + 0.45f + row * 0.46f, zz + u), vec3(0.03f, 0.13f, 0.055f), pick(r, PAL_NEON) * 0.6f + 0.15f, im);
+            for (int row = 0; row < 4; row++) for (float u = -0.5f; u < 0.55f; u += 0.2f) m.addBox(vec3(in.ia.x + 0.82f, y + 0.45f + row * 0.46f, zz + u), vec3(0.03f, 0.13f, 0.055f), packet(r), im);
         }
-        for (float x = cx - cw; x < cx + cw; x += 0.7f) { Rng r(hash2i((int)(x * 9), 3, 8)); for (int k = 0; k < 4; k++) m.addBox(vec3(x, y + 1.0f + k * 0.5f, in.ia.y + 0.2f), vec3(0.28f, 0.15f, 0.12f), store ? pick(r, PAL_NEON) * 0.6f + 0.15f : rgb(0xeef2f0), im); }
+        { Rng r(hash2i((int)(cx * 9), 3, 8)); for (int k = 0; k < 4; k++) { const float v = y + 0.95f + k * 0.42f; m.addBox(vec3(cx, v - 0.02f, in.ia.y + 0.15f), vec3(cw, 0.015f, 0.15f), rgb(0xc8cac6), ip);
+            for (float x = cx - cw + 0.05f; x < cx + cw - 0.2f;) { const float w = r.range(0.09f, 0.17f), h = r.range(0.14f, 0.32f); if (r.chance(0.94f)) b.c.detail.addBox(vec3(x + w * 0.5f, v + h * 0.5f, in.ia.y + 0.15f), vec3(w * 0.5f, h * 0.5f, 0.09f), store ? packet(r) : r.chance(0.7f) ? rgb(0xeef2f0) : packet(r), im); x += w + 0.015f; } } }
         break;
     }
+    case LandmarkType::Electronics: counterCol = rgb(0xb9c0c0); electronicsShop(b, in, cx, cw, cz); break;
     case LandmarkType::Barber: case LandmarkType::Tattoo: {
         bool ink = t == LandmarkType::Tattoo;
         counterCol = ink ? rgb(0x1a1a1e) : rgb(0x7a2a26);
@@ -1114,6 +1124,7 @@ void buildLandmark(BuildCtx& b, vec2 mn, vec2 mx, LandmarkType t, vec2& outMn, v
     case LandmarkType::Sneakers: col = rgb(0x4a5058); sign = rgb(0x40b8ff); hgt = 5; break;
     case LandmarkType::Hats: col = rgb(0xe0b088); sign = rgb(0xffe060); hgt = 5; break;
     case LandmarkType::Tattoo: col = rgb(0x34303a); sign = rgb(0xb060ff); hgt = 5; break;
+    case LandmarkType::Electronics: col = rgb(0x2b3038); sign = rgb(0x28d8c8); hgt = 5; break;
     case LandmarkType::Safehouse: col = rgb(0xf6e3a1); sign = rgb(0x40ffa0); hgt = 16; break;
     default: break;
     }
@@ -1155,6 +1166,7 @@ void buildLandmark(BuildCtx& b, vec2 mn, vec2 mx, LandmarkType t, vec2& outMn, v
             w.box(b.c.trim, u, 2.45f, 0.09f, w.len * 0.12f, 0.05f, 0.012f, sign, MatParams(MAT_NEON, 0, 0, 7));
             letters(b.c.main, w, u < w.len * 0.5f ? "OPEN" : "24 HRS", u, 1.65f, 0.085f, 0.42f, sign, MatParams(MAT_NEON, 0, 0, 3));
         }
+        if (t == LandmarkType::Store || t == LandmarkType::Sneakers || t == LandmarkType::Electronics) cashSign(b, w, w.len * 0.5f, 2.93f, 1.98f); // money in the till: worth robbing
     } else {
     // big emissive sign bars on all four faces near the top
     b.c.main.addBox(vec3(c.x, top - 1.2f, a.y - 0.15f), vec3(h.x * 0.6f, 0.07f, 0.12f), sign, MatParams(MAT_NEON, 0, 0, 7));
@@ -2343,10 +2355,10 @@ void generateWorld(WorldData& w, uint32_t seed) {
         // shops, several of a kind: around the start, downtown, along Neon Beach and on the islands
         {LandmarkType::Store, {-440, -800}}, {LandmarkType::Barber, {-620, -760}}, {LandmarkType::Burger, {-440, -920}}, {LandmarkType::Clothes, {-620, -1000}},
         {LandmarkType::Sneakers, {-440, -680}}, {LandmarkType::GunShop, {-680, -860}}, {LandmarkType::Pharmacy, {-560, -620}}, {LandmarkType::Hats, {-330, -760}}, {LandmarkType::Tattoo, {-330, -900}},
-        {LandmarkType::Store, {200, -640}}, {LandmarkType::Barber, {-60, -760}}, {LandmarkType::Sneakers, {200, -400}}, {LandmarkType::Burger, {60, -640}}, {LandmarkType::Pharmacy, {-60, -240}}, {LandmarkType::Clothes, {200, -520}}, {LandmarkType::Bar, {-180, -400}},
-        {LandmarkType::Hats, {1230, -700}}, {LandmarkType::Tattoo, {1230, -900}}, {LandmarkType::Burger, {1230, -560}}, {LandmarkType::Store, {1140, -800}}, {LandmarkType::Barber, {1140, -960}}, {LandmarkType::Sneakers, {1230, -440}}, {LandmarkType::Bar, {1230, -1040}}, {LandmarkType::Pharmacy, {1140, -440}},
+        {LandmarkType::Electronics, {200, -640}}, {LandmarkType::Barber, {-60, -760}}, {LandmarkType::Sneakers, {200, -400}}, {LandmarkType::Burger, {60, -640}}, {LandmarkType::Pharmacy, {-60, -240}}, {LandmarkType::Clothes, {200, -520}}, {LandmarkType::Bar, {-180, -400}},
+        {LandmarkType::Hats, {1230, -700}}, {LandmarkType::Tattoo, {1230, -900}}, {LandmarkType::Burger, {1230, -560}}, {LandmarkType::Electronics, {1140, -800}}, {LandmarkType::Barber, {1140, -960}}, {LandmarkType::Sneakers, {1230, -440}}, {LandmarkType::Bar, {1230, -1040}}, {LandmarkType::Pharmacy, {1140, -440}},
         {LandmarkType::Store, {-760, 1230}}, {LandmarkType::Burger, {-660, 1130}}, {LandmarkType::Tattoo, {-840, 1130}}, {LandmarkType::Hats, {-660, 1340}},
-        {LandmarkType::Store, {1690, 640}}, {LandmarkType::Barber, {1790, 460}}, {LandmarkType::Burger, {1690, 760}}, {LandmarkType::Sneakers, {1790, 860}},
+        {LandmarkType::Electronics, {1690, 640}}, {LandmarkType::Barber, {1790, 460}}, {LandmarkType::Burger, {1690, 760}}, {LandmarkType::Sneakers, {1790, 860}},
         // the other workshops, each its own trade, and more places to buy a car, a gun, a bandage or a tank of gas
         {LandmarkType::Garage, {60, -900}, 1}, {LandmarkType::Garage, {1140, -240}, 2}, {LandmarkType::Garage, {-660, -1560}, 3},
         {LandmarkType::Garage, {-760, 1130}, 2}, {LandmarkType::Garage, {1790, 1120}, 3}, {LandmarkType::Garage, {-680, -420}, 0},
@@ -2354,7 +2366,7 @@ void generateWorld(WorldData& w, uint32_t seed) {
         {LandmarkType::GunShop, {1230, -1240}}, {LandmarkType::GunShop, {1690, 1060}}, {LandmarkType::GunShop, {-60, -1300}},
         {LandmarkType::GasStation, {300, -1100}}, {LandmarkType::GasStation, {60, -160}}, {LandmarkType::GasStation, {1140, -1360}}, {LandmarkType::GasStation, {1790, 360}},
         {LandmarkType::Pharmacy, {-300, -1300}}, {LandmarkType::Pharmacy, {-760, 960}}, {LandmarkType::Pharmacy, {1690, 380}}, {LandmarkType::Hospital, {1140, -640}},
-        {LandmarkType::Store, {300, -1300}}, {LandmarkType::Burger, {-560, -1400}}, {LandmarkType::Diner, {200, -1000}}, {LandmarkType::Store, {-560, -260}},
+        {LandmarkType::Store, {300, -1300}}, {LandmarkType::Burger, {-560, -1400}}, {LandmarkType::Diner, {200, -1000}}, {LandmarkType::Electronics, {-560, -260}},
     };
     std::vector<int> landmarkFor(g.blocks.size(), -1);
     for (auto& wt : wants) {

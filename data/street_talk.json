@@ -1,4 +1,7 @@
 {
+  "again": ["Hey, we meet again.", "Back already?", "Hey, it\u0027s you again!"],
+  "againBack": ["Still here, huh?", "Hey again. You get where you were going?", "Small world."],
+  "repeatBump": ["Give me some room!", "Get away from me!", "What is your problem?"],
   "hello": ["Hey, how's it going?", "Morning.", "Nice day for it.", "How you doing?"],
   "helloBack": ["Can't complain. You?", "Hey. Hot one today.", "Oh, hi. Do I know you?", "All good, man.", "Hey there."],
   "chat": ["You from around here?", "Anything good to eat on this street?", "Heard about that chase the other night?", "You know what time it is?"],

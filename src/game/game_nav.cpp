@@ -258,7 +258,8 @@ const Sort SORTS[] = {
     {"Guns", {LT::GunShop}, 0},
     {"Health", {LT::Hospital, LT::Pharmacy}, 0},
     {"Gas", {LT::GasStation}, 0},
-    {"Hardware / Electronics", {LT::Store}, 0},
+    {"$  Can be robbed", {LT::GasStation, LT::Store, LT::Sneakers, electronicsCounter()}, 0},
+    {"Hardware / Electronics", {electronicsCounter()}, 0},
     {"Food and drink", {LT::Store, LT::Burger, LT::Diner, LT::Bar}, 0},
     {"Clothes and style", {LT::Clothes, LT::Sneakers, LT::Hats, LT::Barber, LT::Tattoo}, 0},
     {"Police and fire", {LT::Police, LT::Fire}, 0},
@@ -305,7 +306,6 @@ void Game::drawMapList(const MapPage& m) const {
         ui::circle(m.lx + 12 * s, y + 9 * s, 6 * s, vec4(l.color, 1));
         const std::string far_ = howFar(m.near_[i].first); const float room = m.lw - 54 * s - ui::textWidth(far_.c_str(), 14 * s);
         std::string name = l.name; if (ui::textWidth(name.c_str(), 15 * s) > room * 1.15f) name = name.substr(0, name.find(',')); // the map shows where
-        if (l.type == LT::Store && SORTS[nav.sort].types.size() == 1) name += " - Electronics";
         if (l.type == LT::Garage && current && (l.garage == 1 || l.garage == 3)) {
             bool eligible = false;
             for (auto& e : vehicles) if (e.v.get() == current)
@@ -314,6 +314,12 @@ void Game::drawMapList(const MapPage& m) const {
             auto card = traffic.security.card(current->bodyId().GetIndexAndSequenceNumber(), carPrice(model), current->condition(), current->kept, eligible, model);
             name += card.interested(l.garage) ? " - Interested" : " - Not interested";
         }
+        if (const char* label = robberyLabel(m.near_[i].second)) {
+            name = name.substr(0,name.find(','));
+            name += " / ";
+            name += storeScanner ? label : "Robbable";
+        }
+        if (l.type == electronicsCounter() && SORTS[nav.sort].types.size() == 1) name += " - Electronics";
         const float size = 15 * s * std::min(1.f, room / std::max(ui::textWidth(name.c_str(), 15 * s), 1.f));
         ui::text(m.lx + 28 * s, y + 2 * s + (15 * s - size) * 0.5f, name.c_str(), size, white);
         ui::text(m.lx + m.lw - 14 * s, y + 2 * s, far_.c_str(), 14 * s, soft, 2);

@@ -1070,6 +1070,7 @@ void Game::updatePolice(float dt) {
     // a player who points a gun at them gets treated as armed for a while (no flip-flopping between cuffs and guns)
     armedSeen -= dt;
     if (!current && arsenal.current != W_FIST && arsenal.current != W_GRENADE && (aimingNow() || fireHold > 0)) armedSeen = 6.f;
+    updateOrders(dt);
     for (size_t ui_ = 0; ui_ < units.size(); ui_++) {
         PoliceUnit& u = units[ui_];
         u.age += dt;
@@ -1179,11 +1180,12 @@ void Game::updatePolice(float dt) {
             bool sees = c->seenTimer > 0;
             // an officer working from cover keeps at it for a while even when he can't see the player from behind it
             bool engaged = sees || (c->tactic != TacNone && c->blind < 5.f);
-            // 1 star: they only shoot back; 2: also at a getaway car; 3+: on sight
-            bool threat = wantedStars >= 3 || armedSeen > 0 || (wantedStars == 2 && current && current->speed() > 4.f);
+            // 1 or 2 stars: they only shoot back; 3+: on sight
+            bool threat = lethalForce();
             bool shoot = engaged && d < 34.f && threat && !grapple.on;
             if (shoot) {
                 copCombat(*c, d, pp, dt);
+            } else if (copOrders(*c, d, pp, u.car ? door - glm::normalize(vec3(pp.x - door.x, 0.001f, pp.z - door.z)) * 0.25f : c->pos, u.car != nullptr, sees, dt)) {
             } else {
                 // close in (to cuff or tackle at 1-2 stars), or head for where the player was last seen
                 c->tactic = TacNone; c->crouch = 0;
@@ -1349,7 +1351,7 @@ void Game::drawWantedHud(float x, float y, float s) {
     for (int i = 0; i < 5; i++) {
         float cx = x - r - (4 - i) * gap, cy = y + r;
         bool filled = i < wantedStars;
-        vec4 col = filled ? vec4(1.f, 0.92f, 0.55f, a) : vec4(0.f, 0.f, 0.f, 0.35f);
+        vec4 col = filled && !wantedSpotted ? vec4(0.62f, 0.64f, 0.68f, 0.9f) : filled ? vec4(1.f, 0.92f, 0.55f, a) : vec4(0.f, 0.f, 0.f, 0.35f);
         vec2 pts[10];
         for (int k = 0; k < 10; k++) {
             float ang = -PI * 0.5f + k * PI / 5.f;
