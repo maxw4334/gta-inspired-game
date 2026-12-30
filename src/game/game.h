@@ -103,8 +103,20 @@ private:
     Effects effects;
     Arsenal arsenal;
     float playerHealth = 100, playerArmor = 0;
-    brawl::State fists;
-    void punchContact();
+    brawl::State fists; // GPT's: when a block was well timed, and the buttons held over
+    struct Melee { // game_melee.cpp
+        uint32_t foe = 0, held = 0, turn = 0, body = 0;            // who he is at it with; whose head he has hold of; whose go it is among the others; who is being gone through
+        float hot = 0, stun = 0, stepT = 0, knock = 0, near_ = 0, face = 0, leave = 0, loot = -1; vec3 back{0}; // hot: seconds since the last blow, counted down
+        int step = 0, last = 0, square = 0, taught = 0; bool riposte = false, swing = false;
+    } melee;
+    bool canBrawl() const;
+    Ped* brawlTarget(float reach);
+    bool throwBlow(int asked = 0);
+    void blowLands();
+    void updateMelee(float dt);
+    void foeBrawls(Ped& p, float d, float dt);
+    void foeLands(Ped& p, float d);
+    void updateLoot(float dt);
     bool circuitKit = false, storeScanner = false;
     static bool counterTarget(const Landmark& l) {
         return l.enterable && l.shop.empty() &&

@@ -827,7 +827,7 @@ void Game::drawMissionHud(float W, float H, float s) {
 // ------------------------------------------------------------------ after a job goes wrong
 
 bool Game::inFight() const {
-    return grapple.on || violence > 2.f || (!current && aimBlend > 0.4f) || (mission.active && mission.alerted && mission.crewAlive > 0);
+    return grapple.on || melee.square || violence > 2.f || (!current && aimBlend > 0.4f) || (mission.active && mission.alerted && mission.crewAlive > 0);
 }
 
 // Again, from the person who gave the job, or from where it got going: near the place, in a car, patched up.

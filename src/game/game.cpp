@@ -460,6 +460,7 @@ void Game::fixedStep(float dt) {
         if (static const char* w = getenv("BK_WALK"); w) { float x = 0, y = 0; int run = 0; sscanf(w, "%f,%f,%d", &x, &y, &run); mv = vec2(x, y); sprint = run != 0; } // debug: keep going that way (world x, z)
         if (wastedTimer >= 0) mv = vec2(0);
         bool strafe = aimingNow(); float face = camYaw;
+        if (arsenal.current == W_FIST && !swim.active) { strafe = melee.square != 0; if (strafe) { face = melee.face; sprint = false; } } // bare hands: squared up to somebody, not to the view
         if (cover.on && jumpQueued) { leaveCover(); jumpQueued = false; }
         if (cover.on && !stepCover(dt, mv, sprint, strafe, face)) sprint = a.sprint;
         if (static const char* pl = getenv("BK_POOL"); pl) { // debug: into the pool with that number, near the side towards +x
@@ -843,6 +844,7 @@ void Game::update(float dt) {
     updateHeist(dt);
     choiceAge += dt;
     updateTalk(dt);
+    updateLoot(dt);
     updateFuel(dt);
     input->choices[0] = choiceAge <= 0 ? choice[0] : std::string(); input->choices[1] = choiceAge <= 0 ? choice[1] : std::string();
     updateEvents(dt);
@@ -1037,7 +1039,8 @@ void Game::updateCamera(float dt) {
             if (!firstPerson) p = camTrail;
         }
         pivot = p + vec3(0, 1.55f + 0.08f * aimBlend - (cover.kind == 0 || cover.kind == 2 ? 0.38f : 0.f) * cover.blend, 0);
-        dist = lerpf(camDist, 2.15f, aimBlend);
+        const float close = melee.near_ * (1 - aimBlend); pivot.y -= 0.16f * close;
+        dist = lerpf(lerpf(camDist, 2.9f, close), 2.15f, aimBlend);
         fovBoost += (0.f - fovBoost) * expDecay(2.f, dt);
         if (firstPerson && wastedTimer < 0 && !tumble.down) {
             vec3 eye = p + vec3(0, 1.68f, 0) + vec3(std::sin(player.yaw), 0, std::cos(player.yaw)) * 0.12f;
@@ -1053,7 +1056,7 @@ void Game::updateCamera(float dt) {
     float viewPitch = rearView ? rearPitch : camPitch;
     vec3 f(std::sin(viewYaw) * std::cos(viewPitch), std::sin(viewPitch), std::cos(viewYaw) * std::cos(viewPitch));
     vec3 right = glm::normalize(glm::cross(f, vec3(0, 1, 0)));
-    if (!current) pivot += right * lerpf(0.35f, 0.76f, std::max({aimBlend, cover.blend * 0.8f, talk.near_})) * cover.shoulder; // over-the-shoulder
+    if (!current) pivot += right * lerpf(0.35f, 0.76f, std::max({aimBlend, cover.blend * 0.8f, talk.near_, melee.near_ * 0.7f})) * cover.shoulder; // over-the-shoulder
     vec3 want;
     RayHit h = physics.castRay(pivot, -f, dist + 0.3f, true);
     float clearDist = h.hit ? std::max(0.4f, h.fraction * (dist + 0.3f) - 0.3f) : dist;
