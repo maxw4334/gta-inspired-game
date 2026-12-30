@@ -9,9 +9,10 @@ This is a personal test project and is not distributed.
 | ![Aerial](docs/aerial.jpg) | ![Night](docs/night.jpg) |
 | ![Coral Keys](docs/keys.jpg) | ![Touch controls](docs/touchcar.jpg) |
 
-## Status: version 0.45.0
+## Status: version 0.46.0
 
 Latest changes:
+- **0.46:** real hand-to-hand fighting (punches, knees, kicks, guard, counter, a blow with the pistol), a green $ on the map and over the door of every shop that can be robbed, clerks who are real people, Circuit Cove electronics stores with eight gadgets, and officers who stop short, give orders and use a stun gun before anything worse.
 - **0.45:** talk to strangers (greet, chat, provoke, calm down) and mind who you bump into, gas pumps that fill up and repair, a real beach at Neon Beach, warmer sun with deeper shade, a gun that goes away when nothing is going on, wading, climbing out of pools, and police who no longer turn up on your way out once you have lost them.
 - **0.44:** a rebuilt tunnel to Isla Brava with light that changes as you go in and out, island shopfronts and names, cars that lean far less in town, a calmer Auto Drive camera, and districts with their own traffic, people and rhythm.
 - **0.43:** rob a gas station from the front (gun on the clerk) or quietly through the back door, robbery reactions in other stores, stolen goods to sell, and police who close in, space out and turn round better in a chase.
@@ -117,13 +118,13 @@ Working now:
 | Camera (1st/3rd person) | V | View / R3 | Create / R3 | CAM |
 | Map | M or Tab | D-pad down | D-pad down | MAP |
 | Pause | Esc or P | Start | Options | PAUSE |
-| Aim (on foot) | Right mouse | LT | L2 | AIM (toggle) |
-| Fire / punch | Left mouse | RT | R2 | FIRE |
+| Aim, or guard with bare hands | Right mouse | LT | L2 | AIM (toggle) |
+| Fire / punch / pistol blow up close | Left mouse | RT | R2 | FIRE |
 | Next weapon | Mouse wheel, 1–6 | LB | L1 | GUN |
 | Take cover / leave it | Q | RB | R1 | COVER |
 | Radio (in a car) | J | B | Circle | RADIO |
 | Car card and Auto Drive (hold) | J, then R or 1 2 3 | B, then D-Pad Up, LT / RT | Circle, then D-Pad Up, L2 / R2 | RADIO, then tap |
-| Reload | R | B | Circle | — |
+| Reload / kick (bare hands) | R | B | Circle | RELOAD |
 | Shop at a counter | F or E | Y | Triangle | ENTER |
 | Buy / leave (shop menu) | Enter / Esc | A / B | Cross / Circle | Tap an item / Leave |
 | Talk: friendly / hostile; at a pump: fill up / repair | G / B | D-pad right / left | D-pad right / left | the two buttons that appear |

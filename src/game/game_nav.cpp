@@ -258,6 +258,7 @@ const Sort SORTS[] = {
     {"Guns", {LT::GunShop}, 0},
     {"Health", {LT::Hospital, LT::Pharmacy}, 0},
     {"Gas", {LT::GasStation}, 0},
+    {"$  Can be robbed", {LT::GasStation, LT::Store, LT::Sneakers, electronicsCounter()}, 0},
     {"Hardware / Electronics", {electronicsCounter()}, 0},
     {"Food and drink", {LT::Store, LT::Burger, LT::Diner, LT::Bar}, 0},
     {"Clothes and style", {LT::Clothes, LT::Sneakers, LT::Hats, LT::Barber, LT::Tattoo}, 0},

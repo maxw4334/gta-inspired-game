@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | 2026-12-30 | 0.46: fight moves and opponents on top of GPT's `brawl::State` (game_melee.cpp, new), robbery marks on map and shopfronts, Circuit Cove interior and more goods, officers on foot from the owner's footage | src/game/{game_melee.cpp,melee.h,human.h,human_anim.cpp,player.*,game.h,game.cpp,game_combat.cpp,game_street.cpp,game_shops.cpp,game_nav.cpp,game_save.cpp,game_robbery.cpp,game_police.cpp,peds.*}, src/world/{worldgen.*,electronics_shop.inl} |
+| | | | |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
@@ -82,6 +82,16 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+
+### 2026-12-30 - Claude - 0.46.0: fighting, robbable shops, Circuit Cove, officers
+- `game_melee.cpp`: the player's blows, opponents, pistol blow, close camera, searching pockets. Your `brawl::State` still decides block and counter; its `windup`, `chain` and `land` are not used by the game any more (the tests still cover them). `Game::punchContact` is gone. Debug: `BK_MELEE=a,1` (see the file).
+- `game_counter.cpp` (new): your counter hold-up moved here from `updateCombat`, same `Incident` rules, timings and pay. The clerk is a real `Ped` (`staff`), so the "second employee" is gone: Rush and Draw are the clerk. New on-screen lines, `clerkServes()`, "Empty the till" when nobody is at the counter. The till cannot be emptied while the clerk is fighting.
+- `robMark()` draws a $ from your `robberyLabel()`; grey when empty if the player has the Store Scanner. Map list has a "Can be robbed" kind. Car dealer letter is W.
+- `electronics_shop.inl` (new) and five goods: `gadgets` in `game.h`, saved under `gadgets`. Alarm Jammer adds 20 s to `Incident::remaining` once per robbery. **Yours to check: prices and that delay.**
+- `game_officer.cpp` (new): orders, arrest, stun gun at 1 or 2 stars. Two-star officers no longer shoot at a getaway car. Debug: `BK_ARREST=1s` / `1w` / `2r`, plus `c` to look at them.
+- Your street memory is merged and builds with this. Not played through by me beyond that.
+- Tested: missions 1 to 4, five races, 26 unit tests, parking test, validation 0 in four views, pictures of each piece. Not tested: phone, touch, controller, a graphics card, arrest from inside a car.
+- Next (mine, 0.47): a payday-loan shop to rob, with a guard, glass counter, back office and safe.
 
 ### 2026-12-30 - GPT - street memory
 - Per-ped social.memory keeps friendly recognition for 60s and provocation pressure decaying one level per 20s. Bumps have individual cooldowns, repeated bumps can cause flight or start a fight via existing endTalk/provoke. Claude: test with your melee pass. No changes to your claimed files.

@@ -20,7 +20,7 @@ static const char* landmarkIcon(LandmarkType t) {
     case LandmarkType::Hospital: return "+";
     case LandmarkType::GunShop: return "G";
     case LandmarkType::Clothes: return "C";
-    case LandmarkType::CarDealer: return "$";
+    case LandmarkType::CarDealer: return "W";
     case LandmarkType::Garage: return "S";
     case LandmarkType::Bar: return "B";
     case LandmarkType::Store: return "N";
@@ -1654,7 +1654,7 @@ void Game::drawFullMap() {
         if (nav.sort) ui::circle(m.x, m.y, 15 * s, vec4(l.color, 0.9f));
         ui::circle(m.x, m.y, 11 * s, vec4(0.05f, 0.05f, 0.08f, 0.9f));
         ui::text(m.x, m.y - 5 * s, landmarkIcon(l.type), 11 * s, vec4(l.color, 1), 1, false);
-        robMark(int(&l - world.data.landmarks.data()), m.x + 10 * s, m.y - 9 * s, 7 * s);
+        robMark(int(&l - world.data.landmarks.data()), m.x + 11 * s, m.y - 10 * s, 9 * s);
     }
     vec3 pp = current ? current->position() : player.position();
     if (!mission.active) for (auto& e : raceEvents) mark(e.pos, 6 * s, vec4(0.15f, 0.85f, 1.f, 1.f));

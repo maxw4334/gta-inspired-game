@@ -15,6 +15,7 @@ bool Game::lethalForce() const { return wantedStars >= 3 || armedSeen > 0; }
 void Game::arrestTest() {
     if (static const char* how = getenv("BK_ARREST"); how && gameTime > 2.5) { // debug: stars, then s stands still / w walks off / r runs
         static bool set = false; if (!set) { set = true; { vec3 at = world.nearestRoadPoint(player.position()); if (RayHit g = physics.castRay(at + vec3(0, 6, 0), vec3(0, -1, 0), 20, true); g.hit) at.y = g.point.y; player.teleport(at + vec3(0, 0.1f, 0), player.yaw); } forceWanted(how[0] - '0', playerTargetPos()); arsenal.current = W_FIST; } if (wantedStars && wantedStars < how[0] - '0') forceWanted(how[0] - '0', playerTargetPos());
+        if (how[1] && how[2] == 'c') { float bd = 1e9f; for (auto& c : peds.peds) if (c.cop && c.unit >= 0) if (const float d = glm::length(c.pos - player.position()); d < bd) { bd = d; const vec3 v = c.pos - player.position(); camYaw = std::atan2(v.x, v.z) - 0.12f; } } // c: looking at them
         if (how[1] != 's' && orders.since > 2.f) { input->a.move = vec2(0, 1); input->a.sprint = how[1] == 'r'; }
     }
 }
@@ -29,7 +30,7 @@ void Game::updateOrders(float dt) {
     if (!near_ || lethalForce()) { o.quiet += dt; o.shock = -1; if (o.quiet > 6.f || !wantedStars) { const float rest = o.rest; o = {}; o.rest = rest; } return; }
     o.quiet = 0; o.since += dt;
     const bool still = speed < (current ? 1.f : 0.7f) && !player.pose.striking(), off = speed > (current ? 4.f : 3.0f);
-    const bool near_enough = nd < 22.f; if (!near_enough) o.since = std::min(o.since, 0.5f); // too far off to be giving orders yet
+    const bool near_enough = nd < 19.f; if (!near_enough) o.since = std::min(o.since, 0.5f); // too far off to be giving orders yet
     o.still = still && o.told ? o.still + dt : std::max(0.f, o.still - dt * 2.f); o.away = off ? o.away + dt : std::max(0.f, o.away - dt * 0.5f);
     const Orders::Stage was = o.stage;
     if (o.stage != Orders::Chase && o.since > 0.8f && (o.away > 0.7f || violence > 3.f || (o.since > 11.f && o.still < 0.5f))) o.stage = Orders::Chase;
@@ -38,7 +39,7 @@ void Game::updateOrders(float dt) {
     else if (o.stage == Orders::Cuff && !still && o.still <= 0) { o.stage = Orders::Tell; o.since = 1.f; }
     if (o.stage != was) { if (o.stage == Orders::Chase) o.still = 0; else o.away = 0; o.speak = std::min(o.speak, 0.2f); if (trace()) LOGI("orders %.1f: nearest %u, stage %d -> %d, %.1f m, %.1f m/s", gameTime, near_->id, was, o.stage, nd, speed); }
     if (o.stage == Orders::Cuff) { const Ped* who = peds.find(o.contact); if (!who || who->state != Ped::Police || who->seenTimer <= 0 || glm::length(who->pos - pp) > nd + 3.f) o.contact = near_->id; } else o.contact = 0;
-    if (o.speak <= 0 && nd < 26.f && !grapple.on && !tumble.down) {
+    if (o.speak <= 0 && nd < 19.f && !grapple.on && !tumble.down) {
         static const char* const FIRST[] = {"Police! Stay right where you are!", "Police! Don't move!", "Hold it! Hands where I can see them!"}, * const CAR[] = {"Get out of the vehicle, now!", "Engine off! Step out of the car!", "Out of the vehicle! Slowly!"},
             * const AGAIN[] = {"I said don't move!", "Stand still! Last warning!", "Listen to me! Stop walking!"}, * const RUN[] = {"Stop! Police!", "Running! Suspect is running!", "You're only making this worse!"}, * const CUFF[] = {"Stay just like that. Don't move.", "Good. Keep those hands out.", "Watch the hands. I'm moving in."};
         const char* say_ = o.stage == Orders::Chase ? (current ? "Suspect is leaving in a vehicle!" : any(aiRng, RUN)) : o.stage == Orders::Cuff ? any(aiRng, CUFF) : current ? any(aiRng, CAR) : o.told ? any(aiRng, AGAIN) : any(aiRng, FIRST);
