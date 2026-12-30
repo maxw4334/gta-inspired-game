@@ -145,6 +145,11 @@ private:
     void updateCombat(float dt);
     void fireWeapon();
     vec3 muzzlePos() const;
+    struct PumpFire { vec3 center; double due, until; };
+    std::vector<PumpFire> pumpFires;
+    bool ignitePump(vec3 point, bool blast);
+    bool pumpOffline(vec3 center) const;
+    void punctureWheel(Vehicle& car, int index);
     void explode(vec3 pos, float power, Vehicle* source);
     void damageVehicle(Vehicle* v, float dmg, vec3 at, vec3 dir);
     void explodeVehicle(Vehicle* v);
@@ -531,7 +536,7 @@ private:
 
     struct ParkedSlot { bool spawned = false, shut = false; };
     std::vector<ParkedSlot> slots;
-    struct VehicleEntry { std::unique_ptr<Vehicle> v; int slot = -1; std::unique_ptr<DriverAI> ai; bool police = false; bool mission = false; float crashQuiet = 0; float ramQuiet = 0, confront = 0; vec3 was{0}; /* velocity a step ago */ bool gunpoint = false; bool stolen = false; bool shaken = false; Outfit crew[2]; int seats = -1; /* people aboard, decided when first seen */ };
+    struct VehicleEntry { std::unique_ptr<Vehicle> v; int slot = -1; std::unique_ptr<DriverAI> ai; bool police = false; bool mission = false; float crashQuiet = 0; float ramQuiet = 0, confront = 0; vec3 was{0}; /* velocity a step ago */ bool gunpoint = false; bool stolen = false; bool shaken = false; Outfit crew[2]; unsigned punctures = 0; int seats = -1; /* people aboard, decided when first seen */ };
     std::vector<VehicleEntry> vehicles;
     SeatTransfer transfer;
     uint32_t oustedId = 0;      // the driver being pulled out of the car the player is taking
