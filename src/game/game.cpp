@@ -623,7 +623,9 @@ void Game::update(float dt) {
     if (static int testFrames = 0; getenv("BK_TEST_QUALITY") && ++testFrames % 5 == 0 && testFrames <= 90) {
         const int k = testFrames / 5; // debug: anti-aliasing, shadows and the desktop's light, changed while running
         g_settings.antiAliasing = k % 4 == 3 || mobileDevice ? k % 6 : 5; g_settings.shadows = k % 5;
+#ifndef __ANDROID__
         auto& l = g_settings.lighting; l.ssr = k % 3; l.gi = k / 2 % 3; l.rtReflections = k % 4 == 1; l.rtShadows = k % 5 > 2;
+#endif
         renderer->applyQuality(qualityFromSettings(mobileDevice));
     }
     const Actions& a = input->a;
