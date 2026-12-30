@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | Dec 30 | F5, GPS, Auto Drive, car card, pursuit, parking, cladding | platform/input.cpp, game/{game.cpp,game_theft.cpp,game_police.cpp,traffic.cpp,traffic.h,car_mesh.cpp,car_mesh.h,car_damage.*,road_guidance.h}, world/worldgen.cpp, tests/road_guidance.cpp |
+| GPT | Dec 30 | F5, GPS, Auto Drive, car card, pursuit, parking, cladding | platform/input.cpp, game/{game.cpp,game_theft.cpp,game_police.cpp,traffic.cpp,traffic.h,car_mesh.cpp,car_mesh.h,car_damage.*,road_guidance.h}, world/worldgen.cpp + worldgen.h, tests/road_guidance.cpp |
 | Claude | Dec 30 21:50 | How he pulls up to a stop; payday lenders: stars for killing staff, light indoors | game/{human.h,human_anim.cpp,player.cpp,game_payday.cpp}, world/payday_shop.inl, data/payday.json, tests/mocap_motion.cpp |
 
 ## Free to pick up
