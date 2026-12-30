@@ -234,6 +234,7 @@ bool Game::loadProgress(int slot) {
 }
 
 void Game::resetGame() {
+    grenades.clear(); spikes.clear(); for (auto& g : gasPumps) g = {g.at}; peds.helmets.clear(); pump = {};
     endRace("New game"); bannerTimer = -1;
     for (auto& e : raceEvents) { e.place = 0; e.best = 0; }
     if (mission.active) { releaseCrew(); mission = Mission{}; }

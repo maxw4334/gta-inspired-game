@@ -164,6 +164,7 @@ void Game::updateHeli(float dt) {
 
 void Game::renderHeli(Lighting& L) {
     // spike strips: a row of dark spiked blocks across the road
+    renderBlasts();
     for (auto& sk : spikes) {
         vec3 ab = sk.b - sk.a;
         float len = glm::length(ab);

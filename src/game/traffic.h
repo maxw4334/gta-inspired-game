@@ -24,6 +24,7 @@ struct DriverAI {
     float blocked = 0;        // seconds held up by something in the way
     float hold = 0;           // seconds to stand on the brakes whatever else
     float pass = 0;           // seconds left pulling out round a parked car
+    float skirt = 0, skirtTo = 0; // easing over round something that stands in the lane, metres to the left: now, and wanted
     float passBy = 3.3f;      // how far over, to the left
     int tries = 0;            // times they have had to back out in one go
     float backing = 0;        // seconds left reversing out of a knot
@@ -61,7 +62,9 @@ public:
     void pilot(Vehicle&, const std::vector<TrafficBody>&, float, Rng&, const std::vector<vec2>&,
                size_t, int, float&, float&, float&, bool&);
     dispatch::State<vec3> reports;
-    void init(const WorldData* w, bool lowEnd) { world = w; maxCars = lowEnd ? 16 : 30; }
+    vec2 focus{0}; bool filling = false; // where the player is; true: just arrived, so cars may stand anywhere
+    mutable std::vector<int> nearEdges; mutable vec2 nearFrom{1e9f};
+    void init(const WorldData* w, bool lowEnd) { world = w; maxCars = lowEnd ? 23 : 64; }
     int turnSignal(const DriverAI& ai, vec2 at) const; // 1 left, -1 right, 0 straight on
     int turnSide(const DriverAI& ai) const;            // the turn planned at the next junction, however far
     // Lane geometry of edge e travelled from node `from`; k: 0 by the middle, 1 by the kerb (the same on narrow roads).

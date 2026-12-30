@@ -312,7 +312,7 @@ void Game::drawMapList(const MapPage& m) const {
                 eligible = !e.mission && !e.police && !current->wrecked && current->stock().colors.size() != 1 && !(mission.active && mission.car == current);
             const auto& model = current->stock().id;
             auto card = traffic.security.card(current->bodyId().GetIndexAndSequenceNumber(), carPrice(model), current->condition(), current->kept, eligible, model);
-            name += card.interested(l.garage) ? " - Interested" : " - Not interested";
+            if (card.interested(l.garage)) name += " - Buys this car";
         }
         if (const char* label = robberyLabel(m.near_[i].second)) {
             name = name.substr(0,name.find(','));

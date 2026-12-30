@@ -200,6 +200,7 @@ void Game::updateStreet(float dt) {
             p.gunSeen = sees ? p.gunSeen + STEP * (aimed ? 2.f : 1.f) : std::max(0.f, p.gunSeen - STEP * 0.5f);
             if (p.state == Ped::Cower && aimed) {
                 p.panic = std::max(p.panic, 1.5f); p.threat = pp; // no moving while it's pointed at them
+                if (p.calling >= 0 && d < 16.f) { p.calling = -1; if (p.pose.trait == 1) p.pose.trait = 0; if (traffic.reports.caller == p.id) traffic.reports.cancelCall(); } // the phone goes down, the hands go up
                 p.held += STEP;
                 if (d < 4.5f && p.held > 1.8f && p.hasCash) { // hands over what they have
                     vec3 to = pp - p.pos; to.y = 0;

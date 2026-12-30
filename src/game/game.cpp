@@ -71,6 +71,8 @@ bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& o
     {
         MeshBuilder mb; mb.addBox(vec3(0), vec3(0.5f), vec3(1), MatParams(), 0, true);
         cube = renderer->createMesh(mb);
+        MeshBuilder hm; MatParams hp; hm.addSphere(vec3(0, 0.02f, 0), 0.142f, 14, vec3(1), hp); hm.addTube(vec3(0, -0.035f, 0), vec3(0, 0.0f, 0), 0.160f, 0.146f, 16, vec3(0.8f), hp); hm.addBox(vec3(0, 0.05f, 0.135f), vec3(0.05f, 0.03f, 0.02f), vec3(0.4f), hp); // a tactical helmet, for when it comes off
+        helmetMesh = renderer->createMesh(hm);
     }
     initHumans(*renderer, opt.lowQuality); if (!getenv("BK_NOMOCAP")) mocap::load();
     slots.resize(world.data.parking.size());
@@ -85,7 +87,7 @@ bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& o
     peds.init(&world.data, &physics, &ragdolls, opt.lowQuality);
     if (opt.crowdTest) peds.spawnMin = 0.f;
     if (opt.seed) { aiRng = Rng(opt.seed * 7919); peds.seed(opt.seed * 104729); }
-    traffic.init(&world.data, opt.lowQuality);
+    traffic.init(&world.data, opt.lowQuality); if (const char* n = getenv("BK_CARS")) traffic.maxCars = atoi(n); // debug
 
     vec3 spawn = world.data.spawnPos;
     float yaw = world.data.spawnYaw;
@@ -191,14 +193,16 @@ void Game::streamVehicles() {
         bool unseen = cd > 45.f && glm::dot(rel / std::max(cd, 0.1f), cam.forward) < 0.35f;
         // hopelessly stuck or abandoned traffic is quietly tidied away once nobody is looking
         bool stale = vehicles[i].ai && unseen && (!vehicles[i].ai->enabled || vehicles[i].ai->blocked > 40.f);
-        if (v != current && !vehicles[i].police && !vehicles[i].mission && (stale || glm::length(v->position() - pp) > despawnR)) {
+        if (v != current && !vehicles[i].police && !vehicles[i].mission && (stale || glm::length(v->position() - pp) > (vehicles[i].ai ? 235.f : despawnR))) { // moving traffic is kept close, where it can be seen
             if (vehicles[i].slot >= 0) slots[vehicles[i].slot].spawned = false;
             vehicles.erase(vehicles.begin() + i);
         } else i++;
     }
-    spawnTraffic(pp);
+    fillTraffic(pp);
     // parked cars, the nearest first; the first time all at once, then a few at a time
-    const size_t most = renderer->quality.streets == 0 ? 26 : traffic.maxCars < 20 ? 46 : 84;
+    int movingCount = 0;
+    for (const auto& e : vehicles) if (e.ai && e.ai->enabled) ++movingCount;
+    const size_t most = renderer->quality.streets == 0 ? traffic.maxCars + 10 : traffic.maxCars < 24 ? 52 : 140;
     int budget = vehicles.size() < 3 ? 60 : 6;
     std::vector<std::pair<float, size_t>> open;
     for (size_t s = 0; s < world.data.parking.size(); s++) {
@@ -214,7 +218,7 @@ void Game::streamVehicles() {
         // The place stays shut until the player has been away: it would only ever make the same car again, right behind the first.
         bool taken = false; for (auto& e : vehicles) if (vec3 r = e.v->position() - ps.pos; std::fabs(r.y) < 2.5f && r.x * r.x + r.z * r.z < 4.6f * 4.6f) { taken = true; break; }
         if (taken && !old) { slots[s].spawned = slots[s].shut = true; continue; }
-        if (vehicles.size() + (size_t)std::max(0, traffic.maxCars - 14) >= most) { // full: the farthest parked car makes room, if it is a good way farther off
+        if (vehicles.size() + (size_t)std::max(0, traffic.maxCars - movingCount) >= most) { // full: the farthest parked car makes room, if it is a good way farther off
             size_t far_ = vehicles.size(); float fd = std::max(dist + 35.f, 120.f);
             for (size_t i = 0; i < vehicles.size(); i++) {
                 auto& e = vehicles[i];
@@ -237,14 +241,27 @@ void Game::streamVehicles() {
     }
 }
 
+// Keeps the moving cars where the player is.
+void Game::fillTraffic(vec3 pp) {
+    traffic.focus = vec2(pp.x, pp.z);
+    if (static vec3 last(1e9f); true) { traffic.filling = !racing() && glm::length(pp - last) > 120.f; last = pp; } // a new place, all at once: the streets are already full
+    for (int i = 0; i < (racing() ? 1 : traffic.filling ? 260 : traffic.maxCars < 24 ? 2 : 4); i++) spawnTraffic(pp);
+    traffic.filling = false;
+    static int sweep = 0; if (++sweep % 30 == 0 && !racing()) // those driving off out of sight make room for others coming
+        for (size_t i = 0; i < vehicles.size(); i++) { auto& e = vehicles[i]; if (!e.ai || !e.ai->enabled || e.slot >= 0 || e.police || e.mission || e.v.get() == current || e.v.get() == event.car || e.v.get() == event.other || e.v->driven || e.v->kept) continue;
+            const vec3 r = e.v->position() - pp, c = e.v->position() - vec3(cam.pos); const float d = glm::length(r);
+            if (d > 135.f && glm::dot(r, e.v->velocity()) > 0 && glm::dot(c / std::max(glm::length(c), 1.f), cam.forward) < 0.3f) { vehicles.erase(vehicles.begin() + i); break; } }
+}
+
 void Game::spawnTraffic(vec3 pp) {
     int n = 0;
     for (auto& e : vehicles) if (e.ai && e.ai->enabled) n++;
     const auto here = district_life::area(world.data.districtAt(pp.x,pp.z),pp.x,pp.z);
     const int localCap = int(traffic.maxCars*district_life::at(here,hour).traffic+.5f);
-    if (n >= (racing() ? traffic.maxCars / 2 : localCap)) return;
+    if (static const bool tell = getenv("BK_DENSITY") != nullptr; tell) if (static double next = 0; gameTime > next) { next = gameTime + 2.0; int c80 = 0, parked = 0; for (auto& e : vehicles) { const bool on = e.ai && e.ai->enabled; c80 += on && glm::length(e.v->position() - pp) < 90.f; parked += !on; } LOGI("density %.0f: %d moving of %d, %d within 90 m, %d standing", gameTime, n, localCap, c80, parked); }
+    if (n >= (racing() ? (traffic.maxCars < 24 ? 8 : 15) : localCap)) return;
     vec3 pos; float yaw; DriverAI ai;
-    if (!traffic.pickSpawn(pp, vec3(cam.pos), cam.forward, 80.f, 200.f, aiRng, pos, yaw, ai)) return;
+    if (!traffic.pickSpawn(pp, vec3(cam.pos), cam.forward, traffic.filling ? 22.f : 50.f, traffic.maxCars < 24 ? 150.f : 180.f, aiRng, pos, yaw, ai)) return;
     if (racing() && raceRoad(vec2(pos.x, pos.z), 3.f)) return; // closed for the race
     for (auto& e : vehicles) if (glm::length(e.v->position() - pos) < 14.f) return;
     RayHit g = physics.castRay(pos + vec3(0, 3.5f, 0), vec3(0, -1, 0), 10, true); // low enough to start under a tunnel roof
@@ -778,6 +795,7 @@ void Game::update(float dt) {
         heldShot = false; fireHold = 0;
     }
     updateHolster(dt);
+    updateBlasts(dt);
     updateCombat(dt);
     updateCover(dt);
     updateGarage(dt);
@@ -825,6 +843,9 @@ void Game::update(float dt) {
             vec3 f = v->forward();
             peds.cars.push_back({v->position(), v->def.size * 0.5f, glm::angleAxis(std::atan2(f.x, f.z), vec3(0, 1, 0))});
         }
+        openDoors.clear();
+        for (auto& e : vehicles) if (glm::length(e.v->position() - pp) < 130.f) for (int k = 0; k < 2; k++) if (CollisionBox b; e.v->openDoorBox(k, b)) openDoors.push_back(b);
+        peds.cars.insert(peds.cars.end(), openDoors.begin(), openDoors.end());
         peds.clock = world.clock;
         peds.update(dt, current ? current->position() : player.position(), player.velocity, vec3(cam.pos), cam.forward, !current, pedObstacles);
         // a car tearing along the sidewalk scatters people
@@ -896,7 +917,7 @@ void Game::update(float dt) {
         vec3 vp = v.v->position();
         if (v.v->speed() > 1.f || v.v.get() == current) v.v->offRoad = !world.paved(vec2(vp.x, vp.z));
         bool chunky = v.v->def.style == "suv" || v.v->def.style == "pickup"; // these don't mind sand and grass
-        v.v->gripScale = lerpf(1.f, 0.83f * v.v->def.wetGrip, weather.wetnessAt(vec2(vp.x, vp.z))) * (v.v->flatTyres ? 0.42f : 1.f) * (v.v->offRoad && v.v.get() != current ? (chunky ? 0.94f : 0.8f) : 1.f);
+        v.v->gripScale = lerpf(1.f, 0.83f * v.v->def.wetGrip, weather.wetnessAt(vec2(vp.x, vp.z))) * (v.v->offRoad && v.v.get() != current ? (chunky ? 0.94f : 0.8f) : 1.f);
         if (v.v.get() == current) { // wheel by wheel, and the hole other cars punch in the air
             for (int i = 0; i < 4; i++) {
                 vec3 w = v.v->wheel(i).contact ? v.v->wheel(i).point : vp;
@@ -910,6 +931,7 @@ void Game::update(float dt) {
             }
             v.v->draft += (draft - v.v->draft) * expDecay(2.5f, dt);
         } else { std::fill(v.v->wheelGrip, v.v->wheelGrip + 4, 1.f); v.v->draft = 0; }
+        if (v.v->flats) limp(*v.v, dt);
     }
     for (size_t i = 0; i < weather.thunder.size();) {
         auto& t = weather.thunder[i];
@@ -1363,6 +1385,12 @@ void Game::render() {
     }
     if (L.cityLights > 0.02f) {
         world.nightLamps(vec3(cam.pos), L.lamps);
+        float lit = 75.f; for (auto& l : L.lamps) lit = std::min(lit, glm::length(vec2(l.pos.x - (float)cam.pos.x, l.pos.z - (float)cam.pos.z))); // to the nearest lamp
+        const float want = smoothstepf(13.f, 30.f, lit) * L.night * (current ? 0.45f : 1.f) * (L.hasInterior ? 0.f : 1.f);
+        darkEye += (want - darkEye) * expDecay(want > darkEye ? 0.7f : 1.8f, clampf((float)(gameTime - eyeAt), 0.f, 1.f)); eyeAt = gameTime; // away from the lamps the eyes get used to the moonlight, over a couple of seconds
+        if (static const bool tell = getenv("BK_EYE") != nullptr; tell) LOGI("eye: lamp %.0f m, want %.2f, dark %.2f, night %.2f, sky %.4f moon %.3f", lit, want, darkEye, L.night, L.ambientSky.y, L.moonIntensity);
+        L.eye *= 1.f + 1.3f * darkEye;
+        L.ambientSky += vec3(0.018f, 0.022f, 0.034f) * darkEye; L.ambientGround += vec3(0.009f, 0.0105f, 0.0145f) * darkEye; L.moonIntensity += 0.20f * darkEye;
         nightCars(L, lights);
     }
     ui::begin(&renderer->ui(), W, H, H / 1080.f);
@@ -1986,7 +2014,7 @@ void Game::shutdown() {
     effects.destroy(*renderer);
     shutdownHumans(*renderer);
     vehicleLib.destroy(*renderer);
-    renderer->destroyMesh(cube);
+    renderer->destroyMesh(cube); renderer->destroyMesh(helmetMesh);
     world.destroy(*renderer);
     physics.shutdown();
 }

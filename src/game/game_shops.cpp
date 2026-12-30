@@ -31,7 +31,8 @@ const Pick GLASSES[] = {{"Bare face", 0, 0}, {"Sunglasses", 60, 1}, {"Clear fram
 
 struct CarPrice { const char* id; int price; };
 const CarPrice CARS[] = {{"sedan", 3500}, {"van", 5000}, {"pickup", 6500}, {"suv", 9000}, {"muscle", 14000}, {"sports", 24000},
-                         {"hatch", 2800}, {"coupe", 11000}, {"exec", 16000}, {"dune", 12000}, {"classic", 19000}, {"super", 65000}};
+                         {"hatch", 2800}, {"coupe", 11000}, {"exec", 16000}, {"dune", 12000}, {"classic", 19000}, {"super", 65000},
+                         {"rally", 13500}, {"estate", 31500}, {"trail", 12000}, {"ridge", 17500}};
 
 } // namespace
 int carPrice(const std::string& id) { for (auto& c : CARS) if (id == c.id) return c.price; return id == "box" || id == "boxtruck" ? 7000 : id == "minivan" || id == "wagon" ? 4200 : 6000; }
@@ -306,7 +307,7 @@ bool Game::updateShop() {
             Vehicle* car = can ? carById(lock.id) : nullptr;
             const bool same = car && glm::length(car->position() - player.position()) < 6.f && car->speed() < 1.f;
             // A and D work the lock; anything else that moves the feet leaves it
-            const bool keys = lock.stage == Stage::SlimJim && input->lastDevice == InputDevice::KeyboardMouse;
+            const bool keys = LOCK_GAME && lock.stage == Stage::SlimJim && input->lastDevice == InputDevice::KeyboardMouse;
             const bool still = (keys ? std::abs(a.move.y) : glm::length(a.move)) < 0.15f && !a.jumpPressed && !a.aim;
             float share = 0;
             if (same && still && lock.stage != Stage::Door && stepToDoor(frameDt, *car)) share = lock.loud ? 1.f : workHands(frameDt, false, lock.premium);

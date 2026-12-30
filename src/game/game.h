@@ -146,6 +146,15 @@ private:
     void fireWeapon();
     vec3 muzzlePos() const;
     void explode(vec3 pos, float power, Vehicle* source);
+    // game_blast.cpp: petrol pumps that go up, tyres that go down
+    struct GasPump { vec3 at; float hurt = 0, fuse = -1, since = 0; bool blown = false; };
+    std::vector<GasPump> gasPumps; Vehicle* shootAt = nullptr; // (the second for tests only)
+    GasPump* pumpNear(vec3 at, float within);
+    void updateBlasts(float dt);
+    void renderBlasts();
+    void popTyre(Vehicle& v, int i);
+    void limp(Vehicle& v, float dt);
+    void crossSpikes(float dt);
     void damageVehicle(Vehicle* v, float dmg, vec3 at, vec3 dir);
     void explodeVehicle(Vehicle* v);
     // crashes (game_crash.cpp)
@@ -162,7 +171,7 @@ private:
     Vehicle* vehicleForBody(JPH::BodyID id);
     void drawCombatHud(float W, float H, float s);
     bool audioOk = false;
-    GpuMesh* cube = nullptr;
+    GpuMesh* cube = nullptr; GpuMesh* helmetMesh = nullptr;
 
     // shops (game_shops.cpp): walk-in landmarks with a counter, plus the drive-in Fresh Coat
     struct ShopItem { std::string label, note; int price; int kind; int arg; };
@@ -171,6 +180,7 @@ private:
     float garageCooldown = 0;
     bool inTunnel = false;
     float tunnelDeep = 0;  // how far inside it the camera is, 0..1 over the first 45 m from a mouth
+    double eyeAt = 0; float darkEye = 0;     // 1: used to the dark, out where there is no lamp
     float eye = 0;         // -1 dazzled .. 1 still used to the light: follows tunnelDeep late
     bool indoors = false;             // camera inside a walk-in interior (no rain)
     int interiorAt(vec3 p) const;
@@ -185,6 +195,7 @@ private:
     struct CarCard { const Vehicle* car = nullptr; float inCar = 0; bool open = false, told = false, trigger = false; float held = 0, show = 0, age = 0; vec4 all{0}, toggle{0}, less{0}, more{0}; } carCard;
     struct Cine { bool driving = false, on = false, showing = false; int shot = 3; float left = 0, away = 0, bars = 0, side = 1, hidden = 0; float crowd = 0; vec3 spot{0}; } cine;
     Vehicle* carById(uint32_t id);
+    static constexpr bool LOCK_GAME = false; // needles to keep in the green for locks, ignitions and safes: off since 0.46.1, two thumbs on a phone could not do it
     float workHands(float dt, bool cabin, bool premium);
     bool stepToDoor(float dt, Vehicle& v);
     void smashDoorGlass(Vehicle& v);
@@ -331,12 +342,15 @@ private:
     struct Retry { bool ready = false; int stage = 0; float wait = 0; std::string car; vec3 color{0.8f}; } retry; // after a job goes wrong
     void retryJob(bool fromCheckpoint);
     bool bustTackled = false;           // the current bust started with a tackle (the player is on the ground)
+    float shotAgo = 99;                // seconds since the player last fired a gun
     float armedSeen = 0;                // seconds the cops still treat the player as armed
     struct Orders { // game_officer.cpp: one or two stars, officers who can see him
         enum Stage : uint8_t { Tell, Cuff, Chase } stage = Tell; uint32_t contact = 0, by = 0; // who goes over to him; who has the stun gun out
         float since = 0, still = 0, away = 0, quiet = 0, speak = 0.6f, shock = -1, rest = 0; int told = 0; bool fired = false, hit = false; vec3 miss{0};
     } orders;
-    bool lethalForce() const;
+    bool lethalForce() const; bool underFire(const Ped& c) const;
+    std::vector<CollisionBox> openDoors; // the metal of every car door that stands open, for people and bullets
+    bool doorRay(vec3 from, vec3 dir, float far_, vec3& at, vec3& n) const;
     void updateOrders(float dt); void arrestTest();
     bool copOrders(Ped& c, float d, vec3 pp, vec3 post, bool hasCar, bool sees, float dt);
     vec3 playerTargetPos() const { return current ? current->position() : player.position(); }
@@ -429,6 +443,7 @@ private:
         int crewAlive = 0, reward = 0, payout = 0, cp = 0;
         std::vector<uint32_t> enemies; uint32_t target = 0;
         Vehicle* car = nullptr;
+        float runnerGap = 0, lastSeenAge = 0;
         vec3 marker{0}; bool markerOn = false; float markerR = 4.f;
         std::vector<vec3> route;
         bool alerted = false;
@@ -581,6 +596,7 @@ private:
     void fixedStep(float dt);
     void streamVehicles();
     void spawnTraffic(vec3 pp);
+    void fillTraffic(vec3 pp);
     Vehicle* spawnVehicle(const VehicleDef& d, vec3 pos, float yaw, vec3 color, int slot);
     Vehicle* nearestEnterable(float maxDist);
     float boardTime = 0.5f;          // how long getting in takes this time

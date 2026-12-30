@@ -25,11 +25,11 @@
       "TYRES",
       "SPRINGS"
     ],
-    "priceFactor": 1.0,
+    "priceFactor": 1,
     "stripsTrackers": false,
     "buysHot": false,
     "trackerPrice": 0,
-    "hotRate": 0.0
+    "hotRate": 0
   },
   {
     "kind": 1,
@@ -54,7 +54,7 @@
   {
     "kind": 2,
     "name": "Afterglow Customs",
-    "description": "Paint, interiors, spoilers and underglow",
+    "description": "Custom bodywork, interiors, engine and turbo upgrades",
     "pages": [
       "ROOT",
       "PAINT",
@@ -72,13 +72,18 @@
       "SEAT_COLOUR",
       "INSERTS",
       "STITCHING",
-      "TRIMS"
+      "TRIMS",
+      "ENGINE",
+      "TURBO",
+      "BRAKES",
+      "TYRES",
+      "SPRINGS"
     ],
     "priceFactor": 0.9,
     "stripsTrackers": false,
     "buysHot": false,
     "trackerPrice": 0,
-    "hotRate": 0.0
+    "hotRate": 0
   },
   {
     "kind": 3,

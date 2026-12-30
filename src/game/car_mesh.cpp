@@ -906,6 +906,7 @@ private:
         // fuel flap on the right rear wing
         float af = atZ(-d.wheelbase * .5f - .10f), yf = hi(-d.wheelbase * .5f) - .13f;
         if (!is("van")) { seam(af - .07f, yf - .06f, af + .07f, yf - .06f, .005f); seam(af - .07f, yf + .06f, af + .07f, yf + .06f, .005f); seam(af - .07f, yf - .06f, af - .07f, yf + .06f, .005f); seam(af + .07f, yf - .06f, af + .07f, yf + .06f, .005f); }
+        out.capAt = skin(af, Y(yf)).p;
         // mirrors
         float zm = ringF - .20f; vec3 b = house(1.05f, .06f).p; float ym = b.y + (tall || is("van") ? .12f : .07f);
         vec3 mc(W * .5f + (tall || is("van") ? .10f : .055f), ym, zm);

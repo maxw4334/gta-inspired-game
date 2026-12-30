@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 // Pedestrians: walk the sidewalk loops around blocks, cross at corners, flee from danger,
 // get knocked down by cars and can be killed (dropping cash). Kinematic (no physics bodies).
 #include "game/body_hit.h"
@@ -61,6 +62,7 @@ struct Ped {
     // police officers (state Police): the game sets goal / copMove / aiming each frame; PedSystem moves them
     bool cop = false;
     bool swat = false;            // tactical officer: armour, helmet, rifle
+    bool helmet = false; float dazed = 0; // still on his head: it takes one round, comes off, and that is that; seconds since it did, for the rest of that blast
     bool gang = false;            // mission enemy: state Police, driven by the mission code, never flees
     uint32_t id = 0;
     vec3 goal{0};
@@ -70,6 +72,7 @@ struct Ped {
     uint8_t tactic = 0;           // Game::CopTactic
     vec3 cover{0}, peek{0};       // where to hide, and where to stand to shoot from it
     float crouch = 0;             // wanted crouch 0..1
+    bool atDoor = false; float peekLow = 0; // how far down he can stay and still fire over it (0 has to stand)
     float tacticTimer = 0, coverSearch = 0, tackleCooldown = 0, blind = 0; // blind: seconds since this officer last saw the player
     int coverCycles = 0;
     int rounds = 12; float flank = 0; // left in the magazine (crews); going round to the left / right of the player: -1, 1
@@ -123,7 +126,7 @@ public:
     void damage(int idx, float amount, vec3 impulse, const body_hit::Hit* shot = nullptr); // shot: a bullet, and where it went in; amount is the weapon's, before the part it met
     void shootAt(int idx, int part, int side, vec3 from, float amount, float push); // debug: straight at one part of somebody
     // Blast damage falling off with distance.
-    void explosion(vec3 at, float radius, float dmg);
+    void explosion(vec3 at, float radius, float dmg, const std::function<bool(vec3)>& sheltered);
     // Spawn a specific ped (e.g. a driver thrown out of a car) who runs away from `from`.
     void spawnFleeing(vec3 pos, vec3 from, const Outfit* who = nullptr);
     int collectPickups(vec3 playerPos); // returns money collected this frame
@@ -137,6 +140,7 @@ public:
     void remove(uint32_t id);
     std::vector<CollisionBox> cars;     // parked / stopped vehicles near the player: people walk round them (set by the game)
     int killedThisFrame = 0;
+    struct Lost { vec3 at, vel; }; std::vector<Lost> helmets; // knocked off since the last look
     std::vector<vec3> falls; // people who went down since the last look (for sounds)
     // people the player's car hit / killed this frame (for the wanted level)
     int runOverByPlayer = 0, runOverKilled = 0, copsRunOver = 0;
@@ -150,7 +154,9 @@ private:
     Physics* phys = nullptr;
     Ragdolls* rags = nullptr;
     void dropRag(Ped& p);
+public:
     void bones(const Ped& p, BonePose& bp, mat4& root) const; // as they are right now, wherever they are lying
+private:
     void wounded(Ped& p, float dt);             // bleeding, numb arms; every tick
     void died(Ped& p);
     bool reel(Ped& p, float dt);                // one tick of staying up; false: they are going down

@@ -122,7 +122,7 @@ void CarDamage::hit(const vec3* pts, int n, vec3 dir, float speed, std::vector<D
             if ((def.nearSource->panes[i].windscreen && dir.z < 0) || (c.z < def.cabinR + 0.4f && std::fabs(c.x) < 0.1f && dir.z > 0)) breakPane(i, c + vec3(at.x * 0.7f, -0.12f, 0), d.depth > 0.55f, out);
         }
     if (dir.z < -0.5f && at.z > 0) {
-        engineWear = std::min(1.f, engineWear + std::max(0.f, d.depth - 0.22f) * 1.2f);
+        engineWear = std::max(engineWear, std::min(0.88f, engineWear + std::max(0.f, d.depth - 0.20f) * 1.35f)); // a crash alone leaves enough to crawl home on
         steerPull = clampf(steerPull - clampf(at.x, -0.6f, 0.6f) * d.depth * 0.12f, -0.035f, 0.035f);
     }
     for (int i = 0; i < 4; i++) { // wheels near the hit

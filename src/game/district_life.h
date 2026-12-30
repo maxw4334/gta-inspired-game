@@ -44,10 +44,10 @@ inline Profile at(Area a, float h) {
 inline const char* model(Area a, unsigned roll) {
     constexpr const char* pool[][8] = {
         {nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr},
-        {"taxi","taxi","exec","exec","sedan","coupe",nullptr,nullptr},
-        {"crossover","crossover","minivan","sedan","suv","wagon",nullptr,nullptr},
-        {"pickup","pickup","muscle","van","van","wagon",nullptr,nullptr},
-        {"classic","coupe","sports","dune","van","hatch",nullptr,nullptr}
+        {"taxi","taxi","exec","estate","sedan","coupe",nullptr,nullptr},
+        {"crossover","trail","minivan","sedan","suv","wagon",nullptr,nullptr},
+        {"pickup","ridge","muscle","van","van","wagon",nullptr,nullptr},
+        {"classic","coupe","sports","dune","van","rally",nullptr,nullptr}
     };
     return pool[static_cast<unsigned>(a)][roll%8];
 }

@@ -13,7 +13,7 @@ constexpr float TURN_SLOW = 8.5f, TURN_FAST = 5.f, FACE = 5.8f;              // 
 inline float speedFor(float stick) { return stick < 0.5f ? stick * 2.f * WALK : WALK + (JOG - WALK) * (stick - 0.5f) * 2.f; }
 inline float stickFor(float speed) { return speed < WALK ? speed / (2.f * WALK) : 0.5f + (speed - WALK) / (2.f * (JOG - WALK)); }
 // officers, crews and everyone else
-constexpr float COP_RUN = 3.8f, COP_WALK = 1.3f, COP_SPRINT = 5.1f, COP_OFF = 3.8f, COP_STOP = 7.f, COP_TURN = 5.f, DIVE = 7.4f;
+constexpr float COP_RUN = 3.8f, COP_WALK = 1.3f, COP_PRESS = 2.3f, COP_SPRINT = 5.1f, COP_OFF = 3.8f, COP_STOP = 7.f, COP_TURN = 5.f, DIVE = 7.4f;
 constexpr float FLEE_LOW = 3.6f, FLEE_HIGH = 4.8f, FLEE_OFF = 3.6f, BODY_TURN = 6.f;
 // getting in and out of cars (1 is the old, hurried time)
 constexpr float SEAT = 1.35f, SEAT_HURRY = 1.05f, SEAT_COP = 1.10f, TO_DOOR = 3.3f;

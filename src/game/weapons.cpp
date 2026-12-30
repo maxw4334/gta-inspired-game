@@ -4,10 +4,10 @@
 //                         name        dmg  intvl  spread pel range mag reload auto   price ammo$ pack impulse snd 2h
 const WeaponDef WEAPONS[W_COUNT] = {
     {"Fists",            22.f, 0.60f, 0.000f, 1,   1.8f,  0, 0.0f, false,    0,    0,  0,  3.5f, 0, false},
-    {"Pistol",           38.f, 0.30f, 0.010f, 1, 120.f,  12, 1.9f, false,  300,   60, 36,  2.5f, 1, false},
-    {"SMG",              21.f, 0.075f, 0.028f, 1, 90.f,  30, 2.3f, true,  1250,  120, 90,  2.0f, 2, true},
-    {"Shotgun",          15.f, 0.85f, 0.075f, 8,  45.f,   6, 3.1f, false, 1600,  100, 24,  2.2f, 3, true},
-    {"Assault Rifle",    40.f, 0.11f, 0.010f, 1, 220.f,  30, 2.6f, true,  3200,  200, 90,  3.0f, 4, true},
+    {"Pistol",           47.f, 0.30f, 0.010f, 1, 120.f,  12, 1.9f, false,  300,   60, 36,  2.5f, 1, false},
+    {"SMG",              26.f, 0.075f, 0.028f, 1, 90.f,  30, 2.3f, true,  1250,  120, 90,  2.0f, 2, true},
+    {"Shotgun",          24.f, 0.85f, 0.040f, 8,  45.f,   6, 3.1f, false, 1600,  100, 24,  2.2f, 3, true},
+    {"Assault Rifle",    54.f, 0.11f, 0.010f, 1, 220.f,  30, 2.6f, true,  3200,  200, 90,  3.0f, 4, true},
     {"Grenades",          0.f, 0.90f, 0.000f, 1,  40.f,   1, 0.5f, false,  500,  400,  5,  0.0f, 0, false},
 };
 

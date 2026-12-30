@@ -6,6 +6,7 @@
 #include <Jolt/Physics/Vehicle/VehicleConstraint.h>
 #include <map>
 
+struct CollisionBox;
 struct VehicleDef {
     std::string id, name, style;
     float mass = 1400;
@@ -20,6 +21,7 @@ struct VehicleDef {
     std::string body;         // a variation on the style: hatch, wagon, coupe, classic, minivan, crossover, wedge, box, dune
     std::vector<float> gears{3.1f, 2.05f, 1.48f, 1.14f, 0.9f};
     float downforce = 0.05f;  // at 50 m/s, as a share of the car's weight
+    float frontShare = .45f, transferShare = .35f, tyreProfile = 50.f, escThreshold = .14f;
     std::string drive = "fwd";
     int engine = 0;           // which engine it sounds like (EngineKind)
     float brakes = 1.5f;      // stopping grip against cornering grip: well above 1, so the pedal feels strong
@@ -119,6 +121,7 @@ public:
     // Front doors, 0 left 1 right. openDoor asks for it to stand open; it swings there and back by itself.
     void openDoor(int side, bool open) { doorWant[side & 1] = open ? 1.f : 0.f; }
     bool swingDoors(float dt);      // once per frame; true when one has just shut
+    bool openDoorBox(int side, CollisionBox& out) const; // the panel of a door that stands open. False: it is shut, or gone
     float doorOpen(int side) const { return doorAt[side & 1]; }
     vec3 doorHandle(int side, float a) const; // outside handle, in the world
     float tireSlip() const { return slip; }
@@ -187,7 +190,13 @@ public:
     float burnTimer = -1.f;
     float fuel = 0.7f;        // 0..1 of a tank (game_fuel.cpp)
     bool dry = false;         // nothing left in it: creeps
-    bool flatTyres = false;   // ran over a police spike strip: little grip until repaired
+    bool flatTyres = false;   // at least one tyre is down, until repaired
+    uint8_t flats = 0;        // which: one bit a wheel
+    float cough = 0; bool engineDead() const; // shot or battered to a standstill, however good the bodywork
+    bool popTyre(int i);      // false: it was flat already
+    int flatCount() const { int n = 0; for (int i = 0; i < 4; i++) n += flats >> i & 1; return n; }
+    vec3 wheelAt(int i) const;
+    int tyreOnRay(vec3 from, vec3 dir, float reach, float& at) const; // the first tyre a bullet meets, -1 for none
     void applyImpulse(vec3 impulse, vec3 at);
     CarDamage& damage();                 // made on first use
     const CarDamage* damaged() const { return dmg.get(); }

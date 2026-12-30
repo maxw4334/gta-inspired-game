@@ -22,7 +22,7 @@ int main() {
     }
     assert(get(-1).name==get(0).name && get(6).name==get(0).name);
     assert(get(1).price(1200)==1020 && !get(1).allows("STITCHING"));
-    assert(get(2).allows("UNDERGLOW") && !get(2).allows("TURBO"));
+    assert(get(2).allows("UNDERGLOW") && get(2).allows("TURBO"));
     assert(get(3).stripsTrackers && get(3).trackerPrice==150);
     assert(get(3).hotPrice(24000,1)==2880 && get(3).hotPrice(24000,0)==720);
     assert(get(0).hotPrice(24000,1)==0);

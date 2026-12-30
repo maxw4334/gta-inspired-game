@@ -61,7 +61,7 @@ struct Game {
     std::vector<Entry> vehicles;
     std::vector<Slot> slots;
     int evictions=0;
-    void spawnTraffic(vec3){}
+    void fillTraffic(vec3){}
     bool racing(){return false;}
     bool raceRoad(vec2,float){return false;}
     Vehicle* spawnVehicle(const VehicleDef&,vec3 p,float,vec3,int slot){

@@ -9,7 +9,7 @@ namespace { constexpr float TANK_SECONDS = 25.f * 60.f, FULL_PRICE = 62.f, FILL_
 
 bool Game::atPump(vec3 at) const {
     for (auto& l : world.data.landmarks) if (l.type == LandmarkType::GasStation && glm::length(vec2(l.pos.x - at.x, l.pos.z - at.z)) < 60.f)
-        for (auto& s : l.spots) if (glm::length(vec2(s.x - at.x, s.z - at.z)) < 3.4f) return true;
+        for (auto& s : l.spots) if (glm::length(vec2(s.x - at.x, s.z - at.z)) < 3.4f) { bool gone = false; for (auto& g : gasPumps) gone |= g.blown && glm::length(vec2(g.at.x - s.x, g.at.z - s.z)) < 2.2f; if (!gone) return true; }
     return false;
 }
 

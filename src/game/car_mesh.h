@@ -15,6 +15,7 @@ struct CarMeshes {
     std::vector<Tag> tags;
     std::vector<Pane> panes;
     uint32_t lamp0 = 0, lamp1 = 0;    // range in trim
+    vec3 capAt{0};                    // the fuel flap, on the left; there is one on each side
     vec3 lampAt[4]{};                 // front left, front right, rear left, rear right
     // The front doors: their triangles are the last ones of each mesh, left then right, so they can be drawn swung open.
     struct Door { vec3 hinge{0}; uint32_t first[4]{}, count[4]{}; int pane = -1; float z0 = 0, z1 = 0, handleY = 0; } door[2]; // paint, trim, cabin, fine

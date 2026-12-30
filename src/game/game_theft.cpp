@@ -28,6 +28,7 @@ Vehicle* Game::carById(uint32_t id) {
 
 // How much of this frame counts toward the lock or the ignition: all of it with the needle in the green, none well outside it.
 // Moves the needles, and takes the sticks, the mouse and the thumbs for itself.
+// LOCK_GAME (game.h) is off: hands do the work by themselves, and nothing has to be kept in the green.
 float Game::workHands(float dt, bool cabin, bool premium) {
     Actions& a = input->a; auto& h = hands;
     const uint32_t id = traffic.security.attempt.id; const int stage = cabin ? 2 : 1;
@@ -37,7 +38,8 @@ float Game::workHands(float dt, bool cabin, bool premium) {
     const float drift = cabin ? premium ? 0.85f : 0.65f : 0.55f;
     static const char* debug = getenv("BK_THEFT"); const float skill = debug ? (float)atof(debug + 1) : 0.f; // debug: how well the needles are kept there by themselves
     float good = 1.f; h.in = 0;
-    for (int i = 0; i < h.arcs; i++) {
+    if (!LOCK_GAME) for (int i = 0; i < 2; i++) h.needle[i] = 0.35f * std::sin(h.age * 2.3f + h.seed + i * 1.7f); // what the pose is moved by
+    else for (int i = 0; i < h.arcs; i++) {
         const float t = h.age * drift + h.seed + i * 2.1f;
         h.sweet[i] = 0.50f * std::sin(t) + 0.22f * std::sin(t * 2.3f + 1.f + h.seed);
         const bool right = !cabin || i == 1; float& n = h.needle[i];
@@ -51,7 +53,7 @@ float Game::workHands(float dt, bool cabin, bool premium) {
         good *= cabin ? 0.5f + 0.5f * q : q; if (cabin && q < 0.05f) good = 0;
     }
     h.good += (good - h.good) * expDecay(10.f, dt);
-    a.lookDelta = vec2(0); a.lookStick = vec2(0);
+    if (LOCK_GAME) { a.lookDelta = vec2(0); a.lookStick = vec2(0); } // otherwise free to look round
     if ((h.tick -= dt) <= 0) { // felt and heard: a fine tick while it bites, a dull scrape while it does not
         h.tick = good > 0.5f ? 0.16f : 0.42f;
         const vec3 at = cabin && current ? current->position() + vec3(0, 0.3f, 0) : player.position() + vec3(0, 1.f, 0);
@@ -145,7 +147,7 @@ void Game::drawHands(float W, float H, float s, const char* title, float progres
     const vec4 green(0.36f, 1.f, 0.56f, 1.f), amber(1.f, 0.74f, 0.30f, 1.f), white(1, 1, 1, 0.95f), soft(0.82f, 0.85f, 0.92f, 0.9f), dark(0.02f, 0.03f, 0.06f, 0.66f);
     const bool touch = input->lastDevice == InputDevice::Touch, pad = input->lastDevice == InputDevice::Gamepad;
     const float r = (touch ? 176.f : 150.f) * s, thick = 17 * s, y = H * (touch ? 0.70f : 0.76f);
-    for (int i = 0; i < hands.arcs; i++) {
+    if (LOCK_GAME) for (int i = 0; i < hands.arcs; i++) {
         const vec2 c(W * 0.5f + (cabin ? (i ? 1.f : -1.f) * r * 1.12f : 0.f), y);
         const bool in = hands.in >> i & 1;
         arc(c, r - thick, r, -1, 1, dark);
@@ -157,6 +159,7 @@ void Game::drawHands(float W, float H, float s, const char* title, float progres
     const float bw = 210 * s, by = y - r * (cabin ? 0.30f : 0.42f);
     ui::rect(W * 0.5f - bw * 0.5f, by, bw, 7 * s, dark); ui::rect(W * 0.5f - bw * 0.5f, by, bw * saturate(progress), 7 * s, green);
     ui::text(W * 0.5f, by - 30 * s, title, 19 * s, white, 1);
+    if (!LOCK_GAME) return;
     const char* hint = cabin ? touch ? "Drag both thumbs to stay in the green" : "Keep both in the green" : touch ? "Drag to stay in the green" : pad ? "Right stick: stay in the green" : "Mouse or A / D: stay in the green";
     ui::text(W * 0.5f, by + 20 * s, hint, 14 * s, soft, 1);
 }
@@ -177,7 +180,15 @@ void Game::updateCarCard(float dt) {
     }
     if (static const char* e = getenv("BK_AUTO"); e && current && gameTime > 2.5) { // debug: "x,z,speed": sets the waypoint and lets it drive
         static bool set = false; float x = 0, z = 0; int tier = 2; sscanf(e, "%f,%f,%d", &x, &z, &tier);
-        if (!set) { set = true; nav.picked = true; nav.dest = vec2(x, z); nav.fresh(); }
+        if (!set) { set = true; nav.picked = true; nav.dest = vec2(x, z); nav.fresh();
+        }
+        static int on = -1; static const bool block = getenv("BK_AUTO_PARKED") != nullptr; const auto& g = traffic.gpsDriver;
+        static bool lined = getenv("BK_AUTO_KERB") != nullptr; if (!lined && set) { lined = true; DriverAI t; traffic.join(*current, t); if (t.edge >= 0) { const TrafficLane l = traffic.lane(t.edge, t.from, t.lane); const vec2 u = glm::normalize(l.b - l.a), q = l.a + u * clampf(glm::dot(vec2(current->position().x, current->position().z) - l.a, u), 2.f, glm::length(l.b - l.a) * 0.4f); current->place(vec3(q.x, world.data.heightAt(q.x, q.y) + 0.7f, q.y), std::atan2(u.x, u.y)); } } // debug: from the lane, not from wherever the test put him
+        if (static float say = 0; traffic.autoDrive.active && (say += dt) > 0.5f) { say = 0; LOGI("auto  %.1f: c%.2f %.0f,%.0f v %.1f limit %.1f thr %.2f brk %.2f steer %.2f skirt %.1f/%.1f blocked %.1f wait %d back %.1f held %.0f,%.0f edge %d", gameTime, current->condition(), current->position().x, current->position().z, current->forwardSpeed(), g.limit, a.throttle, a.brake, a.steer, g.skirt, g.skirtTo, g.blocked, g.waiting, g.backing, g.heldAt.x, g.heldAt.y, g.edge); }
+        if (block && traffic.autoDrive.active && g.edge >= 0 && g.edge != on) { // debug: somebody has left a car in his lane on every road
+            on = g.edge; const TrafficLane l = traffic.lane(g.edge, g.from, g.lane); const vec2 d = l.b - l.a; const float len = glm::length(d), at = glm::dot(vec2(current->position().x, current->position().z) - l.a, d / std::max(len, 1.f)) + 45.f;
+            if (at < len - 22.f) { const vec2 u = d / len, q = l.a + u * at; const vec3 p(q.x, world.data.heightAt(q.x, q.y) + 0.8f, q.y); spawnVehicle(*vehicleLib.get(on % 2 ? "van" : "sedan"), p, std::atan2(u.x, u.y), vec3(0.8f, 0.1f, 0.1f), -1); LOGI("auto: car left at %.1f %.1f", q.x, q.y); }
+        }
         static float next = 3.f; if (gameTime > next) { if (next < 3.5f) traffic.autoDrive.start(tier); next += 1.f; LOGI("auto %.0f: active %d %s speed %.1f at %.0f %.0f shot %d condition %.2f", gameTime, traffic.autoDrive.active, traffic.autoDrive.reason.c_str(), current->speed(), current->position().x, current->position().z, cine.showing ? cine.shot : -1, current->condition()); }
     }
     if (static const char* e = getenv("BK_CARD"); e && gameTime > atof(e)) a.radioHeld = true, a.radioPressed |= !c.open && c.held <= 0; // debug: held up from this second on
