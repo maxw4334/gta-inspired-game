@@ -180,7 +180,7 @@ private:
     float garageCooldown = 0;
     bool inTunnel = false;
     float tunnelDeep = 0;  // how far inside it the camera is, 0..1 over the first 45 m from a mouth
-    float darkEye = 0;     // 1: used to the dark, out where there is no lamp
+    double eyeAt = 0; float darkEye = 0;     // 1: used to the dark, out where there is no lamp
     float eye = 0;         // -1 dazzled .. 1 still used to the light: follows tunnelDeep late
     bool indoors = false;             // camera inside a walk-in interior (no rain)
     int interiorAt(vec3 p) const;
@@ -443,6 +443,7 @@ private:
         int crewAlive = 0, reward = 0, payout = 0, cp = 0;
         std::vector<uint32_t> enemies; uint32_t target = 0;
         Vehicle* car = nullptr;
+        float runnerGap = 0, lastSeenAge = 0;
         vec3 marker{0}; bool markerOn = false; float markerR = 4.f;
         std::vector<vec3> route;
         bool alerted = false;
@@ -595,6 +596,7 @@ private:
     void fixedStep(float dt);
     void streamVehicles();
     void spawnTraffic(vec3 pp);
+    void fillTraffic(vec3 pp);
     Vehicle* spawnVehicle(const VehicleDef& d, vec3 pos, float yaw, vec3 color, int slot);
     Vehicle* nearestEnterable(float maxDist);
     float boardTime = 0.5f;          // how long getting in takes this time

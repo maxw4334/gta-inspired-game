@@ -543,6 +543,31 @@ void Game::updateMissions(float dt) {
     vec3 pc = placeCenter(mission.place);
     float dPlace = glm::length(vec2(pc.x - pp.x, pc.z - pp.z));
     Mission& m = mission;
+    auto trackRunner = [&](const Ped& target) {
+        const float distance = glm::length(target.pos - pp);
+        const vec3 eye = vec3(cam.pos);
+        const vec3 chest = target.pos + vec3(0, 1.1f, 0);
+        const vec3 delta = chest - eye;
+        const bool visible = distance < 120.f && glm::dot(delta,cam.forward) > .62f*glm::length(delta)
+                             && lineOfSight(eye,chest);
+        if (visible) {
+            m.marker = target.pos;
+            m.markerR = .85f;
+            m.markerOn = true;
+            m.lastSeenAge = 0;
+        } else if (m.markerOn) {
+            m.lastSeenAge += dt;
+            if (m.lastSeenAge >= 20.f || glm::length(pp-m.marker) < 3.f) m.markerOn = false;
+        }
+        m.runnerGap = distance > 200.f ? m.runnerGap + dt : 0.f;
+        if (m.runnerGap >= 8.f) { endMission(false, m.targetName + " got away"); return; }
+        m.objective = m.targetName + " (white shirt)";
+        if (m.runnerGap > 0) m.objective += " - losing target! " + std::to_string(8-int(m.runnerGap)) + " s";
+        else if (m.markerOn) {
+            m.objective += visible ? " - " : " - last seen ";
+            m.objective += std::to_string(int(glm::length(m.marker-pp)+.5f)) + " m";
+        } else m.objective = (m.alerted ? "Find " : "Kill ") + m.objective;
+    };
 
     switch (m.type) {
     case MissionType::Hit:
@@ -562,8 +587,7 @@ void Game::updateMissions(float dt) {
                 if (t) { endMission(true, ""); return; }
                 endMission(false, m.targetName + " got away"); return;
             }
-            m.objective = m.alerted ? "Kill " + m.targetName + " before they escape" : "Kill " + m.targetName + " (white shirt)";
-            if (glm::length(t->pos - pp) > 200.f) { endMission(false, m.targetName + " got away"); return; }
+            trackRunner(*t);
         } else {
             m.objective = "Clear out " + m.crewName + ": " + std::to_string(m.crewAlive) + " left";
             if (m.crewAlive == 0) { endMission(true, ""); return; }
@@ -669,7 +693,7 @@ void Game::updateMissions(float dt) {
                 }
                 m.route.push_back(dst.pos);
                 total += glm::length(vec2(dst.pos.x, dst.pos.z) - (r.empty() ? vec2(place.pos.x, place.pos.z) : r.back()));
-                m.timer = total / 14.f + 40.f;
+                m.timer = total / 10.5f + 60.f; // the streets are fuller than they were
                 m.cp = 0;
                 m.stage = 1;
                 showToast("Package collected - go!", 2.f);
@@ -706,8 +730,8 @@ void Game::updateMissions(float dt) {
             updateCrew(dt, pp);
             Ped* t = peds.find(m.target);
             if (t && !t->alive()) { endMission(true, ""); return; }
-            if (!t || glm::length(t->pos - pp) > 200.f) { endMission(false, m.targetName + " got away"); return; }
-            m.objective = m.targetName + " bailed out - finish it on foot";
+            if (!t) { endMission(false, m.targetName + " got away"); return; }
+            trackRunner(*t);
             break;
         }
         if (!missionCarAlive()) { endMission(false, m.targetName + " got away"); return; }
@@ -764,7 +788,7 @@ void Game::renderMissionMarkers() {
         InstanceData inst = makeInstance(m, cam.pos);
         inst.color = vec4(col, 1);
         inst.params.x = 3.f * pulse;
-        renderer->draw(cube, inst, false);
+        if (radius >= 1.2f) renderer->draw(cube, inst, false); // keep the compact on-foot ring clear
         for (int i = 0; i < 16; i++) {
             float a = i * PI / 8.f + t * 0.6f;
             vec3 q = p + vec3(std::sin(a) * radius, 0.08f, std::cos(a) * radius);

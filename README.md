@@ -12,7 +12,7 @@ This is a personal test project and is not distributed.
 ## Status: version 0.46.1
 
 Latest changes:
-- **0.46.1:** no more mini game for locks, ignitions and safes: start it and the bar fills by itself.
+- **0.46.1:** explosions that matter (grenades, gas pumps, fuel caps, cars that set each other off), tires that can be shot out one by one and spike strips that work on every car, engines that wear out apart from the bodywork, harder-hitting guns, SWAT helmets that come off, officers who use car doors as cover, far denser traffic around the player, Auto Drive that goes round parked cars, darker places you can see in at night, performance parts at Afterglow Customs, four all-wheel-drive cars, and no more mini game for locks.
 - **0.46:** real hand-to-hand fighting (punches, knees, kicks, guard, counter, a blow with the pistol), a green $ on the map and over the door of every shop that can be robbed, clerks who are real people, Circuit Cove electronics stores with eight gadgets, and officers who stop short, give orders and use a stun gun before anything worse.
 - **0.45:** talk to strangers (greet, chat, provoke, calm down) and mind who you bump into, gas pumps that fill up and repair, a real beach at Neon Beach, warmer sun with deeper shade, a gun that goes away when nothing is going on, wading, climbing out of pools, and police who no longer turn up on your way out once you have lost them.
 - **0.44:** a rebuilt tunnel to Isla Brava with light that changes as you go in and out, island shopfronts and names, cars that lean far less in town, a calmer Auto Drive camera, and districts with their own traffic, people and rhythm.
@@ -32,7 +32,7 @@ Latest changes:
 - **0.31:** saves where you are, cover, bailing out of moving cars, locks, alarms and trackers on parked cars.
 - **0.30:** Fresh Coat Auto workshop: performance parts, paint, wheels, tint, owned cars.
 
-Next: two-stage car theft with a vehicle status card, and a cinematic camera with auto drive.
+Next: graphics on Windows (x64 and ARM): screen space reflections, bounced light from a grid of probes, and optional light ray tracing for reflections and contact shadows.
 
 Working now:
 - **World:** a procedural 4×4 km map (seed 1337).

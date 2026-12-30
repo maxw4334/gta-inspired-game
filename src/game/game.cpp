@@ -87,7 +87,7 @@ bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& o
     peds.init(&world.data, &physics, &ragdolls, opt.lowQuality);
     if (opt.crowdTest) peds.spawnMin = 0.f;
     if (opt.seed) { aiRng = Rng(opt.seed * 7919); peds.seed(opt.seed * 104729); }
-    traffic.init(&world.data, opt.lowQuality);
+    traffic.init(&world.data, opt.lowQuality); if (const char* n = getenv("BK_CARS")) traffic.maxCars = atoi(n); // debug
 
     vec3 spawn = world.data.spawnPos;
     float yaw = world.data.spawnYaw;
@@ -198,15 +198,7 @@ void Game::streamVehicles() {
             vehicles.erase(vehicles.begin() + i);
         } else i++;
     }
-    traffic.focus = vec2(pp.x, pp.z);
-    if (static vec3 last(1e9f); true) { traffic.filling = !racing() && glm::length(pp - last) > 120.f; last = pp; } // a new place, all at once: the streets are already full
-    for (int i = 0; i < (racing() ? 1 : traffic.filling ? 260 : traffic.maxCars < 24 ? 2 : 4); i++) spawnTraffic(pp);
-    traffic.filling = false;
-    static int sweep = 0; if (++sweep % 30 == 0 && !racing()) // those driving off out of sight make room for others coming
-        for (size_t i = 0; i < vehicles.size(); i++) { auto& e = vehicles[i]; if (!e.ai || !e.ai->enabled || e.slot >= 0 || e.police || e.mission || e.v.get() == current || e.v.get() == event.car || e.v.get() == event.other || e.v->driven || e.v->kept) continue;
-            const vec3 r = e.v->position() - pp, c = e.v->position() - vec3(cam.pos); const float d = glm::length(r);
-            if (d > 135.f && glm::dot(r, e.v->velocity()) > 0 && glm::dot(c / std::max(glm::length(c), 1.f), cam.forward) < 0.3f) { vehicles.erase(vehicles.begin() + i); break; } }
-    // (fill) // most tries find no good spot
+    fillTraffic(pp);
     // parked cars, the nearest first; the first time all at once, then a few at a time
     int movingCount = 0;
     for (const auto& e : vehicles) if (e.ai && e.ai->enabled) ++movingCount;
@@ -247,6 +239,18 @@ void Game::streamVehicles() {
         spawnVehicle(*d, ps.pos, ps.yaw, col, (int)s)->dress(rr);
         budget--;
     }
+}
+
+// Keeps the moving cars where the player is.
+void Game::fillTraffic(vec3 pp) {
+    traffic.focus = vec2(pp.x, pp.z);
+    if (static vec3 last(1e9f); true) { traffic.filling = !racing() && glm::length(pp - last) > 120.f; last = pp; } // a new place, all at once: the streets are already full
+    for (int i = 0; i < (racing() ? 1 : traffic.filling ? 260 : traffic.maxCars < 24 ? 2 : 4); i++) spawnTraffic(pp);
+    traffic.filling = false;
+    static int sweep = 0; if (++sweep % 30 == 0 && !racing()) // those driving off out of sight make room for others coming
+        for (size_t i = 0; i < vehicles.size(); i++) { auto& e = vehicles[i]; if (!e.ai || !e.ai->enabled || e.slot >= 0 || e.police || e.mission || e.v.get() == current || e.v.get() == event.car || e.v.get() == event.other || e.v->driven || e.v->kept) continue;
+            const vec3 r = e.v->position() - pp, c = e.v->position() - vec3(cam.pos); const float d = glm::length(r);
+            if (d > 135.f && glm::dot(r, e.v->velocity()) > 0 && glm::dot(c / std::max(glm::length(c), 1.f), cam.forward) < 0.3f) { vehicles.erase(vehicles.begin() + i); break; } }
 }
 
 void Game::spawnTraffic(vec3 pp) {
@@ -1382,10 +1386,11 @@ void Game::render() {
     if (L.cityLights > 0.02f) {
         world.nightLamps(vec3(cam.pos), L.lamps);
         float lit = 75.f; for (auto& l : L.lamps) lit = std::min(lit, glm::length(vec2(l.pos.x - (float)cam.pos.x, l.pos.z - (float)cam.pos.z))); // to the nearest lamp
-        const float want = smoothstepf(20.f, 48.f, lit) * L.night * (current ? 0.45f : 1.f) * (L.hasInterior ? 0.f : 1.f);
-        darkEye += (want - darkEye) * expDecay(want > darkEye ? 0.7f : 1.8f, frameDt); // away from the lamps the eyes get used to the moonlight, over a couple of seconds
-        L.eye *= 1.f + 1.1f * darkEye;
-        L.ambientSky += vec3(0.0085f, 0.0105f, 0.0165f) * darkEye; L.ambientGround += vec3(0.0040f, 0.0048f, 0.0068f) * darkEye; L.moonIntensity += 0.10f * darkEye;
+        const float want = smoothstepf(13.f, 30.f, lit) * L.night * (current ? 0.45f : 1.f) * (L.hasInterior ? 0.f : 1.f);
+        darkEye += (want - darkEye) * expDecay(want > darkEye ? 0.7f : 1.8f, clampf((float)(gameTime - eyeAt), 0.f, 1.f)); eyeAt = gameTime; // away from the lamps the eyes get used to the moonlight, over a couple of seconds
+        if (static const bool tell = getenv("BK_EYE") != nullptr; tell) LOGI("eye: lamp %.0f m, want %.2f, dark %.2f, night %.2f, sky %.4f moon %.3f", lit, want, darkEye, L.night, L.ambientSky.y, L.moonIntensity);
+        L.eye *= 1.f + 1.3f * darkEye;
+        L.ambientSky += vec3(0.018f, 0.022f, 0.034f) * darkEye; L.ambientGround += vec3(0.009f, 0.0105f, 0.0145f) * darkEye; L.moonIntensity += 0.20f * darkEye;
         nightCars(L, lights);
     }
     ui::begin(&renderer->ui(), W, H, H / 1080.f);
@@ -2009,7 +2014,7 @@ void Game::shutdown() {
     effects.destroy(*renderer);
     shutdownHumans(*renderer);
     vehicleLib.destroy(*renderer);
-    renderer->destroyMesh(cube);
+    renderer->destroyMesh(cube); renderer->destroyMesh(helmetMesh);
     world.destroy(*renderer);
     physics.shutdown();
 }
