@@ -14,6 +14,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
 | Claude | 2026-12-30 | 0.46: fight moves and opponents on top of GPT's `brawl::State` (game_melee.cpp, new), robbery marks on map and shopfronts, Circuit Cove interior and more goods, officers on foot from the owner's footage | src/game/{game_melee.cpp,melee.h,human.h,human_anim.cpp,player.*,game.h,game.cpp,game_combat.cpp,game_street.cpp,game_shops.cpp,game_nav.cpp,game_save.cpp,game_robbery.cpp,game_police.cpp,peds.*}, src/world/{worldgen.*,electronics_shop.inl} |
+| GPT | 2026-12-30 | Short-term stranger memory, repeat encounters and bumps | src/game/{game_talk.cpp,ped_social.h}, data/street_talk.json, tests/street_memory.cpp |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
