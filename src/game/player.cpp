@@ -62,6 +62,19 @@ void Player::setEnabled(bool on) {
     if (!on) character->SetPosition(RVec3(0, -500, 0));
 }
 
+namespace {
+// Rotate through a reversal instead of mixing opposite velocity vectors.
+// Brake before a hard cut and let the ground acceleration limit carry momentum.
+struct GroundStep { float heading, speed; };
+GroundStep groundStep(float yaw, float remaining, float fast, float speed) {
+    const float angle = std::fabs(remaining);
+    const float cut = std::clamp((angle - 0.55f) / 2.05f, 0.f, 1.f);
+    const float brake = cut * cut * (3.f - 2.f * cut);
+    const float lead = std::clamp(remaining * (0.65f - 0.55f * fast), -0.44f, 0.44f);
+    return {yaw + lead * (1.f - brake), speed * (1.f - 0.96f * brake)};
+}
+}
+
 void Player::fixedUpdate(float dt, vec2 move, bool sprint, bool jump, bool strafe, float faceYaw) {
     if (!enabled) return;
     prevPos = curPos; prevYaw = yaw; prevPose = pose;
@@ -82,9 +95,8 @@ void Player::fixedUpdate(float dt, vec2 move, bool sprint, bool jump, bool straf
             float most = lerpf(pace::TURN_SLOW, pace::TURN_FAST, fast) * dt;
             yaw += clampf(off * expDecay(12.f, dt), -most, most);
             if (grounded) {
-                float left = wrapAngle(std::atan2(d.x, d.y) - yaw), k = saturate(0.35f + fast * 0.75f); // steps round rather than sliding sideways
-                vec2 way = glm::mix(d, vec2(std::sin(yaw), std::cos(yaw)), k);
-                desired = vec3(way.x, 0, way.y) * speed * (1.f - lerpf(0.45f, 0.60f, fast) * k * saturate((std::fabs(left) - 0.9f) / 1.6f));
+                const auto step = groundStep(yaw, wrapAngle(std::atan2(d.x, d.y) - yaw), fast, speed);
+                desired = vec3(std::sin(step.heading), 0, std::cos(step.heading)) * step.speed;
             }
         }
     }
@@ -130,7 +142,7 @@ void Player::fixedUpdate(float dt, vec2 move, bool sprint, bool jump, bool straf
     pose.advance(dt, glm::length(vec2(went.x, went.z)) < 12.f ? went : velocity, yaw);
     {
         const vec2 lf(std::cos(yaw), -std::sin(yaw)), fw(std::sin(yaw), std::cos(yaw)), w(desired.x, desired.z);
-        const float turn = wrapAngle(yaw - yawWas) / dt; yawWas = yaw;
+        const float turn = wrapAngle(yaw - prevYaw) / dt; // only this on-foot tick, including after a vehicle exit
         const mocap::Style how = pose.limp > 0.3f ? (pose.woundSide > 0 ? mocap::LimpL : mocap::LimpR) : mocap::Street;
         mover.step(pose, vec2(glm::dot(w, lf), glm::dot(w, fw)), clampf(turn, -2.6f, 2.6f) * (1.f - 0.5f * saturate(std::fabs(turn) / 8.f)), how, pose.airborne > 0.5f || pose.seat > 0 || pose.swim > 0.3f ? 0.f : 1.f, dt, 12.f);
         if (static const bool tell = getenv("BK_MOCAP_TRACE") != nullptr; tell) LOGI("mocap take %d frame %.1f cost %.2f jumps %d speed %.2f want %.2f reach %.2f k %.2f down %d", mover.take(), mover.frame(), mover.cost, mover.jumps, pose.speed, glm::length(w), pose.mo.reach, pose.mo.k, pose.mo.down);
