@@ -7,9 +7,40 @@
 
 namespace { constexpr float TANK_SECONDS = 25.f * 60.f, FULL_PRICE = 62.f, FILL_SECONDS = 9.f, REPAIR_SECONDS = 3.2f; }
 
+// placeGasStation puts the four service spots 1.6 m outboard of the dispensers.
+static vec3 dispenser(vec3 spot, int i) {
+    return spot + vec3(i < 2 ? 1.6f : -1.6f, 1.f, 0);
+}
+
+bool Game::pumpOffline(vec3 center) const {
+    for (const auto& f : pumpFires)
+        if (gameTime < f.until && glm::length(center-f.center)<.1f) return true;
+    return false;
+}
+
+bool Game::ignitePump(vec3 point, bool blast) {
+    bool lit = false;
+    for (const auto& l : world.data.landmarks) {
+        if (l.type != LandmarkType::GasStation || l.spots.size()<4) continue;
+        for (int i=0; i<4; ++i) {
+            vec3 c = dispenser(l.spots[l.spots.size()-4+i],i);
+            vec3 d = point-c;
+            if (blast ? glm::length(d)>4.8f :
+                (std::fabs(d.x)>.46f || std::fabs(d.y)>.85f || std::fabs(d.z)>.36f)) continue;
+            if (pumpOffline(c)) continue;
+            pumpFires.push_back({c,gameTime+(blast ? .36 : .06),gameTime+90.});
+            lit = true;
+        }
+    }
+    return lit;
+}
+
 bool Game::atPump(vec3 at) const {
     for (auto& l : world.data.landmarks) if (l.type == LandmarkType::GasStation && glm::length(vec2(l.pos.x - at.x, l.pos.z - at.z)) < 60.f)
-        for (auto& s : l.spots) if (glm::length(vec2(s.x - at.x, s.z - at.z)) < 3.4f) return true;
+        for (int i=0; i<4 && l.spots.size()>=4; ++i) {
+            vec3 s = l.spots[l.spots.size()-4+i];
+            if (glm::length(vec2(s.x-at.x,s.z-at.z)) < 3.4f && !pumpOffline(dispenser(s,i))) return true;
+        }
     return false;
 }
 
