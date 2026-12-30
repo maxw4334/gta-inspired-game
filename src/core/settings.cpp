@@ -13,6 +13,25 @@ void Settings::load() {
     std::stringstream ss; ss << f.rdbuf();
     auto j = nlohmann::json::parse(ss.str(), nullptr, false);
     if (j.is_discarded() || !j.is_object()) return;
+    #if defined(_WIN64) && !defined(__ANDROID__)
+    if (auto it=j.find("lighting"); it!=j.end() && it->is_object()) {
+        const auto& l=*it;
+        auto number=[&](const char* key,int fallback) {
+            auto v=l.find(key);
+            return v!=l.end() && v->is_number_integer() ? v->get<int>() : fallback;
+        };
+        auto flag=[&](const char* key) {
+            auto v=l.find(key);
+            return v!=l.end() && v->is_boolean() && v->get<bool>();
+        };
+        lighting.ssr=number("ssr",0);
+        lighting.gi=number("gi",0);
+        lighting.rtReflections=flag("rtReflections");
+        lighting.rtShadows=flag("rtShadows");
+        lighting.targetFps=number("targetFps",120);
+        lighting.sanitize();
+    }
+#endif
     levels.set(0, j.value("sfxVolume", levels.sfx));
     levels.set(1, j.value("musicVolume", levels.music));
     levels.set(2, j.value("carVolume", levels.cars));
@@ -43,6 +62,10 @@ void Settings::save() const {
                        {"antiAliasing", antiAliasing}, {"renderScale", renderScale}, {"shadows", shadows}, {"phoneShadows", 1},
                        {"viewDistance", viewDistance}, {"streets", streets}, {"fovOffset", fovOffset}, {"carCamera", carCamera}, {"aimAssist", aimAssist}, {"fuel", fuel}, {"bloom", bloom}, {"vignette", vignette},
                        {"hdr", hdr}, {"hdrPeak", hdrPeak}, {"hdrPaper", hdrPaper}};
+#if defined(_WIN64) && !defined(__ANDROID__)
+    j["lighting"]={{"ssr",lighting.ssr},{"gi",lighting.gi},{"rtReflections",lighting.rtReflections},
+                   {"rtShadows",lighting.rtShadows},{"targetFps",lighting.targetFps}};
+#endif
     std::ofstream f(userDataPath("settings.json"));
     if (f) f << j.dump(2);
 }
