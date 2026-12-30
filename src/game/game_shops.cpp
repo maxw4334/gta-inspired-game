@@ -4,7 +4,7 @@
 #include <algorithm>
 
 namespace {
-enum ShopKind { K_WEAPON, K_AMMO, K_ARMOR, K_HEAL, K_DRINK, K_OUTFIT, K_CAR, K_HAIR, K_BEARD, K_DYE, K_SHOES, K_HAT, K_GLASSES, K_INK, K_FETCH, K_CLONER, K_CIRCUIT, K_SCANNER, K_LASER, K_RADIO, K_TAG, K_JAMMER, K_LEAVE };
+enum ShopKind { K_WEAPON, K_AMMO, K_ARMOR, K_HEAL, K_DRINK, K_OUTFIT, K_CAR, K_HAIR, K_BEARD, K_DYE, K_SHOES, K_HAT, K_GLASSES, K_INK, K_FETCH, K_CLONER, K_CIRCUIT, K_SCANNER, K_LASER, K_RADIO, K_TAG, K_JAMMER, K_FENCE, K_LEAVE };
 
 struct OutfitDef { const char* name; int price; uint32_t shirt, pants, shoes, shirt2; uint8_t top, bottom, shoe; uint8_t pattern = PAT_NONE; float loose = 0; };
 const OutfitDef OUTFITS[] = {
@@ -200,6 +200,11 @@ void Game::buildShopItems() {
         break;
     default: break;
     }
+    if (l.type == LandmarkType::Bar || (l.type == LandmarkType::Garage && l.garage == 3)) {
+        const int offer = traffic.security.goods.quote();
+        shopItems.push_back(ShopItem{offer > 0 ? "Sell stolen goods for $" + std::to_string(offer) : "Fence - no goods",
+            offer > 0 ? "Sell all bagged valuables" : "Bring stolen merchandise here", 0, K_FENCE, offer});
+    }
     shopItems.push_back({"Leave", "", 0, K_LEAVE, 0});
     shopSel = std::min(shopSel, (int)shopItems.size() - 1);
 }
@@ -208,6 +213,16 @@ void Game::shopBuy(int i) {
     if (i < 0 || i >= (int)shopItems.size()) return;
     const ShopItem it = shopItems[i];
     if (it.kind == K_LEAVE) { shopOpen = -1; return; }
+    if (it.kind == K_FENCE) {
+        auto& goods = traffic.security.goods;
+        if (it.arg > 0 && goods.quote() == it.arg && goods.sell(money,it.arg)) {
+            if (audioOk) audio.playUI(Sfx::Cash);
+            showToast("Merchandise sold for $" + std::to_string(it.arg), 2.5f);
+            saveProgress();
+        } else showToast("No goods at that price", 1.5f);
+        buildShopItems();
+        return;
+    }
     // things that would be wasted
     if (it.kind == K_ARMOR && playerArmor >= 99.f) { showToast("You're already wearing armor", 1.5f); return; }
     if ((it.kind == K_HEAL || it.kind == K_DRINK) && playerHealth >= 99.f && it.kind == K_HEAL) { showToast("You don't need treatment", 1.5f); return; }
@@ -409,7 +424,7 @@ void Game::drawShopPrompt(float W, float H, float s) {
     if (job.counterJob && job.store == i && !job.outside && job.active()) return;
     if (i < 0 || !clerkServes(i)) return;
     const Landmark& l = world.data.landmarks[i];
-    const char* verb = l.type == LandmarkType::Hospital ? "get treated" : l.type == LandmarkType::Garage ? "fetch a car" : (l.type == LandmarkType::Bar || l.type == LandmarkType::Burger ? "order" : l.type == LandmarkType::Barber ? "get a cut" : l.type == LandmarkType::Tattoo ? "get inked" : "shop");
+    const char* verb = goodsHeld() && (l.type == LandmarkType::Bar || (l.type == LandmarkType::Garage && l.garage == 3)) ? "sell stolen goods" : l.type == LandmarkType::Hospital ? "get treated" : l.type == LandmarkType::Garage ? "fetch a car" : (l.type == LandmarkType::Bar || l.type == LandmarkType::Burger ? "order" : l.type == LandmarkType::Barber ? "get a cut" : l.type == LandmarkType::Tattoo ? "get inked" : "shop");
     std::string msg = std::string("Press ") + buttonName("enter") + " to " + verb;
     if (input->lastDevice == InputDevice::Touch) msg = std::string("Tap ENTER to ") + verb;
     if (const char* label = robberyLabel(i)) {
