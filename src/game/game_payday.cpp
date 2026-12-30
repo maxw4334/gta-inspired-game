@@ -166,7 +166,14 @@ void Game::updatePayday(float dt) {
         }
     }
 
-    if (P.open[1] && !P.big && wantedStars > 0 && P.booked && (P.bang += dt) > 12.f) { P.big = true; if (wantedStars < 2) forceWanted(2, l.pos); } // a door blown off its hinges brings more than one car
+    // What the police hear about it: a door blown off its hinges, and the dead. Two stars for either, three for both or for a second body.
+    if (P.booked && wantedStars > 0) {
+        if (P.open[1]) P.bang += dt;
+        for (uint32_t id : {P.guard, P.teller[0], P.teller[1], P.keeper}) if (const Ped* q = peds.find(id); q && !q->alive() && std::find(P.dead.begin(), P.dead.end(), id) == P.dead.end()) { P.dead.push_back(id); P.word = 4.f; }
+        P.word = std::max(0.f, P.word - dt);
+        const int due = std::min(3, 1 + (P.bang > 12.f ? 1 : 0) + (P.word <= 0 ? (int)P.dead.size() : 0));
+        if (wantedStars < due) { if (trace()) LOGI("pay %.1f: %d stars, %d dead", gameTime, due, (int)P.dead.size()); forceWanted(due, l.pos); }
+    }
     // ---- the guard: watches the door, does not like masks or people at the staff door, and is quick with his hands
     Ped* g = peds.find(P.guard);
     if (g && g->hostile) P.guardMad = true;

@@ -258,7 +258,7 @@ private:
         int lm = -1; uint32_t guard = 0, teller[2] = {0, 0}, keeper = 0; JPH::BodyID door[3]; bool open[3] = {false, false, false}; float swing[3] = {0, 0, 0}, lid = 0, fuse = -1; // doors: staff, steel, back
         int tray = 0, onTray = 0, drawer[2] = {0, 0}, safe = 0, goods[2] = {0, 0}, shots = 0, heard = 0, mood[2] = {0, 0}; // mood: 0 calm, 1 hands up, 2 filling the tray, 3 down behind the counter
         float wary = 0, confront = 0, guardHeld = 0, guardDraw = 0, guardLoose = 0, nerve = 0, fear[2] = {0, 0}, t[2] = {0, 0}, idle[2] = {0, 0}, button = -1, answer = 0, scoop = 0, shaken = 0, call = 0, keeperHeld = 0;
-        bool fresh = true, touched = false, robbed = false, booked = false, reported = false, calledIn = false, gone = false, loud = false, panelOff = false, cracked = false, warned = false, calmed = false, yield = false, guardMad = false, guardOut = false, told = false, asked = false, keeperDone = false, big = false; float bang = 0;
+        bool fresh = true, touched = false, robbed = false, booked = false, reported = false, calledIn = false, gone = false, loud = false, panelOff = false, cracked = false, warned = false, calmed = false, yield = false, guardMad = false, guardOut = false, told = false, asked = false, keeperDone = false; float bang = 0, word = 0; std::vector<uint32_t> dead;
     } payday;
     std::vector<GpuMesh*> ownMeshes; // made the first time they are drawn, let go of at the end
     int marked = 0; // marked bills carried: no good until a fence has changed them

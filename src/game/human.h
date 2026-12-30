@@ -124,6 +124,7 @@ struct HumanPose {
     // smoothed by advance()
     vec2 move{0};         // velocity in the body frame (x = left, y = forward)
     vec2 accel{0};        // leaning into speed changes
+    float halt = 0; // he has just pulled up, or is about to: 1, and gone in a second or so
     vec2 carry{0}, carryV{0}; // radians the trunk is left behind by a change of pace, or carried on past a stop
     float bank = 0;       // leaning into turns
     vec3 loose{0}, looseV{0}; // hem, collar and hair: how far they hang behind the body (metres, body frame), on a spring
