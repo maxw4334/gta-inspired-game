@@ -55,6 +55,7 @@ static bool traceStreet() { static const bool t = getenv("BK_STREET_TRACE") != n
 void Game::provoke(Ped& p, bool draw) {
     if (!p.alive() || p.cop || p.gang || p.state == Ped::Down) return;
     p.hostile = true; p.state = Ped::Police;
+    if (!draw && arsenal.current == W_FIST) showToast("Hold aim to guard / Time your block to counter", 2.5f);
     p.weapon = draw ? W_PISTOL : W_FIST;
     p.angry = aiRng.range(16.f, 28.f);
     p.goal = p.pos; p.path.clear(); p.repath = 0;
@@ -280,7 +281,16 @@ void Game::updateStreet(float dt) {
         if (p.swing > 0) {
             p.swing -= dt;
             if (p.swing <= 0 && d < 1.7f && !current) {
-                hurtPlayer(aiRng.range(5.f, 9.f), to / std::max(glm::length(to), 0.1f) * 2.f);
+                if (!coverSight(p.pos+vec3(0,1.2f,0),pp+vec3(0,1.2f,0))) continue;
+                const vec3 dir = to / std::max(glm::length(to), .1f);
+                const vec3 front(std::sin(player.yaw),0,std::cos(player.yaw));
+                if (arsenal.current == W_FIST && input->a.aim && fists.block(-glm::dot(dir, front))) {
+                    if (fists.counter > 0) {
+                        p.fireTimer = std::max(p.fireTimer,1.f);
+                        showToast("Counter! Press fire", .55f);
+                    } else hurtPlayer(2.f,dir*.35f);
+                    input->rumble(.2f,.1f,80);
+                } else hurtPlayer(aiRng.range(5.f, 9.f),dir*2.f);
                 shotSound(0, pp + vec3(0, 1.4f, 0));
             }
         }

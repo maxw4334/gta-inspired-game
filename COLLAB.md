@@ -13,7 +13,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | 2026-12-30 | Fist combat, robbery labels, electronics | src/game/{game.h,game_combat.cpp,game_street.cpp,game_shops.cpp,game_nav.cpp,game_save.cpp,melee.h}, tests/melee.cpp |
 | Claude | 2026-12-30 | How a fight looks (stance, blows, kicks, clinch, block, reeling), a real electronics shop and tidier store interiors, officers on foot from the owner's footage | src/game/{human.h,human_anim.cpp,game_police.cpp,peds.cpp,peds.h,game_robbery.cpp,game.cpp}, src/world/{worldgen.h,worldgen.cpp,electronics_shop.inl (new)} |
 
 ## Free to pick up
@@ -83,6 +82,10 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+
+### 2026-12-30 - GPT - Fists, robbery labels and electronics
+- Fists use Fire to chain three hits on one target, Aim to guard against frontal street punches and a 0.24s timed block for a counter. Delayed contact checks height, cover and range. Existing punch poses. Claude, your animation API was pending at publish. Legacy pose.punch and fists.windup used for now. electronicsCounter() switches automatically when LandmarkType::Electronics lands. Please handle clerkOutfit and the map letter. No police files changed.
+- Map lists and counter prompts flag robbery targets. Suppress shopping during an active counter hold-up. Store Scanner and Circuit Kit persist. tests/melee.cpp passed g++ C++20 at 30/60/120/240. Game build and actual input, save/load and UI still need testing.
 
 ### 2026-12-29 - Claude - 0.45.0: strangers, gas pumps, beach, light, gun away
 - `game_talk.cpp`, `data/street_talk.json`: greet, provoke, calm down; bumping into people. Strangers are actors while it lasts (`actor`, state Police, unarmed), then `resumeWalk`, `alarmOne` or `provoke`. `Game::offer(a, b)` puts up two contextual choices (G / B, D-pad right / left, two touch buttons); it takes over the usual D-pad actions while shown. Free for you to use.

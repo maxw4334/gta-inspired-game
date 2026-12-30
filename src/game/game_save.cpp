@@ -43,6 +43,8 @@ bool Game::saveProgress(int slot) {
     json j;
     j["version"] = 1;
     j["money"] = money;
+    j["storeScanner"] = storeScanner;
+    j["circuitKit"] = circuitKit;
     j["keyCloner"] = traffic.security.keyCloner;
     j["armor"] = playerArmor;
     j["take"] = take;
@@ -126,6 +128,9 @@ bool Game::loadProgress(int slot) {
     try {
         money = std::max(0, j.value("money", money));
         traffic.autoDrive = {}; traffic.security = {};
+        fists = {};
+        storeScanner = j.value("storeScanner", false);
+        circuitKit = j.value("circuitKit", false);
         traffic.security.keyCloner = j.value("keyCloner", false);
         traffic.security.goods.restore(j.value("stolenGoods", 0));
         closeStation(); traffic.security.shop = {}; take = std::max(0, j.value("take", 0)); shopRest.clear();
@@ -239,6 +244,8 @@ void Game::resetGame() {
     money = 2500; playerHealth = 100; playerArmor = 0; missionsPassed = missionsFailed = 0;
     for (auto& e : vehicles) e.v->kept = 0;
     myCars.clear(); garage = {};
+    fists = {};
+    storeScanner = circuitKit = false;
     arsenal = Arsenal{};
     arsenal.give(W_PISTOL, 48);
     arsenal.select(W_PISTOL);

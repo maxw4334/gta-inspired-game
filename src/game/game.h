@@ -1,5 +1,6 @@
 #pragma once
 #include <map>
+#include "game/melee.h"
 #include "game/police_spawn.h"
 #include "game/race_line.h"
 #include "game/race_timing.h"
@@ -57,6 +58,12 @@ constexpr int PAUSE_ITEMS = 14, SAVE_SLOTS = 4, GRAPHICS_ITEMS = 14;
 QualitySettings qualityFromSettings(bool mobile);
 
 CarLook lookOf(const Vehicle& v); // paint, parts and cabin as they are now
+// Combined counters on older maps, separate Circuit Cove on newer ones.
+template<class T = LandmarkType> constexpr T electronicsCounter() {
+    if constexpr (requires { T::Electronics; }) return T::Electronics;
+    else return T::Store;
+}
+
 class Game {
 public:
     FrameProfile lastFrame; // timings of the last whole frame, for the overlay (set by main)
@@ -96,6 +103,14 @@ private:
     Effects effects;
     Arsenal arsenal;
     float playerHealth = 100, playerArmor = 0;
+    brawl::State fists;
+    void punchContact();
+    bool circuitKit = false, storeScanner = false;
+    static bool counterTarget(const Landmark& l) {
+        return l.enterable && l.shop.empty() &&
+            (l.type == LandmarkType::Store || l.type == LandmarkType::Sneakers || l.type == electronicsCounter());
+    }
+    const char* robberyLabel(int index) const;
     bool heldShot = false; // the trigger is pulled, the gun still on its way up
     float bloom = 0;        // the crosshair spreading with each shot
     float aimBlend = 0, fireHold = 0, shake = 0, hitMarker = 0, hurtFlash = 0, playerHitCooldown = 0;

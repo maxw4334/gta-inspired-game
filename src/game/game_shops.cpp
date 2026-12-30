@@ -4,7 +4,7 @@
 #include <algorithm>
 
 namespace {
-enum ShopKind { K_WEAPON, K_AMMO, K_ARMOR, K_HEAL, K_DRINK, K_OUTFIT, K_CAR, K_HAIR, K_BEARD, K_DYE, K_SHOES, K_HAT, K_GLASSES, K_INK, K_FETCH, K_CLONER, K_LEAVE };
+enum ShopKind { K_WEAPON, K_AMMO, K_ARMOR, K_HEAL, K_DRINK, K_OUTFIT, K_CAR, K_HAIR, K_BEARD, K_DYE, K_SHOES, K_HAT, K_GLASSES, K_INK, K_FETCH, K_CLONER, K_CIRCUIT, K_SCANNER, K_LEAVE };
 
 struct OutfitDef { const char* name; int price; uint32_t shirt, pants, shoes, shirt2; uint8_t top, bottom, shoe; uint8_t pattern = PAT_NONE; float loose = 0; };
 const OutfitDef OUTFITS[] = {
@@ -94,6 +94,8 @@ int Game::counterNear(vec3 p) const {
 }
 
 void Game::openShop(int lm) {
+    const auto& job = traffic.security.shop;
+    if (job.counterJob && job.store == lm && !job.outside && job.active()) return;
     shopOpen = lm;
     shopSel = 0;
     buildShopItems();
@@ -106,6 +108,14 @@ void Game::buildShopItems() {
     shopItems.clear();
     if (shopOpen < 0) return;
     const Landmark& l = world.data.landmarks[shopOpen];
+    if (l.type == electronicsCounter()) {
+        if (!storeScanner)
+            shopItems.push_back({"Store Scanner", "Shows empty tills on the map", 175, K_SCANNER, 0});
+        if (!circuitKit)
+            shopItems.push_back({"Circuit Kit", "25% faster ignition work", 325, K_CIRCUIT, 0});
+        if (!traffic.security.keyCloner)
+            shopItems.push_back({"Key Cloner", "Hardware / Electronics - skips keyless ignition", 850, K_CLONER, 0});
+    }
     char buf[96];
     switch (l.type) {
     case LandmarkType::GunShop:
@@ -140,8 +150,6 @@ void Game::buildShopItems() {
             if (const VehicleDef* d = vehicleLib.get(CARS[i].id)) shopItems.push_back({d->name, "delivered to the curb", CARS[i].price, K_CAR, i});
         break;
     case LandmarkType::Store:
-        if (!traffic.security.keyCloner)
-            shopItems.push_back({"Key Cloner", "Hardware / Electronics - skips keyless ignition", 850, K_CLONER, 0});
         shopItems.push_back({"Sola Cola", "+10 health", 3, K_DRINK, 10});
         shopItems.push_back({"Plantain chips", "+15 health", 4, K_DRINK, 15});
         shopItems.push_back({"Hot sandwich", "+35 health", 9, K_DRINK, 35});
@@ -199,6 +207,8 @@ void Game::shopBuy(int i) {
     money -= it.price;
     const Landmark& l = world.data.landmarks[shopOpen];
     switch (it.kind) {
+    case K_CIRCUIT: circuitKit = true; break;
+    case K_SCANNER: storeScanner = true; break;
     case K_CLONER: traffic.security.keyCloner = true; break;
     case K_WEAPON: {
         const WeaponDef& d = WEAPONS[it.arg];
@@ -267,7 +277,7 @@ bool Game::updateShop() {
             bool seated = transfer.remaining <= 0;
             if (seated && a.enterExitPressed) {
                 lock.cancel(); a.enterExitPressed = true;
-            } else if (!showMap && !paused) lock.cabin(seated && !(lock.premium && sec.keyCloner) ? frameDt * workHands(frameDt, true, lock.premium) : frameDt, seated, sec.keyCloner);
+            } else if (!showMap && !paused) lock.cabin(seated && !(lock.premium && sec.keyCloner) ? frameDt * workHands(frameDt, true, lock.premium) * (circuitKit ? 1.25f : 1.f) : frameDt, seated, sec.keyCloner);
             if (lock.stage == Stage::Done) {
                 sec.unlock(id); hands = {}; engineDelay = 0.8f;
                 if (audioOk) audio.play(Sfx::CarStart, current->position(), 1.f, ENGINE_VOICES[current->def.engine].starter);
@@ -362,17 +372,40 @@ void Game::renderClerks() {
     }
 }
 
+const char* Game::robberyLabel(int index) const {
+    const auto& l = world.data.landmarks[index];
+    if (!l.shop.empty()) {
+        auto it = shopRest.find(index);
+        bool empty = index == heist.lm ? (!heist.fresh || heist.till <= 0)
+                                      : (it != shopRest.end() && it->second > 0);
+        return empty ? "Till empty" : "Robbable";
+    }
+    if (!counterTarget(l)) return nullptr;
+    const auto& rest = traffic.security.storeRestock;
+    return index < int(rest.size()) && gameTime < rest[index] ? "Restocking" : "Robbable";
+}
+
 void Game::drawShopPrompt(float W, float H, float s) {
     if (current || shopOpen >= 0 || wastedTimer >= 0) return;
     int i = counterNear(player.position());
+    const auto& job = traffic.security.shop;
+    if (job.counterJob && job.store == i && !job.outside && job.active()) return;
     if (i < 0) return;
     const Landmark& l = world.data.landmarks[i];
     const char* verb = l.type == LandmarkType::Hospital ? "get treated" : l.type == LandmarkType::Garage ? "fetch a car" : (l.type == LandmarkType::Bar || l.type == LandmarkType::Burger ? "order" : l.type == LandmarkType::Barber ? "get a cut" : l.type == LandmarkType::Tattoo ? "get inked" : "shop");
     std::string msg = std::string("Press ") + buttonName("enter") + " to " + verb;
     if (input->lastDevice == InputDevice::Touch) msg = std::string("Tap ENTER to ") + verb;
-    float tw = ui::textWidth(msg.c_str(), 22 * s);
+    if (const char* label = robberyLabel(i)) {
+        if (std::string(label) != "Robbable") msg += std::string(" / ") + label;
+        else if (counterTarget(l) && (mission.active || wantedStars || traffic.security.shop.active()))
+            msg += " / Robbery unavailable";
+        else msg += " / Robbery: aim gun at clerk";
+    }
+    float font = 22*s;
+    font *= std::min(1.f, W*.76f/std::max(1.f,ui::textWidth(msg.c_str(),font)));
+    float tw = ui::textWidth(msg.c_str(), font);
     ui::rect(W * 0.5f - tw * 0.5f - 18 * s, H * 0.7f - 12 * s, tw + 36 * s, 46 * s, vec4(0, 0, 0, 0.5f));
-    ui::text(W * 0.5f, H * 0.7f, msg.c_str(), 22 * s, vec4(1, 1, 1, 1), 1);
+    ui::text(W * 0.5f, H * 0.7f, msg.c_str(), font, vec4(1, 1, 1, 1), 1);
 }
 
 void Game::drawShop(float W, float H, float s) {
@@ -407,7 +440,7 @@ void Game::drawShop(float W, float H, float s) {
     ui::rect(x0 - 20 * s, top - 20 * s, w + 40 * s, 130 * s + N * 64 * s + 70 * s, vec4(0.02f, 0.02f, 0.05f, 0.78f));
     ui::rect(x0 - 20 * s, top - 20 * s, w + 40 * s, 6 * s, vec4(l.color, 1));
     std::string title = l.name.substr(0, l.name.find(',')); // without the district
-    if (l.type == LandmarkType::Store) title += " / Electronics";
+    if (l.type == electronicsCounter()) title += " / Electronics";
     float ts = 36 * s; ts *= std::min(1.f, (w - 170 * s) / ui::textWidth(title.c_str(), ts));
     ui::text(x0, top, title.c_str(), ts, vec4(1, 1, 1, 1));
     char buf[64];

@@ -141,6 +141,40 @@ void Game::explode(vec3 pos, float power, Vehicle* source) {
         if (e.ai && e.ai->enabled && glm::length(e.v->position() - pos) < 40.f) { e.ai->panic = true; e.ai->panicTimer = 6.f; }
 }
 
+void Game::punchContact() {
+    const vec3 pos = player.position(), front(std::sin(player.yaw),0,std::cos(player.yaw));
+    int best = -1;
+    float score = 10.f;
+    vec3 dir = front;
+    for (int i=0; i<int(peds.peds.size()); ++i) {
+        const auto& p = peds.peds[i];
+        if (!p.alive() || p.state == Ped::Down) continue;
+        vec3 v = p.pos-pos;
+        if (std::abs(v.y) > .75f) continue;
+        v.y = 0;
+        float d = glm::length(v);
+        if (d < .04f || d > 1.65f) continue;
+        v /= d;
+        const float facing = glm::dot(front,v);
+        float cost = d + (1.f-facing)*1.5f - (p.hostile ? .35f : 0.f);
+        if (facing < .50f || cost >= score ||
+            !coverSight(pos+vec3(0,1.2f,0), p.pos+vec3(0,1.2f,0))) continue;
+        score = cost; best = i; dir = v;
+    }
+    if (best < 0) { fists.chain = 0; return; }
+    auto& p = peds.peds[best];
+    const bool heavy = fists.land(p.id), cop = p.cop;
+    const bool report = !p.gang && !p.hostile;
+    if (p.hostile && p.weapon == W_FIST) p.swing = 0;
+    peds.damage(best, heavy ? 30.f : 16.f, dir*(heavy ? 6.7f : 1.5f)+vec3(0,1,0));
+    if (p.alive() && p.state != Ped::Down) peds.stagger(p,dir*.65f);
+    if (report) { reportCrime(cop ? 40.f : 8.f, cop ? 2 : 1, pos, !cop); p.witness = !cop; }
+    hitMarker = .2f;
+    input->rumble(heavy ? .65f : .28f, .25f, heavy ? 150 : 85);
+    shotSound(0,p.pos+vec3(0,1.4f,0));
+    if (heavy) arsenal.cooldown = .58f;
+}
+
 void Game::fireWeapon() {
     const WeaponDef& d = arsenal.def();
     int w = arsenal.current;
@@ -160,22 +194,8 @@ void Game::fireWeapon() {
 
     if (w == W_FIST) {
         player.pose.punch = 0.001f; player.pose.punchArm ^= 1;
-        vec3 f(std::sin(camYaw), 0, std::cos(camYaw));
-        int best = -1; float bd = d.range;
-        for (size_t i = 0; i < peds.peds.size(); i++) {
-            const Ped& p = peds.peds[i];
-            if (p.state == Ped::Dead) continue;
-            vec3 rel = p.pos - ppos; rel.y = 0;
-            float dist = glm::length(rel);
-            if (dist < bd && dist > 0.05f && glm::dot(rel / dist, f) > 0.5f) { bd = dist; best = (int)i; }
-        }
-        if (best >= 0) {
-            bool cop = peds.peds[best].cop;
-            peds.damage(best, d.damage, f * d.impulse + vec3(0, 1.5f, 0));
-            if (!peds.peds[best].gang && !peds.peds[best].hostile) { reportCrime(cop ? 40.f : 8.f, cop ? 2 : 1, ppos, !cop); peds.peds[best].witness = !cop; } // a punch: only if an officer sees it, or somebody rings in
-            hitMarker = 0.2f;
-            shotSound(0, peds.peds[best].pos + vec3(0, 1.4f, 0));
-        }
+        fists.start();
+        arsenal.cooldown = .46f;
         return;
     }
     if (w == W_GRENADE) {
@@ -317,6 +337,9 @@ void Game::updateCombat(float dt) {
         arsenal.recoil = {};
     else arsenal.recoil.update(dt, camPitch, camYaw);
     arsenal.update(dt);
+    const bool canBox = !current && wastedTimer < 0 && bustedTimer < 0 && !tumble.down &&
+        !afloat() && !grapple.on && !cover.on && shopOpen < 0 && transfer.remaining <= 0;
+    if (!canBox || arsenal.current != W_FIST) fists = {};
     if (!current && wastedTimer < 0 && !tumble.down) {
         if (a.weaponNext || a.weaponPrev)
             if (!arsenal.cycle(a.weaponNext ? 1 : -1)) showToast("No ammo for your guns: the gun shop sells it", 3.f);
@@ -324,6 +347,12 @@ void Game::updateCombat(float dt) {
         if (a.reloadPressed) arsenal.startReload();
         const WeaponDef& d = arsenal.def();
         bool trigger = d.automatic ? a.fire : a.firePressed;
+        if (arsenal.current == W_FIST) {
+            heldShot = false;
+            if (canBox && fists.tick(dt, a.aim && player.pose.punch <= 0)) punchContact();
+            if (canBox && a.firePressed) fists.buffer = .16f;
+            trigger = canBox && fists.buffer > 0 && arsenal.cooldown <= 0;
+        } else fists = {};
         // From the hip the gun comes up first, and the shot goes off as it arrives.
         const bool gun = arsenal.current != W_FIST && arsenal.current != W_GRENADE;
         if (gun && aimBlend < 0.62f && (trigger || heldShot) && arsenal.reloadTimer <= 0) { heldShot = true; fireHold = std::max(fireHold, 0.8f); }
@@ -393,7 +422,7 @@ void Game::updateCombat(float dt) {
         bool onClerk = false;
         if (lm >= 0 && (!job.active() || job.counterJob) && !wantedStars) {
             const auto& place = shops[lm];
-            const bool ordinary = place.type == LandmarkType::Store || place.type == LandmarkType::Sneakers;
+            const bool ordinary = counterTarget(place);
             const vec3 delta = place.clerk + vec3(0,1.25f,0) - vec3(cam.pos);
             if (ordinary && glm::length(delta) > .1f && glm::dot(glm::normalize(delta), cam.forward) > .978f &&
                 lineOfSight(player.position()+vec3(0,1.5f,0),place.clerk+vec3(0,1.25f,0))) {
