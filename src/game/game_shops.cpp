@@ -31,7 +31,8 @@ const Pick GLASSES[] = {{"Bare face", 0, 0}, {"Sunglasses", 60, 1}, {"Clear fram
 
 struct CarPrice { const char* id; int price; };
 const CarPrice CARS[] = {{"sedan", 3500}, {"van", 5000}, {"pickup", 6500}, {"suv", 9000}, {"muscle", 14000}, {"sports", 24000},
-                         {"hatch", 2800}, {"coupe", 11000}, {"exec", 16000}, {"dune", 12000}, {"classic", 19000}, {"super", 65000}};
+                         {"hatch", 2800}, {"coupe", 11000}, {"exec", 16000}, {"dune", 12000}, {"classic", 19000}, {"super", 65000},
+                         {"rally", 13500}, {"estate", 31500}, {"trail", 12000}, {"ridge", 17500}};
 
 } // namespace
 int carPrice(const std::string& id) { for (auto& c : CARS) if (id == c.id) return c.price; return id == "box" || id == "boxtruck" ? 7000 : id == "minivan" || id == "wagon" ? 4200 : 6000; }
