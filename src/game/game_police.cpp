@@ -50,7 +50,7 @@ bool Game::coverSight(vec3 a, vec3 b) {
 bool Game::findCover(Ped& c, vec3 pp) {
     struct Cand { vec2 q; float score; };
     static std::vector<Cand> cands;
-    cands.clear();
+    cands.clear(); c.atDoor = false;
     vec2 p2(pp.x, pp.z), c2(c.pos.x, c.pos.z);
     float curDp = glm::length(c2 - p2);
     const bool hot = !c.gang && shotAgo < 5.f; // being shot at: whatever is nearest him, and no closer to the gun
@@ -120,6 +120,19 @@ bool Game::findCover(Ped& c, vec3 pp) {
                 }
         }
     }
+    if (hot) { // his own car door stands open: down behind that, if it is between them and nobody has it
+        const CollisionBox* best = nullptr; float bd = 4.5f; vec3 spot(0);
+        for (auto& b : openDoors) {
+            vec3 out = b.rot * vec3(1, 0, 0); out.y = 0; out = glm::normalize(out); const vec3 to = pp - b.center;
+            if (std::fabs(glm::dot(out, glm::normalize(vec3(to.x, 0, to.z)))) < 0.45f || curDp < 7.f) continue; // edge on
+            if (glm::dot(out, to) > 0) out = -out;
+            const vec3 q = b.center + out * 0.62f; const float dq = glm::length(vec2(q.x, q.z) - c2); bool taken = false;
+            for (auto& o : peds.peds) if (o.cop && &o != &c && o.alive() && o.state != Ped::Down && glm::length(vec2(o.pos.x - q.x, o.pos.z - q.z)) < 0.9f) taken = true;
+            for (auto& car : peds.cars) if (car.half.x > 0.3f) { const vec3 l = glm::conjugate(car.rot) * (q - car.center); if (std::fabs(l.x) < car.half.x + 0.22f && std::fabs(l.z) < car.half.z) taken = true; }
+            if (!taken && dq < bd) { bd = dq; best = &b; spot = q; }
+        }
+        if (best && coverSight(vec3(spot.x, c.pos.y + 1.45f, spot.z), pp + vec3(0, current ? 1.0f : 1.45f, 0))) { c.cover = c.peek = vec3(spot.x, c.pos.y, spot.z); c.peekLow = 0.25f; c.atDoor = true; return true; }
+    }
     if (cands.empty()) return false;
     std::sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& b) { return a.score < b.score; });
     vec3 eye = pp + vec3(0, current ? 1.0f : 1.45f, 0);
@@ -151,6 +164,21 @@ bool Game::findCover(Ped& c, vec3 pp) {
         return true;
     }
     return false;
+}
+
+bool Game::doorRay(vec3 from, vec3 dir, float far_, vec3& at, vec3& n) const {
+    bool any = false;
+    for (auto& b : openDoors) {
+        const quat inv = glm::conjugate(b.rot); const vec3 o = inv * (from - b.center), d = inv * dir; float t0 = 0, t1 = far_; int ax = 0; bool miss = false;
+        for (int i = 0; i < 3 && !miss; i++) {
+            if (std::fabs(d[i]) < 1e-6f) { miss = std::fabs(o[i]) > b.half[i]; continue; }
+            float u = (-b.half[i] - o[i]) / d[i], v = (b.half[i] - o[i]) / d[i]; if (u > v) std::swap(u, v);
+            if (u > t0) { t0 = u; ax = i; } t1 = std::min(t1, v); miss = t0 > t1;
+        }
+        if (miss || t0 <= 0) continue;
+        vec3 l(0); l[ax] = d[ax] > 0 ? -1.f : 1.f; far_ = t0; at = from + dir * t0; n = b.rot * l; any = true;
+    }
+    return any;
 }
 
 // Is the player shooting his way: within a metre and a half of him, or into what he is behind?
@@ -218,7 +246,8 @@ void Game::copCombat(Ped& c, float d, vec3 pp, float dt) {
         if (c.coverSearch <= 0) {
             // flanked: the player can see him behind it, so find somewhere else
             c.coverSearch = 0.5f;
-            if (coverSight(pp + vec3(0, 1.45f, 0), c.cover + vec3(0, 0.95f, 0))) { c.tactic = TacNone; c.coverSearch = 0; break; }
+            if (c.atDoor) { vec3 a2, n2; const vec3 from = pp + vec3(0, 1.45f, 0), to = c.cover + vec3(0, 0.6f, 0); if (!doorRay(from, glm::normalize(to - from), glm::length(to - from), a2, n2)) { c.tactic = TacNone; c.coverSearch = 0; break; } }
+            else if (coverSight(pp + vec3(0, 1.45f, 0), c.cover + vec3(0, 0.95f, 0))) { c.tactic = TacNone; c.coverSearch = 0; break; }
         }
         if (c.tacticTimer <= 0) { c.tactic = TacPeek; c.tacticTimer = c.gang ? aiRng.range(2.2f, 3.6f) : aiRng.range(1.5f, 2.4f); c.fireTimer = std::min(c.fireTimer, 0.15f); }
         break;
@@ -894,6 +923,7 @@ void Game::copShoot(Ped& c, float dist, float dt) {
         if (h.hit) { point = h.point; bulletHit(point, h.normal, vehicleForBody(h.body) != nullptr); }
         else point = muzzle + dir * 60.f;
     }
+    if (static const bool tell = getenv("BK_COPS") != nullptr; tell) LOGI("cop %u fires %.1f, tactic %d, crouch %.2f, %.0f m, %s", c.id, gameTime, (int)c.tactic, c.crouch, dist, hit ? "hit" : "miss");
     effects.muzzle(muzzle, dir, 0.8f); c.pose.kick.shoot(c.weapon, aiRng.range(-1.f, 1.f));
     effects.tracer(muzzle, point);
     peds.alarm(c.pos, 30.f);
@@ -1037,12 +1067,12 @@ void Game::updatePolice(float dt) {
         if (u.mode != PoliceUnit::Leave && !u.block && !u.foot) active++;
         if (u.swat) swats++;
     }
-    int want = std::min(wantedStars, traffic.maxCars >= 20 ? 5 : 3);
+    int want = std::min(wantedStars, traffic.maxCars >= 24 ? 5 : 3);
     unitSpawnTimer -= dt;
     const bool send = police_spawn::allowed(policeAsk(pp));
     peds.beatHeld = wantedStars > 0 && !copsSeePlayer; // nor does a beat cop stroll into the street he is hiding in
     if (wantedStars > 0 && active < want && unitSpawnTimer <= 0 && send) {
-        bool swat = wantedStars >= 5 && swats < (traffic.maxCars >= 20 ? 2 : 1); // 5 stars: armoured vans first
+        bool swat = wantedStars >= 5 && swats < (traffic.maxCars >= 24 ? 2 : 1); // 5 stars: armoured vans first
         const auto area = district_life::area(world.data.districtAt(lastSeenPos.x,lastSeenPos.z),lastSeenPos.x,lastSeenPos.z);
         unitSpawnTimer = spawnPoliceUnit(pp, swat) ? pace::UNIT_GAP * district_life::at(area,hour).dispatch : 0.3f;
     }
@@ -1160,6 +1190,7 @@ void Game::updatePolice(float dt) {
                 continue;
             }
             if (u.pulling) continue; // at a traffic stop: game_road.cpp has them
+            if (shotAgo < 3.f && lethalForce()) c->settle = std::min(c->settle, 0.1f); // no time for that
             if (c->settle > 0 && wantedStars > 0) { // out of the car: a look at what there is, the gun up if it calls for that, and only then off
                 c->settle -= dt; c->copMove = 0; c->tactic = TacNone; c->aimYaw = std::atan2(pp.x - c->pos.x, pp.z - c->pos.z); c->aiming = wantedStars >= 3 || armedSeen > 0;
                 if (!c->aiming) c->yaw += wrapAngle(c->aimYaw - c->yaw) * expDecay(5.f, dt);

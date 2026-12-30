@@ -97,6 +97,12 @@ void Game::updateCrashes(float dt) {
         if (aiRng.chance(dt * (2.f + 14.f * d->engineWear) * still))
             effects.steam(v.position() + v.rotation() * vec3(aiRng.range(-0.4f, 0.4f), 0.15f, v.def.size.z * 0.36f), v.velocity(), d->engineWear * still);
     }
+    for (auto& h : peds.helmets) { // shot off somebody's head
+        if (debris.size() >= 40) debris.erase(debris.begin());
+        Debris d; d.mesh = helmetMesh; d.color = vec3(0.13f, 0.14f, 0.15f); d.pos = h.at + vec3(0, 0.08f, 0); d.vel = h.vel; d.spin = vec3(aiRng.range(-12, 12), aiRng.range(-6, 6), aiRng.range(-12, 12));
+        debris.push_back(d); if (audioOk) audio.play(Sfx::HitMetal, h.at, 0.7f, 1.3f); effects.shards(h.at, d.vel, vec3(0, 1, 0), 5, vec3(0.2f), 0.02f);
+    }
+    peds.helmets.clear();
     for (auto& d : debris) {
         d.age += dt;
         if (d.still) continue;

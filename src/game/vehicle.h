@@ -6,6 +6,7 @@
 #include <Jolt/Physics/Vehicle/VehicleConstraint.h>
 #include <map>
 
+struct CollisionBox;
 struct VehicleDef {
     std::string id, name, style;
     float mass = 1400;
@@ -120,6 +121,7 @@ public:
     // Front doors, 0 left 1 right. openDoor asks for it to stand open; it swings there and back by itself.
     void openDoor(int side, bool open) { doorWant[side & 1] = open ? 1.f : 0.f; }
     bool swingDoors(float dt);      // once per frame; true when one has just shut
+    bool openDoorBox(int side, CollisionBox& out) const; // the panel of a door that stands open. False: it is shut, or gone
     float doorOpen(int side) const { return doorAt[side & 1]; }
     vec3 doorHandle(int side, float a) const; // outside handle, in the world
     float tireSlip() const { return slip; }

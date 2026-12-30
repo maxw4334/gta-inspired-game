@@ -13,10 +13,10 @@ template <size_t N> const char* any(Rng& r, const char* const (&a)[N]) { static 
 bool Game::lethalForce() const { return wantedStars >= 3 || armedSeen > 0; }
 
 void Game::arrestTest() {
-    if (static const char* how = getenv("BK_GUNFIGHT"); how && gameTime > 2.5) { // debug: stars, then f fires at the nearest officer / h holds the gun on them / nothing: only stands there
+    if (static const char* how = getenv("BK_GUNFIGHT"); how && gameTime > 2.5) { // debug: stars, then f fires at the nearest officer / h holds the gun on them / nothing: only stands there; m: misses by a metre
         static bool set = false; if (!set) { set = true; vec3 at = world.nearestRoadPoint(player.position()); if (RayHit g = physics.castRay(at + vec3(0, 6, 0), vec3(0, -1, 0), 20, true); g.hit) at.y = g.point.y; player.teleport(at + vec3(0, 0.1f, 0), player.yaw); forceWanted(how[0] - '0', playerTargetPos()); arsenal.give(W_PISTOL, 400); arsenal.current = W_PISTOL; }
         float bd = 70.f; const Ped* by = nullptr; for (auto& c : peds.peds) if (c.cop && c.unit >= 0 && c.alive()) if (const float d = glm::length(c.pos - player.position()); d < bd) { bd = d; by = &c; }
-        if (by) { const vec3 v = by->pos + vec3(0, 1.0f - 0.3f * by->pose.crouch, 0) - vec3(cam.pos); camYaw = std::atan2(v.x, v.z); camPitch = std::atan2(v.y, glm::length(vec2(v.x, v.z)));
+        if (by) { const vec3 v = by->pos + vec3(0, 1.0f - 0.3f * by->pose.crouch, 0) - vec3(cam.pos); camYaw = std::atan2(v.x, v.z) + (how[1] && how[2] == 'm' ? 0.95f / std::max(bd, 3.f) : 0.f); camPitch = std::atan2(v.y, glm::length(vec2(v.x, v.z)));
             if (how[1]) input->a.aim = true; if (how[1] == 'f') { static double next = 0; if (gameTime > next) { next = gameTime + 0.65; input->a.firePressed = input->a.fire = true; } } }
     }
     if (static const char* how = getenv("BK_ARREST"); how && gameTime > 2.5) { // debug: stars, then s stands still / w walks off / r runs

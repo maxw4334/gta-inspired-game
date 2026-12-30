@@ -180,7 +180,15 @@ void Game::updateCarCard(float dt) {
     }
     if (static const char* e = getenv("BK_AUTO"); e && current && gameTime > 2.5) { // debug: "x,z,speed": sets the waypoint and lets it drive
         static bool set = false; float x = 0, z = 0; int tier = 2; sscanf(e, "%f,%f,%d", &x, &z, &tier);
-        if (!set) { set = true; nav.picked = true; nav.dest = vec2(x, z); nav.fresh(); }
+        if (!set) { set = true; nav.picked = true; nav.dest = vec2(x, z); nav.fresh();
+        }
+        static int on = -1; static const bool block = getenv("BK_AUTO_PARKED") != nullptr; const auto& g = traffic.gpsDriver;
+        static bool lined = getenv("BK_AUTO_KERB") != nullptr; if (!lined && set) { lined = true; DriverAI t; traffic.join(*current, t); if (t.edge >= 0) { const TrafficLane l = traffic.lane(t.edge, t.from, t.lane); const vec2 u = glm::normalize(l.b - l.a), q = l.a + u * clampf(glm::dot(vec2(current->position().x, current->position().z) - l.a, u), 2.f, glm::length(l.b - l.a) * 0.4f); current->place(vec3(q.x, world.data.heightAt(q.x, q.y) + 0.7f, q.y), std::atan2(u.x, u.y)); } } // debug: from the lane, not from wherever the test put him
+        if (static float say = 0; traffic.autoDrive.active && (say += dt) > 0.5f) { say = 0; LOGI("auto  %.1f: %.0f,%.0f v %.1f limit %.1f thr %.2f brk %.2f steer %.2f skirt %.1f/%.1f blocked %.1f wait %d back %.1f held %.0f,%.0f edge %d", gameTime, current->position().x, current->position().z, current->forwardSpeed(), g.limit, a.throttle, a.brake, a.steer, g.skirt, g.skirtTo, g.blocked, g.waiting, g.backing, g.heldAt.x, g.heldAt.y, g.edge); }
+        if (block && traffic.autoDrive.active && g.edge >= 0 && g.edge != on) { // debug: somebody has left a car in his lane on every road
+            on = g.edge; const TrafficLane l = traffic.lane(g.edge, g.from, g.lane); const vec2 d = l.b - l.a; const float len = glm::length(d), at = glm::dot(vec2(current->position().x, current->position().z) - l.a, d / std::max(len, 1.f)) + 45.f;
+            if (at < len - 22.f) { const vec2 u = d / len, q = l.a + u * at; const vec3 p(q.x, world.data.heightAt(q.x, q.y) + 0.8f, q.y); spawnVehicle(*vehicleLib.get(on % 2 ? "van" : "sedan"), p, std::atan2(u.x, u.y), vec3(0.8f, 0.1f, 0.1f), -1); LOGI("auto: car left at %.1f %.1f", q.x, q.y); }
+        }
         static float next = 3.f; if (gameTime > next) { if (next < 3.5f) traffic.autoDrive.start(tier); next += 1.f; LOGI("auto %.0f: active %d %s speed %.1f at %.0f %.0f shot %d condition %.2f", gameTime, traffic.autoDrive.active, traffic.autoDrive.reason.c_str(), current->speed(), current->position().x, current->position().z, cine.showing ? cine.shot : -1, current->condition()); }
     }
     if (static const char* e = getenv("BK_CARD"); e && gameTime > atof(e)) a.radioHeld = true, a.radioPressed |= !c.open && c.held <= 0; // debug: held up from this second on

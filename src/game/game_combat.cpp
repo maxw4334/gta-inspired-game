@@ -177,7 +177,8 @@ void Game::fireWeapon() {
     arsenal.clip[w]--;
     bloom = std::min(1.6f, bloom + (w == W_SHOTGUN ? 1.2f : w == W_PISTOL ? 0.55f : 0.30f) * (gadgets.laser ? 0.6f : 1.f));
     bool moving = glm::length(vec2(player.velocity.x, player.velocity.z)) > 1.f;
-    float spread = d.spread * (gadgets.laser ? 0.65f : 1.f) * (aimBlend > 0.6f ? 1.f : 2.5f) * (moving ? 1.6f : 1.f);
+    float spread = d.spread * (gadgets.laser ? 0.65f : 1.f) * (aimBlend > 0.6f ? 1.f : w == W_SHOTGUN ? 1.6f : 2.5f) * (moving ? w == W_SHOTGUN ? 1.15f : 1.6f : 1.f);
+    std::vector<std::pair<uint32_t, int>> struckBy; // who took how many pellets
     vec3 camP(cam.pos);
     // start the ray level with the player so nothing between the camera and the player gets shot
     float t0 = std::max(0.f, glm::dot(ppos + vec3(0, 1.4f, 0) - camP, fwd));
@@ -202,7 +203,9 @@ void Game::fireWeapon() {
         } else if (pi >= 0 && pd < hd) {
             point = rayStart + dir * pd;
             bool cop = peds.peds[pi].cop;
-            peds.damage(pi, d.damage, dir * street_motion::bullet(d.impulse), &hitAt);
+            if (vec3 dp, dn; doorRay(rayStart, dir, pd, dp, dn) && !aiRng.chance(0.3f)) { bulletHit(dp, dn, true); if (k == 0) firstPoint = dp; effects.tracer(muzzle, dp); continue; } // into the car door they are behind
+            peds.damage(pi, d.damage * carry(w, pd), dir * street_motion::bullet(d.impulse), &hitAt);
+            if (w == W_SHOTGUN) { const uint32_t id = peds.peds[pi].id; auto it = std::find_if(struckBy.begin(), struckBy.end(), [&](auto& q) { return q.first == id; }); if (it == struckBy.end()) struckBy.push_back({id, pd < 20.f ? 1 : 0}); else if (pd < 20.f) it->second++; }
             bool killed = peds.peds[pi].state == Ped::Dead;
             if (cop) reportCrime(killed ? 140.f : 60.f, killed ? 3 : 2, ppos);
             else if (!peds.peds[pi].gang) { reportCrime(killed ? 45.f : 15.f, 1, ppos); peds.peds[pi].witness = true; }
@@ -226,6 +229,8 @@ void Game::fireWeapon() {
         if (k == 0) firstPoint = point;
         if (k == 0 || aiRng.chance(0.4f)) effects.tracer(muzzle, point);
     }
+    for (auto& [id, n] : struckBy) if (Ped* p = n >= 3 ? peds.find(id) : nullptr; p && p->state != Ped::Down && !(p->swat && p->health > 0) && (p->state != Ped::Dead || p->upright)) peds.topple(*p, vec3(fwd.x, 0, fwd.z) * 2.2f); // nobody stays on their feet through that
+    if (static const bool tell = getenv("BK_PED_TRACE") != nullptr; tell && w == W_SHOTGUN) for (auto& [id, n] : struckBy) if (Ped* p = peds.find(id)) LOGI("shotgun: %u took %d close pellets at %.1f m, health %.0f, state %d", id, n, glm::length(p->pos - ppos), p->health, (int)p->state);
     effects.muzzle(muzzle, glm::normalize(firstPoint - muzzle), w == W_SHOTGUN ? 1.6f : (w == W_PISTOL ? 0.8f : 1.1f));
     effects.casing(muzzle - fwd * muzzleLength(w), sx, player.velocity, w == W_SHOTGUN);
     player.pose.kick.shoot(w, aiRng.range(-1.f, 1.f)); // through the hands, the shoulders and the knees

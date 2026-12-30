@@ -162,7 +162,7 @@ private:
     Vehicle* vehicleForBody(JPH::BodyID id);
     void drawCombatHud(float W, float H, float s);
     bool audioOk = false;
-    GpuMesh* cube = nullptr;
+    GpuMesh* cube = nullptr; GpuMesh* helmetMesh = nullptr;
 
     // shops (game_shops.cpp): walk-in landmarks with a counter, plus the drive-in Fresh Coat
     struct ShopItem { std::string label, note; int price; int kind; int arg; };
@@ -171,6 +171,7 @@ private:
     float garageCooldown = 0;
     bool inTunnel = false;
     float tunnelDeep = 0;  // how far inside it the camera is, 0..1 over the first 45 m from a mouth
+    float darkEye = 0;     // 1: used to the dark, out where there is no lamp
     float eye = 0;         // -1 dazzled .. 1 still used to the light: follows tunnelDeep late
     bool indoors = false;             // camera inside a walk-in interior (no rain)
     int interiorAt(vec3 p) const;
@@ -339,6 +340,8 @@ private:
         float since = 0, still = 0, away = 0, quiet = 0, speak = 0.6f, shock = -1, rest = 0; int told = 0; bool fired = false, hit = false; vec3 miss{0};
     } orders;
     bool lethalForce() const; bool underFire(const Ped& c) const;
+    std::vector<CollisionBox> openDoors; // the metal of every car door that stands open, for people and bullets
+    bool doorRay(vec3 from, vec3 dir, float far_, vec3& at, vec3& n) const;
     void updateOrders(float dt); void arrestTest();
     bool copOrders(Ped& c, float d, vec3 pp, vec3 post, bool hasCar, bool sees, float dt);
     vec3 playerTargetPos() const { return current ? current->position() : player.position(); }

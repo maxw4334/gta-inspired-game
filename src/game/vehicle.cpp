@@ -1,4 +1,5 @@
 #include "game/axle.h"
+#include "world/worldgen.h"
 #include "game/vehicle.h"
 #include "game/driver_assist.h"
 #include "audio/audio.h"
@@ -827,6 +828,17 @@ bool Vehicle::swingDoors(float dt) {
         if (was > 0 && doorAt[k] <= 0) shut = true;
     }
     return shut;
+}
+
+bool Vehicle::openDoorBox(int k, CollisionBox& out) const {
+    if (doorAt[k & 1] < 0.3f || wrecked) return false;
+    const auto& o = def.nearSource->door[k & 1]; const float len = std::fabs(o.hinge.z - o.z1), sill = -def.size.y * 0.5f + def.clearance;
+    if (len < 0.3f) return false;
+    const mat4 m = glm::translate(mat4(1.f), position()) * glm::mat4_cast(rotation()) * doorSwing(def, k & 1, doorAt[k & 1]);
+    const float top = o.handleY + 0.06f;
+    out.center = vec3(m * vec4((k & 1 ? -1.f : 1.f) * std::fabs(o.hinge.x), (top + sill) * 0.5f, (o.hinge.z + o.z1) * 0.5f, 1));
+    out.half = vec3(0.06f, std::max(0.1f, (top - sill) * 0.5f), len * 0.5f); out.rot = glm::normalize(glm::quat_cast(m)); out.post = false;
+    return true;
 }
 
 vec3 Vehicle::doorHandle(int k, float a) const {

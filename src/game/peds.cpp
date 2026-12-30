@@ -284,7 +284,7 @@ uint32_t PedSystem::spawnCop(vec3 pos, float yaw, int weapon, int unit, bool swa
     p.weapon = weapon; p.unit = unit;
     p.goal = pos;
     if (swat) {
-        p.swat = true;
+        p.swat = p.helmet = true;
         p.health = 220;
         p.scale = rng.range(1.02f, 1.1f);
         p.outfit = policeOutfit(rng, true);
@@ -432,7 +432,16 @@ void PedSystem::damage(int idx, float amount, vec3 impulse, const body_hit::Hit*
     const Part part = shot ? shot->part : Chest;
     const bool head = shot && part <= Neck;
     const float force = std::min(amount / 38.f, 1.6f); // against a pistol round
-    const float vest = shot && p.swat && (part == Chest || part == Belly || part == Shoulder) ? 0.40f : 1.f;
+    const float vest = shot && p.swat && (part == Chest || part == Belly || part == Shoulder) ? 0.36f : 1.f; // plates in front, behind and over the shoulders; arms, legs and hips have nothing
+    if (shot && part == Head && (p.helmet || p.dazed > 0) && p.state != Ped::Dead) { // the helmet takes it and goes flying. Whatever comes next finds a head
+        if (p.helmet) {
+            p.helmet = false; p.dazed = 0.12f; p.outfit.hat = HAT_NONE;
+            helmets.push_back({shot->at, impulse * 0.9f + vec3(rng.range(-0.8f, 0.8f), rng.range(2.2f, 3.4f), rng.range(-0.8f, 0.8f))});
+            p.unsteady = std::min(0.95f, p.unsteady + 0.35f); p.pose.jolts.knock(Jolts::Head, glm::cross(shot->lever, inv * impulse / std::max(glm::length(impulse), 0.01f)) * 90.f); stagger(p, flat * 1.2f);
+            p.fireTimer = std::max(p.fireTimer, 0.9f); p.health -= 10.f; if (p.health <= 0) p.health = 1.f;
+        }
+        return;
+    }
     if (shot) amount *= harm(part) * vest;
     if (shot && p.rag) rags->strike(p.rag, shot->bone, shot->at, glm::normalize(impulse) * (2.6f * force));
     if (p.state == Ped::Dead && !p.upright) { if (!shot) p.kick += impulse * (glm::length(impulse) < 2.f ? 0.08f : 0.35f); return; }
@@ -492,7 +501,7 @@ void PedSystem::damage(int idx, float amount, vec3 impulse, const body_hit::Hit*
     if (p.health <= 0 || (!shot && (amount > 75.f || glm::length(impulse) > 6.5f))) {
         // blasts and cars bowl people over. A bullet has to take their legs first (reel), even one that kills, unless it was the head
         if (wasUp) { p.fallYaw = std::atan2(impulse.x, impulse.z); p.vel = p.vel * 0.7f + vec3(0, std::max(impulse.y * 0.3f, 0.f), 0); }
-        const bool walks = shot && wasUp && !head && !leg(part) && p.health <= 0 && p.diveT < 0 && glm::length(impulse) < 4.f && rng.chance(0.40f); // most go down where the bullet sends them
+        const bool walks = shot && wasUp && !head && !leg(part) && p.health <= 0 && p.diveT < 0 && glm::length(impulse) < 4.f && rng.chance(0.25f); // most go down where the bullet sends them
         if (p.health <= 0) died(p); else { p.state = Ped::Down; p.timer = 0; }
         if (walks) { p.upright = true; p.vel = vec3(0); p.unsteady = rng.range(0.15f, 0.55f); } // how many steps they have left in them
         else {
@@ -666,7 +675,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
     for (auto& p : peds) {
         p.social.phone = false;
         p.pose.time += dt;
-        p.transfer.tick(dt);
+        p.transfer.tick(dt); p.dazed = std::max(0.f, p.dazed - dt);
         if (p.state != Ped::Police && (p.transfer.entering || (p.transfer.remaining > 0 && p.state != Ped::Flee))) p.transfer = {};
         p.runOver -= dt;
         wounded(p, dt);

@@ -25,6 +25,13 @@ struct WeaponDef {
 
 extern const WeaponDef WEAPONS[W_COUNT];
 
+// What is left of a round's damage that far out: shot loses its bite quickly, a rifle round hardly at all.
+inline float carry(int w, float d) {
+    if (w == W_SHOTGUN) return lerpf(1.f, 0.30f, smoothstepf(13.f, 38.f, d));
+    if (w == W_RIFLE) return 1.f;
+    return lerpf(1.f, 0.65f, smoothstepf(30.f, 80.f, d));
+}
+
 struct Arsenal {
     gunfeel::Recoil recoil;
     bool owned[W_COUNT] = {true, false, false, false, false, false};
