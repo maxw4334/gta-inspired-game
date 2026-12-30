@@ -21,6 +21,8 @@ struct DriverAI {
     bool panic = false;       // floor it (after being shot at / crashed into)
     float panicTimer = 0;
     bool enabled = true;
+    int bay = -1;
+    float bayScan = 4.f, bayTime = 0;
     float blocked = 0;        // seconds held up by something in the way
     float hold = 0;           // seconds to stand on the brakes whatever else
     float pass = 0;           // seconds left pulling out round a parked car
@@ -62,6 +64,7 @@ public:
     void pilot(Vehicle&, const std::vector<TrafficBody>&, float, Rng&, const std::vector<vec2>&,
                size_t, int, float&, float&, float&, bool&);
     dispatch::State<vec3> reports;
+    int reportedLender = -1; // only the address dispatch actually received
     vec2 focus{0}; bool filling = false; // where the player is; true: just arrived, so cars may stand anywhere
     mutable std::vector<int> nearEdges; mutable vec2 nearFrom{1e9f};
     void init(const WorldData* w, bool lowEnd) { world = w; maxCars = lowEnd ? 23 : 64; }

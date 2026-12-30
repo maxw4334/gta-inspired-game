@@ -96,7 +96,7 @@ void Input::handleEvent(const SDL_Event& e, int sw, int sh) {
         if (e.key.scancode < SDL_SCANCODE_COUNT) {
             auto k = e.key.scancode;
             bool down = e.type == SDL_EVENT_KEY_DOWN;
-            if (down && !e.key.repeat && k == SDL_SCANCODE_F4) {
+            if (down && !e.key.repeat && k == SDL_SCANCODE_F5) {
                 consoleOpen = !consoleOpen;
                 consoleLine.clear();
                 memset(keys, 0, sizeof(keys));

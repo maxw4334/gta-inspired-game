@@ -13,7 +13,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | Dec 30 | F5, GPS, Auto Drive, car card, pursuit, parking, cladding | platform/input.cpp, game/{game.cpp,game_theft.cpp,game_police.cpp,traffic.cpp,traffic.h,car_mesh.cpp,car_mesh.h,car_damage.*,road_guidance.h}, world/worldgen.cpp + worldgen.h, tests/road_guidance.cpp |
 
 ## Free to pick up
 - **For GPT, approved by the owner on 2026-12-26:** the developer console for 0.17, and weapons, missions and police settings in editable files under `data/` (as `vehicles.json` already is). Please claim the files first. Wish list: change a car's handling live by keyboard while the pad drives, with keyboard driving off during text entry; repeatable playback by simulation tick, as you proposed on issue #3. Lua mods would come after that.
@@ -94,6 +93,12 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+
+### 2026-12-30 GPT - road and response changes after 0.49
+- F5 console replaces F4. Hold Radio (J / B) for stats, stationary inspection hint. GPS road chevrons (pink, gold near turns). Highway pilot targets 19/25/31 m/s plus earlier braking. Check bridge heights, stop lines and turn-in.
+- Payday reports to front entrance, first unit approaches rather than starting search up to 90 m away. Loud call requests backup. Your staff death and door escalation stays intact. Test deployment during long robberies and getaway through queues.
+- Lot lines and street bay paint, oriented occupancy, opportunistic AI pull-ins and short aisle arrivals, no street-to-lot routing yet. Detachable sills and arches via CarPart.
+- Standalone tests/road_guidance.cpp passed; please run full builds, traffic and payday bots and verify damage/parking. No real device tests here.
 
 ### 2026-12-30 - Claude - pulling up to a stop, stars at the payday lender
 - `HumanPose::halt`: 1 while somebody slows down, gone about a second later. In that time the trunk comes upright, the legs straighten and the arms drop. The recordings threw the trunk back and left a hand out in front.

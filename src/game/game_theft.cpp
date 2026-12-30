@@ -196,7 +196,8 @@ void Game::updateCarCard(float dt) {
     c.show += ((c.open ? 1.f : 0.f) - c.show) * expDecay(16.f, dt);
     if (c.car != current) { c.car = current; c.inCar = 0; } c.inCar += traffic.security.attempt.active || transfer.remaining > 0 ? 0.f : dt;
     if (!can) { c.open = false; c.held = 0; return; }
-    if (nav.picked && !nav.wasPicked && !traffic.autoDrive.active && !wantedStars && !racing() && !c.told) { c.told = true; showToast(std::string("Hold ") + buttonName("radio") + " for Auto Drive", 3.5f); }
+    if (!c.told && c.inCar > 3.f && !wantedStars && !mission.active && !c.open && !nav.picked) { c.told = true; showToast(std::string("Hold ") + buttonName("radio") + " for vehicle details", 3.f); }
+    if (nav.picked && !nav.wasPicked && !traffic.autoDrive.active && !wantedStars && !racing() && !c.told) { c.told = true; showToast(std::string("Hold ") + buttonName("radio") + " for car info / Auto Drive", 3.5f); }
     nav.wasPicked = nav.picked;
     // a short press is still the radio; it counts when the button is let go
     if (a.radioPressed && !c.open) { c.held = 1e-4f; a.radioPressed = false; }
@@ -235,7 +236,8 @@ void Game::updateCarCard(float dt) {
 
 void Game::drawCarCard(float W, float H, float s) {
     auto& c = carCard; if (c.show < 0.03f || !current) return;
-    const bool touch = input->lastDevice == InputDevice::Touch; const float k = c.show, w = 430 * s, h = 440 * s, x = lerpf(-w, touch ? W * 0.5f - w * 0.5f : 60 * s, k), y = H * 0.5f - h * 0.5f, pad = 22 * s;
+    s = std::min(s, H / 610.f);
+    const bool touch = input->lastDevice == InputDevice::Touch; const float k = c.show, w = 460 * s, h = 578 * s, x = lerpf(-w, touch ? W * 0.5f - w * 0.5f : 60 * s, k), y = H * 0.5f - h * 0.5f, pad = 22 * s;
     const vec4 white(1, 1, 1, 0.96f * k), soft(0.70f, 0.75f, 0.85f, 0.95f * k), green(0.42f, 1.f, 0.58f, k), amber(1.f, 0.72f, 0.32f, k);
     c.all = vec4(x, y, w, h);
     ui::rect(x, y, w, h, vec4(0.025f, 0.035f, 0.065f, 0.86f * k)); ui::rect(x, y, w, 5 * s, vec4(1.f, 0.42f, 0.70f, k));
@@ -247,9 +249,17 @@ void Game::drawCarCard(float W, float H, float s) {
     char buf[48]; std::snprintf(buf, sizeof(buf), "%d%% condition", (int)std::lround(current->condition() * 100.f)); ui::text(x + pad, y + 58 * s, buf, 14 * s, soft);
     auto money_ = [&](int v) { if (v <= 0) return std::string("-"); return "$" + std::to_string(v); };
     const bool hot = card.tracker != "None";
-    const std::pair<const char*, std::string> rows[] = {{"Access", card.access}, {"Security", card.security}, {"Tracker", card.tracker}, {"Sell value", hot && card.sellValue <= 0 ? "pull the tracker first" : money_(card.sellValue)}, {"Registration", money_(card.registrationCost)}};
+    const auto& spec = current->def;
+    const std::string driveType = spec.drive == "awd" ? (spec.locked ? "Locked AWD" : "AWD") :
+                                  spec.drive == "rwd" ? "RWD" : "FWD";
+    const std::string power = spec.ev ? "Electric" : spec.hybrid ? "Hybrid" : "Gas";
+    const std::string capacity = stock.id == "swat" ? "4 crew" : "2 front seats";
+    const std::pair<const char*, std::string> rows[] = {{"Access", card.access}, {"Security", card.security}, {"Tracker", card.tracker}, {"Sell value", hot && card.sellValue <= 0 ? "pull the tracker first" : money_(card.sellValue)}, {"Registration", money_(card.registrationCost)},
+        {"Drivetrain", driveType + " / " + power}, {"Capacity", capacity},
+        {spec.ev ? "Battery" : "Fuel", std::to_string((int)std::lround(current->fuel * 100)) + "%"},
+        {"Ignition", traffic.security.locked(id) ? "Locked" : "Unlocked"}};
     float ry = y + 92 * s;
-    for (int i = 0; i < 5; i++, ry += 32 * s) { ui::text(x + pad, ry, rows[i].first, 17 * s, soft); ui::text(x + w - pad, ry, rows[i].second.c_str(), 17 * s, i == 2 ? hot ? amber : green : i == 0 && card.access != "Personal" ? amber : white, 2); }
+    for (int i = 0; i < 9; i++, ry += 32 * s) { ui::text(x + pad, ry, rows[i].first, 17 * s, soft); ui::text(x + w - pad, ry, rows[i].second.c_str(), 17 * s, i == 2 ? hot ? amber : green : i == 0 && card.access != "Personal" ? amber : white, 2); }
     ui::rect(x + pad, ry + 2 * s, w - 2 * pad, 2 * s, vec4(1, 1, 1, 0.14f * k)); ry += 18 * s;
     ui::text(x + pad, ry, "Radio", 17 * s, soft); ui::text(x + w - pad, ry, g_settings.radioEnabled ? "On" : "Off", 17 * s, white, 2); ry += 40 * s;
     const auto& drive = traffic.autoDrive; const bool ready = drive.active || (nav.picked && !wantedStars && !racing());
