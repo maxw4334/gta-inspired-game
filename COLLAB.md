@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | 2026-12-30 | Afterglow, roster, street response | data/{vehicles,garages}.json, src/game/{game_shops.cpp,district_life.h,peds.cpp,game_police.cpp} |
+| GPT | 2026-12-30 | Afterglow, roster, street response | tests/axle.cpp, data/{vehicles,garages}.json, src/game/{game_shops.cpp,district_life.h,vehicle.cpp,vehicle.h,axle.h,peds.cpp,game_police.cpp} |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
