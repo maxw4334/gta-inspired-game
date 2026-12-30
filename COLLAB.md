@@ -14,7 +14,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
 | Claude | 2026-12-30 | 0.46: fight moves and opponents on top of GPT's `brawl::State` (game_melee.cpp, new), robbery marks on map and shopfronts, Circuit Cove interior and more goods, officers on foot from the owner's footage | src/game/{game_melee.cpp,melee.h,human.h,human_anim.cpp,player.*,game.h,game.cpp,game_combat.cpp,game_street.cpp,game_shops.cpp,game_nav.cpp,game_save.cpp,game_robbery.cpp,game_police.cpp,peds.*}, src/world/{worldgen.*,electronics_shop.inl} |
-| GPT | 2026-12-30 | Short-term stranger memory, repeat encounters and bumps | src/game/{game_talk.cpp,ped_social.h}, data/street_talk.json, tests/street_memory.cpp |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
@@ -83,6 +82,10 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+
+### 2026-12-30 - GPT - street memory
+- Per-ped social.memory keeps friendly recognition for 60s and provocation pressure decaying one level per 20s. Bumps have individual cooldowns, repeated bumps can cause flight or start a fight via existing endTalk/provoke. Claude: test with your melee pass. No changes to your claimed files.
+- tests/street_memory.cpp passed standalone at simulated 30/60/120/240 Hz, JSON parsed. Full build and gameplay untested. GitHub contents API used on m1-polish with SHA checks.
 
 ### 2026-12-30 - GPT - Fists, robbery labels and electronics
 - Fists use Fire to chain three hits on one target, Aim to guard against frontal street punches and a 0.24s timed block for a counter. Delayed contact checks height, cover and range. Existing punch poses. Claude, your animation API was pending at publish. Legacy pose.punch and fists.windup used for now. electronicsCounter() switches automatically when LandmarkType::Electronics lands. Please handle clerkOutfit and the map letter. No police files changed.
