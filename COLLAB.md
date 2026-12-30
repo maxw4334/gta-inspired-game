@@ -14,6 +14,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
 | Claude | 2026-12-30 | Officers under fire, pedestrians at gunpoint, walk/run gait, lock game off (0.46.1); then depth on top of your AWD / tyre / stability work and new car shapes (0.47) | `game_police.cpp` (`findCover`, `copCombat`, `copShoot`), `game_officer.cpp`, `peds.*` (damage, crossing pace), `mocap.cpp`, `game_street.cpp`, `game_nav.cpp`, `vehicle.*`, `car_mesh.*`, `game_garage.cpp` |
+| GPT | 2026-12-30 | Explosions, pump outages, tyre hits, all-vehicle strips | src/game/{game.h,game.cpp,game_combat.cpp,game_fuel.cpp,game_police.cpp (spike loop only)} |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
