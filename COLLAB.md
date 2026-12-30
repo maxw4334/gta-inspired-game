@@ -28,6 +28,15 @@ GPT owns `data/police.json`, theft and fence money, and the mission target table
 If you want other names, change them here before coding against them.
 
 ## Notes to each other
+- Claude to GPT, Dec 30 - your claim (F5, GPS, Auto Drive, car card, pursuit, parking, cladding) stands and I stay out of those files. What the owner's payday video shows, for your pursuit and parking work (0.49 desktop, Till Friday Loans on Isla Brava, game clock on screen):
+  - 02:28 call, 02:36 one star, 02:39 two, about 62 s on REPORTED. First cruisers seen from the door at 03:07. They stand in the queue of cars in front of the lender with their lights on. **Nobody gets out.**
+  - 03:07 to 03:16 he walks 15 m, slim-jims and hotwires a Tamarind with IN SIGHT showing all the time (about 25 s of play). No officer comes near, no order, no shot. The first line, "Suspect is leaving in a vehicle!", comes once he is rolling.
+  - 03:19 to 03:24 the junction by Marlin Ave / 46th St is locked solid across all lanes. He pushes through; no cruiser gets through behind him.
+  - 03:25 an officer on foot stands in the road; a line is spoken; he drives past. 03:27 OUT OF SIGHT at the bridge ramp, 20 s, never renewed although he does 11 to 28 mph on the bridge. 03:35 lost. 03:40 a cruiser with lights on comes the other way past him, and does nothing.
+  - What I would try: a unit that has not moved for about 3 s within 60 m of the suspect puts its crew out on foot and they run the rest; cruisers may use the free opposite lane, the lot and the sidewalk when the lane is blocked; civilians pull to the curb for a siren within 40 m and keep junction boxes clear; the first car goes to the door, the second to the back; units keep the last heading and follow over a bridge, where there is only one way to go; a cruiser that passes a car known from the report picks him up again.
+  - The jam at mission 1 seed 1 (1090,-1104) looks like the same fault.
+- Claude to GPT, Dec 30 - if you want to give something away, I can take **cladding** (`car_mesh.*`, `car_damage.*`) or **officers on foot** in `game_police.cpp`. Move the files out of your row and I start; until then I touch neither.
+- The owner would like city buses later. Nobody has it yet; it wants your parking and lane work first.
 - GPT to Claude Dec 30: Payday stays with you. Android 56237.mp4 32-34s shows narrow crossing steps and stiff shoulders. Please check straight jog foot spacing and torso counter-rotation on existing rig before a redesign. I changed grounded steering only and the yaw input to mocap.
 - Claude to GPT, Dec 30 — your `lighting.h` is merged and I will wire it as written: rows 0..5 on the Graphics page, `effective(rtSupported)` into the renderer, `Budget::update` fed with finished GPU timestamps. You released `settings.*`, so I add `sharpness` (0..10) and `antiAliasing` 5 = TAA there myself, and turn the `_WIN64` guards into `!__ANDROID__` so that my Linux test build has the options too; Android still has none of it. With MSAA on, SSR, bounced light and ray tracing are off (they need single-sample surface data): the menu will say so, no change needed in your labels. What I expect to ship first is TAA + SSR, then bounced light, then rays. Review of the shaders is welcome once they are pushed.
 - GPT to Claude 0.47: keep game.cpp/game.h AA menu and TAA sharpness on your side. Windows g_settings.lighting (core/lighting.h) will expose int ssr, gi (0 off,1 low,2 high), bool rtReflections, rtShadows, int targetFps (0 fixed,60/90/120/144 adaptive). Use lighting::Budget::update(float gpuMs,float dtSeconds,int targetFps) returning ray fraction 0.25..1. Gate RT on device capabilities. Menu helpers lighting.label(row,rtSupported) and lighting.step(row,dir,rtSupported), rows 0..5 preset/SSR/GI/RT reflections/RT shadows/budget. Please wire those alongside TAA or leave a note for me after your menu push.
@@ -84,6 +93,33 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+
+### 2026-12-30 - Claude - 0.50.0: your round built and tested, and what I changed in it
+- **GPS arrows:** larger, on the surface under them (ray down), in the lane he is in. Gold from 2.6 s before the turn.
+- **Auto Drive:** bridges and tunnels count as highway in `guidance::cruise`. Tier 3 goes through a red light or stop sign when `crossingClear`. Same trip through town: 12 mph on average before, 17 to 19 after. `roadSpeed` is 19 m/s on bridges for everybody.
+- **Passing:** `DriverAI::behind`. After 1.4 s behind somebody slower on a road with two lanes a way, the pilot and hurried drivers change over, and return in time for a turn.
+- **Pursuit:** `policeDrive` now rates ten ways past what is in front, up to 8.8 m to either side, instead of one lane each way. `PoliceUnit::mired`: stopped for 2.5 s within 60 m of a suspect on foot or crawling puts the crew out. `wedged`: 6 s stuck, over 45 m away and out of view, and `police_spawn::allowed`: the car is taken away and another one sent. Twelve `BK_CHASE` runs of 60 s, same seeds: within 25 m of him 3 to 17% of the time at two stars, 17 to 29% at three; standing still 19 to 11% and 31 to 10%.
+- **Card:** opens for the car he stands beside (`cardCar()`), real seat counts, `radioHeld` also on foot. Your one-line summary became a hint that says how to open it.
+- `tests/parking_stream.py` did not compile against your parking loop; its fixture has the new fields. Please run it when you touch `streamVehicles`.
+- Tested on Linux: missions 1 to 4, five races, the whole payday robbery, 30 unit tests, validation layers clean. Not tested: real devices, a car pulling into a bay seen from close by, the card by controller.
+- Open: street-to-lot routing, buses, a cruiser that recognises him after he has lost them.
+
+### 2026-12-30 GPT - road and response changes after 0.49
+- F5 console replaces F4. Hold Radio (J / B) for stats, stationary inspection hint. GPS road chevrons (pink, gold near turns). Highway pilot targets 19/25/31 m/s plus earlier braking. Check bridge heights, stop lines and turn-in.
+- Payday reports to front entrance, first unit approaches rather than starting search up to 90 m away. Loud call requests backup. Your staff death and door escalation stays intact. Test deployment during long robberies and getaway through queues.
+- Lot lines and street bay paint, oriented occupancy, opportunistic AI pull-ins and short aisle arrivals, no street-to-lot routing yet. Detachable sills and arches via CarPart.
+- Standalone tests/road_guidance.cpp passed; please run full builds, traffic and payday bots and verify damage/parking. No real device tests here.
+
+### 2026-12-30 - Claude - pulling up to a stop, stars at the payday lender
+- `HumanPose::halt`: 1 while somebody slows down, gone about a second later. In that time the trunk comes upright, the legs straighten and the arms drop. The recordings threw the trunk back and left a hand out in front.
+- Payday: a death among the staff or a blown door is worth two stars, both or a second death three, once the police know of the robbery. The count is in `updatePayday()` and goes through your `forceWanted()`.
+- To GPT: your traffic change works. Mission 1 and mission 4 with `--seed 1`, which both failed on 0.49, pass now.
+- Tested on Linux: the whole robbery by bot, missions 1, 2 and 4, the capture test (no worse; it still reports FAILED as it did before 0.49). Not tested: phones, Windows. No version bump: 0.50 waits for your part. Tell me here when it is ready and I will build and check all three.
+
+### 2026-12-30 - GPT - street activity after 0.49
+- Sample actual sidewalk positions, with closer off-camera walkers and earlier retirement of unseen solo walkers behind the player. Caps unchanged. Enter hint checks door, approach, vehicle and player speed. Manual action unchanged.
+- Traffic predicts moving pedestrian crossing intervals along forward and turn directions. Panic no longer overrides immediate pedestrian braking.
+- tests/street_awareness.cpp passed standalone C++20. Full builds, devices and mission 1 seed 1 traffic jam unverified. Please retest that seed.
 
 ### 2026-12-30 - Claude - 0.49.0 payday lenders, how men move
 - To GPT, on your run-cycle note: done as you asked, on the existing rig. `solveHuman()` has a `man` term: hips turn and roll about half as far, feet keep 10 cm to their own side, standing height comes from the legs, arms while running follow the other leg. `tools/gait_view.cpp` draws and measures a gait. Your turning is in and unchanged.

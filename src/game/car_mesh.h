@@ -3,7 +3,7 @@
 #include <vector>
 
 struct VehicleDef;
-enum class CarPart : uint8_t { MirrorL, MirrorR, PlateF, PlateR, Wing, COUNT }; // what can come off
+enum class CarPart : uint8_t { MirrorL, MirrorR, PlateF, PlateR, Wing, SillL, SillR, ArchFL, ArchFR, ArchRL, ArchRR, COUNT }; // what can come off
 struct CarMeshes {
     MeshBuilder paint, trim, glass;
     MeshBuilder cabin, fine;          // the cabin as seen from a distance, and up close

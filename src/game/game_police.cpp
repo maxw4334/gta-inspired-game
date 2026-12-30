@@ -418,6 +418,7 @@ void Game::forceWanted(int stars, vec3 at) {
 }
 
 void Game::clearWanted(const char* msg) {
+    traffic.reportedLender = -1;
     if (getenv("BK_POLICE_TRACE") && wantedStars) LOGI("cleared after %.1f s, spotted %d", unseenTime, wantedSpotted);
     if (wantedStars > 0 && msg) showToast(msg, 3.f);
     traffic.reports.drivers.clear();
@@ -648,8 +649,14 @@ void Game::policeDrive(PoliceUnit& u, float dt, VehicleInput& vi) {
     if (pursuitCar && direct) u.routeTimer = 0.f;
 
 
+    // One cruiser covers the reported entrance. Backup can sweep the nearby roads.
+    bool responder = pursuitCar && traffic.reportedLender >= 0 && !wantedSpotted && !copsSeePlayer;
+    if (responder) for (const auto& unit : units) {
+        if (&unit == &u) break;
+        if (unit.car && !unit.block && (unit.mode == PoliceUnit::Chase || unit.mode == PoliceUnit::OnFoot)) { responder = false; break; }
+    }
     // lost them: once at the last-seen spot (or as close as the roads go), sweep nearby streets
-    if (chasing && !copsSeePlayer) {
+    if (chasing && !copsSeePlayer && !responder) {
         bool routeDone = !u.route.empty() && u.routeAt + 1 >= u.route.size();
         if (u.searchTimer < 0 && (dist < 22.f || (routeDone && dist < 90.f))) u.searchTimer = 0.f;
         if (u.searchTimer >= 0) {
@@ -772,6 +779,7 @@ void Game::policeDrive(PoliceUnit& u, float dt, VehicleInput& vi) {
         if (current && current->speed() >= 4.f) want = current->speed() + 8.f + (dist > 20.f ? 10.f : 0.f); // run them down
         else want = clampf((dist - 14.f) * 0.75f, 0.f, 21.f);   // pull up near a stopped car / someone on foot
     } else want = u.searchTimer >= 0 ? 15.f : 31.f; // cruise while searching
+    if (responder && std::fabs(lastSeenPos.y-p.y)<3.f) want = std::min(want, std::sqrt(9.f * std::max(0.f, dist - 16.f)));
     if (live) want = std::min(want,pursuit::cornerLimit(ang,v.gripScale,wantedStars >= 3 ? 48.f : 42.f));
     else want = std::min(want, std::max(6.f, 33.f - std::fabs(ang) * 32.f));         // slow for corners
     if (std::fabs(ang) > 1.6f && !direct) want = std::min(want, 6.f);
@@ -816,18 +824,36 @@ void Game::policeDrive(PoliceUnit& u, float dt, VehicleInput& vi) {
                 });
             }
         }
-        if (!convoy && nearest < 28.f && std::fabs(ang)<.38f && !driver.press) {
-            if ((side < 0 && !left) || (side > 0 && !rightFree)) side = -side;
-            if ((side < 0 ? left : rightFree) && nearest > 3.f) {
-                const float reach = std::max(10.f,nearest+4.f);
-                vec2 pass = fwd*reach + right*(side*3.5f);
-                const float len = glm::length(pass);
-                if (!physics.castRay(p+vec3(0,.55f,0),vec3(pass.x,0,pass.y)/len,len,true).hit) {
-                    steer = v.steerFor(std::atan2(side*3.5f,reach)*.7f);
-                    if (nearest > v.def.size.z+1.f) want = std::max(want,3.f);
+        const float half = v.def.size.z*.5f, seen_ = clampf(12.f + fs*1.7f, 26.f, 50.f);
+        if (!convoy && nearest < seen_ && std::fabs(ang) < .6f && !driver.press) {
+            // Something is in the way: look for the best way past across the whole street, the far lanes and the sidewalk included.
+            struct Way { float off, room, worth; } ways[10]; int n = 0;
+            for (float off : {-2.7f, 2.7f, -3.7f, 3.7f, -5.2f, 5.2f, -7.f, 7.f, -8.8f, 8.8f}) {
+                const float ramp = 3.f + std::fabs(off)*1.5f + std::max(0.f, fs)*.35f; float room = seen_;
+                for (const auto& b : trafficBodies) {
+                    if (b.id == &v || b.id == current || std::fabs(b.pos.y-p.y)>3.f) continue;
+                    const vec2 rel(b.pos.x-p.x,b.pos.z-p.z); const float along = glm::dot(vec2(b.vel.x,b.vel.z),fwd); float ahead = glm::dot(rel,fwd);
+                    if (ahead < -half-b.radius || ahead > seen_+12.f) continue;
+                    if (std::fabs(glm::dot(rel,right) - off*smoothstepf(0.f,ramp,std::max(0.f,ahead))) > b.halfW+v.def.size.x*.5f+.25f) continue;
+                    if (along < -2.f) ahead += along*1.3f; // coming this way
+                    room = std::min(room, std::max(0.f, ahead-b.radius-half));
                 }
-            } else if (!left && !rightFree && want < 1.f) waiting = true;
+                ways[n++] = {off, room, room - std::fabs(off)*1.1f};
+            }
+            std::sort(ways, ways+n, [](const Way& a, const Way& b) { return a.worth > b.worth; });
+            const float own = std::max(0.f, nearest-half-2.4f); bool found = false;
+            for (int k = 0; k < 3 && !found; k++) {
+                const Way& w = ways[k]; if (w.room < own+4.f) break;
+                const float ramp = 3.f + std::fabs(w.off)*1.5f + std::max(0.f, fs)*.35f;
+                const vec2 out = fwd*ramp + right*w.off; const float len = glm::length(out), on = clampf(w.room-ramp, 2.f, 14.f);
+                if (physics.castRay(p+vec3(0,.65f,0),vec3(out.x,0,out.y)/len,len,true).hit || physics.castRay(p+vec3(out.x,.65f,out.y),vec3(fwd.x,0,fwd.y),on,true).hit) continue;
+                found = true; steer = v.steerFor(clampf(std::atan2(w.off,ramp)*1.15f, -.8f, .8f));
+                want = std::max(want, std::min(std::fabs(w.off) > 4.5f ? 11.f : 17.f, pursuit::followLimit(0.f, w.room+half+2.f, half, v.gripScale)));
+                want = std::max(want, 3.5f);
+            }
+            left = left || found; if (!found && !left && !rightFree && want < 1.f) waiting = true;
         }
+        (void)side;
         const bool boxed = nearest < 12.f && !left && !rightFree;
         if (driver.nudge((boxed || waiting) && dist > 20.f, fs, dt)) { waiting = false; want = std::max(want, 3.6f); }
     } else {
@@ -849,6 +875,7 @@ void Game::policeDrive(PoliceUnit& u, float dt, VehicleInput& vi) {
             want = std::min(want, std::max(8.f, theirs + 6.f));
         }
     }
+    if (responder && dist < 17.f && std::fabs(lastSeenPos.y-p.y)<3.f) { u.stuck = u.reverse = 0; vi = {0, fs > 1.5f ? 1.f : 0.f, 0, fs <= 1.5f}; return; }
     // Commit to stopping even if the suspect runs past the front bumper.
     if (direct && dist < 17.f && (!current || current->speed() < 4.f)) {
         u.stuck = u.reverse = 0;
@@ -876,6 +903,7 @@ void Game::policeDrive(PoliceUnit& u, float dt, VehicleInput& vi) {
         }
         if (clear) u.reverse = 1.05f;
     } else if (!pursuitCar && u.stuck > 1.6f) { u.stuck = 0; u.reverse = 1.3f; }
+    if (static const bool log = getenv("BK_CHASELOG") != nullptr; log && pursuitCar && std::fmod(gameTime, 1.0) < dt) LOGI("unit %d t %.0f: %.0f m, v %.1f want %.1f ang %.2f direct %d live %d wait %d stuck %.1f leg %d/%d age %.0f at %.0f %.0f", (int)(&u - units.data()), gameTime, dist, fs, want, ang, direct, live, waiting, u.stuck, (int)u.routeAt, (int)u.route.size(), u.age, p.x, p.z);
     float err = want - fs;
     vi.steer = steer;
     vi.throttle = err > 0 ? clampf(err * 0.4f, 0.f, 1.f) : 0.f;
@@ -971,7 +999,11 @@ void Game::updatePolice(float dt) {
             if (mission.active && dispatch::hold(mission, mission.place == incident.store)) {
                 traffic.reports.record(place.pos, 1, 25.f);
             } else {
-                forceWanted(localCall ? std::max(1, traffic.reports.pending.stars) : 1, place.pos);
+                const bool lender = place.type == LandmarkType::Payday && !place.pay.empty() && !wantedStars;
+                const int response = 1; // updatePayday handles casualties and explosives
+                if (lender) traffic.reportedLender = incident.store;
+                forceWanted(localCall ? std::max(response, traffic.reports.pending.stars) : response,
+                            lender ? place.pay[Landmark::PFrontOut] : place.pos);
                 if (localCall) wantedHeat = std::max(wantedHeat, traffic.reports.pending.heat);
                 showToast("Store reported / " + incident.description(), 4.f);
             }
@@ -1069,6 +1101,7 @@ void Game::updatePolice(float dt) {
         if (u.swat) swats++;
     }
     int want = std::min(wantedStars, traffic.maxCars >= 24 ? 5 : 3);
+    if (wantedStars == 1 && traffic.reportedLender >= 0 && incident.loud && !wantedSpotted) want = 2;
     unitSpawnTimer -= dt;
     const bool send = police_spawn::allowed(policeAsk(pp));
     peds.beatHeld = wantedStars > 0 && !copsSeePlayer; // nor does a beat cop stroll into the street he is hiding in
@@ -1137,19 +1170,29 @@ void Game::updatePolice(float dt) {
         if (u.mode == PoliceUnit::Chase && u.car && wantedStars > 0) {
             float d = glm::length(u.car->position() - pp);
             bool slowTarget = !current || current->speed() < 4.f;
-            if (street_motion::deploy(d, u.car->speed() - 1.6f, slowTarget, copsSeePlayer)) for (int k = 0; k < std::min(u.seats, 2); k++) u.car->openDoor(k, true); // hand on the door before it has stopped
-            if (street_motion::deploy(d, u.car->speed(), slowTarget, copsSeePlayer)) u.exitDelay += dt; else u.exitDelay = 0;
+            const bool attend = traffic.reportedLender >= 0 && !wantedSpotted && !copsSeePlayer &&
+                glm::length(u.car->position() - lastSeenPos) < 31.f && u.car->speed() < 1.2f &&
+                !std::any_of(units.begin(), units.end(), [](const auto& other) {
+                    return other.car && !other.block && other.mode == PoliceUnit::OnFoot;
+                });
+            // Stuck in the queue with him in plain view, or known to be just up the road: they run the rest.
+            const vec3 known = copsSeePlayer ? pp : lastSeenPos; const float far_ = glm::length(vec2(u.car->position().x - known.x, u.car->position().z - known.z));
+            if (!u.block && slowTarget && far_ < 60.f && u.car->speed() < 1.2f && (copsSeePlayer || unseenTime < 20.f)) u.mired += dt; else u.mired = std::max(0.f, u.mired - dt * 2.f);
+            const bool onFoot = u.mired > 2.5f;
+            if (attend || onFoot || street_motion::deploy(d, u.car->speed() - 1.6f, slowTarget, copsSeePlayer)) for (int k = 0; k < std::min(u.seats, 2); k++) u.car->openDoor(k, true); // hand on the door before it has stopped
+            if (attend || onFoot || street_motion::deploy(d, u.car->speed(), slowTarget, copsSeePlayer)) u.exitDelay += dt; else u.exitDelay = 0;
             if (u.exitDelay >= 0.45f) {
-                u.exitDelay = 0;
+                u.exitDelay = u.mired = 0;
                 for (int k = 0; k < u.seats; k++) {
                     vec3 side = u.car->rotation() * vec3((k & 1 ? -1.f : 1.f) * (u.car->def.size.x * 0.5f + 0.7f), 0, (k < 2 ? 0.3f : -1.6f) * (k & 1 ? 0.8f : 1.f));
-                    float yaw = std::atan2(pp.x - u.car->position().x, pp.z - u.car->position().z);
+                    const vec3 face = attend || onFoot ? known : pp;
+                    float yaw = std::atan2(face.x - u.car->position().x, face.z - u.car->position().z);
                     u.cops[k] = peds.spawnCop(u.car->position() + side + vec3(0, -0.45f, 0), yaw, u.weapon, (int)ui_, u.swat);
                     if (Ped* officer = peds.find(u.cops[k])) animateSeat(*officer, k, false, officer->pos);
                 }
                 u.inCar = 0;
                 u.mode = PoliceUnit::OnFoot;
-                if (getenv("BK_STREET_TRACE")) LOGI("deploy t=%.2f car %.1f %.1f yaw %.0f player %.1f %.1f", gameTime, u.car->position().x, u.car->position().z, std::atan2(u.car->forward().x, u.car->forward().z) * 57.3f, pp.x, pp.z);
+                if (getenv("BK_STREET_TRACE")) LOGI("deploy t=%.2f %s%.0f m off, car %.1f %.1f yaw %.0f player %.1f %.1f", gameTime, onFoot ? "stuck, " : attend ? "to the door, " : "", d, u.car->position().x, u.car->position().z, std::atan2(u.car->forward().x, u.car->forward().z) * 57.3f, pp.x, pp.z);
             }
         }
         // officers on foot
@@ -1172,6 +1215,12 @@ void Game::updatePolice(float dt) {
                 continue;
             }
             if (u.pulling) continue; // at a traffic stop: game_road.cpp has them
+            if (traffic.reportedLender >= 0 && !wantedSpotted && wantedStars && !u.block && c->seenTimer <= 0 && u.car && u.mode == PoliceUnit::OnFoot) {
+                c->goal = lastSeenPos;
+                c->goal.x += (k & 1 ? 1.f : -1.f) * 1.35f;
+                c->copMove = glm::length(c->pos - c->goal) > 1.6f ? 1 : 0;
+                c->aiming = false; c->settle = 0; continue;
+            }
             if (shotAgo < 3.f && lethalForce()) c->settle = std::min(c->settle, 0.1f); // no time for that
             if (c->settle > 0 && wantedStars > 0) { // out of the car: a look at what there is, the gun up if it calls for that, and only then off
                 c->settle -= dt; c->copMove = 0; c->tactic = TacNone; c->aimYaw = std::atan2(pp.x - c->pos.x, pp.z - c->pos.z); c->aiming = wantedStars >= 3 || armedSeen > 0;
@@ -1196,7 +1245,7 @@ void Game::updatePolice(float dt) {
                 continue;
             }
             vec3 door = u.car ? u.car->position() + u.car->rotation() * vec3((k & 1 ? -1.f : 1.f) * (u.car->def.size.x * 0.5f + 0.7f), -0.4f, k < 2 ? 0.f : -1.6f) : vec3(0);
-            bool getBackIn = u.car && (wantedStars == 0 || (current && current->speed() > 6.f && d > 30.f));
+            bool getBackIn = u.car && (wantedStars == 0 || (current && current->speed() > 5.f && d > 19.f));
             if (getBackIn) {
                 c->aiming = false; c->tactic = TacNone; c->crouch = 0;
                 c->goal = door;
@@ -1271,7 +1320,15 @@ void Game::updatePolice(float dt) {
     for (size_t i = 0; i < units.size();) {
         PoliceUnit& u = units[i];
         float d = u.car ? glm::length(u.car->position() - pp) : 0.f;
-        bool tooFar = u.car && d > (u.mode == PoliceUnit::Leave && !u.patrol ? 170.f : 280.f);
+        // Wedged for good where nobody is looking: that car is out of it, and another one comes by a better street.
+        if (u.car && u.mode == PoliceUnit::Chase && !u.block && wantedStars > 0 && u.car->speed() < 1.f && d > 40.f) u.wedged += dt; else u.wedged = std::max(0.f, u.wedged - dt * 3.f);
+        bool gaveUp = false;
+        if (u.wedged > 6.f && d > 45.f && police_spawn::allowed(policeAsk(pp))) {
+            const vec3 eye(cam.pos), r = u.car->position() + vec3(0, 1.f, 0) - eye;
+            gaveUp = glm::dot(glm::normalize(r), cam.forward) < 0.45f || !lineOfSight(eye, u.car->position() + vec3(0, 1.f, 0));
+            if (gaveUp) unitSpawnTimer = std::min(unitSpawnTimer, 0.4f);
+        }
+        bool tooFar = gaveUp || u.car && d > (u.mode == PoliceUnit::Leave && !u.patrol ? 170.f : 280.f);
         if (tooFar) {
             for (auto id : u.cops) if (id) peds.remove(id);
             eraseVehicle(u.car);

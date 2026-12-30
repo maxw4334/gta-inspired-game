@@ -55,7 +55,7 @@ struct Landmark {
     int garage = 0; // which workshop: 0 Fresh Coat, 1 Apex (performance), 2 Afterglow (looks), 3 Low Tide (no questions): data/garages.json
 };
 
-struct ParkingSpot { vec3 pos; float yaw; District district; };
+struct ParkingSpot { vec3 pos; float yaw; District district; bool lot = false; float aisle = 0; };
 
 // Pedestrian walking loop around a block: a rectangle down the middle of its sidewalk band.
 struct SidewalkLoop { vec2 mn, mx; float y; District district; bool sand = false; }; // sand: open ground, no kerbs and no roads to cross

@@ -940,12 +940,17 @@ private:
         // black sill along the bottom, with a raised step on the tall ones
         float a0 = atZ(d.wheelbase * .5f - R - .01f), a1 = atZ(-d.wheelbase * .5f + R + .01f);
         bool tall = is("suv") || is("pickup");
+        tagged(CarPart::SillL, true, [&] {
         band(out.trim, a0, a1, s.sill, s.sill + (tall ? .10f : .045f), tall ? .012f : .005f, rgb(0x1c1d20), tall ? MatParams() : GLOSS);
         if (tall && !lowDetail) box(out.trim, vec3(W * .5f + .02f, Y(s.sill + .015f), 0), vec3(.075f, .018f, (d.wheelbase * .5f - R) * .92f), rgb(0x2a2c30), MatParams(), 3);
-        if (d.clad) { band(out.trim, a0, a1, s.sill, s.sill + .15f, .010f, rgb(0x2b2d30), MatParams()); band(out.trim, 0, atZ(d.wheelbase * .5f + R + .05f), s.sill, s.sill + .13f, .009f, rgb(0x2b2d30), MatParams()); band(out.trim, atZ(-d.wheelbase * .5f - R - .05f), total(), s.sill, s.sill + .13f, .009f, rgb(0x2b2d30), MatParams()); }
-        if (is("suv") || d.clad) // plastic wheel-arch lips
+        });
+        const bool rugged = d.clad || tall || form("crossover") || form("wagon") || form("minivan");
+        if (rugged) { tagged(CarPart::SillL, true, [&] { band(out.trim, a0, a1, s.sill, s.sill + .16f, .021f, rgb(0x2b2d30), MatParams()); }); band(out.trim, 0, atZ(d.wheelbase * .5f + R + .05f), s.sill, s.sill + .13f, .009f, rgb(0x2b2d30), MatParams()); band(out.trim, atZ(-d.wheelbase * .5f - R - .05f), total(), s.sill, s.sill + .13f, .009f, rgb(0x2b2d30), MatParams()); }
+        if (rugged) // plastic wheel-arch lips
             for (float zc : {d.wheelbase * .5f, -d.wheelbase * .5f})
-                grid(out.trim, lowDetail ? 8 : 22, 1, [&](float u, float v) { float t = PI * u, r = R + .055f * v; return skin(atZ(zc + r * std::cos(t)), Y(d.wheelRadius + r * std::sin(t)), .008f); }, rgb(0x222427), MatParams());
+                tagged(zc > 0 ? CarPart::ArchFL : CarPart::ArchRL, true, [&] {
+                grid(out.trim, lowDetail ? 8 : 22, 1, [&](float u, float v) { float t = PI * u, r = R + .072f * v; return skin(atZ(zc + r * std::cos(t)), Y(d.wheelRadius + r * std::sin(t)), .008f); }, rgb(0x222427), MatParams());
+                });
         if (lowDetail) return;
         // doors
         const float axle = -d.wheelbase * .5f, Ra = R + (tall || d.clad ? .075f : .025f);

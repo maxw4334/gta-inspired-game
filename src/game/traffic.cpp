@@ -1,3 +1,5 @@
+#include "game/road_guidance.h"
+#include "game/street_awareness.h"
 #include "game/traffic.h"
 #include "game/district_life.h"
 #include "game/vehicle.h"
@@ -48,6 +50,7 @@ void TrafficSystem::bendLanes(TrafficLane& l, TrafficLane& n, int node) const {
 }
 
 float TrafficSystem::roadSpeed(const RoadEdge& e) const {
+    if (e.bridge || e.tunnel) return e.type == RoadType::Highway ? 21.f : 19.f; // nothing crosses it: people get on with it
     switch (e.type) {
     case RoadType::Street: return 11.f;
     case RoadType::Avenue: return e.boulevard ? 16.f : 14.f;
@@ -203,7 +206,7 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
         if (sb.id == &v) continue;
         vec2 rel(sb.pos.x - p.x, sb.pos.z - p.z);
         float behind = -glm::dot(rel, dn);
-        if (behind < 2.f || behind > 40.f || std::fabs(rel.x * dn.y - rel.y * dn.x) > 8.f) continue;
+        if (std::fabs(sb.pos.y - p.y) > 3.f || behind < 2.f || behind > 40.f || std::fabs(rel.x * dn.y - rel.y * dn.x) > 8.f) continue;
         yield = true; break; // anything chasing with its siren on: pull over, whatever the speeds
     }
     // pure pursuit along [lane] -> [connector] -> [next lane]
@@ -267,10 +270,12 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
         ai.pass -= dt;
         target -= (want <= len ? vec2(-dn.y, dn.x) : vec2(-ndir0.y, ndir0.x)) * ai.passBy;
     }
+    // Keep clearing the junction before pulling over.
+    yield = yield && s > 5.f && want < len - 5.f;
     if (yield && want <= len) {
         const auto& road = world->edges[ai.edge];
         const float margin = road.width*.5f - laneOffset(road,ai.lane) - v.def.size.x*.5f;
-        target += vec2(-dn.y, dn.x) * (road.type == RoadType::Dirt ? clampf(margin,.0f,1.1f) : 1.5f);
+        target += vec2(-dn.y, dn.x) * (clampf(margin - .25f, 0.f, 1.5f));
     }
     if (ai.swerve > 0) { ai.swerve -= dt; target += vec2(-dn.y, dn.x) * (ai.side * 2.6f); }
     vec3 f3 = v.forward();
@@ -286,36 +291,54 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
 
     // ---- speed
     const RoadEdge& E = world->edges[ai.edge];
-    float limit = roadSpeed(E) * ai.cruise * (path ? 1.f : 0.82f);
+    const float cruiseLimit = path ? guidance::cruise(roadSpeed(E), autoDrive.speed, E.type == RoadType::Highway || E.bridge || E.tunnel)
+                                   : roadSpeed(E) * ai.cruise * .82f;
+    float limit = cruiseLimit;
     if (ai.caution > 0) { ai.caution -= dt; limit *= 0.62f; }
     ai.blockedByPlayer = false;
     float toEnd = len - s;
     vec2 ndir = nlen > 0.01f ? (N.b - N.a) / nlen : dn;
     float turnCos = glm::dot(dn, ndir);
     if (turnCos < 0.8f) limit = std::min(limit, lerpf(4.5f, 7.5f, saturate(turnCos + 0.5f)) + std::max(0.f, toEnd - 8.f) * 0.45f);
+    if (path && turnCos < .95f)
+        limit = std::min(limit, guidance::approach(toEnd - 9.f, turnCos < .8f ? 6.f : 11.f, 3.6f));
     // keep the lane: slow down when far off line or pointing the wrong way
-    limit = std::min(limit, std::max(3.f, 14.f - std::fabs(ang) * 18.f));
+    limit = std::min(limit, path ? guidance::curve(ang, cruiseLimit) : std::max(3.f, 14.f - std::fabs(ang) * 18.f));
 
     // obstacles ahead (along the car's heading and toward the pursuit target)
     vec2 tdir = glm::length(tr) > 0.1f ? glm::normalize(tr) : fwd;
     float halfLen = v.def.size.z * 0.5f;
+    float pedestrianLimit = 1000.f;
     bool parkedAhead = false; if (skirting) limit = std::min(limit, skirtMax);
     float patience = 3.f + (float)((size_t)&v / 64 % 7) * 0.7f; // not everyone goes at once
     for (auto& b : bodies) {
         if (b.id == &v) continue;
         vec2 rel(b.pos.x - p.x, b.pos.z - p.z);
         if (std::fabs(b.pos.y - p.y) > 4.f) continue;
-        if (b.dir == vec2(0) && glm::length(vec2(b.vel.x, b.vel.z)) > 0.4f) {
-            // someone on foot heading for our lane: where will they be in a second or so?
-            for (float t : {0.7f, 1.4f}) {
-                vec2 r = rel + vec2(b.vel.x, b.vel.z) * t;
-                float ah = glm::dot(r, fwd), lt = std::fabs(r.x * fwd.y - r.y * fwd.x);
-                if (ah > 0 && ah < 26.f && lt < 1.6f) limit = std::min(limit, std::max(0.f, (ah - halfLen - 2.5f) * 0.6f));
-            }
-        }
+        const bool walking = b.dir == vec2(0) && b.radius <= .55f;
+        if (walking && std::fabs(b.pos.y - p.y) > 2.4f) continue;
         for (vec2 dir : {fwd, tdir}) {
             float ahead = glm::dot(rel, dir);
-            if (ahead < 0 || ahead > 32.f) continue;
+            if (ahead < 0 || ahead > (path ? 145.f : 32.f)) continue;
+            if (ahead > 32.f) {
+                // At highway speed the normal traffic lookahead isn't enough to stop.
+                const float lateral = std::fabs(rel.x*dir.y-rel.y*dir.x);
+                if (!walking && lateral < b.halfW + v.def.size.x*.5f + .2f) {
+                    const float other = std::max(0.f,glm::dot(vec2(b.vel.x,b.vel.z),dir));
+                    limit = std::min(limit,guidance::approach(ahead-halfLen-b.radius-5.f,other,3.8f));
+                }
+                continue;
+            }
+            if (walking && !b.parked) {
+                const vec2 vel(b.vel.x, b.vel.z);
+                const float side = rel.x * dir.y - rel.y * dir.x;
+                const float lateral = vel.x * dir.y - vel.y * dir.x;
+                const float cap = street_awareness::crossing(ahead - halfLen, side,
+                    glm::dot(vel, dir), lateral, fwdSpd, b.radius + std::max(1.2f, v.def.size.x * .5f));
+                pedestrianLimit = std::min(pedestrianLimit, cap);
+                if (std::fabs(side) <= 1.2f + b.radius)
+                    pedestrianLimit = std::min(pedestrianLimit, std::max(0.f, (ahead - halfLen - b.radius - 2.f) * .7f));
+            }
             float lat = std::fabs(rel.x * dir.y - rel.y * dir.x);
             // how far it reaches along and across our way, from the way it points
             float along = b.radius, across = b.radius;
@@ -343,6 +366,20 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
             if (gap < 3.f) limit = 0;
         }
     }
+    // Somebody slower in front, and a lane beside: go round them. Not close to the junction, where the lane is for the turn.
+    if (!ai.panic && !yield && !skirting && lanes(ai.edge) == 2 && s > 12.f && toEnd > (path ? 55.f : 80.f) && (path || ai.temper == DriverAI::Hurried) && limit < cruiseLimit * 0.72f && glm::length(ai.heldAt - p2) < 34.f && spd > 2.f) ai.behind += dt;
+    else ai.behind = std::max(0.f, ai.behind - dt);
+    if (ai.behind > 1.4f) {
+        const int other = 1 - ai.lane; const TrafficLane O = lane(ai.edge, ai.from, other); const vec2 od = glm::normalize(O.b - O.a); bool room = true;
+        for (auto& b : bodies) {
+            if (b.id == &v || std::fabs(b.pos.y - p.y) > 4.f) continue;
+            const vec2 r = vec2(b.pos.x, b.pos.z) - p2, q = vec2(b.pos.x, b.pos.z) - O.a; const float al = glm::dot(r, od), off = std::fabs(q.x * od.y - q.y * od.x);
+            if (off > 1.6f + b.halfW) continue;
+            const float theirs = glm::dot(vec2(b.vel.x, b.vel.z), od), back = std::max(0.f, theirs - spd) * 2.5f;
+            if (al > -(halfLen + b.radius + 4.f + back) && al < halfLen + b.radius + 9.f + std::max(0.f, spd - theirs) * 3.f) { room = false; break; }
+        }
+        if (room) { if (turnSide(ai)) ai.wantLane = ai.wantLane < 0 ? ai.lane : -1; else ai.nextLane = lanes(ai.nextEdge) == 1 ? 1 : other; ai.lane = other; ai.behind = -3.f; } // back over in time for the turn else ai.behind = 0.6f;
+    }
     // ---- the junction ahead
     const RoadNode& nodeTo = world->nodes[ai.to];
     const RoadEdge::End& end = E.end(ai.to);
@@ -350,7 +387,7 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
     float toNode = glm::dot(nodeTo.pos - p2, dn);
     float rem = toNode - end.stop - halfLen - 0.5f; // from the bumper to the line
     ai.waiting = false;
-    if (!ai.panic && nodeTo.control != RoadNode::None && rem < 60.f && rem > -2.5f && !(ai.go && rem < 0.5f && nodeTo.control != RoadNode::Lights)) {
+    if (nodeTo.control != RoadNode::None && rem < (path ? 165.f : 60.f) && rem > -2.5f && !(ai.go && rem < 0.5f && nodeTo.control != RoadNode::Lights)) {
         bool stop = false;
         if (rem < 1.8f && spd < 0.8f) ai.lineTime += dt;
         const float canStop = spd * spd / (2.f * 3.4f);
@@ -397,8 +434,10 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
         // a siren coming to the same junction: let it through whatever the lights say
         for (auto& sb : sirens) {
             vec2 r = nodeTo.pos - vec2(sb.pos.x, sb.pos.z), sv(sb.vel.x, sb.vel.z); float sd = glm::length(r);
-            if (sb.id != &v && sd < 60.f && sd > 4.f && glm::dot(sv, r / sd) > 4.f && rem > -0.5f && rem > canStop - 3.f) { stop = true; ai.go = false; break; }
+            if (sb.id != &v && std::fabs(sb.pos.y - p.y) < 3.f && sd < 60.f && sd > 4.f && glm::dot(sv, r / sd) > 4.f && rem > -0.5f && rem > canStop - 3.f) { stop = true; ai.go = false; break; }
         }
+        // The quickest setting is in a hurry: it slows for a red light or a stop sign, looks, and goes if there is nobody.
+        if (stop && path && autoDrive.speed == 3 && rem < 11.f && sirens.empty() && crossingClear(v, ai.to, dn, turn, bodies, 3.4f, false)) { ai.go = true; stop = false; }
         if (stop) {
             limit = std::min(limit, rem < 0.25f ? 0.f : std::sqrt(2.f * 2.6f * rem) * (rem < 3.f ? 0.75f : 1.f) + 0.25f);
             ai.waiting = rem < 12.f;
@@ -425,13 +464,14 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
         }
         if (clear) ai.pass = 5.f;
     }
-    if (yield && !ai.panic) limit = std::min(limit, 3.f);
+    if (yield) limit = std::min(limit, 3.f);
     if (ai.panic) {
-        limit = std::max(limit, roadSpeed(E) * 1.3f); // hurry, but still drive
+        if (!yield && !ai.waiting && limit >= cruiseLimit - .01f) limit = std::max(limit, roadSpeed(E) * 1.3f); // hurry, but still drive
         ai.panicTimer -= dt;
         if (ai.panicTimer <= 0) ai.panic = false;
     }
 
+    limit = std::min(limit, pedestrianLimit); // panic must not undo a crossing stop
     if (v.flats) limit = std::min(limit, v.flatCount() > 1 ? 4.f : 7.f); // limping along
     if (ai.hold > 0) { ai.hold -= dt; limit = 0; }
     ai.limit = limit;

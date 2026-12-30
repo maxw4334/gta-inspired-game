@@ -33,7 +33,7 @@ HumanPose Player::poseAt(float a) const {
     HumanPose p = pose;
     const HumanPose& q = prevPose;
     if (p.phase >= q.phase && p.phase - q.phase < 1.5f) p.phase = lerpf(q.phase, p.phase, a);
-    p.move = glm::mix(q.move, p.move, a); p.accel = glm::mix(q.accel, p.accel, a); p.carry = glm::mix(q.carry, p.carry, a);
+    p.move = glm::mix(q.move, p.move, a); p.accel = glm::mix(q.accel, p.accel, a); p.carry = glm::mix(q.carry, p.carry, a); p.halt = lerpf(q.halt, p.halt, a);
     for (int i = 0; i < Kick::N; i++) p.kick.a[i] = lerpf(q.kick.a[i], p.kick.a[i], a);
     p.bank = lerpf(q.bank, p.bank, a); p.airborne = lerpf(q.airborne, p.airborne, a); p.land = lerpf(q.land, p.land, a);
     p.time = lerpf(q.time, p.time, a); p.sink = lerpf(q.sink, p.sink, a);

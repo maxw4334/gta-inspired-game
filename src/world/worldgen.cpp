@@ -406,9 +406,17 @@ void buildPark(BuildCtx& b, vec2 mn, vec2 mx) {
 void buildParkingLot(BuildCtx& b, vec2 mn, vec2 mx) {
     float y = b.y + 0.16f;
     b.c.main.addQuad(vec3(mn.x, y, mx.y), vec3(mx.x, y, mx.y), vec3(mx.x, y, mn.y), vec3(mn.x, y, mn.y), rgb(0x3a3a3c), MatParams(MAT_ROAD, 0, 3, 0));
+    // Keep generation draws stable so adding paint doesn't reshuffle the city.
     for (float x = mn.x + 3; x < mx.x - 2; x += 3.2f)
         for (float z = mn.y + 4; z < mx.y - 4; z += 12.f) {
-            if (b.r.chance(0.55f)) b.g.w.parking.push_back({vec3(x + 1.2f, y, z + 2.5f), (b.r.chance(0.5f) ? 0.f : PI), b.d});
+            const bool spawn = b.r.chance(.55f);
+            const float yaw = spawn && b.r.chance(.5f) ? 0.f : PI;
+            if (x + 1.6f > mx.x || z + 2.95f > mx.y) continue;
+            const vec3 paint = rgb(0xdad7bf);
+            for (float side : {-1.f,1.f})
+                b.c.main.addBox(vec3(x + side*1.54f,y+.009f,z),vec3(.045f,.006f,2.9f),paint,MatParams());
+            b.c.main.addBox(vec3(x,y+.009f,z-2.86f),vec3(1.54f,.006f,.045f),paint,MatParams());
+            if (spawn) b.g.w.parking.push_back({vec3(x, y, z),yaw,b.d,true,std::min(5.f, (yaw == 0.f ? z-mn.y : mx.y-z)-3.f)});
         }
 }
 
@@ -1702,7 +1710,17 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
                 float sideSign = r.chance(0.5f) ? 1.f : -1.f;
                 vec2 p = pa + dir * s + side * (sideSign * (hw - 1.4f));
                 float yaw = std::atan2(dir.x, dir.y) + (sideSign > 0 ? 0.f : PI);
-                g.w.parking.push_back({vec3(p.x, lerpf(ya, yb, s / segLen) + 0.04f, p.y), yaw, dd});
+                const float py = lerpf(ya, yb, s / segLen) + lift;
+                g.w.parking.push_back({vec3(p.x, py, p.y), yaw, dd});
+                const mat3 axes(vec3(-side.x,0,-side.y),vec3(0,1,0),vec3(dir.x,0,dir.y));
+                auto& paint = g.chunk(p).main;
+                for (float sign : {-1.f,1.f}) {
+                    const vec2 tip = p + dir * (sign * 3.28f);
+                    float h = lerpf(ya,yb,(s + sign*3.28f)/segLen) + lift + .012f;
+                    paint.addOrientedBox(vec3(tip.x,h,tip.y),vec3(1.16f,.006f,.055f),axes,rgb(0xe2dfcc),MatParams());
+                    vec2 tick = tip - side*(sideSign*1.11f) - dir*(sign*.37f);
+                    paint.addOrientedBox(vec3(tick.x,h,tick.y),vec3(.05f,.006f,.37f),axes,rgb(0xe2dfcc),MatParams());
+                }
             }
         }
     }

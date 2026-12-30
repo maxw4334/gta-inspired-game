@@ -1,3 +1,4 @@
+#include "game/street_awareness.h"
 #include "game/peds.h"
 #include "game/district_life.h"
 #include "game/pace.h"
@@ -158,15 +159,17 @@ void PedSystem::cower(Ped& p, vec3 from, float time) {
 }
 
 void PedSystem::spawnAround(vec3 pp, vec3 camPos, vec3 camFwd) {
+    const vec2 here(pp.x, pp.z);
     std::vector<int> cand;
     for (size_t i = 0; i < world->sidewalks.size(); i++) {
-        auto& l = world->sidewalks[i];
-        vec2 c = (l.mn + l.mx) * 0.5f;
-        float d = glm::length(c - vec2(pp.x, pp.z));
-        if (d > spawnMin && d < 115.f) cand.push_back((int)i);
+        const auto& loop = world->sidewalks[i];
+        const vec2 nearest = glm::clamp(here, loop.mn, loop.mx);
+        if (glm::length(nearest - here) < 116.f) cand.push_back((int)i);
     }
     if (cand.empty()) return;
-    for (int tries = 0; tries < 4 && (int)peds.size() < maxPeds; tries++) {
+    const bool regular = spawnMin > 20.f;
+    const float minimum = regular ? 22.f : spawnMin;
+    for (int tries = 0; tries < 10 && (int)peds.size() < maxPeds; tries++) {
         int li = cand[rng.next() % cand.size()];
         auto& l = world->sidewalks[li];
         const vec2 mid = (l.mn+l.mx)*.5f;
@@ -179,13 +182,29 @@ void PedSystem::spawnAround(vec3 pp, vec3 camPos, vec3 camFwd) {
         int k = rng.irange(0, 3);
         p.laneOff = rng.range(-0.9f, 0.9f);
         vec2 a = cornerPos(l, k, p.laneOff), b = cornerPos(l, k + p.dir, p.laneOff);
-        vec2 q = glm::mix(a, b, rng.f());
+        // Favor nearby sidewalk segments, including long blocks whose centres
+        // are outside the old radius. Leave some slots for the street ahead.
+        vec2 q(0);
+        float best = 116.f;
+        const bool local = regular && tries % 3 != 0;
+        for (int sample = 0; sample < (local ? 4 : 1); ++sample) {
+            const int edge = (k + sample) & 3;
+            const vec2 start = cornerPos(l, edge, p.laneOff);
+            const vec2 end = cornerPos(l, edge + p.dir, p.laneOff);
+            const vec2 point = glm::mix(start, end, rng.f());
+            const float range = glm::length(point - here);
+            if (range < minimum || range >= best) continue;
+            const vec3 view = vec3(point.x, l.y, point.y) - camPos;
+            if (regular && street_awareness::visible(glm::length(view), glm::dot(view, camFwd))) continue;
+            best = range; q = point; a = start; b = end;
+            p.corner = (edge + p.dir) & 3;
+        }
+        if (best >= 116.f) continue;
         p.pos = vec3(q.x, l.y, q.y);
-        // don't pop in right in front of the camera
-        vec3 rel = p.pos - camPos;
-        float dist = glm::length(rel);
-        if (spawnMin > 20.f && dist < 90.f && glm::dot(rel / dist, camFwd) > 0.55f) continue;
-        p.corner = (k + p.dir) & 3;
+        bool crowded = false;
+        for (const auto& other : peds)
+            if (glm::length(other.pos - p.pos) < 2.f) { crowded = true; break; }
+        if (crowded) continue;
         p.target = b;
         p.speed = rng.range(0.95f, 1.42f);
         p.scale = rng.range(0.90f, 1.10f);
@@ -231,7 +250,7 @@ void PedSystem::spawnAround(vec3 pp, vec3 camPos, vec3 camFwd) {
             other.pos = vec3(side.x, l.y, side.y);
             vec3 view = other.pos - camPos;
             float range = glm::length(view);
-            if (spawnMin <= 20.f || range >= 90.f || glm::dot(view, camFwd) <= 0.55f * range) {
+            if (!regular || !street_awareness::visible(range, glm::dot(view, camFwd))) {
                 other.id = nextId++;
                 p.companion = other.id;
                 other.companion = p.id;
@@ -1146,6 +1165,10 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
         float d = glm::length(p.pos - pp);
         if (p.state != Ped::Cross) p.waitNode = -1;
         bool gone = d > (p.cop || p.gang ? 260.f : 145.f) || (p.state == Ped::Dead && p.timer > 90.f) || p.pos.y < -5.f;
+        // Reclaim distant, unseen walkers before they fill the phone's pool.
+        if (d > 98.f && spawnMin > 20.f && p.state == Ped::Walk && !p.cop && !p.gang &&
+            !p.staff && !p.actor && !p.companion && ped_social::calm(p) &&
+            glm::dot(p.pos - camPos, camFwd) < 0.f) gone = true;
         if (gone) dropRag(p);
         return gone;
     }), peds.end());

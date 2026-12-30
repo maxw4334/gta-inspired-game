@@ -143,7 +143,7 @@ void Game::roadStats(float dt) {
     static float t = 0, stood = 0, waited = 0, driven = 0, secs = 0, smoky = 0; static int red = 0, bumps = 0, crossed = 0, lost = 0; static std::unordered_map<const Vehicle*, std::pair<int, float>> last;
     t += dt;
     for (auto& e : vehicles) {
-        if (!e.ai || e.v.get() == current) continue;
+        if (!e.ai || e.v.get() == current || e.ai->edge < 0) continue;
         DriverAI& ai = *e.ai; Vehicle& v = *e.v; auto& l = last[&v];
         if (!ai.enabled) { if (l.first != -9) { l.first = -9; LOGI("stats: gave up at %.1f,%.1f t %.0f edge %d-%d temper %d blocked %.1f tries %d wrecked %d up %.2f impact %.1f", v.position().x, v.position().z, t, ai.from, ai.to, ai.temper, ai.blocked, ai.tries, v.wrecked, (v.rotation() * vec3(0, 1, 0)).y, v.lastImpact); } continue; }
         if (v.speed() > 1.f && v.tireSlip() > 0.5f && !ai.panic) smoky += dt;

@@ -193,7 +193,7 @@ private:
     // how a theft feels, the card of the car and the Auto Drive camera (game_theft.cpp)
     struct Hands { uint32_t id = 0; int stage = 0, arcs = 1, in = 0; float age = 0, seed = 0, half = 0.2f, good = 0, tick = 0, needle[2] = {}, sweet[2] = {}; } hands; // stage: 1 at the door, 2 at the ignition; -1..1 along the arcs
     struct DoorWalk { uint32_t id = 0; int side = 0, points = 0, at = 0; bool there = false; float age = 0; vec3 path[4]{}; } doorWalk;
-    struct CarCard { const Vehicle* car = nullptr; float inCar = 0; bool open = false, told = false, trigger = false; float held = 0, show = 0, age = 0; vec4 all{0}, toggle{0}, less{0}, more{0}; } carCard;
+    struct CarCard { Vehicle* look = nullptr; vec4 hint{0}; const Vehicle* car = nullptr; float inCar = 0; bool open = false, told = false, trigger = false; float held = 0, show = 0, age = 0; vec4 all{0}, toggle{0}, less{0}, more{0}; } carCard;
     struct Cine { bool driving = false, on = false, showing = false; int shot = 3; float left = 0, away = 0, bars = 0, side = 1, hidden = 0; float crowd = 0; vec3 spot{0}; } cine;
     Vehicle* carById(uint32_t id);
     static constexpr bool LOCK_GAME = false; // needles to keep in the green for locks, ignitions and safes: off since 0.46.1, two thumbs on a phone could not do it
@@ -203,6 +203,7 @@ private:
     void theftPose(HumanPose& p, const mat4& root);
     void hotwirePose(HumanPose& p) const;
     void drawTheft(float W, float H, float s);
+    Vehicle* cardCar() const; // the one driven, or the one he is standing beside
     void updateCarCard(float dt);
     void drawCarCard(float W, float H, float s);
     void updateCine(float dt);
@@ -258,7 +259,7 @@ private:
         int lm = -1; uint32_t guard = 0, teller[2] = {0, 0}, keeper = 0; JPH::BodyID door[3]; bool open[3] = {false, false, false}; float swing[3] = {0, 0, 0}, lid = 0, fuse = -1; // doors: staff, steel, back
         int tray = 0, onTray = 0, drawer[2] = {0, 0}, safe = 0, goods[2] = {0, 0}, shots = 0, heard = 0, mood[2] = {0, 0}; // mood: 0 calm, 1 hands up, 2 filling the tray, 3 down behind the counter
         float wary = 0, confront = 0, guardHeld = 0, guardDraw = 0, guardLoose = 0, nerve = 0, fear[2] = {0, 0}, t[2] = {0, 0}, idle[2] = {0, 0}, button = -1, answer = 0, scoop = 0, shaken = 0, call = 0, keeperHeld = 0;
-        bool fresh = true, touched = false, robbed = false, booked = false, reported = false, calledIn = false, gone = false, loud = false, panelOff = false, cracked = false, warned = false, calmed = false, yield = false, guardMad = false, guardOut = false, told = false, asked = false, keeperDone = false, big = false; float bang = 0;
+        bool fresh = true, touched = false, robbed = false, booked = false, reported = false, calledIn = false, gone = false, loud = false, panelOff = false, cracked = false, warned = false, calmed = false, yield = false, guardMad = false, guardOut = false, told = false, asked = false, keeperDone = false; float bang = 0, word = 0; std::vector<uint32_t> dead;
     } payday;
     std::vector<GpuMesh*> ownMeshes; // made the first time they are drawn, let go of at the end
     int marked = 0; // marked bills carried: no good until a fence has changed them
@@ -287,7 +288,7 @@ private:
         int inCar = 2;                       // officers still in the car
         enum Mode { Chase, OnFoot, Leave } mode = Chase;
         std::vector<vec2> route; size_t routeAt = 0; float routeTimer = 0;
-        float stuck = 0, reverse = 0, exitDelay = 0, age = 0;
+        float stuck = 0, reverse = 0, exitDelay = 0, age = 0, mired = 0, wedged = 0; // mired: seconds it has stood in the way of things with the suspect not far off
         vec3 wander{0}; float wanderTimer = 0;
         vec3 search{0}; float searchTimer = -1; // sweeping the roads around the last-seen point (<0: not yet)
         int weapon = 1;
