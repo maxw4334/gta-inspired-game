@@ -740,7 +740,7 @@ void initHumans(Renderer& r, bool lowEnd) {
         p->mesh[l] = r.createMesh(p->out[l]);
         p->out[l] = MeshBuilder();
     }
-    for (int w = 1; w < W_COUNT; w++) { MeshBuilder mb; buildWeapon(w, mb); L.weapons[w] = r.createMesh(mb); }
+    for (int w = 1; w < W_COUNT; w++) { MeshBuilder mb; buildWeapon(w, mb); L.weapons[w] = r.createMesh(mb); if (L.weapons[w]) L.weapons[w]->leafy = true; } // rays leave people out, so their guns as well
     {
         MeshBuilder mb;
         const int N = 72;

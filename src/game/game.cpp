@@ -1728,7 +1728,7 @@ QualitySettings qualityFromSettings(bool mobile) {
         if (static const char* e = getenv("BK_LIGHT"); e && strlen(e) >= 4) { auto& o = g_settings.lighting; o.ssr = e[0] - '0'; o.gi = e[1] - '0'; o.rtReflections = e[2] == '1'; o.rtShadows = e[3] == '1'; } // debug: SSR, bounced light, RT reflections, RT shadows
         q.taa = aa == 5; q.sharpness = g_settings.sharpness * 0.1f;
         const lighting::Options l = g_settings.lighting.effective(rayTracingReady);
-        q.ssr = l.ssr; q.gi = l.gi; q.rtReflections = l.rtReflections; q.rtShadows = l.rtShadows;
+        q.ssr = l.ssr; q.gi = l.gi; q.rtReflections = l.rtReflections; q.rtShadows = l.rtShadows; q.budgetFps = l.targetFps;
     }
 #endif
     q.autoScale = autoScales(mobile) && g_settings.renderScale < 0;

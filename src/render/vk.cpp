@@ -99,10 +99,31 @@ bool VkContext::init(SDL_Window* win, bool validation) {
         if (has(VK_EXT_HDR_METADATA_EXTENSION_NAME)) { hdrMetadata = true; devExts.push_back(VK_EXT_HDR_METADATA_EXTENSION_NAME); }
         if (presentWaitSupported) { devExts.push_back(VK_KHR_PRESENT_ID_EXTENSION_NAME); devExts.push_back(VK_KHR_PRESENT_WAIT_EXTENSION_NAME); }
     }
+    VkPhysicalDeviceAccelerationStructureFeaturesKHR asOn{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR};
+    VkPhysicalDeviceRayQueryFeaturesKHR rqOn{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR};
+    VkPhysicalDeviceBufferDeviceAddressFeatures daOn{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES};
+#ifndef __ANDROID__
+    {
+        uint32_t en = 0; vkEnumerateDeviceExtensionProperties(gpu, nullptr, &en, nullptr);
+        std::vector<VkExtensionProperties> ep(en); vkEnumerateDeviceExtensionProperties(gpu, nullptr, &en, ep.data());
+        auto has = [&](const char* name) { for (auto& e : ep) if (!strcmp(e.extensionName, name)) return true; return false; };
+        if (!getenv("BK_NORT") && has(VK_KHR_RAY_QUERY_EXTENSION_NAME) && has(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) && has(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME)) {
+            asOn.pNext = &rqOn; rqOn.pNext = &daOn;
+            VkPhysicalDeviceFeatures2 q2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2}; q2.pNext = &asOn; vkGetPhysicalDeviceFeatures2(gpu, &q2);
+            rayQuery = asOn.accelerationStructure && rqOn.rayQuery && daOn.bufferDeviceAddress;
+        }
+        LOGI("Ray tracing: %s", rayQuery ? "available" : "not available");
+    }
+#endif
     VkPhysicalDevicePresentWaitFeaturesKHR pwOn{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR};
     VkPhysicalDevicePresentIdFeaturesKHR pidOn{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR};
     if (presentWaitSupported) { pwOn.presentWait = VK_TRUE; pidOn.presentId = VK_TRUE; pidOn.pNext = &pwOn; f13.pNext = &pidOn; }
     LOGI("Present-wait frame pacing: %s", presentWaitSupported ? "available" : "not available");
+    if (rayQuery) {
+        for (const char* e : {VK_KHR_RAY_QUERY_EXTENSION_NAME, VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME, VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME}) devExts.push_back(e);
+        asOn = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR}; rqOn = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR}; daOn = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES};
+        asOn.accelerationStructure = rqOn.rayQuery = daOn.bufferDeviceAddress = VK_TRUE; asOn.pNext = &rqOn; rqOn.pNext = &daOn; daOn.pNext = f13.pNext; f13.pNext = &asOn;
+    }
     VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     dci.pNext = &f2; dci.queueCreateInfoCount = 1; dci.pQueueCreateInfos = &qci;
     dci.enabledExtensionCount = (uint32_t)devExts.size(); dci.ppEnabledExtensionNames = devExts.data();
@@ -115,6 +136,7 @@ bool VkContext::init(SDL_Window* win, bool validation) {
     VmaAllocatorCreateInfo aci{};
     aci.physicalDevice = gpu; aci.device = device; aci.instance = instance;
     aci.vulkanApiVersion = VK_API_VERSION_1_3; aci.pVulkanFunctions = &vf;
+    if (rayQuery) aci.flags |= VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT;
     if (vmaCreateAllocator(&aci, &allocator) != VK_SUCCESS) { LOGE("VMA init failed"); return false; }
 
     auto fmtOk = [&](VkFormat f, VkFormatFeatureFlags need) {
@@ -378,6 +400,7 @@ void VkContext::endFrame() {
 Buffer VkContext::createBuffer(VkDeviceSize size, VkBufferUsageFlags usage, bool hostVisible) {
     Buffer b; b.size = size;
     VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    if (rayQuery && (usage & (VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT))) usage |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
     bci.size = size; bci.usage = usage;
     VmaAllocationCreateInfo aci{};
     aci.usage = VMA_MEMORY_USAGE_AUTO;

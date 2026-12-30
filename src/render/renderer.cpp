@@ -1,3 +1,4 @@
+#include "render/rays.h"
 #include "render/renderer.h"
 #include <glm/gtc/type_ptr.hpp>
 #include <chrono>
@@ -36,6 +37,10 @@
 #ifndef __ANDROID__
 #include "shaders/r_mesh.vert.h"
 #include "shaders/r_mesh.frag.h"
+#include "shaders/rt_mesh.frag.h"
+#include "shaders/rt_mesh_solid.frag.h"
+#include "shaders/rt_skin.frag.h"
+#include "shaders/rt_skin_solid.frag.h"
 #include "shaders/r_mesh_solid.frag.h"
 #include "shaders/r_skin.vert.h"
 #include "shaders/r_skin.frag.h"
@@ -172,12 +177,14 @@ bool Renderer::init(VkContext* c, const QualitySettings& q) {
 
 #include "render/pipe.inl"
 bool Renderer::createPipelines() {
+    tracing = wantRich(quality) && rays && (quality.rtReflections || quality.rtShadows);
     rich = wantRich(quality); richLight = rich && quality.gi > 0; richMirror = rich && (quality.ssr > 0 || quality.rtReflections || richLight);
     VkDevice d = ctx->device;
     auto layout = [&](uint32_t pushSize, VkShaderStageFlags stages, bool withSet) {
         VkPushConstantRange pr{stages, 0, pushSize};
         VkPipelineLayoutCreateInfo li{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-        li.setLayoutCount = withSet ? 1 : 0; li.pSetLayouts = &setLayout;
+        const VkDescriptorSetLayout two[2] = {setLayout, richSetLayout}; // the second only where materials follow rays
+        li.setLayoutCount = withSet ? tracing && !pushSize ? 2 : 1 : 0; li.pSetLayouts = two;
         li.pushConstantRangeCount = pushSize ? 1 : 0; li.pPushConstantRanges = &pr;
         VkPipelineLayout l; vkCreatePipelineLayout(d, &li, nullptr, &l); return l;
     };
@@ -201,6 +208,7 @@ bool Renderer::createPipelines() {
         for (auto m : {meshV, meshF, meshSF, skinV, skinF, skinSF, skyF, waterF, waterCF, transF, rainF, toneF}) vkDestroyShaderModule(d, m, nullptr);
         meshV = SHADER(mesh_vert_r); meshF = SHADER(mesh_frag_r); meshSF = SHADER(mesh_solid_frag_r); skinV = SHADER(skin_vert_r); skinF = SHADER(skin_frag_r); skinSF = SHADER(skin_solid_frag_r);
         skyF = SHADER(sky_frag_r); waterF = SHADER(water_frag_r); waterCF = SHADER(water_cut_frag_r); transF = SHADER(trans_frag_r); rainF = SHADER(rain_frag_r); toneF = SHADER(tonemap_frag_r);
+        if (tracing && quality.rtShadows) { for (auto m : {meshF, meshSF, skinF, skinSF}) vkDestroyShaderModule(d, m, nullptr); meshF = SHADER(mesh_frag_rt); meshSF = SHADER(mesh_solid_frag_rt); skinF = SHADER(skin_frag_rt); skinSF = SHADER(skin_solid_frag_rt); }
     }
 #endif
     // beside the colour: motion, direction and roughness, reflections; things you can see through only say how fresh the picture is there
@@ -395,7 +403,7 @@ void Renderer::applyQuality(const QualitySettings& nq) {
         destroyTargets();
         createTargets();
     }
-    LOGI("Quality: scale %.2f, msaa %ux, fxaa %d, taa %d, ssr %d, gi %d, shadows %u/%.0f m, view %.0f m", quality.renderScale, quality.msaa, (int)quality.fxaa, (int)(rich && quality.taa), rich ? quality.ssr : 0, rich ? quality.gi : 0,
+    LOGI("Quality: scale %.2f, msaa %ux, fxaa %d, taa %d, ssr %d, gi %d, rays %d%d, shadows %u/%.0f m, view %.0f m", quality.renderScale, quality.msaa, (int)quality.fxaa, (int)(rich && quality.taa), rich ? quality.ssr : 0, rich ? quality.gi : 0, (int)(tracing && quality.rtReflections), (int)(tracing && quality.rtShadows),
          quality.shadowSize, quality.shadowDistance, quality.viewDistance);
 }
 
@@ -483,6 +491,7 @@ GpuMesh* Renderer::createMesh(const MeshBuilder& mb) {
     m->indexCount = (uint32_t)mb.idx.size();
     m->center = (mb.bmin + mb.bmax) * 0.5f;
     m->radius = glm::length(mb.bmax - mb.bmin) * 0.5f;
+    if (m->radius < 40.f) for (auto& v : mb.verts) if (v.params[0] == MAT_FOLIAGE) { m->leafy = true; break; }
     return m;
 }
 
@@ -499,6 +508,7 @@ void Renderer::drawSkin(GpuMesh* mesh, GpuMesh* shadowMesh, int skin) {
 
 void Renderer::destroyMesh(GpuMesh* m) {
     if (!m) return;
+    if (rays) rays->forget(m->vbuf.buf);
     ctx->deferDestroy(m->vbuf);
     if (!m->sharedIndices) ctx->deferDestroy(m->ibuf);
     delete m;
@@ -515,6 +525,7 @@ void Renderer::updateVertices(GpuMesh* m, const std::vector<Vertex>& v) {
     if (!b.buf) return;
     memcpy(b.mapped, v.data(), v.size() * sizeof(Vertex));
     vmaFlushAllocation(ctx->allocator, b.alloc, 0, VK_WHOLE_SIZE);
+    if (rays) rays->forget(m->vbuf.buf);
     ctx->deferDestroy(m->vbuf);
     m->vbuf = b;
 }
@@ -871,6 +882,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         u.reproj = haveBefore ? steadyBefore * glm::translate(mat4(1.f), vec3(cam.pos - camBefore)) : steady;
         u.jitter = vec4(jitter.x * 2.f / ext.width, jitter.y * 2.f / ext.height, quality.ssr > 0 || quality.rtReflections ? 1.f : 0.f, haveBefore ? timeBefore : time);
         richUpdateLight(cmd, cam.pos, u);
+        richTrace(cmd, u, cam.pos);
     }
     const int nCars = std::min({(int)L.cars.size(), quality.carLights, MAX_CAR_LIGHTS});
     for (int i = 0; i < nCars; i++) { const auto& c = L.cars[i]; u.carPos[i] = vec4(vec3(dvec3(c.pos) - cam.pos), c.head); u.carDir[i] = vec4(c.dir * c.half, c.brake); }
@@ -1217,7 +1229,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         VkRect2D sc{{0, 0}, ext};
         vkCmdSetViewport(cmd, 0, 1, &v); vkCmdSetScissor(cmd, 0, 1, &sc);
 
-        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, meshLayout, 0, 1, &sets[fi], 0, nullptr);
+        { const VkDescriptorSet two[2] = {sets[fi], richSets[fi]}; vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, meshLayout, 0, tracing ? 2 : 1, two, 0, nullptr); }
         // people first (small, near, and they hide what is behind them), then the world from near to far
         for (int f = 0; f < 2; f++) if (!skinBatches[f].empty()) {
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, f ? skinPipe : skinSolidPipe);

@@ -1,6 +1,7 @@
 // Desktops: what lies behind temporal anti-aliasing, reflections of the picture itself and bounced light. Where everything was a frame
 // ago, the images those passes share, and a helper to run them. Phones keep the plain path: wantRich() says no there.
 #include "render/globals.h"
+#include "render/rays.h"
 #include <unordered_map>
 #ifndef __ANDROID__
 #include "render/pipe.inl"
@@ -13,6 +14,7 @@
 #include "shaders/rich_light.frag.h"
 #include "shaders/rich_lightsettle.frag.h"
 #include "shaders/rich_bounce.frag.h"
+#include "shaders/rt_rich_ssr.frag.h"
 extern VkPipelineCache pipeCache;
 #endif
 
@@ -32,10 +34,11 @@ void Renderer::richReflect(VkCommandBuffer, VkExtent2D, float) {}
 void Renderer::setVoxels(std::vector<uint32_t>&&, uint32_t, uint32_t, uint32_t, float, dvec3) {}
 void Renderer::richUpdateLight(VkCommandBuffer, dvec3, GlobalsUBO&) {}
 void Renderer::richProbes(VkCommandBuffer) {}
+void Renderer::richTrace(VkCommandBuffer, GlobalsUBO&, dvec3) {}
 void Renderer::richPass(VkCommandBuffer, std::initializer_list<Image*>, uint32_t, uint32_t, VkPipeline, const void*, uint32_t, bool) {}
 #else
 
-constexpr uint32_t RICH_IMAGES = 28;
+constexpr uint32_t RICH_IMAGES = 28; // 28 and 29, where there are rays: src/render/rays.cpp
 constexpr int PROBES_X = 32, PROBES_Y = 8, PROBES_Z = 32; constexpr double PROBE_GAP = 6, PROBE_UP = 5; // shaders/rich_probes.glsl
 
 bool Renderer::wantRich(const QualitySettings& q) const { return ctx->canWriteSurface && q.msaa <= 1 && (q.taa || q.ssr > 0 || q.gi > 0 || q.rtReflections || q.rtShadows); }
@@ -46,23 +49,33 @@ void Renderer::richInit() {
     si.magFilter = si.minFilter = VK_FILTER_NEAREST;
     si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     vkCreateSampler(d, &si, nullptr, &pointClamp);
-    VkDescriptorSetLayoutBinding b[RICH_IMAGES]{};
+    if (ctx->rayQuery && ctx->canWriteSurface) { rays = new Rays; rays->init(ctx); }
+    VkDescriptorSetLayoutBinding b[RICH_IMAGES + 2]{};
     for (uint32_t i = 0; i < RICH_IMAGES; i++) b[i] = {i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
     VkDescriptorSetLayoutCreateInfo li{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    li.bindingCount = RICH_IMAGES; li.pBindings = b;
+    b[28] = {28, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}; b[29] = {29, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+    li.bindingCount = RICH_IMAGES + (rays ? 2 : 0); li.pBindings = b;
     vkCreateDescriptorSetLayout(d, &li, nullptr, &richSetLayout);
-    VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, RICH_IMAGES * FRAMES_IN_FLIGHT};
+    VkDescriptorPoolSize ps[3] = {{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, RICH_IMAGES * FRAMES_IN_FLIGHT}, {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, FRAMES_IN_FLIGHT}, {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, FRAMES_IN_FLIGHT}};
     VkDescriptorPoolCreateInfo pi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-    pi.maxSets = FRAMES_IN_FLIGHT; pi.poolSizeCount = 1; pi.pPoolSizes = &ps;
+    pi.maxSets = FRAMES_IN_FLIGHT; pi.poolSizeCount = rays ? 3 : 1; pi.pPoolSizes = ps;
     vkCreateDescriptorPool(d, &pi, nullptr, &richPool);
     VkDescriptorSetLayout l[FRAMES_IN_FLIGHT]; for (auto& x : l) x = richSetLayout;
     VkDescriptorSetAllocateInfo ai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
     ai.descriptorPool = richPool; ai.descriptorSetCount = FRAMES_IN_FLIGHT; ai.pSetLayouts = l;
     vkAllocateDescriptorSets(d, &ai, richSets);
+    if (rays) for (int i = 0; i < FRAMES_IN_FLIGHT; i++) {
+        const VkAccelerationStructureKHR top = rays->top(i); const VkDescriptorBufferInfo bi{rays->list(i), 0, VK_WHOLE_SIZE};
+        VkWriteDescriptorSetAccelerationStructureKHR as{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR}; as.accelerationStructureCount = 1; as.pAccelerationStructures = &top;
+        VkWriteDescriptorSet w[2]{}; for (auto& x : w) { x.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; x.dstSet = richSets[i]; x.descriptorCount = 1; }
+        w[0].pNext = &as; w[0].dstBinding = 28; w[0].descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR; w[1].dstBinding = 29; w[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; w[1].pBufferInfo = &bi;
+        vkUpdateDescriptorSets(d, 2, w, 0, nullptr);
+    }
 }
 
 void Renderer::richShutdown() {
     VkDevice d = ctx->device;
+    if (rays) { rays->shutdown(); delete rays; rays = nullptr; }
     for (auto& b : wasBuf) ctx->destroyBuffer(b);
     for (auto& b : voxelStaging) ctx->destroyBuffer(b);
     ctx->destroyImage(voxelTex);
@@ -86,7 +99,7 @@ void Renderer::richPipelines(VkShaderModule vs) {
 #define PASS(name, ...) make(spv_##name, sizeof(spv_##name), __VA_ARGS__)
     const VkFormat f16 = VK_FORMAT_R16G16B16A16_SFLOAT;
     if (quality.taa) taaPipe = PASS(rich_taa_frag, f16);
-    if (richMirror) { ssrPipe = PASS(rich_ssr_frag, f16); settlePipe = PASS(rich_settle_frag, f16); mirrorPipe = PASS(rich_mirror_frag, ctx->hdrFormat, true); }
+    if (richMirror) { ssrPipe = tracing && quality.rtReflections ? PASS(rich_ssr_frag_rt, f16) : PASS(rich_ssr_frag, f16); settlePipe = PASS(rich_settle_frag, f16); mirrorPipe = PASS(rich_mirror_frag, ctx->hdrFormat, true); }
     if (richLight) { probePipe = PASS(rich_probes_frag, f16, false, 6); lightPipe = PASS(rich_light_frag, f16); lightSettlePipe = PASS(rich_lightsettle_frag, f16); bouncePipe = PASS(rich_bounce_frag, ctx->hdrFormat, true); }
     if (getenv("BK_VIEW")) viewPipe = PASS(rich_view_frag, ctx->hdrFormat);
 }
@@ -136,8 +149,8 @@ void Renderer::richReflect(VkCommandBuffer cmd, VkExtent2D ext, float nearZ) {
         if (read) VkContext::imageBarrier(cmd, hdr.img, a, b, sa, aa, sb, ab); else VkContext::imageBarrier(cmd, hdr.img, b, a, sb, ab, sa, aa);
     };
     scene(true);
-    struct { vec4 size, how, more; } pc{vec4(0, 0, per, nearZ), vec4((float)(frameNo % 1024), quality.ssr >= 2 ? 56.f : 32.f, settledArea), vec4(0)};
-    const float still = settledValid && haveBefore ? 1.f : 0.f; const bool mirrors = quality.ssr > 0;
+    struct { vec4 size, how, more; } pc{vec4(0, 0, per, nearZ), vec4((float)(frameNo % 1024), quality.ssr >= 2 ? 56.f : quality.ssr ? 32.f : 0.f, settledArea), vec4(0)};
+    const float still = settledValid && haveBefore ? 1.f : 0.f; const bool mirrors = quality.ssr > 0 || (tracing && quality.rtReflections);
     if (richLight && voxelReady) { // first, so that mirrors show it too
         const uint32_t w = (ext.width + 1) / 2, h = (ext.height + 1) / 2; auto lp = pc;
         lp.size = vec4(w, h, 2, nearZ); lp.how.y = quality.gi >= 2 ? 3.f : 1.f; lp.more.x = still;
@@ -148,7 +161,7 @@ void Renderer::richReflect(VkCommandBuffer cmd, VkExtent2D ext, float nearZ) {
     settledValid = true; settledArea = vec2((float)((ext.width + 1) / 2) / ((hdr.w + 1) / 2), (float)((ext.height + 1) / 2) / ((hdr.h + 1) / 2));
     if (mirrors) {
         const uint32_t w = std::min((ext.width + tracedPer - 1) / tracedPer, traced.w), h = std::min((ext.height + tracedPer - 1) / tracedPer, traced.h);
-        pc.size.x = (float)w; pc.size.y = (float)h; pc.more.x = still;
+        pc.size.x = (float)w; pc.size.y = (float)h; pc.more.x = still; pc.more.y = rayShare;
         richPass(cmd, {&traced}, w, h, ssrPipe, &pc, sizeof pc);
         richPass(cmd, {&settled[fi]}, w, h, settlePipe, &pc, sizeof pc);
         richPass(cmd, {&hdr}, ext.width, ext.height, mirrorPipe, &pc, sizeof pc, true);
@@ -180,6 +193,25 @@ void Renderer::richUpdateLight(VkCommandBuffer cmd, dvec3 cam, GlobalsUBO& u) {
     const dvec3 moved_ = (first - probeCorner) / dvec3(PROBE_GAP, PROBE_UP, PROBE_GAP); probeCorner = first;
     u.voxelAt = vec4(vec3(voxelCorner - cam), voxelSize); u.probeAt = vec4(vec3(first - cam), 0);
     u.probeShift = vec4(glm::clamp(glm::round(vec3(moved_)), vec3(-100), vec3(100)), 0);
+}
+
+// What rays can meet: everything here that throws a shadow, the big pieces of the city further off, and cars as they are seen. Leaves are
+// left out, and so are people, whose triangles are nowhere to be had.
+void Renderer::richTrace(VkCommandBuffer cmd, GlobalsUBO& u, dvec3) {
+    if (!tracing) return;
+    rayShare = rayBudget.update(g_prof.gpu, g_prof.frame * 0.001f, quality.budgetFps);
+    u.probeAt.w = rayShare; u.probeShift.w = (float)(frameNo % 4096);
+    std::vector<Rays::Thing> things;
+    const float far_ = quality.rtReflections ? 450.f : 90.f;
+    for (auto& it : items) {
+        if (!it.seen || it.mesh->leafy || !(it.shadow || it.moved >= 0 || it.mesh->radius > 40.f)) continue;
+        const vec3& c = it.mesh->center; const vec4 &a = it.inst.row0, &b = it.inst.row1, &e = it.inst.row2;
+        const vec3 p(a.w + glm::dot(vec3(a), c), b.w + glm::dot(vec3(b), c), e.w + glm::dot(vec3(e), c)); const float r = it.mesh->radius * std::max(glm::length(vec3(a)), std::max(glm::length(vec3(b)), glm::length(vec3(e)))), d = std::max(glm::length(p) - r, 0.f);
+        if (d > far_ || d > 60.f + r * 90.f) continue;
+        things.push_back({it.mesh, it.inst, d});
+    }
+    rays->update(cmd, things, frameNo);
+    if (static const bool say = getenv("BK_RAYS"); say && frameNo % 10 == 5) LOGI("rays: %zu things, %zu trees (%.0f MB), %zu to come, share %.2f", rays->count, rays->trees(), rays->bytes() / 1048576.0, rays->waiting, rayShare);
 }
 
 void Renderer::richProbes(VkCommandBuffer cmd) {

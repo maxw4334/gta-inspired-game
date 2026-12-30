@@ -48,7 +48,7 @@ layout(set = 0, binding = 0, std140) uniform Globals {
     vec4 jitter;        // xy = this frame's offset (clip space), z = 1: reflections go to their own image, w = time of the last frame
     vec4 voxelAt;       // corner of the blocks round the camera (camera-relative), w = size of one; 0: no bounced light
     vec4 probeAt;       // the first light probe (camera-relative)
-    vec4 probeShift;    // where a probe of this frame stood in the last one's grid
+    vec4 probeShift;    // where a probe of this frame stood in the last one's grid; w: frame number
 #endif
 } g;
 #ifdef RICH

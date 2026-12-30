@@ -1,6 +1,7 @@
 #pragma once
 #include "render/vk.h"
 #include "render/mesh.h"
+#include "core/lighting.h"
 
 // A stretch of a big mesh: the triangles in one square of ground.
 struct MeshPart { uint32_t first, count; vec3 center; float radius; };
@@ -8,6 +9,7 @@ struct GpuMesh {
     std::vector<MeshPart> parts; // empty: it is always drawn whole
     Buffer vbuf, ibuf;
     uint32_t indexCount = 0, firstIndex = 0;
+    bool leafy = false;         // leaves and what people hold: rays don't look for these
     bool sharedIndices = false; // the index buffer belongs to another mesh
     vec3 center{0};   // bounding sphere in mesh space
     float radius = 0;
@@ -97,7 +99,8 @@ struct QualitySettings {
     bool taa = false;          // temporal anti-aliasing: each frame drawn a fraction of a pixel off, laid over the ones before
     float sharpness = 0.5f;    // 0..1, with taa
     int ssr = 0, gi = 0;       // reflections of what is in the picture, bounced light: 0 off, 1 low, 2 high
-    bool rtReflections = false, rtShadows = false;
+    bool rtReflections = false, rtShadows = false; // rays through the triangles, where the graphics card can; budgetFps: how fast they must let the game run (0: whatever they cost)
+    int budgetFps = 0;
     bool autoScale = false;    // lower the render scale (from renderScale down to half) to hold autoTargetMs on the GPU
     float autoTargetMs = 13.5f;
     float holdMs = 0;          // a fixed scale gives way a little (to 3/4) while frames take longer than this (0: never)
@@ -214,6 +217,8 @@ private:
     struct Rows { vec4 r[3]; };                           // camera-relative placement
     struct Moved { const void* key; GpuMesh* mesh; int nth; Rows at; }; // a part of something that moves
     const void* moverKey = nullptr;
+    class Rays* rays = nullptr; bool tracing = false; lighting::Budget rayBudget; float rayShare = 1; // rays.cpp; share: how many the frame rate leaves room for, 0.25..1
+    void richTrace(VkCommandBuffer cmd, struct GlobalsUBO& u, dvec3 cam);
     std::vector<Moved> moved, movedBefore;                // this frame's and the last one's, in the order drawn
     std::vector<SkinInstance> skinsBefore; std::vector<vec4> skinBoundsBefore;
     std::vector<Rows> itemWas;                            // by DrawItem::moved

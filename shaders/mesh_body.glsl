@@ -27,6 +27,9 @@ layout(location = 3) out vec4 outMirror;  // what the sky and the painted surrou
 const uint MAT_DEFAULT = 0u, MAT_FACADE = 1u, MAT_ROAD = 2u, MAT_TERRAIN = 3u, MAT_GLASS = 4u,
            MAT_EMISSIVE = 5u, MAT_PAINT = 6u, MAT_FOLIAGE = 7u, MAT_SIDEWALK = 8u, MAT_NEON = 9u, MAT_ROOF = 10u, MAT_SIGN = 11u;
 
+#ifdef RAYS
+#include "rich_rays.glsl"
+#endif
 #ifdef CHARACTER
 #include "character.glsl"
 #endif
@@ -577,6 +580,13 @@ void main() {
     bool sunUp = g.sunDir.w > 0.0; // after dark none of this is worked out
     float ndl = sunUp ? max(dot(n, L), 0.0) : 0.0;
     float sh = ndl > 0.0 ? sampleShadow(vRel, n) : 0.0;
+#ifdef RAYS // what the shadow map is too coarse for: the last centimetres under things, thin edges, grilles
+    if (sh > 0.01 && camDist < 25.0 + 45.0 * g.probeAt.w && !indoor && !cabin) {
+        float a = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * mod(g.probeShift.w, 64.0), vec2(0.06711056, 0.00583715)))), r = 0.006 * sqrt(fract(a * 7.13));
+        vec3 t = normalize(cross(L, vec3(0.0, 0.0, 1.0))), d = normalize(L + (t * cos(a) + cross(L, t) * sin(a)) * r); // the sun is a disc: a soft edge once frames are laid over each other
+        if (blocked(vRel + n * (0.012 + camDist * 0.0008), d, 0.01, 12.0)) sh *= smoothstep(15.0 + 35.0 * g.probeAt.w, 25.0 + 45.0 * g.probeAt.w, camDist);
+    }
+#endif
     if (ndl > 0.0) sh *= cloudShade(world);
     vec3 sunLight = g.sunColor.rgb * ndl * sh * g.sunDir.w;
 #ifdef CHARACTER
