@@ -252,6 +252,18 @@ private:
         bool fresh = true, open = false, unlocked = false, tapeRuns = true, touched = false, robbed = false, loud = false, guns = false, reported = false, presses = false, asked = false, warned = false, booked = false, disarmed = false, gone = false;
         vec3 from{0}, to{0}; JPH::BodyID door;
     } heist;
+    // a payday lender (game_payday.cpp)
+    struct Payday {
+        struct Doing { int what = 0; float t = 0, need = 0; vec3 at{0}; } act; struct Gain { int cash, kind; float left; }; std::vector<Gain> gains;
+        int lm = -1; uint32_t guard = 0, teller[2] = {0, 0}, keeper = 0; JPH::BodyID door[3]; bool open[3] = {false, false, false}; float swing[3] = {0, 0, 0}, lid = 0, fuse = -1; // doors: staff, steel, back
+        int tray = 0, onTray = 0, drawer[2] = {0, 0}, safe = 0, goods[2] = {0, 0}, shots = 0, heard = 0, mood[2] = {0, 0}; // mood: 0 calm, 1 hands up, 2 filling the tray, 3 down behind the counter
+        float wary = 0, confront = 0, guardHeld = 0, guardDraw = 0, guardLoose = 0, nerve = 0, fear[2] = {0, 0}, t[2] = {0, 0}, idle[2] = {0, 0}, button = -1, answer = 0, scoop = 0, shaken = 0, call = 0, keeperHeld = 0;
+        bool fresh = true, touched = false, robbed = false, booked = false, reported = false, calledIn = false, gone = false, loud = false, panelOff = false, cracked = false, warned = false, calmed = false, yield = false, guardMad = false, guardOut = false, told = false, asked = false, keeperDone = false, big = false; float bang = 0;
+    } payday;
+    std::vector<GpuMesh*> ownMeshes; // made the first time they are drawn, let go of at the end
+    int marked = 0; // marked bills carried: no good until a fence has changed them
+    float markedRate() const; void openPayday(int lm); void closePayday(); bool payRecord(); void payReport(const char* how, float within); void payEarn(int amount, int kind); int paydayChoice(vec3& at) const;
+    void paydayInput(float dt); void updatePayday(float dt); void paydayPose(HumanPose& p, const mat4& root) const; void renderPayday(); void drawPayday(float W, float H, float s); void paydayBot(float dt);
     int take = 0; float away = 0; // cash carried, not his yet
     std::map<int, float> shopRest; // seconds until a robbed one has anything again
     int goodsHeld() const;

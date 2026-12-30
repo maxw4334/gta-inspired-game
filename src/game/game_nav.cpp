@@ -259,12 +259,12 @@ const Sort SORTS[] = {
     {"Health", {LT::Hospital, LT::Pharmacy}, 0},
     {"Gas", {LT::GasStation}, 0},
     {"EV charging", {LT::GasStation, LT::Motel}, 0},
-    {"$  Can be robbed", {LT::GasStation, LT::Store, LT::Sneakers, electronicsCounter()}, 0},
+    {"$  Can be robbed", {LT::GasStation, LT::Payday, LT::Store, LT::Sneakers, electronicsCounter()}, 0},
     {"Hardware / Electronics", {electronicsCounter()}, 0},
     {"Food and drink", {LT::Store, LT::Burger, LT::Diner, LT::Bar}, 0},
     {"Clothes and style", {LT::Clothes, LT::Sneakers, LT::Hats, LT::Barber, LT::Tattoo}, 0},
     {"Police and fire", {LT::Police, LT::Fire}, 0},
-    {"Places", {LT::Safehouse, LT::Nightclub, LT::Motel, LT::Bank, LT::Construction, LT::Docks, LT::Mansion, LT::Airstrip}, 0},
+    {"Places", {LT::Safehouse, LT::Nightclub, LT::Motel, LT::Bank, LT::Construction, LT::Docks, LT::Mansion, LT::Airstrip, LT::Payday}, 0},
     {"Fences", {LT::Bar, LT::Garage}, 8},
     {"My cars", {}, 0}};
 constexpr int SORT_N = (int)std::size(SORTS);

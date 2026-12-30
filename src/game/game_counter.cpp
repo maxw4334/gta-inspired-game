@@ -34,7 +34,7 @@ void Game::updateCounter(float dt) {
     auto& C = counter; auto& sec = traffic.security; auto& job = sec.shop; const auto& shops = world.data.landmarks; const vec3 pp = playerTargetPos();
     if (!job.active()) C.jammed = -1;
     int best = -1; float bd = C.lm >= 0 ? 46.f : 34.f;
-    for (size_t i = 0; i < shops.size(); i++) { const Landmark& l = shops[i]; if (!l.enterable || !l.shop.empty() || l.type == LandmarkType::Garage) continue; if (const float d = flat(pp, l.clerk) - ((int)i == C.lm ? 12.f : 0.f); d < bd) { bd = d; best = (int)i; } }
+    for (size_t i = 0; i < shops.size(); i++) { const Landmark& l = shops[i]; if (!l.enterable || !l.shop.empty() || !l.pay.empty() || l.type == LandmarkType::Garage) continue; if (const float d = flat(pp, l.clerk) - ((int)i == C.lm ? 12.f : 0.f); d < bd) { bd = d; best = (int)i; } }
     if (best != C.lm) {
         closeCounter(); C.lm = best;
         if (best >= 0) { C.who = peds.spawnActor(shops[best].clerk, 0.f); if (Ped* c = peds.find(C.who)) { c->outfit = clerkOutfit(shops[best]); c->staff = true; c->hasCash = false; c->temper = Ped::Timid; } }

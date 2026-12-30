@@ -49,9 +49,9 @@ float rbox(vec3 p, vec3 h, float r) {
 }
 
 struct Ring { float y, w, f, b; };
-const Ring TORSO_M[] = {{0.80f, 0.120f, 0.070f, 0.085f}, {0.88f, 0.160f, 0.098f, 0.108f}, {0.95f, 0.170f, 0.108f, 0.112f}, {1.03f, 0.160f, 0.108f, 0.094f},
-                        {1.11f, 0.153f, 0.106f, 0.084f}, {1.20f, 0.162f, 0.112f, 0.092f}, {1.30f, 0.178f, 0.118f, 0.106f}, {1.38f, 0.166f, 0.104f, 0.106f},
-                        {1.43f, 0.125f, 0.082f, 0.092f}, {1.47f, 0.080f, 0.058f, 0.074f}, {1.56f, 0.050f, 0.040f, 0.055f}};
+const Ring TORSO_M[] = {{0.80f, 0.116f, 0.070f, 0.083f}, {0.88f, 0.152f, 0.096f, 0.104f}, {0.95f, 0.161f, 0.105f, 0.107f}, {1.03f, 0.155f, 0.105f, 0.093f},
+                        {1.11f, 0.152f, 0.105f, 0.086f}, {1.20f, 0.169f, 0.114f, 0.098f}, {1.30f, 0.191f, 0.123f, 0.114f}, {1.38f, 0.182f, 0.110f, 0.114f},
+                        {1.43f, 0.138f, 0.086f, 0.098f}, {1.47f, 0.087f, 0.061f, 0.078f}, {1.56f, 0.054f, 0.043f, 0.058f}};
 const Ring TORSO_F[] = {{0.80f, 0.125f, 0.070f, 0.085f}, {0.88f, 0.172f, 0.094f, 0.112f}, {0.95f, 0.180f, 0.100f, 0.114f}, {1.03f, 0.158f, 0.094f, 0.092f},
                         {1.11f, 0.127f, 0.084f, 0.072f}, {1.20f, 0.133f, 0.088f, 0.078f}, {1.30f, 0.150f, 0.095f, 0.090f}, {1.38f, 0.138f, 0.084f, 0.090f},
                         {1.43f, 0.104f, 0.066f, 0.078f}, {1.47f, 0.066f, 0.046f, 0.060f}, {1.56f, 0.042f, 0.034f, 0.045f}};
@@ -123,7 +123,7 @@ void head(vec3 p, bool fem, int variant, Field& f) {
     vec3 e = glm::angleAxis(-0.35f, vec3(0, 1, 0)) * (p - vec3(0.0775f, 1.653f, -0.008f));
     f.add(ell(e, vec3(0.0095f, 0.031f, 0.0185f)), 0.008f, H);
     f.cut(ell(e - vec3(0.009f, 0.002f, 0.003f), vec3(0.0060f, 0.019f, 0.0100f)), 0.006f);
-    f.add(cone(p, vec3(0, 1.47f, -0.024f), vec3(0, 1.615f, -0.012f), fem ? 0.047f : 0.057f, fem ? 0.043f : 0.052f), 0.028f, B_NECK);
+    f.add(cone(p, vec3(0, 1.47f, -0.024f), vec3(0, 1.615f, -0.012f), fem ? 0.047f : 0.061f, fem ? 0.043f : 0.056f), 0.028f, B_NECK);
     if (!fem) f.add(ell(p - vec3(0, 1.535f, 0.036f), vec3(0.010f, 0.014f, 0.010f)), 0.02f, B_NECK);
     f.add(cone(p, vec3(0.01f, 1.492f, -0.034f), vec3(fem ? 0.066f : 0.082f, 1.452f, -0.026f), 0.036f, 0.022f), 0.045f, TORSO);
     f.add(ell(p - vec3(0, 1.41f, 0.018f), vec3(fem ? 0.085f : 0.100f, 0.060f, fem ? 0.046f : 0.055f)), 0.04f, TORSO); // upper chest in an open collar
@@ -272,7 +272,7 @@ void chain(vec3 p, bool fem, Field& f) {
 void backpack(vec3 p, bool fem, Field& f) {
     f.add(rbox(p - vec3(0, 1.245f, -0.205f), vec3(0.132f, 0.195f, 0.066f), 0.050f), 0.01f, TORSO);
     f.add(rbox(p - vec3(0, 1.165f, -0.272f), vec3(0.098f, 0.090f, 0.028f), 0.026f), 0.012f, TORSO);
-    float s = std::min(torso(p, fem, 0.030f), cone(p, vec3(0.01f, 1.492f, -0.034f), vec3(fem ? 0.100f : 0.122f, 1.444f, -0.022f), 0.060f, 0.052f));
+    float s = std::min(torso(p, fem, 0.030f), cone(p, vec3(0.01f, 1.492f, -0.034f), vec3(fem ? 0.100f : 0.136f, 1.444f, -0.022f), 0.060f, 0.052f));
     f.add(std::max(std::max(std::fabs(s) - 0.006f, std::fabs(p.x - (fem ? 0.088f : 0.105f)) - 0.019f), std::max(1.13f - p.y, -0.15f - p.z)), 0.004f, TORSO);
 }
 
@@ -281,6 +281,11 @@ void shades(vec3 p, Field& f) {
     f.add(rbox(q, vec3(0.0265f, 0.0180f, 0.0028f), 0.0026f) , 0.002f, B_HEAD);
     f.add(cone(p, vec3(0, 1.674f, 0.1055f), vec3(0.012f, 1.674f, 0.103f), 0.0026f, 0.0026f), 0.003f, B_HEAD);
     f.add(cone(p, vec3(0.057f, 1.676f, 0.090f), vec3(0.083f, 1.670f, -0.010f), 0.0030f, 0.0026f), 0.003f, B_HEAD);
+}
+void bandana(vec3 p, Field& f) { // folded over the nose, hanging to a point under the chin, knotted behind
+    const float d = std::min(ell(p - vec3(0, 1.625f, 0.018f), vec3(0.074f, 0.090f, 0.088f)), cone(p, vec3(0, 1.655f, 0.075f), vec3(0, 1.560f, 0.080f), 0.034f, 0.024f));
+    f.add(std::max(std::max(std::fabs(d - 0.004f) - 0.0040f, p.y - 1.652f + 0.12f * std::max(0.f, -p.z)), 1.520f + 1.1f * std::fabs(p.x) - 0.55f * std::max(0.f, 0.03f - p.z) - p.y), 0.003f, B_HEAD);
+    f.add(ell(p - vec3(0, 1.625f, -0.088f), vec3(0.024f, 0.017f, 0.015f)), 0.006f, B_HEAD);
 }
 void goggles(vec3 p, Field& f) {
     f.add(rbox(p - vec3(0, 1.670f, 0.090f), vec3(0.066f, 0.026f, 0.022f), 0.014f), 0.004f, B_HEAD);
@@ -299,7 +304,7 @@ void armTags(Field& f, float d, float k, const Skeleton& sk, vec3 l) {
     auto put = [&](int b, float w) { if (w > 0.01f && f.n < 48) f.tag[f.n++] = {b, d - std::log(w) * 0.02f}; };
     put(B_UARM_L, 1 - wF); put(B_FARM_L, wF * (1 - wT)); put(B_TWIST_L, wF * wT);
 }
-const Rad ARM_M[] = {{0.0f, 0.050f}, {0.10f, 0.049f}, {0.19f, 0.046f}, {0.275f, 0.040f}, {0.34f, 0.043f}, {0.45f, 0.033f}, {0.53f, 0.026f}, {0.56f, 0.026f}};
+const Rad ARM_M[] = {{0.0f, 0.054f}, {0.10f, 0.054f}, {0.19f, 0.050f}, {0.275f, 0.042f}, {0.34f, 0.046f}, {0.45f, 0.033f}, {0.53f, 0.026f}, {0.56f, 0.026f}};
 const Rad ARM_F[] = {{0.0f, 0.040f}, {0.10f, 0.038f}, {0.19f, 0.036f}, {0.26f, 0.033f}, {0.32f, 0.035f}, {0.42f, 0.027f}, {0.50f, 0.021f}, {0.53f, 0.021f}};
 // part: 0 whole arm, 1 hand and wrist, 2 from just inside a short sleeve down
 void bareArm(vec3 p, bool fem, int part, Field& f) {
@@ -315,7 +320,7 @@ void bareArm(vec3 p, bool fem, int part, Field& f) {
         f.add(glm::length(l - vec3(-0.004f, -0.020f, 0)) - (fem ? 0.043f : 0.055f), 0.03f, B_UARM_L);
         // shoulder blades and chest, seen round the edges of a vest top
         f.add(std::max(torso(p, fem, -0.005f), 1.20f - p.y), 0.035f, TORSO);
-        f.add(cone(p, vec3(0.01f, 1.492f, -0.034f), vec3(fem ? 0.100f : 0.122f, 1.444f, -0.022f), 0.027f, 0.021f), 0.04f, TORSO);
+        f.add(cone(p, vec3(0.01f, 1.492f, -0.034f), vec3(fem ? 0.100f : 0.136f, 1.444f, -0.022f), 0.027f, 0.021f), 0.04f, TORSO);
     }
     if (handOnly) f.clip(l.y + W - 0.09f, 0.004f);
     vec3 h = (l - vec3(0, -W, 0)) / g;
@@ -346,9 +351,9 @@ void topShape(vec3 p, bool fem, int geo, Field& f) {
     float d = torso(p, fem, off + hang) + crease * (geo == TG_TANK ? 0.4f : 1.f);
     f.add(d, 0.01f, TORSO);
     vec3 l = armSpace(p, sk);
-    if (geo == TG_TANK) f.add(cone(p, vec3(0.01f, 1.492f, -0.034f), vec3(fem ? 0.100f : 0.122f, 1.444f, -0.022f), 0.034f + off, 0.027f + off), 0.04f, TORSO);
+    if (geo == TG_TANK) f.add(cone(p, vec3(0.01f, 1.492f, -0.034f), vec3(fem ? 0.100f : 0.136f, 1.444f, -0.022f), 0.034f + off, 0.027f + off), 0.04f, TORSO);
     if (geo != TG_TANK) {
-        f.add(cone(p, vec3(0.01f, 1.492f, -0.034f), vec3(fem ? 0.100f : 0.122f, 1.444f, -0.022f), 0.037f + off, 0.029f + off), 0.04f, TORSO);
+        f.add(cone(p, vec3(0.01f, 1.492f, -0.034f), vec3(fem ? 0.100f : 0.136f, 1.444f, -0.022f), 0.037f + off, 0.029f + off), 0.04f, TORSO);
         bool lng = geo != TG_TEE;
         float W = sk.upperArm + sk.foreArm, end = lng ? W - 0.012f : (fem ? 0.135f : 0.185f);
         float s = -l.y;
@@ -622,7 +627,7 @@ void buildMesh(Part& pt, int lod) {
 
 struct Library {
     std::vector<std::unique_ptr<Part>> parts;
-    Part *head[2][3]{}, *hairs[14]{}, *hats[8]{}, *shade = nullptr, *frame = nullptr, *chains[2]{}, *packs[2]{}, *goggle = nullptr;
+    Part *head[2][3]{}, *hairs[14]{}, *hats[8]{}, *shade = nullptr, *mask = nullptr, *frame = nullptr, *chains[2]{}, *packs[2]{}, *goggle = nullptr;
     Part *tops[2][TG_COUNT]{}, *collars[2][2]{}, *arms[2]{}, *armsShort[2]{}, *hands[2]{}, *legs[2]{}, *pants[2]{}, *shorts[2]{}, *skirts = nullptr;
     Part *shoes[2][3]{}, *vests[2]{}, *belts[2]{};
     GpuMesh* weapons[W_COUNT]{};
@@ -723,6 +728,7 @@ void initHumans(Renderer& r, bool lowEnd) {
         L.chains[g] = part({-0.10f, 1.32f, -0.12f}, {0.10f, 1.58f, 0.17f}, 0.0034f, 0.022f, CM_GEAR, SL_SHIRT2, 122, SL_SHIRT2, [g](vec3 p, float, Field& f) { chain(p, g, f); });
         L.packs[g] = part({-0.19f, 1.02f, -0.32f}, {0.19f, 1.57f, 0.20f}, 0.0080f, 0.022f, CM_GEAR, SL_SHIRT2, 92, SL_SHIRT2, [g](vec3 p, float, Field& f) { backpack(p, g, f); });
     }
+    L.mask = part({-0.10f, 1.47f, -0.12f}, {0.10f, 1.68f, 0.135f}, 0.0036f, 0.02f, CM_CLOTH, SL_HAT, 123, SL_HAT, [](vec3 p, float, Field& f) { bandana(p, f); });
     L.goggle = part({-0.12f, 1.63f, -0.145f}, {0.12f, 1.71f, 0.125f}, 0.0050f, 0.02f, CM_GEAR, SL_HAT, 121, SL_HAT, [](vec3 p, float, Field& f) { goggles(p, f); });
 
     std::atomic<size_t> next{0};
@@ -823,6 +829,7 @@ void drawHumanPosed(Renderer& r, const mat4& root, const BonePose& bp, const Hum
     }
     if (o.hat != HAT_NONE) put(L.hats[o.hat]);
     if (o.shades && lod < 3) put(L.shade);
+    if (o.mask) put(L.mask);
     if (k.glasses && lod < 2) put(L.frame);
     if (o.goggles) put(L.goggle);
     }

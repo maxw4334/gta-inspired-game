@@ -9,9 +9,10 @@ This is a personal test project and is not distributed.
 | ![Aerial](docs/aerial.jpg) | ![Night](docs/night.jpg) |
 | ![Coral Keys](docs/keys.jpg) | ![Touch controls](docs/touchcar.jpg) |
 
-## Status: version 0.48.1
+## Status: version 0.49.0
 
 Latest changes:
+- **0.49:** payday lenders to rob at three places (a guard to talk down, face down or knock out, tellers behind armoured glass, a staff door to pick, a steel door to blow, a safe of marked bills that only a fence will change), a bandana, and men who stand, walk and run differently: knees nearly straight at rest, level hips, arms driven back, broader shoulders.
 - **0.48.1:** car doors that line up with their window pillars on every model, rear door edges that follow the wheel arch, and front doors that open as one piece: panel, window frame, glass and mirror.
 - **0.48:** 23 new cars with faces of their own (big SUVs, electric cars, hybrids, 1990s luxury sedans, all-wheel-drive wagons, boxy 4x4s), five kinds of all-wheel drive that behave differently, stability control and tire profiles, front-, rear- and all-wheel-drive cars that each handle their own way, charging bays and quick filling, working dashboards with warning lamps, more pickups in the suburbs and the Glades, and about 3 ms less processor time per frame expected on desktops.
 - **0.47 (Windows x64 and ARM; the phone version keeps its own renderer):** temporal anti-aliasing with a sharpness slider, reflections of the scene in wet streets, windows and car paint, light that bounces between streets and walls, and optional light ray tracing for reflections beyond the picture and fine contact shadows. Everyone: call one of your own cars to you or find it with GPS, and sell stolen goods at bars.
@@ -35,7 +36,7 @@ Latest changes:
 - **0.31:** saves where you are, cover, bailing out of moving cars, locks, alarms and trackers on parked cars.
 - **0.30:** Fresh Coat Auto workshop: performance parts, paint, wheels, tint, owned cars.
 
-Next: a payday loan robbery with a lobby, back office and safe, then people and leaves in ray-traced reflections.
+Next: dusk lighting and contact shadows, fuller shop interiors, then people and leaves in ray-traced reflections.
 
 Working now:
 - **World:** a procedural 4×4 km map (seed 1337).

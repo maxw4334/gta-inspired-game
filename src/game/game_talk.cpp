@@ -70,7 +70,7 @@ void Game::updateTalk(float dt) {
     talk.rest -= dt; talk.quiet -= dt; talk.mine += dt; talk.theirs += dt; talk.near_ += ((talk.who ? 1.f : 0.f) - talk.near_) * expDecay(3.f, dt); // the view steps aside, so both can be seen
     Actions& a = input->a; const vec3 pp = player.position();
     const bool free_ = !current && wastedTimer < 0 && bustedTimer < 0 && wantedStars == 0 && !garage.open && shopOpen < 0 && !afloat() && !tumble.down && !grapple.on && !cover.on && transfer.remaining <= 0 &&
-                       heist.act.what == 0 && !traffic.security.attempt.active && !showMap;
+                       heist.act.what == 0 && payday.act.what == 0 && !traffic.security.attempt.active && !showMap;
     static const char* test = getenv("BK_TALK"); // debug: "a" or "b" pressed every three seconds, whoever is near is spoken to
     auto pressed = [&](int i) { bool hit = i ? a.choiceB : a.choiceA; if (test && *test) { static float next = 4.f; if (gameTime > next && test[((int)(gameTime / 3.f)) % strlen(test)] == (i ? 'b' : 'a')) { next = gameTime + 3.f; hit = true; } } return hit; };
     if (static bool brought = false; test && !brought && gameTime > 1.5 && !current) { // and whoever is nearest is brought over

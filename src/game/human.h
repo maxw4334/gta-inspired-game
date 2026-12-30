@@ -57,7 +57,7 @@ struct Outfit {
     bool female = false;
     uint8_t face = 0;  // 0..2
     uint8_t top = TOP_TEE, bottom = BOT_JEANS, shoe = SHOE_SNEAKER, hairStyle = HAIR_SHORT, hat = HAT_NONE;
-    bool shades = false, goggles = false;
+    bool shades = false, goggles = false, mask = false; // mask: a bandana over the nose and mouth
     float beard = 0;      // 0..1 stubble to full
     float build = 0;      // -1 slim .. 1 heavy
     vec3 shirt2{0.95f}, hatColor{0.1f}, eyes{0.25f, 0.15f, 0.08f};

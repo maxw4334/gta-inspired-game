@@ -33,7 +33,7 @@ vec3 lampColour(vec3 pos); // white downtown and on the bridges, amber elsewhere
 
 enum class LandmarkType : uint8_t { Safehouse, Police, Fire, Hospital, GunShop, Clothes, CarDealer, Garage, Bar,
                                    Store, Barber, Pharmacy, Burger, Sneakers, Hats, Tattoo, Electronics, // small walk-in shops
-                                   GasStation, Diner, Nightclub, Motel, Bank, Construction, Docks, Mansion, Airstrip };
+                                   GasStation, Diner, Nightclub, Motel, Bank, Construction, Docks, Mansion, Airstrip, Payday };
 inline bool isShop(LandmarkType t) { return t >= LandmarkType::Bar && t <= LandmarkType::Electronics; } // kinds there are many of
 struct Landmark {
     LandmarkType type; std::string name; vec3 pos; vec3 color;
@@ -49,6 +49,9 @@ struct Landmark {
     // a gas station's shop (gas_shop.inl): places in it that matter to whoever works there, shops there or robs it
     enum ShopSpot { BackDoor, Alley, Store, StaffIn, StaffOut, OfficeOut, Office, Safe, AtSafe, CashBox, Till, Snacks, FrontIn, FrontOut, Browse1, Browse2, Browse3, Aisle, Keypad, Recorder, Case0, Case1, SHOP_SPOTS };
     std::vector<vec3> shop;
+    // a payday lender (payday_shop.inl): the same for who works there and who robs it (game_payday.cpp)
+    enum PaySpot { PFrontOut, PFrontIn, PWindow0, PWindow1, PTeller0, PTeller1, PGuard, PStaffDoor, PStaffOut, PStaffIn, POffice, PBay, PDrawer0, PDrawer1, PPanel, PSteel, PSteelOut, PStockIn, PSafe, PAtSafe, PLoot0, PLoot1, PKeeper, PBackDoor, PBackIn, PAlley, PGlass, PAY_SPOTS };
+    std::vector<vec3> pay;
     int garage = 0; // which workshop: 0 Fresh Coat, 1 Apex (performance), 2 Afterglow (looks), 3 Low Tide (no questions): data/garages.json
 };
 
