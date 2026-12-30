@@ -17,10 +17,35 @@ inline float pace(float base, float ahead) {
     return base + std::clamp(ahead * 0.65f, -0.35f, 0.35f);
 }
 
+// Lifetime follows the pedestrian, including while they walk away or flee.
+struct StreetMemory {
+    double changed = -1000, bumped = -1000;
+    int pressure = 0;
+    bool friendly(double now) const {
+        return pressure == 0 && now >= changed && now - changed < 60;
+    }
+    int heat(double now) const {
+        const double age = now - changed;
+        if (age < 0 || age >= 60) return 0;
+        return std::max(0, pressure - int(age / 20));
+    }
+    void remember(double now, int level) {
+        changed = now;
+        pressure = std::clamp(level, 0, 3);
+    }
+    bool canBump(double now) const { return now < bumped || now - bumped >= 4; }
+    int bump(double now) {
+        bumped = now;
+        remember(now, heat(now) + 1);
+        return pressure;
+    }
+};
+
 struct Routine {
     float phase = 0;
     bool phoneUser = false;
     bool phone = false;
+    StreetMemory memory;
 
     bool tick(float dt, bool paired, bool clear) {
         phase += dt;
