@@ -475,6 +475,14 @@ Interior hollowShell(BuildCtx& b, vec2 a, vec2 z, float y0, float hgt, vec3 col,
     return {ia, iz, yf, yc, d0, d1};
 }
 
+// What is printed on packets and tins: a few inks, none of them glowing.
+vec3 packet(Rng& r) { static const uint32_t C[] = {0xb23a2e, 0xd98a2b, 0xe0c25a, 0x5f8f4e, 0x3d6f94, 0x7a4a72, 0xe6e0d2, 0xcfc4ae, 0x8c5a3a, 0x2f4a5a, 0xd46a5a, 0xf0efe8}; return rgb(C[r.irange(0, 11)]) * r.range(0.8f, 1.05f); }
+#include "world/electronics_shop.inl"
+// The same green sign over the door of every place that can be robbed.
+void cashSign(BuildCtx& b, const Wall& w, float u, float v, float out) {
+    w.box(b.c.main, u, v, out, 1.05f, 0.18f, 0.04f, rgb(0x14201a)); letters(b.c.main, w, "$  CASH ONLY  $", u, v - 0.10f, out + 0.05f, 0.20f, rgb(0x30e070), MatParams(MAT_NEON, 0, 0, 7));
+}
+
 // Furniture for walk-in landmarks. Front (door) is +z; the counter stands near the back wall.
 void furnish(BuildCtx& b, const Interior& in, LandmarkType t, Landmark& lm) {
     MeshBuilder& m = b.c.main;
@@ -602,18 +610,19 @@ void furnish(BuildCtx& b, const Interior& in, LandmarkType t, Landmark& lm) {
                 addCollisionBox(b.c, vec3(x, y + 0.75f, zz), vec3(0.45f, 0.75f, 1.0f));
                 Rng r(hash2i((int)(x * 7), (int)(zz * 7), store ? 21 : 22));
                 for (int row = 0; row < 3; row++) for (float s : {-1.f, 1.f}) for (float u = -0.8f; u < 0.85f; u += 0.32f)
-                    m.addBox(vec3(x + s * 0.40f, y + 0.32f + row * 0.46f, zz + u), vec3(0.10f, r.range(0.10f, 0.17f), 0.13f), store ? pick(r, PAL_NEON) * 0.75f + 0.12f : r.chance(0.6f) ? rgb(0xf4f6f4) : pick(r, PAL_PASTEL), im);
+                    m.addBox(vec3(x + s * 0.40f, y + 0.32f + row * 0.46f, zz + u), vec3(0.10f, r.range(0.10f, 0.17f), 0.13f), store ? packet(r) : r.chance(0.6f) ? rgb(0xf4f6f4) : pick(r, PAL_PASTEL), im);
             }
         // glass-fronted cold cabinets along one wall, lit from inside
         for (float zz = cz + 1.6f; zz < in.iz.y - 1.6f; zz += 1.5f) {
             box(vec3(in.ia.x + 0.4f, y + 1.1f, zz), vec3(0.38f, 1.1f, 0.72f), store ? rgb(0x2a2d32) : rgb(0xf0f2f2), ip);
             m.addBox(vec3(in.ia.x + 0.79f, y + 1.15f, zz), vec3(0.01f, 0.95f, 0.62f), store ? rgb(0xbfe4f4) : rgb(0xe4f4ea), MatParams(MAT_EMISSIVE, 1));
             Rng r(hash2i((int)(zz * 9), 31, 4));
-            for (int row = 0; row < 4; row++) for (float u = -0.5f; u < 0.55f; u += 0.2f) m.addBox(vec3(in.ia.x + 0.82f, y + 0.45f + row * 0.46f, zz + u), vec3(0.03f, 0.13f, 0.055f), pick(r, PAL_NEON) * 0.6f + 0.15f, im);
+            for (int row = 0; row < 4; row++) for (float u = -0.5f; u < 0.55f; u += 0.2f) m.addBox(vec3(in.ia.x + 0.82f, y + 0.45f + row * 0.46f, zz + u), vec3(0.03f, 0.13f, 0.055f), packet(r), im);
         }
-        for (float x = cx - cw; x < cx + cw; x += 0.7f) { Rng r(hash2i((int)(x * 9), 3, 8)); for (int k = 0; k < 4; k++) m.addBox(vec3(x, y + 1.0f + k * 0.5f, in.ia.y + 0.2f), vec3(0.28f, 0.15f, 0.12f), store ? pick(r, PAL_NEON) * 0.6f + 0.15f : rgb(0xeef2f0), im); }
+        for (float x = cx - cw; x < cx + cw; x += 0.7f) { Rng r(hash2i((int)(x * 9), 3, 8)); for (int k = 0; k < 4; k++) m.addBox(vec3(x, y + 1.0f + k * 0.5f, in.ia.y + 0.2f), vec3(0.28f, 0.15f, 0.12f), store ? packet(r) : rgb(0xeef2f0), im); }
         break;
     }
+    case LandmarkType::Electronics: counterCol = rgb(0xb9c0c0); electronicsShop(b, in, cx, cw, cz); break;
     case LandmarkType::Barber: case LandmarkType::Tattoo: {
         bool ink = t == LandmarkType::Tattoo;
         counterCol = ink ? rgb(0x1a1a1e) : rgb(0x7a2a26);
@@ -1156,6 +1165,7 @@ void buildLandmark(BuildCtx& b, vec2 mn, vec2 mx, LandmarkType t, vec2& outMn, v
             w.box(b.c.trim, u, 2.45f, 0.09f, w.len * 0.12f, 0.05f, 0.012f, sign, MatParams(MAT_NEON, 0, 0, 7));
             letters(b.c.main, w, u < w.len * 0.5f ? "OPEN" : "24 HRS", u, 1.65f, 0.085f, 0.42f, sign, MatParams(MAT_NEON, 0, 0, 3));
         }
+        if (t == LandmarkType::Store || t == LandmarkType::Sneakers || t == LandmarkType::Electronics) cashSign(b, w, w.len * 0.5f, 2.93f, 1.98f); // money in the till: worth robbing
     } else {
     // big emissive sign bars on all four faces near the top
     b.c.main.addBox(vec3(c.x, top - 1.2f, a.y - 0.15f), vec3(h.x * 0.6f, 0.07f, 0.12f), sign, MatParams(MAT_NEON, 0, 0, 7));

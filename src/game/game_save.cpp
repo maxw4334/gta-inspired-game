@@ -45,6 +45,7 @@ bool Game::saveProgress(int slot) {
     j["money"] = money;
     j["storeScanner"] = storeScanner;
     j["circuitKit"] = circuitKit;
+    j["gadgets"] = {{"laser", gadgets.laser}, {"scanner", gadgets.scanner}, {"tag", gadgets.tag}, {"jammers", gadgets.jammers}};
     j["keyCloner"] = traffic.security.keyCloner;
     j["armor"] = playerArmor;
     j["take"] = take;
@@ -131,9 +132,10 @@ bool Game::loadProgress(int slot) {
         fists = {};
         storeScanner = j.value("storeScanner", false);
         circuitKit = j.value("circuitKit", false);
+        gadgets = {}; if (j.contains("gadgets") && j["gadgets"].is_object()) { const auto& g = j["gadgets"]; gadgets = {g.value("laser", false), g.value("scanner", false), g.value("tag", false), std::clamp(g.value("jammers", 0), 0, 3)}; }
         traffic.security.keyCloner = j.value("keyCloner", false);
         traffic.security.goods.restore(j.value("stolenGoods", 0));
-        closeStation(); traffic.security.shop = {}; take = std::max(0, j.value("take", 0)); shopRest.clear();
+        closeStation(); closeCounter(); traffic.security.shop = {}; take = std::max(0, j.value("take", 0)); shopRest.clear();
         if (j.contains("robbed") && j["robbed"].is_array()) for (auto& o : j["robbed"]) if (o.is_array() && o.size() == 2 && o[0].is_number_integer() && o[1].is_number()) shopRest[o[0].get<int>()] = clampf(o[1].get<float>(), 0.f, 36000.f);
         playerHealth = clampf(j.value("health", 100.f), 10.f, 100.f);
         playerArmor = clampf(j.value("armor", 0.f), 0.f, 100.f);
@@ -239,13 +241,13 @@ void Game::resetGame() {
     if (current) exitVehicle();
     letGo(); grapple = {}; retry.ready = false;
     transfer.remaining = 0; endTumble(); if (playerRag > 0) ragdolls.release(playerRag); playerRag = 0; wastedTimer = bustedTimer = -1; here.clear();
-    showMap = false; shopOpen = -1; closeStation(); take = 0; shopRest.clear();
+    showMap = false; shopOpen = -1; closeStation(); closeCounter(); take = 0; shopRest.clear();
     traffic.security = {}; traffic.autoDrive = {};
     money = 2500; playerHealth = 100; playerArmor = 0; missionsPassed = missionsFailed = 0;
     for (auto& e : vehicles) e.v->kept = 0;
     myCars.clear(); garage = {};
     fists = {};
-    storeScanner = circuitKit = false;
+    storeScanner = circuitKit = false; gadgets = {}; tagged = 0;
     arsenal = Arsenal{};
     arsenal.give(W_PISTOL, 48);
     arsenal.select(W_PISTOL);

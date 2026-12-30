@@ -842,6 +842,7 @@ void Game::update(float dt) {
     updateRoad(dt);
     updateStreet(dt);
     updateHeist(dt);
+    if (current) tagged = current->bodyId().GetIndexAndSequenceNumber();
     choiceAge += dt;
     updateTalk(dt);
     updateLoot(dt);
@@ -1483,7 +1484,7 @@ void Game::drawHud(const Lighting& L) {
     if (!showMap && !garage.open) { drawCombatHud(W, H, s); drawGrapple(W, H, s); }
     if (!showMap) drawMissionHud(W, H, s);
     if (!showMap) drawRaceHud(W, H, s);
-    if (!showMap) { drawShop(W, H, s); drawTheft(W, H, s); drawHeist(W, H, s); drawCarCard(W, H, s); }
+    if (!showMap) { drawShop(W, H, s); drawTheft(W, H, s); drawHeist(W, H, s); drawCounter(W, H, s); drawCarCard(W, H, s); }
     input->drawTouchOverlay(W, H);
     if (paused) drawPause();
 }
@@ -1508,6 +1509,7 @@ void Game::drawMinimap(float cx, float cy, float r, float alphaV) {
         float ir = 9.5f * ui::scale();
         ui::circle(cx + sp.x, cy + sp.y, ir, vec4(0.05f, 0.05f, 0.08f, 0.9f));
         ui::text(cx + sp.x, cy + sp.y - ir * 0.45f, landmarkIcon(l.type), ir * 0.95f, vec4(l.color, 1), 1, false);
+        robMark(int(&l - world.data.landmarks.data()), cx + sp.x + ir * 0.85f, cy + sp.y - ir * 0.75f, ir * 0.62f);
     }
     // police: flashing red / blue blips
     {
@@ -1523,6 +1525,10 @@ void Game::drawMinimap(float cx, float cy, float r, float alphaV) {
         for (auto& u : units) if (u.car) blip(u.car->position(), 6 * ui::scale());
         for (auto& c : peds.peds) if (c.cop && c.alive()) blip(c.pos, 4 * ui::scale());
         if (heli.active) blip(heli.pos, 7 * ui::scale());
+    }
+    if (gadgets.tag && !current) if (const Vehicle* v = carById(tagged)) {
+        const vec2 d(v->position().x - pp.x, v->position().z - pp.z); vec2 sp(glm::dot(d, camR) * k, -glm::dot(d, camF) * k); if (const float len = glm::length(sp); len > r * 0.95f) sp *= r * 0.95f / len;
+        ui::circle(cx + sp.x, cy + sp.y, 7 * ui::scale(), vec4(0, 0, 0, 0.8f)); ui::circle(cx + sp.x, cy + sp.y, 5 * ui::scale(), vec4(0.16f, 0.85f, 0.78f, 1));
     }
     // missions: contacts when free; the objective, enemies and target car on a job
     {
@@ -1648,12 +1654,14 @@ void Game::drawFullMap() {
         if (nav.sort) ui::circle(m.x, m.y, 15 * s, vec4(l.color, 0.9f));
         ui::circle(m.x, m.y, 11 * s, vec4(0.05f, 0.05f, 0.08f, 0.9f));
         ui::text(m.x, m.y - 5 * s, landmarkIcon(l.type), 11 * s, vec4(l.color, 1), 1, false);
+        robMark(int(&l - world.data.landmarks.data()), m.x + 10 * s, m.y - 9 * s, 7 * s);
     }
     vec3 pp = current ? current->position() : player.position();
     if (!mission.active) for (auto& e : raceEvents) mark(e.pos, 6 * s, vec4(0.15f, 0.85f, 1.f, 1.f));
     if (!mission.active) for (auto& c : contacts) mark(c.pos, 6 * s, c.bigReady() ? vec4(1.f, 0.4f, 0.7f, 1.f) : vec4(1.f, 0.8f, 0.1f, 1.f));
     else if (vec2 to; !nav.picked && navTarget(to)) mark(vec3(to.x, 0, to.y), 8 * s, vec4(1.f, 0.8f, 0.1f, 1.f));
     if (nav.picked) mark(vec3(nav.dest.x, 0, nav.dest.y), 9 * s, vec4(1.f, 0.42f, 0.78f, 1.f));
+    if (gadgets.tag && !current) if (const Vehicle* v = carById(tagged)) mark(v->position(), 7 * s, vec4(0.16f, 0.85f, 0.78f, 1.f));
     vec2 m = toMap(pp);
     ui::circle(m.x, m.y, 9 * s, vec4(1, 1, 1, 1));
     ui::circle(m.x, m.y, 5 * s, vec4(0.15f, 0.35f, 1.f, 1));
@@ -1664,6 +1672,7 @@ void Game::drawFullMap() {
     const char* how = input->lastDevice == InputDevice::Gamepad ? "RIGHT STICK + A: destination   D-PAD: sort   A: nearest" : input->lastDevice == InputDevice::Touch ? "TAP the map or the list to go there, beside it to close" : "CLICK the map or the list to go there   UP / DOWN: sort";
     ui::rect(x0 + size * 0.5f - ui::textWidth(how, 16 * s) * 0.5f - 12 * s, y0 + size - 40 * s, ui::textWidth(how, 16 * s) + 24 * s, 32 * s, vec4(0, 0, 0, 0.6f));
     ui::text(x0 + size * 0.5f, y0 + size - 32 * s, how, 16 * s, vec4(1, 1, 1, 0.95f), 1);
+    { const char* key = "$  can be robbed"; const float w = ui::textWidth(key, 15 * s); ui::rect(x0 + 10 * s, y0 + 10 * s, w + 20 * s, 28 * s, vec4(0, 0, 0, 0.6f)); ui::text(x0 + 20 * s, y0 + 16 * s, key, 15 * s, vec4(0.36f, 1.f, 0.56f, 1.f)); }
     drawMapList(page);
 }
 

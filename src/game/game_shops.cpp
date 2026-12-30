@@ -4,7 +4,7 @@
 #include <algorithm>
 
 namespace {
-enum ShopKind { K_WEAPON, K_AMMO, K_ARMOR, K_HEAL, K_DRINK, K_OUTFIT, K_CAR, K_HAIR, K_BEARD, K_DYE, K_SHOES, K_HAT, K_GLASSES, K_INK, K_FETCH, K_CLONER, K_CIRCUIT, K_SCANNER, K_LEAVE };
+enum ShopKind { K_WEAPON, K_AMMO, K_ARMOR, K_HEAL, K_DRINK, K_OUTFIT, K_CAR, K_HAIR, K_BEARD, K_DYE, K_SHOES, K_HAT, K_GLASSES, K_INK, K_FETCH, K_CLONER, K_CIRCUIT, K_SCANNER, K_LASER, K_RADIO, K_TAG, K_JAMMER, K_LEAVE };
 
 struct OutfitDef { const char* name; int price; uint32_t shirt, pants, shoes, shirt2; uint8_t top, bottom, shoe; uint8_t pattern = PAT_NONE; float loose = 0; };
 const OutfitDef OUTFITS[] = {
@@ -60,6 +60,7 @@ Outfit clerkOutfit(const Landmark& l) {
     case LandmarkType::Barber:    wear(TOP_SHIRT, 0x1c1c20, 0xf0f0f0, 0x1c1c20, 0x141414); break;
     case LandmarkType::Sneakers:  wear(TOP_HOODIE, 0x2a5ab0, 0xf0f0f0, 0x1a1a1e, 0xf2f2f2); o.shoe = SHOE_SNEAKER; o.bottom = BOT_JEANS; break;
     case LandmarkType::Hats:      wear(TOP_FLORAL, 0xe07a40, 0xf6ead0, 0xd8c8a0, 0x5a3a22); o.hat = HAT_STRAW; o.hatColor = rgb(0xdcc088); break;
+    case LandmarkType::Electronics: wear(TOP_POLO, 0x1f8f88, 0x20242a, 0x24282e, 0x1a1a1c); o.shoe = SHOE_SNEAKER; break;
     case LandmarkType::Tattoo:    wear(TOP_TANK, 0x18181a, 0x404048, 0x202024, 0x141414); o.looks.ink = true; o.shoe = SHOE_BOOT; o.bottom = BOT_JEANS; break;
     default: break;
     }
@@ -96,6 +97,7 @@ int Game::counterNear(vec3 p) const {
 void Game::openShop(int lm) {
     const auto& job = traffic.security.shop;
     if (job.counterJob && job.store == lm && !job.outside && job.active()) return;
+    if (!clerkServes(lm)) return;
     shopOpen = lm;
     shopSel = 0;
     buildShopItems();
@@ -115,6 +117,13 @@ void Game::buildShopItems() {
             shopItems.push_back({"Circuit Kit", "25% faster ignition work", 325, K_CIRCUIT, 0});
         if (!traffic.security.keyCloner)
             shopItems.push_back({"Key Cloner", "Hardware / Electronics - skips keyless ignition", 850, K_CLONER, 0});
+    }
+    if (l.type == electronicsCounter()) {
+        if (!gadgets.scanner) shopItems.push_back({"Police Scanner", "Tells you when units are sent to a robbery", 600, K_RADIO, 0});
+        if (!gadgets.laser) shopItems.push_back({"Laser Sight", "Steadier shots with every gun", 450, K_LASER, 0});
+        shopItems.push_back({"Alarm Jammer", gadgets.jammers >= 3 ? "you carry three, that is plenty" : "Single use: holds up a shop's alarm for 20 s (" + std::to_string(gadgets.jammers) + " carried)", 240, K_JAMMER, 0});
+        if (!gadgets.tag) shopItems.push_back({"Car Tag", "Shows the last car you drove on the map", 120, K_TAG, 0});
+        const int phones = HAT_PHONES | 0x1c1e22 << 8; shopItems.push_back({"Headphones", player.outfit.hat == HAT_PHONES ? "wearing" : "worn over the ears", 180, K_HAT, phones});
     }
     char buf[96];
     switch (l.type) {
@@ -203,6 +212,7 @@ void Game::shopBuy(int i) {
     if ((it.kind == K_HEAL || it.kind == K_DRINK) && playerHealth >= 99.f && it.kind == K_HEAL) { showToast("You don't need treatment", 1.5f); return; }
     if (it.kind == K_FETCH && it.arg < 0) return;
     if (it.note == "wearing" || it.note == "nothing to remove") return;
+    if (it.kind == K_JAMMER && gadgets.jammers >= 3) return;
     if (money < it.price) { showToast("Not enough cash", 1.5f); input->rumble(0.2f, 0.1f, 120); return; }
     money -= it.price;
     const Landmark& l = world.data.landmarks[shopOpen];
@@ -210,6 +220,10 @@ void Game::shopBuy(int i) {
     case K_CIRCUIT: circuitKit = true; break;
     case K_SCANNER: storeScanner = true; break;
     case K_CLONER: traffic.security.keyCloner = true; break;
+    case K_LASER: gadgets.laser = true; showToast("Laser sight fitted", 1.5f); break;
+    case K_RADIO: gadgets.scanner = true; showToast("Scanner on: listening", 1.5f); break;
+    case K_TAG: gadgets.tag = true; showToast("Your last car now shows on the map", 2.f); break;
+    case K_JAMMER: gadgets.jammers++; showToast("Used by itself at your next robbery", 2.f); break;
     case K_WEAPON: {
         const WeaponDef& d = WEAPONS[it.arg];
         arsenal.give(it.arg, it.arg == W_GRENADE ? d.ammoPack : d.mag * 3);
@@ -354,19 +368,13 @@ void Game::renderClerks() {
     vec3 c(cam.pos);
     for (auto& l : world.data.landmarks) {
         if (!l.enterable || !l.shop.empty() || glm::length(l.clerk - c) > 90.f) continue; // gas stations have somebody real
+        if (counter.lm >= 0 && &l == &world.data.landmarks[counter.lm]) continue;         // and so has the shop he is at (game_counter.cpp)
         HumanPose pose;
         pose.time = (float)gameTime + l.clerk.x * 0.37f; // idle sway, out of step between shops
         // turn toward the player when they come close
         float yaw = 0;
         vec3 pp = player.position();
         if (!current && glm::length(pp - l.clerk) < 8.f) yaw = std::atan2(pp.x - l.clerk.x, pp.z - l.clerk.z) * 0.6f;
-        // held up (the state is GPT's, game_combat.cpp): hands up, into the register, or down behind the counter
-        static std::map<const Landmark*, vec3> eased; vec3 want(0); const auto& job = traffic.security.shop;
-        if (job.counterJob && job.store >= 0 && &world.data.landmarks[std::min((size_t)job.store, world.data.landmarks.size() - 1)] == &l) switch (job.staff) {
-            case shop_loot::Staff::Threaten: case shop_loot::Staff::Defuse: want.x = 0.9f; break; case shop_loot::Staff::Hesitate: want.x = 0.5f; break;
-            case shop_loot::Staff::HandOver: (job.till ? want.x : want.y) = 1.f; break; case shop_loot::Staff::Greet: break; default: want.z = 1.f; break; }
-        vec3& e = eased[&l]; e += (want - e) * expDecay(4.f, frameDt); pose.handsUp = e.x; pose.crouch = e.z; pose.stoop = 0.25f * e.y + 0.4f * e.z;
-        for (int i = 0; i < 2; i++) { pose.reach[i] = vec3(i ? -0.10f : 0.10f, 1.10f + 0.02f * std::sin(pose.time * 7.f + i * 3.f), 0.48f); pose.reachK[i] = e.y; } if (e.y > 0.05f) pose.lookPitch = -0.5f * e.y;
         mat4 root = glm::translate(mat4(1.f), l.clerk) * glm::rotate(mat4(1.f), yaw, vec3(0, 1, 0));
         drawHuman(*renderer, root, pose, clerkOutfit(l), cam.pos);
     }
@@ -385,12 +393,20 @@ const char* Game::robberyLabel(int index) const {
     return index < int(rest.size()) && gameTime < rest[index] ? "Restocking" : "Robbable";
 }
 
+// A green $ on a place's mark on the map: it can be robbed. With the store scanner, a grey one says there is nothing in the till just now.
+void Game::robMark(int index, float x, float y, float r) const {
+    const char* label = robberyLabel(index); if (!label) return;
+    const bool full = !storeScanner || std::string(label) == "Robbable";
+    ui::circle(x, y, r + 1.5f * ui::scale(), vec4(0, 0, 0, 0.9f)); ui::circle(x, y, r, full ? vec4(0.20f, 0.85f, 0.42f, 1) : vec4(0.45f, 0.47f, 0.5f, 1));
+    ui::text(x, y - r * 0.62f, "$", r * 1.35f, vec4(0.02f, 0.10f, 0.05f, 1), 1, false);
+}
+
 void Game::drawShopPrompt(float W, float H, float s) {
     if (current || shopOpen >= 0 || wastedTimer >= 0) return;
     int i = counterNear(player.position());
     const auto& job = traffic.security.shop;
     if (job.counterJob && job.store == i && !job.outside && job.active()) return;
-    if (i < 0) return;
+    if (i < 0 || !clerkServes(i)) return;
     const Landmark& l = world.data.landmarks[i];
     const char* verb = l.type == LandmarkType::Hospital ? "get treated" : l.type == LandmarkType::Garage ? "fetch a car" : (l.type == LandmarkType::Bar || l.type == LandmarkType::Burger ? "order" : l.type == LandmarkType::Barber ? "get a cut" : l.type == LandmarkType::Tattoo ? "get inked" : "shop");
     std::string msg = std::string("Press ") + buttonName("enter") + " to " + verb;
@@ -399,7 +415,7 @@ void Game::drawShopPrompt(float W, float H, float s) {
         if (std::string(label) != "Robbable") msg += std::string(" / ") + label;
         else if (counterTarget(l) && (mission.active || wantedStars || traffic.security.shop.active()))
             msg += " / Robbery unavailable";
-        else msg += " / Robbery: aim gun at clerk";
+        else msg += ", or aim a gun to rob it";
     }
     float font = 22*s;
     font *= std::min(1.f, W*.76f/std::max(1.f,ui::textWidth(msg.c_str(),font)));

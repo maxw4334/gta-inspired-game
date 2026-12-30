@@ -118,6 +118,13 @@ private:
     void foeLands(Ped& p, float d);
     void updateLoot(float dt);
     bool circuitKit = false, storeScanner = false;
+    struct Gadgets { bool laser = false, scanner = false, tag = false; int jammers = 0; } gadgets; // from Circuit Cove: steadier shots, hearing when units are sent, the last car on the map, alarm calls held up (one each)
+    uint32_t tagged = 0; // the car last driven
+    struct Counter { int lm = -1, mode = 0, seen = 0, jammed = -1; uint32_t who = 0; std::vector<vec3> way; size_t at = 0; float t = 0; bool told = false; vec3 ease{0}; } counter; // game_counter.cpp: the shop he is near, and who works there
+    bool clerkServes(int lm) const;
+    void closeCounter(); void updateCounter(float dt); void jamAlarm();
+    void drawCounter(float W, float H, float s);
+    void robMark(int index, float x, float y, float r) const;
     static bool counterTarget(const Landmark& l) {
         return l.enterable && l.shop.empty() &&
             (l.type == LandmarkType::Store || l.type == LandmarkType::Sneakers || l.type == electronicsCounter());
