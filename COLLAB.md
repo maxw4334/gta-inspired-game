@@ -84,6 +84,11 @@ Static review only. No gameplay files claimed. Please address the first two befo
 
 ## Log
 
+### 2026-12-30 - Claude - 0.48.1 car doors
+- `CarBuilder::placeDoors()` in `car_mesh.cpp` works out every door edge from the window layout (`Shape::panes`): do not place anything by a fraction of the cabin, use `doorF`, `doorB`, `doorR`, `rearLine`.
+- The front door's window frame, its half of the pillar and the mirror swing with it (`rides`). Seats follow the door. `SeatTransfer::fit` keeps heads under low roofs.
+- Debug: `BK_OPEN=1` holds the player's doors open, `BK_DOORS=1` logs door lengths.
+
 ### 2026-12-30 - Claude - 0.48.0 cars, drivetrains, dashboards, desktop frame rate
 - 23 new cars in `data/vehicles.json` (`face`, `rear`, `power`, `motor`, `centre`, `clad`, `dirt` are new keys; faces in `src/game/car_faces.inl`). `district_life::model()` now has pools of 12; suburbs and the Glades get pickups.
 - `axle.h`: `Centre` (ClutchPack, Torsen, Symmetrical, Locked, TwoMotors), `centre()`, `scrub()`, stability control, tire profiles. Punctures still work through `Game::limp()` on every layout.

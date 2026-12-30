@@ -228,7 +228,7 @@ class Vehicle;
 struct SeatTransfer {
     vec3 seat{0}, threshold{0}, handle{0}, path[5]{}; // path: round the car to the door
     int points = 0, side = 0, place = 0;     // side: 0 left, 1 right. place: seat, 0 driver
-    float yaw = 0, startYaw = 0, drop = 0.3f, remaining = 0, duration = 0.5f, walk = 0, quick = 1, wait = 0, hold = 0; // hold: stays in the seat this long first
+    float yaw = 0, startYaw = 0, drop = 0.3f, fit = 1.f, remaining = 0, duration = 0.5f, walk = 0, quick = 1, wait = 0, hold = 0; // hold: stays in the seat this long first
     vec3 slideBy{0}; float slide = 0;        // in by the other door: from that seat over to the driver's, and how long it takes
     bool entering = false, hasHandle = false, dive = false; // dive: out head first, from a car on the move
     static SeatTransfer make(const Vehicle& car, int place, vec3 from, float facing, bool entering, float quick = 1.f, float wait = 0.f);

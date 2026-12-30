@@ -913,6 +913,7 @@ bool Vehicle::swingDoors(float dt) {
         float want = wrecked || std::fabs(forwardSpeed()) > 4.f ? 0.f : doorWant[k];
         if (want == 0.f) doorWant[k] = 0.f;
         if (flung[k] > 0) { flung[k] -= dt; want = wrecked ? 0.f : 0.85f; }
+        if (static const char* hold = getenv("BK_OPEN"); hold && playerDriving && fromJ(phys.bodies().GetLinearVelocity(body)).y > -9.f) want = (float)atof(hold); // debug: stand open this far
         float was = doorAt[k], v = want > was ? (flung[k] > 0 ? 6.f : 3.4f) * (1.15f - was) : 3.0f; // pushed open and slowing at the stop, pulled shut
         doorAt[k] = want > was ? std::min(want, was + v * dt) : std::max(want, was - v * dt);
         if (was > 0 && doorAt[k] <= 0) shut = true;

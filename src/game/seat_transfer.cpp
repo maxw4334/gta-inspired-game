@@ -17,7 +17,7 @@ SeatTransfer SeatTransfer::make(const Vehicle& car, int place, vec3 from, float 
     float sx = place & 1 ? -1.f : 1.f, hw = def.size.x * 0.5f, back = place >= 2 ? 1.35f : 0.f;
     s.side = place & 1; s.place = place; s.entering = in; s.quick = quick; s.wait = wait;
     s.seat = vec3(m * vec4(def.seat * vec3(sx, 1, 1) - vec3(0, 0, back), 1));
-    s.yaw = std::atan2(car.forward().x, car.forward().z); s.startYaw = facing; s.drop = def.seatDrop;
+    s.yaw = std::atan2(car.forward().x, car.forward().z); s.startYaw = facing; s.drop = def.seatDrop; s.fit = def.style == "sports" ? 0.93f : 0.97f;
     s.threshold = car.position() + car.rotation() * vec3(sx * (hw + 0.50f), 0, std::max(door.z1 + 0.03f, def.seat.z - 0.42f) - back);
     s.threshold.y = from.y;
     s.path[0] = from; s.points = 1;
@@ -95,6 +95,7 @@ void SeatTransfer::solve(BonePose& out, mat4& root, HumanPose& up, bool female) 
     origin.y = lerpf(feet.y, seat.y, street_motion::fold(in * 1.15f)) + bend * 0.02f;
     origin.y += leap * 0.30f;
     root = glm::rotate(glm::translate(mat4(1.f), origin), facing, vec3(0, 1, 0));
+    root = glm::scale(root, vec3(lerpf(1.f, fit, across))); // as they are drawn once they sit there, or the head goes through a low roof
     if (leap > 0) root = glm::rotate(root, leap * 1.05f, vec3(1, 0, 0));
     if (reachK > 0 && hasHandle) {
         vec3 l = vec3(glm::inverse(root) * vec4(handle, 1));
@@ -102,7 +103,8 @@ void SeatTransfer::solve(BonePose& out, mat4& root, HumanPose& up, bool female) 
     }
     BonePose b; const auto& sk = skeleton(female);
     solveHuman(sk, sit, out); solveHuman(sk, up, b);
-    quat duck = glm::angleAxis(bend * 0.70f, vec3(1, 0, 0));
+    const float under = fit < 0.95f ? part(in, 0.30f, 0.60f) * (1 - part(in, 0.93f, 1.f)) : 0.f; // still or already under the roof of a low car: bend right down
+    quat duck = glm::angleAxis(bend * 0.70f + under * 0.50f, vec3(1, 0, 0));
     for (int i = 0; i < BONE_COUNT; ++i) {
         out.b[i].p = glm::mix(b.b[i].p, out.b[i].p, pose);
         quat q = b.b[i].q; if (glm::dot(q, out.b[i].q) < 0) q = -q;

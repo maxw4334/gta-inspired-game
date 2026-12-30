@@ -62,32 +62,34 @@ public:
         // variations: the same way of building, other proportions
         auto glass = [&](float a, float b, float c, float e) { s.za0 = a; s.za1 = b; s.zc1 = c; s.zc0 = e; };
         if (form("hatch")) { glass(.50f, .20f, -.76f, -.925f); s.top = {{-1, .93f}, {-.93f, .995f}, {-.6f, .99f}, {-.2f, .955f}, {.1f, .935f}, {.48f, .935f}, {.76f, .86f}, {.93f, .77f}, {1, .67f}}; s.panes = {{1.07f, 1.46f}, {1.50f, 1.88f}}; s.leanR = .035f; s.cornF = .32f; }
-        if (form("wagon")) { glass(.42f, .12f, -.84f, -.945f); s.top[0].y = .92f; s.panes = {{1.06f, 1.35f}, {1.39f, 1.66f}, {1.70f, 1.92f}}; s.leanR = .035f; }
-        if (form("coupe")) { glass(.36f, .02f, -.36f, -.80f); s.top = {{-1, .88f}, {-.92f, .95f}, {-.62f, .965f}, {-.25f, .90f}, {.1f, .875f}, {.36f, .885f}, {.72f, .825f}, {.92f, .745f}, {1, .655f}}; s.panes = {{1.07f, 1.62f}, {1.66f, 1.88f}}; s.flare += .012f; }
-        if (form("classic")) { glass(.26f, .09f, -.28f, -.50f); s.top = {{-1, .88f}, {-.95f, .975f}, {-.6f, .965f}, {-.2f, .945f}, {.1f, .94f}, {.30f, .95f}, {.72f, .945f}, {.93f, .91f}, {1, .82f}}; s.cornF = .14f; s.cornR = .12f; s.leanF = -.02f; s.waist = .04f; }
-        if (form("minivan")) { glass(.66f, .30f, -.86f, -.955f); s.top = {{-1, 1.02f}, {-.9f, 1.07f}, {-.3f, 1.06f}, {.2f, 1.04f}, {.62f, 1.04f}, {.82f, 1.00f}, {.95f, .955f}, {1, .85f}}; s.cornF = .34f; }
+        if (form("wagon")) { glass(.42f, .12f, -.84f, -.945f); s.top[0].y = .92f; s.panes = {{1.06f, 1.38f}, {1.42f, 1.68f}, {1.72f, 1.92f}}; s.leanR = .035f; }
+        if (form("coupe")) { glass(.36f, .02f, -.36f, -.80f); s.top = {{-1, .88f}, {-.92f, .95f}, {-.62f, .965f}, {-.25f, .90f}, {.1f, .875f}, {.36f, .885f}, {.72f, .825f}, {.92f, .745f}, {1, .655f}}; s.panes = {{1.07f, 1.48f}, {1.52f, 1.86f}}; s.flare += .012f; }
+        if (form("classic")) { glass(.26f, .09f, -.28f, -.50f); s.top = {{-1, .88f}, {-.95f, .975f}, {-.6f, .965f}, {-.2f, .945f}, {.1f, .94f}, {.30f, .95f}, {.72f, .945f}, {.93f, .91f}, {1, .82f}}; s.cornF = .14f; s.cornR = .12f; s.leanF = -.02f; s.waist = .04f; s.panes = {{1.07f, 1.58f}, {1.62f, 1.74f}}; }
+        if (form("minivan")) { glass(.66f, .30f, -.86f, -.955f); s.top = {{-1, 1.02f}, {-.9f, 1.07f}, {-.3f, 1.06f}, {.2f, 1.04f}, {.62f, 1.04f}, {.82f, 1.00f}, {.95f, .955f}, {1, .85f}}; s.cornF = .34f; s.panes = {{1.05f, 1.42f}, {1.46f, 1.70f}, {1.74f, 1.93f}}; }
         if (form("crossover")) { glass(.44f, .14f, -.70f, -.93f); s.cornF = .32f; s.cornR = .28f; }
-        if (form("wedge")) { glass(.475f, .06f, -.24f, -.84f); s.top = {{-1, .82f}, {-.90f, .885f}, {-.62f, .90f}, {-.25f, .82f}, {.1f, .812f}, {.40f, .812f}, {.58f, .782f}, {.74f, .725f}, {.86f, .655f}, {.94f, .580f}, {1, .50f}}; s.cornF = .52f; s.waist += .02f; }
+        if (form("wedge")) { glass(.475f, .06f, -.24f, -.84f); s.top = {{-1, .82f}, {-.90f, .885f}, {-.62f, .90f}, {-.25f, .82f}, {.1f, .812f}, {.40f, .812f}, {.58f, .782f}, {.74f, .725f}, {.86f, .655f}, {.94f, .580f}, {1, .50f}}; s.cornF = .52f; s.waist += .02f; s.panes = {{1.07f, 1.49f}, {1.53f, 1.70f}}; }
         if (form("box")) { glass(.665f, .53f, .14f, .115f); s.top = {{-1, 1.15f}, {0, 1.15f}, {.4f, 1.15f}, {.66f, 1.14f}, {.86f, 1.10f}, {.96f, 1.02f}, {1, .90f}}; s.panes = {{1.06f, 1.88f}}; }
         if (form("dune")) { for (auto& k : s.top) k.y += .07f; s.sill += .13f; s.archGap += .035f; s.flare += .035f; }
         if (form("fast")) { glass(.47f, .09f, -.26f, -.87f); s.top = {{-1, .90f}, {-.93f, .985f}, {-.70f, .985f}, {-.3f, .94f}, {.1f, .90f}, {.45f, .89f}, {.75f, .82f}, {.92f, .735f}, {1, .64f}}; s.panes = {{1.07f, 1.45f}, {1.49f, 1.88f}}; s.leanR = .045f; s.cornF = .42f; s.cornR = .32f; }
         if (form("boxy")) { glass(.36f, .27f, -.885f, -.955f); s.top = {{-1, 1.11f}, {-.9f, 1.13f}, {-.2f, 1.13f}, {.36f, 1.13f}, {.80f, 1.11f}, {.95f, 1.08f}, {1, 1.03f}}; s.panes = {{1.05f, 1.36f}, {1.40f, 1.68f}, {1.72f, 1.94f}}; s.bowF = .03f; s.cornF = .13f; s.cornR = .11f; s.leanF = .015f; s.waist = .015f; s.roofIn = .12f; s.shelf = .035f; s.flare = .055f; s.upright = 1.f; s.edge = .035f; }
         if (form("slope")) { glass(.42f, .08f, -.30f, -.90f); s.top = {{-1, 1.09f}, {-.93f, 1.17f}, {-.6f, 1.17f}, {-.2f, 1.12f}, {.2f, 1.09f}, {.42f, 1.085f}, {.76f, 1.03f}, {.93f, .95f}, {1, .85f}}; s.panes = {{1.06f, 1.46f}, {1.50f, 1.86f}}; s.cornF = .34f; s.cornR = .28f; s.leanF = .10f; s.roofIn = .28f; s.flare = .06f; }
         if (form("grand")) { glass(.44f, .27f, -.90f, -.965f); s.top = {{-1, 1.13f}, {-.9f, 1.17f}, {-.3f, 1.16f}, {.42f, 1.15f}, {.80f, 1.11f}, {.95f, 1.06f}, {1, .98f}}; s.panes = {{1.05f, 1.34f}, {1.38f, 1.67f}, {1.71f, 1.94f}}; s.bowF = .06f; s.cornF = .18f; s.cornR = .15f; s.leanF = .03f; s.roofIn = .17f; }
-        if (form("micro")) { glass(.62f, .26f, -.74f, -.925f); s.top = {{-1, .90f}, {-.92f, .985f}, {-.4f, .975f}, {.1f, .955f}, {.60f, .955f}, {.80f, .885f}, {.94f, .785f}, {1, .67f}}; s.panes = {{1.07f, 1.60f}, {1.64f, 1.87f}}; s.cornF = .44f; s.cornR = .36f; s.leanR = .05f; }
-        if (form("pony")) { glass(.31f, .00f, -.34f, -.82f); s.top = {{-1, .90f}, {-.92f, .975f}, {-.62f, .985f}, {-.25f, .92f}, {.1f, .895f}, {.32f, .905f}, {.72f, .865f}, {.92f, .785f}, {1, .69f}}; s.panes = {{1.07f, 1.62f}, {1.66f, 1.84f}}; s.cornF = .28f; s.leanF = .06f; s.waist = .06f; s.flare = .055f; }
-        if (form("mid")) { glass(.53f, .13f, -.16f, -.58f); s.top = {{-1, .87f}, {-.90f, .945f}, {-.6f, .935f}, {-.3f, .87f}, {.1f, .825f}, {.50f, .815f}, {.70f, .745f}, {.88f, .635f}, {1, .52f}}; s.panes = {{1.07f, 1.72f}}; s.cornF = .40f; s.waist = .07f; s.flare = .06f; }
+        if (form("micro")) { glass(.62f, .26f, -.74f, -.925f); s.top = {{-1, .90f}, {-.92f, .985f}, {-.4f, .975f}, {.1f, .955f}, {.60f, .955f}, {.80f, .885f}, {.94f, .785f}, {1, .67f}}; s.panes = {{1.07f, 1.535f}, {1.575f, 1.87f}}; s.cornF = .44f; s.cornR = .36f; s.leanR = .05f; }
+        if (form("pony")) { glass(.31f, .00f, -.34f, -.82f); s.top = {{-1, .90f}, {-.92f, .975f}, {-.62f, .985f}, {-.25f, .92f}, {.1f, .895f}, {.32f, .905f}, {.72f, .865f}, {.92f, .785f}, {1, .69f}}; s.panes = {{1.07f, 1.455f}, {1.50f, 1.76f}}; s.cornF = .28f; s.leanF = .06f; s.waist = .06f; s.flare = .055f; }
+        if (form("mid")) { glass(.53f, .13f, -.16f, -.58f); s.top = {{-1, .87f}, {-.90f, .945f}, {-.6f, .935f}, {-.3f, .87f}, {.1f, .825f}, {.50f, .815f}, {.70f, .745f}, {.88f, .635f}, {1, .52f}}; s.panes = {{1.07f, 1.61f}}; s.cornF = .40f; s.waist = .07f; s.flare = .06f; }
         if (form("pixel")) { glass(.50f, .17f, -.68f, -.905f); s.top = {{-1, .98f}, {-.94f, 1.05f}, {-.5f, 1.04f}, {0, 1.00f}, {.50f, .985f}, {.80f, .935f}, {.95f, .875f}, {1, .81f}}; s.panes = {{1.06f, 1.42f}, {1.46f, 1.74f}, {1.78f, 1.91f}}; s.bowF = .07f; s.cornF = .20f; s.cornR = .15f; s.leanF = .05f; s.edge = .030f; s.waist = .035f; s.flare = .045f; s.roofIn = .24f; }
         if (form("sweep")) { glass(.47f, .10f, -.56f, -.91f); s.top = {{-1, 1.00f}, {-.93f, 1.075f}, {-.6f, 1.075f}, {-.2f, 1.03f}, {.2f, 1.00f}, {.47f, .99f}, {.78f, .92f}, {.94f, .84f}, {1, .75f}}; s.panes = {{1.06f, 1.42f}, {1.46f, 1.86f}}; s.cornF = .36f; s.cornR = .28f; s.leanF = .10f; s.leanR = .06f; s.roofIn = .26f; }
         if (form("family")) { glass(.43f, .15f, -.82f, -.95f); s.top = {{-1, 1.06f}, {-.92f, 1.12f}, {-.3f, 1.10f}, {.2f, 1.08f}, {.43f, 1.07f}, {.78f, 1.02f}, {.94f, .95f}, {1, .86f}}; s.panes = {{1.05f, 1.36f}, {1.40f, 1.68f}, {1.72f, 1.93f}}; s.cornF = .28f; s.cornR = .20f; s.leanF = .06f; }
         if (form("nineties")) { glass(.37f, .11f, -.36f, -.655f); s.top = {{-1, .90f}, {-.95f, .975f}, {-.66f, .985f}, {-.3f, .945f}, {.1f, .93f}, {.37f, .93f}, {.74f, .885f}, {.94f, .815f}, {1, .73f}}; s.bowF = .09f; s.bowR = .06f; s.cornF = .22f; s.cornR = .18f; s.leanF = .03f; s.leanR = .02f; s.waist = .035f; s.flare = .025f; s.edge = .034f; s.roofIn = .26f; }
         if (form("barge")) { glass(.33f, .13f, -.37f, -.545f); s.top = {{-1, .93f}, {-.965f, 1.00f}, {-.55f, 1.01f}, {-.2f, .965f}, {.1f, .955f}, {.33f, .955f}, {.76f, .915f}, {.955f, .865f}, {1, .79f}}; s.bowF = .05f; s.bowR = .04f; s.cornF = .16f; s.cornR = .13f; s.leanF = .015f; s.leanR = .01f; s.waist = .025f; s.flare = .012f; s.edge = .032f; s.roofIn = .24f; }
-        if (form("avant")) { glass(.42f, .10f, -.72f, -.935f); s.top[0].y = .93f; s.panes = {{1.06f, 1.36f}, {1.40f, 1.68f}, {1.72f, 1.90f}}; s.leanR = .045f; s.flare = .045f; s.cornF = .30f; }
+        if (form("avant")) { glass(.42f, .10f, -.72f, -.935f); s.top[0].y = .93f; s.panes = {{1.06f, 1.38f}, {1.42f, 1.68f}, {1.72f, 1.90f}}; s.leanR = .045f; s.flare = .045f; s.cornF = .30f; }
         if (form("station")) { glass(.47f, .405f, -.955f, -.985f); s.top = {{-1, 1.17f}, {-.5f, 1.17f}, {.47f, 1.17f}, {.80f, 1.155f}, {.96f, 1.13f}, {1, 1.09f}}; s.panes = {{1.04f, 1.33f}, {1.37f, 1.64f}, {1.68f, 1.95f}}; s.bowF = .02f; s.bowR = .02f; s.cornF = .08f; s.cornR = .07f; s.leanF = 0; s.leanR = 0; s.waist = .006f; s.roofIn = .095f; s.shelf = .030f; s.flare = .020f; s.edge = .024f; s.upright = 1.f; }
         s.flare += d.flare; s.archGap -= std::min(.012f, d.flare * .3f);
         ringF = s.za0 * L * 0.5f; ringR = s.zc0 * L * 0.5f;
+        s.upright = std::max(s.upright, .92f); // the pillars behind the doors stand straight, or a door could not close against them
         makeOutline();
         makeGlasshouse();
+        placeDoors();
     }
     void build() {
         body(); arches(); underside(); glasshouse();
@@ -136,6 +138,28 @@ private:
     Shape s;
     vec3 seatPos{0.38f, 0, 0};
     float doorF = 0, doorB = 0, doorLo = 0;    // front doors: front and rear edge, bottom edge
+    size_t doorPane = 0;                       // which of the side windows is in the front door
+    float doorQ = 1.5f, doorR = 0;             // the pillar they close against, as a place on the glasshouse; rear edge of the rear doors, at the waist
+    std::vector<vec2> rearLine;                // the rear edge of the rear doors from the waist down (z, metres up)
+    bool fourDoors() const { return (sedanLike() && !form("coupe") && !form("micro")) || is("suv") || (is("pickup") && !form("box")); }
+    bool framedGlass() const { return fourDoors() || is("van") || form("box") || form("micro"); } // the others have windows without a frame
+    // Everything about the doors follows from the windows: a door ends under the middle of the pillar behind its glass.
+    void placeDoors() {
+        const float R = d.wheelRadius + s.archGap;
+        auto behind = [&](size_t i) { return i + 1 < s.panes.size() ? (s.panes[i].y + s.panes[i + 1].x) * .5f : s.panes[i].y + .045f / std::max(ringF - ringR, .5f); };
+        doorF = std::min({lerpf(ringF, d.wheelbase * .5f - d.wheelRadius, .55f), ringF + .20f, d.wheelbase * .5f - R - .03f});
+        doorLo = Y(s.sill + .075f);
+        auto along_ = [&](float z) { float a = 1.f, b = 2.f; for (int i = 0; i < 18; i++) { float m = (a + b) * .5f; if (houseP(m, .03f).z > z) a = m; else b = m; } return a; };
+        // No glass of the door may reach out ahead of its hinges: a fixed little window there, or a wider post where it is only a hand's breadth.
+        if (const float over = houseP(s.panes[0].x, .03f).z - doorF; over > .02f) {
+            const float q = along_(doorF), end = s.panes[0].y;
+            if (over > .20f) { s.panes[0].y = q - .010f; s.panes.insert(s.panes.begin() + 1, vec2(q + .012f, end)); doorPane = 1; }
+            else s.panes[0].x = q + .004f;
+        }
+        doorQ = behind(doorPane); doorB = houseP(doorQ, .03f).z;
+        doorR = is("pickup") ? ringR + .06f : std::max(houseP(behind(std::min<size_t>(doorPane + 1, s.panes.size() - 1)), .03f).z, -d.wheelbase * .5f - R * .35f);
+        if (getenv("BK_DOORS")) LOGI("doors %-9s length %.2f, pillar %.2f to %.2f at the roof, rear door %.2f", d.id.c_str(), doorF - doorB, doorB, houseP(doorQ, .94f).z, fourDoors() ? doorB - doorR : 0.f);
+    }
 
     // ------------------------------------------------------------ doors that open
     // What shows once a door is open: the thickness of the door and the painted frame it closes against.
@@ -166,15 +190,16 @@ private:
             auto& o = out.door[k]; float sx = k ? -1.f : 1.f, hy = (doorLo + topAt(doorF)) * .5f;
             o.z0 = doorF; o.z1 = doorB; o.handleY = topAt(doorB + .14f) - .15f;
             o.hinge = vec3(sx * (skin(atZ(doorF), hy).p.x - .012f), hy, doorF);
-            o.pane = 1 + k;
+            o.pane = 1 + (int)doorPane * 2 + k;
         }
         for (int m = 0; m < 4; m++) {
             MeshBuilder& b = *mesh[m];
             bool cabinMesh = m >= 2;
             float zm = (doorF + doorB) * .5f, X = cabinMesh ? doorP(std::min(zm, ringF - .3f), topAt(zm) - .1f, 0.f).x - .085f : W * .5f - .24f;
-            float front = cabinMesh ? ringF - .30f : doorF;
+            float front = cabinMesh ? std::min(ringF - .30f, doorF) : doorF;
             std::vector<uint8_t> whole(b.verts.size(), 0); // 1 left mirror, 2 right: they ride on the door
             if (m < 2) for (auto& t : out.tags) if (t.part == CarPart::MirrorL && t.mesh == m) for (uint32_t i = t.v0; i < t.v1; i++) whole[i] = b.verts[i].pos[0] > 0 ? 1 : 2;
+            if (m == 1) for (auto& t : rides) for (uint32_t i = t.first; i < t.second; i++) whole[i] = b.verts[i].pos[0] > 0 ? 1 : 2;
             std::vector<uint32_t> body, side[2], src; src.swap(b.idx);
             auto dist = [&](const Vertex& v, int plane, float sx) {
                 switch (plane) {
@@ -243,17 +268,17 @@ private:
         const std::string& k = d.style;
         float H = d.size.y;
         if (k == "sports") return {{{-1, .80f}, {-.90f, .875f}, {-.62f, .90f}, {-.25f, .835f}, {.1f, .80f}, {.38f, .80f}, {.70f, .71f}, {.90f, .60f}, {1, .50f}},
-                                   .44f, .02f, -.30f, -.74f, H, .31f, .17f, .08f, .46f, .30f, .20f, .05f, .09f, .045f, .045f, {{1.07f, 1.70f}, {1.75f, 1.90f}}, .13f};
+                                   .44f, .02f, -.30f, -.74f, H, .31f, .17f, .08f, .46f, .30f, .20f, .05f, .09f, .045f, .045f, {{1.07f, 1.53f}, {1.58f, 1.90f}}, .13f};
         if (k == "muscle") return {{{-1, .88f}, {-.92f, .955f}, {-.60f, .975f}, {-.25f, .93f}, {.1f, .915f}, {.32f, .93f}, {.70f, .90f}, {.92f, .84f}, {1, .76f}},
-                                   .30f, .02f, -.32f, -.74f, H, .30f, .09f, .05f, .22f, .20f, .03f, .04f, .075f, .035f, .06f, {{1.07f, 1.66f}}, .17f};
+                                   .30f, .02f, -.32f, -.74f, H, .30f, .09f, .05f, .22f, .20f, .03f, .04f, .075f, .035f, .06f, {{1.07f, 1.48f}, {1.53f, 1.66f}}, .17f};
         if (k == "suv") return {{{-1, 1.08f}, {-.9f, 1.13f}, {-.3f, 1.12f}, {.2f, 1.10f}, {.42f, 1.09f}, {.78f, 1.02f}, {.94f, .95f}, {1, .84f}},
                                 .43f, .20f, -.86f, -.965f, H - .05f, .22f, .10f, .05f, .24f, .18f, .05f, .02f, .05f, .05f, .09f, {{1.05f, 1.36f}, {1.40f, 1.68f}, {1.72f, 1.93f}}, .26f};
         if (k == "pickup") return {{{-1, 1.14f}, {-.9f, 1.15f}, {-.2f, 1.13f}, {.2f, 1.11f}, {.46f, 1.10f}, {.80f, 1.04f}, {.95f, .97f}, {1, .86f}},
-                                   .47f, .26f, -.10f, -.165f, H, .22f, .08f, .03f, .20f, .10f, .04f, .01f, .05f, .05f, .10f, {{1.06f, 1.50f}, {1.55f, 1.90f}}, .27f};
+                                   .47f, .26f, -.10f, -.165f, H, .22f, .08f, .03f, .20f, .10f, .04f, .01f, .05f, .05f, .10f, {{1.06f, 1.60f}, {1.65f, 1.90f}}, .27f};
         if (d.id == "swat") return {{{-1, 1.26f}, {0, 1.26f}, {.52f, 1.26f}, {.62f, 1.25f}, {.80f, 1.17f}, {.95f, 1.08f}, {1, .98f}},
-                                    .66f, .50f, -.985f, -.992f, H - .08f, .10f, .05f, .02f, .14f, .07f, .03f, .0f, .02f, .02f, .10f, {{1.03f, 1.20f}}, .30f};
+                                    .66f, .50f, -.985f, -.992f, H - .08f, .10f, .05f, .02f, .14f, .07f, .03f, .0f, .02f, .02f, .10f, {{1.03f, 1.28f}}, .30f};
         if (k == "van") return {{{-1, 1.08f}, {0, 1.08f}, {.52f, 1.07f}, {.66f, 1.05f}, {.84f, .97f}, {.95f, .88f}, {1, .78f}},
-                                .70f, .44f, -.975f, -.985f, H, .15f, .13f, .03f, .26f, .10f, .07f, .0f, .03f, .03f, .06f, {{1.04f, 1.27f}}, .21f};
+                                .70f, .44f, -.975f, -.985f, H, .15f, .13f, .03f, .26f, .10f, .07f, .0f, .03f, .03f, .06f, {{1.04f, 1.36f}}, .21f};
         // sedan, taxi, police
         return {{{-1, .90f}, {-.92f, .985f}, {-.66f, 1.005f}, {-.3f, .955f}, {.1f, .925f}, {.40f, .925f}, {.72f, .855f}, {.92f, .76f}, {1, .66f}},
                 .41f, .10f, -.36f, -.70f, H, .29f, .14f, .09f, .36f, .28f, .10f, .05f, .065f, .025f, .05f, {{1.07f, 1.46f}, {1.50f, 1.86f}}, .17f};
@@ -581,11 +606,22 @@ private:
         else { note(v0, vm, i0, im, false); note(vm, v1, im, i1, false); }
         // black border baked onto the glass
         float bu = 0.022f, bv = 0.045f;
+        const uint32_t e0 = (uint32_t)out.trim.verts.size();
         auto edge = [&](float a0, float a1, float b0, float b1) { grid(out.trim, std::max(1, (int)((a1 - a0) * 14)), 1, [&](float u, float v) { return house(lerpf(a0, a1, u), lerpf(b0, b1, v), -0.004f); }, BLACK, MatParams(MAT_PAINT)); };
         edge(q0, q1, g0, g0 + bv * 0.7f); edge(q0, q1, g1 - bv * 0.7f, g1); 
         if (q0 > 0.01f) edge(q0, q0 + bu, g0, g1);
         if (q1 < 2.99f) edge(q1 - bu, q1, g0, g1);
+        if (q0 != s.panes[doorPane].x) return;
+        if (framedGlass()) { // the frame round the window of a door, seen when it stands open
+            const int N = 10; std::vector<vec3> ring;
+            for (int i = 0; i <= N; i++) ring.push_back(houseP(q0 + .006f, lerpf(g0, g1 - .012f, (float)i / N)));
+            for (int i = 1; i <= N; i++) ring.push_back(houseP(lerpf(q0 + .006f, q1 - .004f, (float)i / N), g1 - .012f));
+            for (int i = 1; i <= N; i++) ring.push_back(houseP(q1 - .004f, lerpf(g1 - .012f, g0, (float)i / N)));
+            for (float m : {1.f, -1.f}) for (size_t i = 0; i + 1 < ring.size(); i++) { const vec3 M(m, 1, 1), in(.016f, 0, 0); out.trim.addTube((ring[i] - in) * M, (ring[i + 1] - in) * M, .013f, .013f, 6, rgb(0x17181a), GLOSS); }
+        }
+        rides.push_back({e0, (uint32_t)out.trim.verts.size()});
     }
+    std::vector<std::pair<uint32_t, uint32_t>> rides; // stretches of the trim that belong to the front doors whole, though they are above the waist
     // The cloth of the roof lining and, a little darker, of the pillars.
     vec3 headlining() const {
         if (is("police")) return rgb(0x3e4044);
@@ -600,11 +636,17 @@ private:
         float a = 0.90f, c0 = s.panes.back().y, c1 = is("pickup") ? 2.16f : is("suv") ? 2.12f : 2.14f;
         if (cargo) c1 = 2.10f;
         pane(0, a, lo, hi, d.id == "swat" ? 0.55f : 0.30f);
-        for (auto& w : s.panes) pane(w.x, w.y, lo, hi, d.id == "swat" ? 0.62f : &w == &s.panes[0] ? 0.38f : 0.50f);
+        for (auto& w : s.panes) pane(w.x, w.y, lo, hi, d.id == "swat" ? 0.62f : size_t(&w - s.panes.data()) <= doorPane ? 0.38f : 0.50f);
         frame(0, 3, hi, 1.f, WHITE, P, true);
         frame(0, 3, -0.02f, lo, BLACK, P, false);
         frame(a, s.panes[0].x, lo, hi, WHITE, P, true);
-        for (size_t i = 0; i + 1 < s.panes.size(); i++) frame(s.panes[i].y, s.panes[i + 1].x, lo, hi, BLACK, P, false);
+        for (size_t i = 0; i + 1 < s.panes.size(); i++) {
+            if (i != doorPane || lowDetail) { frame(s.panes[i].y, s.panes[i + 1].x, lo, hi, BLACK, P, false); continue; }
+            const uint32_t v0 = (uint32_t)out.trim.verts.size(); // the front half of this pillar is the door's own frame
+            frame(s.panes[i].y, doorQ - .002f, lo, hi, BLACK, P, false); rides.push_back({v0, (uint32_t)out.trim.verts.size()});
+            frame(doorQ - .002f, doorQ + .002f, lo, hi, rgb(0x040404), MatParams(), false, -.004f);
+            frame(doorQ + .002f, s.panes[i + 1].x, lo, hi, BLACK, P, false);
+        }
         frame(c0, c1, lo, hi, WHITE, P, true);
         if (cargo) { // rear doors with small windows
             frame(c1, 3, lo, 0.28f, WHITE, P, true); frame(c1, 2.28f, 0.28f, 0.80f, WHITE, P, true); frame(2.86f, 3, 0.28f, 0.80f, WHITE, P, true); frame(c1, 3, 0.80f, hi, WHITE, P, true);
@@ -644,7 +686,7 @@ private:
         // high enough to see over the dash, and far enough back for the wheel to clear it
         float dz = ringF - 0.12f, dy = topAt(ringF) - 0.03f;
         hip = std::max(hip, std::min(dy - 0.40f, roofY - 0.93f));
-        zs = std::min(zs, dz - 0.24f - 0.50f);
+        zs = std::min(std::max(zs, doorB + (is("sports") || is("muscle") ? 0.30f : 0.22f)), std::min(dz - 0.24f - 0.50f, doorF - 0.22f)); // beside the door, ahead of its pillar
         float sx = W * 0.5f - (is("sports") ? 0.56f : 0.54f);
         seatPos = vec3(sx, hip, zs);
         auto seatAt = [&](vec3 h, float wide, int sides) {
@@ -892,8 +934,7 @@ private:
         }
     }
     void sides() {
-        float zf = lerpf(ringF, d.wheelbase * .5f - d.wheelRadius, .55f), R = d.wheelRadius + s.archGap;
-        bool four = (sedanLike() && !form("coupe") && !form("micro")) || is("suv") || is("pickup");
+        const float R = d.wheelRadius + s.archGap; const bool four = fourDoors();
         float lo = s.sill + .075f;
         auto hi = [&](float z) { return smoothTable(s.top, z / (L * .5f)) - s.edge; };
         // black sill along the bottom, with a raised step on the tall ones
@@ -907,32 +948,43 @@ private:
                 grid(out.trim, lowDetail ? 8 : 22, 1, [&](float u, float v) { float t = PI * u, r = R + .055f * v; return skin(atZ(zc + r * std::cos(t)), Y(d.wheelRadius + r * std::sin(t)), .008f); }, rgb(0x222427), MatParams());
         if (lowDetail) return;
         // doors
-        float zB = lerpf(ringF, ringR, .5f);
-        if (is("sports")) zB = lerpf(ringF, ringR, .74f); else if (form("coupe") || form("micro")) zB = lerpf(ringF, ringR, .62f); else if (is("muscle")) zB = lerpf(ringF, ringR, .70f); else if (is("van")) zB = lerpf(ringF, ringR, d.id == "swat" ? .22f : .29f); else if (is("pickup")) zB = lerpf(ringF, ringR, .52f);
-        zf = std::min(zf, d.wheelbase * .5f - R - .03f);
-        doorF = zf; doorB = zB; doorLo = Y(lo);
-        std::vector<float> cuts{zf, zB};
-        if (four) cuts.push_back(is("pickup") ? ringR + .06f : std::max(ringR + .30f, -d.wheelbase * .5f + R * .72f));
-        if (is("van") && d.id != "swat") cuts.push_back(zB - 1.15f);
-        for (size_t i = 0; i < cuts.size(); i++) {
-            float z = cuts[i], a = atZ(z), bottom = lo;
-            float dzw = std::fabs(z + d.wheelbase * .5f);
-            if (dzw < R + .02f) bottom = std::max(lo, d.wheelRadius + std::sqrt(std::max(0.f, (R + .02f) * (R + .02f) - dzw * dzw)));
-            seam(a, bottom, a, hi(z));
-            if (i) { // handle at the rear edge of each door
-                float zh = z + (is("van") && i == 2 ? 1.02f : .14f), yh = hi(zh) - (is("sports") ? .10f : .115f);
-                Pt h = skin(atZ(zh), Y(yh), .014f);
-                pod(out.trim, h.p, vec3(.013f, .014f, .078f), is("muscle") || is("pickup") ? CHROME : rgb(0x1c1e21), GLOSS, .55f);
-                seam(atZ(cuts[i - 1]), lo, a, bottom > lo + .01f ? lo : lo);
-            }
-        }
-        if (four && !is("pickup")) { (void)zB; }
+        const float axle = -d.wheelbase * .5f, Ra = R + (tall || d.clad ? .075f : .025f);
+        auto line = [&](vec2 a, vec2 b) { seam(atZ(a.x), a.y, atZ(b.x), b.y, .009f); };
+        auto shoulder = [&](float z) { // the gap goes on over the shoulder to the foot of the window
+            float q0 = 1.f, q1 = 2.f; for (int i = 0; i < 18; i++) { float m = (q0 + q1) * .5f; if (houseP(m, 0.f).z > z) q0 = m; else q1 = m; }
+            const vec3 a = skin(atZ(z), Y(hi(z)), .0035f).p, b = z < ringF - .02f && z > ringR + .02f ? houseP(q0, .02f) + vec3(.004f, .003f, 0) : vec3(a.x - s.edge, topAt(z), z), mid(lerpf(a.x, b.x, .30f), std::max(a.y, b.y - .004f) + .002f, z);
+            grid(out.trim, 1, 6, [&](float u, float v) { vec3 p = glm::mix(glm::mix(a, mid, v), glm::mix(mid, b, v), v); return Pt{p + vec3(.003f, .003f, (u - .5f) * .007f), glm::normalize(vec3(1, 1, 0))}; }, BLACK, MatParams());
+        };
+        auto handle = [&](float z) {
+            float yh = hi(z) - (is("sports") ? .10f : .115f);
+            pod(out.trim, skin(atZ(z), Y(yh), .014f).p, vec3(.013f, .014f, .078f), is("muscle") || is("pickup") ? CHROME : rgb(0x1c1e21), GLOSS, .55f);
+        };
+        // Down from the waist at z. Where a rear wheel is in the way it leans forward to the arch and follows it round. Gives where it reaches the sill.
+        auto rearEdge = [&](float z) {
+            auto ring = [&](float t) { return vec2(axle + Ra * std::cos(t), d.wheelRadius + Ra * std::sin(t)); };
+            const float low = std::asin(clampf((lo - d.wheelRadius) / Ra, -1.f, 1.f));
+            if (z >= axle + Ra || ring(low).x <= z) { line({z, lo}, {z, hi(z)}); return z; }
+            const bool keep = z == doorR;
+            float meet = std::acos(clampf((z - axle) / Ra, -1.f, 1.f)); meet = std::min(meet, .92f); // no further over the top than this
+            const vec2 at = ring(meet), up(z, hi(z)); vec2 was = up; const vec2 bend(z, lerpf(at.y, up.y, .45f));
+            for (int k = 1; k <= 8; k++) { float t = k / 8.f; vec2 p = glm::mix(glm::mix(up, bend, t), glm::mix(bend, at, t), t); line(was, p); if (keep) rearLine.push_back(was); was = p; }
+            for (int k = 1; k <= 10; k++) { vec2 p = ring(lerpf(meet, low, k / 10.f)); line(was, p); if (keep) rearLine.push_back(was); was = p; }
+            if (keep) rearLine.push_back(was);
+            return was.x;
+        };
+        line({doorF, lo}, {doorF, hi(doorF)}); shoulder(doorF);
+        const float endF = rearEdge(doorB); shoulder(doorB); line({doorF, lo}, {endF, lo}); handle(doorB + .14f);
+        if (four) { const float endR = rearEdge(doorR); shoulder(doorR); line({doorB, lo}, {endR, lo}); float edge = doorR; const float yh = hi(doorR) - .115f; // where the edge has curved forward by the height of the handle
+            for (size_t i = 0; i + 1 < rearLine.size(); i++) if (yh <= rearLine[i].y && yh >= rearLine[i + 1].y) edge = std::max(edge, rearLine[i + 1].x);
+            handle(edge + .13f); }
+        if (is("van") && d.id != "swat") { const float zs = std::max(doorB - 1.15f, axle + Ra + .02f); rearEdge(zs); line({doorB, lo}, {zs, lo}); handle(doorB - .13f); } // slides
         // fuel flap on the right rear wing
-        float af = atZ(-d.wheelbase * .5f - .10f), yf = hi(-d.wheelbase * .5f) - .13f;
+        const float zflap = four && !is("pickup") ? std::min(axle - .10f, doorR - .13f) : axle - .10f; float af = atZ(zflap), yf = hi(zflap) - .13f; // clear of the door
         if (!is("van")) { seam(af - .07f, yf - .06f, af + .07f, yf - .06f, .005f); seam(af - .07f, yf + .06f, af + .07f, yf + .06f, .005f); seam(af - .07f, yf - .06f, af - .07f, yf + .06f, .005f); seam(af + .07f, yf - .06f, af + .07f, yf + .06f, .005f); }
         out.capAt = skin(af, Y(yf)).p;
         // mirrors
-        float zm = ringF - .20f; vec3 b = house(1.05f, .06f).p; float ym = b.y + (tall || is("van") ? .12f : .07f);
+        const float zm = std::min(ringF - .20f, doorF - .09f); float qm = 1.05f; while (qm < 1.6f && houseP(qm, .06f).z > zm + .06f) qm += .01f; vec3 b = house(qm, .06f).p; // on the door, at its front corner
+         float ym = b.y + (tall || is("van") ? .12f : .07f);
         vec3 mc(W * .5f + (tall || is("van") ? .10f : .055f), ym, zm);
         vec3 mh = tall || is("van") ? vec3(.085f, .115f, .055f) : vec3(.095f, .062f, .060f);
         tagged(CarPart::MirrorL, true, [&] {
@@ -970,11 +1022,17 @@ private:
         if (is("police")) {
             bar(zr);
             // black doors, gold line, push bar
-            float zf = std::min(lerpf(ringF, d.wheelbase * .5f - d.wheelRadius, .55f), d.wheelbase * .5f - d.wheelRadius - s.archGap - .03f), zb = std::max(ringR + .30f, -d.wheelbase * .5f + (d.wheelRadius + s.archGap) * .98f);
+            const float zf = doorF, zb = std::max(doorR, -d.wheelbase * .5f + (d.wheelRadius + s.archGap) * .98f);
             float a0 = atZ(zf) + .006f, a1 = atZ(zb) - .006f;
-            lay(out.trim, {a0, s.sill + .09f}, {a1, s.sill + .09f}, {a1, .885f}, {a0, .885f}, .0024f, rgb(0x15181d), GLOSS);
+            auto to = [&](float y) { // where the rear door ends at this height
+                if (rearLine.size() < 2) return a1;
+                for (size_t i = 0; i + 1 < rearLine.size(); i++) if (y <= rearLine[i].y && y >= rearLine[i + 1].y) return atZ(lerpf(rearLine[i].x, rearLine[i + 1].x, (rearLine[i].y - y) / std::max(rearLine[i].y - rearLine[i + 1].y, 1e-4f))) - .006f;
+                return atZ(y > rearLine[0].y ? rearLine[0].x : rearLine.back().x) - .006f;
+            };
+            if (lowDetail) lay(out.trim, {a0, s.sill + .09f}, {a1, s.sill + .09f}, {a1, .885f}, {a0, .885f}, .0024f, rgb(0x15181d), GLOSS);
+            else grid(out.trim, 40, 14, [&](float u, float v) { const float y = lerpf(s.sill + .09f, .885f, v); return skin(lerpf(a0, to(y), u), Y(y), .0024f); }, rgb(0x15181d), GLOSS);
             if (lowDetail) for (int i = 0; i < 5; i++) band(out.trim, a0, a1, lerpf(s.sill + .09f, .88f, i / 5.f), lerpf(s.sill + .09f, .88f, (i + 1) / 5.f), .030f, rgb(0x15181d), GLOSS); // in strips, to follow the curve
-            band(out.trim, a0, a1, .605f, .625f, lowDetail ? .040f : .0045f, rgb(0xd0a030), GLOSS);
+            band(out.trim, a0, lowDetail ? a1 : to(.615f), .605f, .625f, lowDetail ? .040f : .0045f, rgb(0xd0a030), GLOSS);
             if (!lowDetail) {
                 Pt sh = skin(lerpf(a0, a1, .24f), Y(.75f), .005f); (void)sh;
                 float as = lerpf(a0, a1, .25f); // shield on the front door
