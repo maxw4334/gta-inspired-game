@@ -9,9 +9,10 @@ This is a personal test project and is not distributed.
 | ![Aerial](docs/aerial.jpg) | ![Night](docs/night.jpg) |
 | ![Coral Keys](docs/keys.jpg) | ![Touch controls](docs/touchcar.jpg) |
 
-## Status: version 0.46.0
+## Status: version 0.46.1
 
 Latest changes:
+- **0.46.1:** no more mini game for locks, ignitions and safes: start it and the bar fills by itself.
 - **0.46:** real hand-to-hand fighting (punches, knees, kicks, guard, counter, a blow with the pistol), a green $ on the map and over the door of every shop that can be robbed, clerks who are real people, Circuit Cove electronics stores with eight gadgets, and officers who stop short, give orders and use a stun gun before anything worse.
 - **0.45:** talk to strangers (greet, chat, provoke, calm down) and mind who you bump into, gas pumps that fill up and repair, a real beach at Neon Beach, warmer sun with deeper shade, a gun that goes away when nothing is going on, wading, climbing out of pools, and police who no longer turn up on your way out once you have lost them.
 - **0.44:** a rebuilt tunnel to Isla Brava with light that changes as you go in and out, island shopfronts and names, cars that lean far less in town, a calmer Auto Drive camera, and districts with their own traffic, people and rhythm.

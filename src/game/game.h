@@ -185,6 +185,7 @@ private:
     struct CarCard { const Vehicle* car = nullptr; float inCar = 0; bool open = false, told = false, trigger = false; float held = 0, show = 0, age = 0; vec4 all{0}, toggle{0}, less{0}, more{0}; } carCard;
     struct Cine { bool driving = false, on = false, showing = false; int shot = 3; float left = 0, away = 0, bars = 0, side = 1, hidden = 0; float crowd = 0; vec3 spot{0}; } cine;
     Vehicle* carById(uint32_t id);
+    static constexpr bool LOCK_GAME = false; // needles to keep in the green for locks, ignitions and safes: off since 0.46.1, two thumbs on a phone could not do it
     float workHands(float dt, bool cabin, bool premium);
     bool stepToDoor(float dt, Vehicle& v);
     void smashDoorGlass(Vehicle& v);

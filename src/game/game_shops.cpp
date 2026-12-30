@@ -307,7 +307,7 @@ bool Game::updateShop() {
             Vehicle* car = can ? carById(lock.id) : nullptr;
             const bool same = car && glm::length(car->position() - player.position()) < 6.f && car->speed() < 1.f;
             // A and D work the lock; anything else that moves the feet leaves it
-            const bool keys = lock.stage == Stage::SlimJim && input->lastDevice == InputDevice::KeyboardMouse;
+            const bool keys = LOCK_GAME && lock.stage == Stage::SlimJim && input->lastDevice == InputDevice::KeyboardMouse;
             const bool still = (keys ? std::abs(a.move.y) : glm::length(a.move)) < 0.15f && !a.jumpPressed && !a.aim;
             float share = 0;
             if (same && still && lock.stage != Stage::Door && stepToDoor(frameDt, *car)) share = lock.loud ? 1.f : workHands(frameDt, false, lock.premium);

@@ -146,8 +146,8 @@ void Game::heistInput(float dt) {
     }
     // ---- at it: rooted, both hands busy, until it is done or he lets go
     const bool dials = act.what == Pick || act.what == Crack, keys = input->lastDevice == InputDevice::KeyboardMouse;
-    if ((dials ? keys && std::fabs(a.move.y) > 0.5f : glm::length(a.move) > 0.5f) || a.enterExitPressed || a.jumpPressed || a.aim || grapple.on || tumble.down || current || flat(act.at, p) > 2.2f) { act = {}; hands = {}; a.enterExitPressed = false; return; }
-    float share = 1.f; if (dials) { a.steer = a.move.x; share = workHands(dt, true, act.what == Crack); }
+    if ((dials && LOCK_GAME ? keys && std::fabs(a.move.y) > 0.5f : glm::length(a.move) > 0.5f) || a.enterExitPressed || a.jumpPressed || a.aim || grapple.on || tumble.down || current || flat(act.at, p) > 2.2f) { act = {}; hands = {}; a.enterExitPressed = false; return; }
+    float share = 1.f; if (dials) { a.steer = a.move.x; share = workHands(dt, true, act.what == Crack); if (!LOCK_GAME) share = 1.f; }
     act.t += dt * share; a.move = vec2(0); a.fire = a.firePressed = a.sprint = a.coverPressed = false; a.weaponNext = a.weaponPrev = false;
     vec3 to = act.at - p; player.yaw += wrapAngle(std::atan2(to.x, to.z) - player.yaw) * expDecay(7.f, dt);
     h.touched = true;

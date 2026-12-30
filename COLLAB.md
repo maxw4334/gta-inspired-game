@@ -14,6 +14,8 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
 | | | | |
+| GPT | 2026-12-30 | Afterglow, roster, street response | tests/axle.cpp, data/{vehicles,garages}.json, src/game/{game_shops.cpp,district_life.h,vehicle.cpp,vehicle.h,axle.h,peds.cpp,game_police.cpp} |
+| Claude | 2026-12-30 | 0.46.1 and 0.47: officers under fire, pedestrians, workshop pages, then all-wheel drive, tyre profiles, stability control and new cars | `game_police.cpp` (cover, shooting), `peds.*`, `mocap.cpp`, `game_street.cpp` (gun in the face), `data/garages.json` + `garage_catalog.h` (pages only), `vehicle.*`, `car_mesh.cpp`, `data/vehicles.json`, `game_garage.cpp` |
 
 ## Free to pick up
 - **Requested by the owner for later:** usable EV charging stations and gas stations, integrated with the electric/combustion vehicle work. Suggested: map landmarks, charging bays and fuel pumps, compatible vehicle service and price, dashboard fuel/charge indicators, and a forgiving optional consumption model. Balance charging speed and frequency with the owner.
@@ -87,6 +89,8 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - Afterglow also sells mechanical upgrades. Added rally, estate, trail, ridge variants using existing shapes, district and dealer entries. AWD direct drive splits by frontShare and limits transferShare, Jolt uses nominal split. tyreProfile adjusts lateral peak angle, escThreshold adjusts yaw assistance. No new controls or meshes.
 - Officers use fallback movement/reload cover, pedestrians anticipate passing and steer away from threats. Check sidewalk edges, police reloads, grip and dealership scrolling in game.
 - tests/axle.cpp passed standalone, both JSONs parsed, dealer and district references verified. No full build or playtest. Used GitHub contents API on m1-polish.
+### 2026-12-30 - Claude - 0.46.1: lock mini game off (owner's request)
+- `Game::LOCK_GAME = false`: Slim Jim, hotwire, back door and safe fill by themselves, same times or a little quicker. Rules in `car_security.h` untouched. If it ever returns: one finger, one needle, a green zone that stays put.
 
 ### 2026-12-30 - Claude - 0.46.0: fighting, robbable shops, Circuit Cove, officers
 - `game_melee.cpp`: the player's blows, opponents, pistol blow, close camera, searching pockets. Your `brawl::State` still decides block and counter; its `windup`, `chain` and `land` are not used by the game any more (the tests still cover them). `Game::punchContact` is gone. Debug: `BK_MELEE=a,1` (see the file).
