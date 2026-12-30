@@ -1,4 +1,5 @@
 #pragma once
+#include "game/axle.h"
 #include "game/physics.h"
 #include "render/renderer.h"
 #include "game/car_mesh.h"
@@ -21,6 +22,7 @@ struct VehicleDef {
     std::string body;         // a variation on the style: hatch, wagon, coupe, classic, minivan, crossover, wedge, box, dune
     std::string face, rear;             // which front and tail it wears (car_faces.inl); none: its style's own
     bool ev = false, hybrid = false; float motor = 0, motorForce = 0; // battery only, or engine and motor; kilowatts, and newtons at the road
+    bool clad = false;                  // dark plastic along the bottom and round the arches
     int wheelPick = -1;                 // wheels it leaves the works on, where the style's own would not do
     float flare = 0;                    // wheel arches swollen by this much more
     std::vector<float> gears{3.1f, 2.05f, 1.48f, 1.14f, 0.9f};
@@ -32,6 +34,7 @@ struct VehicleDef {
     int engine = 0;           // which engine it sounds like (EngineKind)
     float brakes = 1.5f;      // stopping grip against cornering grip: well above 1, so the pedal feels strong
     float drop = 0;           // sits this much lower on its springs (m)
+    int centre = 0;                      // axle::Centre: what joins the axles
     float wetGrip = 1.f, dirtGrip = 1.f; // how these tyres do in the rain and off the road, against ordinary ones
     std::vector<vec3> colors;
     int weight = 1;
@@ -65,7 +68,7 @@ public:
     std::vector<VehicleDef> defs;
     GpuMesh* wheelMesh[5][2][4]{}; // by WheelStyle; full, distant; from tall tyre walls to hardly any
     GpuMesh* roofLoad[3]{};     // a box, boards, ladders
-    GpuMesh *spoiler[8]{}, *glowPatch = nullptr, *glowTube = nullptr; // painted and black part of each; light on the road, and where it comes from
+    GpuMesh *spoiler[8]{}, *dashLamp[3]{}, *glowPatch = nullptr, *glowTube = nullptr; // painted and black part of each; light on the road, and where it comes from
     static vec3 randomPaint(const VehicleDef& d, Rng& r);
 };
 
@@ -151,6 +154,7 @@ public:
     float consoleBrakeScale = 1.f; // per instance, never saved
     int esc = 2;                   // stability control: 2 on, 1 sport (lets it slide some), 0 off. Only the player can turn it down
     float escWork = 0;             // 0..1 what it is doing right now, for the lamp
+    float tuck = 0;                // front-drive car just let off the pedal in a bend: the tail helps it round
     float centreLock = 0;          // 0..1 how far the clutch between the axles is closed
     float raceBrakes = 1.f;        // during a race: real stopping distances, and a pedal with more travel
 private:
@@ -203,6 +207,7 @@ public:
     bool flatTyres = false;   // at least one tyre is down, until repaired
     uint8_t flats = 0;        // which: one bit a wheel
     float regen() const;
+    int fuelLevel() const, engineLevel() const; // 0 fine, 1 amber, 2 red: tank or battery; engine
     float cough = 0; bool engineDead() const; // shot or battered to a standstill, however good the bodywork
     bool popTyre(int i);      // false: it was flat already
     int flatCount() const { int n = 0; for (int i = 0; i < 4; i++) n += flats >> i & 1; return n; }

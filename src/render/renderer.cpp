@@ -151,7 +151,7 @@ bool Renderer::init(VkContext* c, const QualitySettings& q) {
     }
     if (ctx->gpuProps.limits.timestampComputeAndGraphics) {
         VkQueryPoolCreateInfo qi{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
-        qi.queryType = VK_QUERY_TYPE_TIMESTAMP; qi.queryCount = 4 * FRAMES_IN_FLIGHT;
+        qi.queryType = VK_QUERY_TYPE_TIMESTAMP; qi.queryCount = 6 * FRAMES_IN_FLIGHT;
         vkCreateQueryPool(d, &qi, nullptr, &queries);
     }
 
@@ -594,12 +594,12 @@ void Renderer::drawShadow(GpuMesh* mesh, const InstanceData& inst) {
 void Renderer::readTimers() {
     int fi = ctx->frameIndex;
     if (!queries || !queryUsed[fi]) return;
-    uint64_t t[4];
-    if (vkGetQueryPoolResults(ctx->device, queries, fi * 4, 4, sizeof(t), t, 8, VK_QUERY_RESULT_64_BIT) != VK_SUCCESS) return;
+    uint64_t t[4], q[2] = {};
+    if (vkGetQueryPoolResults(ctx->device, queries, fi * 6, 4, sizeof(t), t, 8, VK_QUERY_RESULT_64_BIT) != VK_SUCCESS) return;
     double k = ctx->gpuProps.limits.timestampPeriod * 1e-6;
     if (t[3] < t[0] || (t[3] - t[0]) * k > 5000) return;
     g_prof.gpuShadow = (float)((t[1] - t[0]) * k); g_prof.gpuWorld = (float)((t[2] - t[1]) * k); g_prof.gpuPost = (float)((t[3] - t[2]) * k);
-    g_prof.gpu = (float)((t[3] - t[0]) * k);
+    g_prof.gpu = (float)((t[3] - t[0]) * k); g_prof.gpuRich = vkGetQueryPoolResults(ctx->device, queries, fi * 6 + 4, 2, sizeof(q), q, 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS && q[1] > q[0] ? (float)((q[1] - q[0]) * k) : 0.f; /* not every frame has any */ g_prof.gpuWorld -= g_prof.gpuRich;
 }
 
 // Automatic render scale: about twice a second, move toward the scale whose GPU time meets the target.
@@ -1087,8 +1087,8 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
     drawCalls = 0; trianglesDrawn = 0;
 
     if (queries) {
-        vkCmdResetQueryPool(cmd, queries, fi * 4, 4);
-        vkCmdWriteTimestamp2(cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, queries, fi * 4); // once the last frame is out of the way, or the wait for it is counted as shadows
+        vkCmdResetQueryPool(cmd, queries, fi * 6, 6);
+        vkCmdWriteTimestamp2(cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, queries, fi * 6); // once the last frame is out of the way, or the wait for it is counted as shadows
         queryUsed[fi] = true;
     }
     // One full-screen triangle into a small image that later passes read.
@@ -1188,7 +1188,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
                                 VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
     }
 
-    if (queries) vkCmdWriteTimestamp2(cmd, VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT, queries, fi * 4 + 1);
+    if (queries) vkCmdWriteTimestamp2(cmd, VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT, queries, fi * 6 + 1);
 
     if (richLight) richProbes(cmd);
     // ---- Main HDR pass ----
@@ -1268,7 +1268,9 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
                                     VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
             VkContext::imageBarrier(cmd, hdr.img, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                                     VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT);
+            if (queries) vkCmdWriteTimestamp2(cmd, VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT, queries, fi * 6 + 4);
             richReflect(cmd, ext, cam.nearZ);
+            if (queries) vkCmdWriteTimestamp2(cmd, VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT, queries, fi * 6 + 5);
             many[0].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD; many[1].imageView = fresh.view; many[1].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR; many[1].clearValue = {};
             da.imageLayout = VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL; da.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD; da.storeOp = VK_ATTACHMENT_STORE_OP_NONE;
             ri.colorAttachmentCount = 2;
@@ -1297,7 +1299,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
                             VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
                             VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
 
-    if (queries) vkCmdWriteTimestamp2(cmd, VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT, queries, fi * 4 + 2);
+    if (queries) vkCmdWriteTimestamp2(cmd, VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT, queries, fi * 6 + 2);
 
     // ---- Laid over the frames before it: from here on the picture is history[fi], full size ----
     VkExtent2D post = ext; vec4 postArea = hdrArea; uint32_t postW = hdr.w, postH = hdr.h;
@@ -1373,7 +1375,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         }
         vkCmdEndRendering(cmd);
     }
-    if (queries) vkCmdWriteTimestamp2(cmd, VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT, queries, fi * 4 + 3);
+    if (queries) vkCmdWriteTimestamp2(cmd, VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT, queries, fi * 6 + 3);
     bool shot = !screenshotPath.empty() && ctx->swapSupportsTransferSrc && ctx->swapFormat != VK_FORMAT_R16G16B16A16_SFLOAT;
     if (shot) saveScreenshot(cmd);
     VkContext::imageBarrier(cmd, swapImg, shot ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,

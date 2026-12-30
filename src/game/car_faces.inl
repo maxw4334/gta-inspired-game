@@ -71,6 +71,25 @@
         } else if (face("nordic")) {
             slimLamp(c - .36f, c + .24f, .020f, .135f, 2, 0.f);
             strip(out.trim, c - .33f, c + .19f, .070f, .088f, .0105f, rgb(0xf4f8ff), HEAD); strip(out.trim, c + .10f, c + .125f, .030f, .125f, .0105f, rgb(0xf4f8ff), HEAD);
+        } else if (face("stately") || face("brougham") || face("tower")) { // big plain lamps, squared off, an amber corner of their own
+            const float x0 = face("tower") ? c - .34f : c - .42f, x1 = c + .15f, d0 = .030f, d1 = face("brougham") ? .150f : .170f;
+            strip(out.trim, x0, x1 + .12f, d0, d1, .0045f, rgb(0x2a2d31), GLOSS);
+            for (int i = 0; i < 2; i++) { const float a = lerpf(x0, x1, i * .5f) + .012f, b = lerpf(x0, x1, (i + 1) * .5f) - .012f; strip(out.trim, a, b, d0 + .012f, d1 - .012f, .0075f, rgb(0xfff4e0), HEAD); if (!lowDetail) for (float k : {.33f, .66f}) strip(out.trim, lerpf(a, b, k) - .003f, lerpf(a, b, k) + .003f, d0 + .014f, d1 - .014f, .0088f, rgb(0xb8bcc0), CHROMED); }
+            strip(out.trim, x1 + .006f, x1 + .112f, d0 + .012f, d1 - .012f, .0075f, rgb(0xff9018), TURN);
+        } else if (face("boxer")) {
+            slimLamp(c - .36f, c + .27f, .028f, .150f, 2, 0.f);
+            strip(out.trim, c - .33f, c - .08f, .036f, .050f, .0105f, rgb(0xf4f8ff), HEAD); strip(out.trim, c - .34f, c - .32f, .036f, .140f, .0105f, rgb(0xf4f8ff), HEAD); strip(out.trim, c - .33f, c - .08f, .126f, .140f, .0105f, rgb(0xf4f8ff), HEAD);
+        } else if (face("frame")) {
+            slimLamp(c - .36f, c + .28f, .024f, .105f, 3, 0.f);
+            for (int i = 0; i < (lowDetail ? 1 : 9); i++) { const float a = c - .34f + i * .058f; strip(out.trim, a, a + (lowDetail ? .5f : .042f), .108f, .122f, .009f, rgb(0xf4f8ff), HEAD); } // a dotted line of light below
+        } else if (face("ranger")) {
+            const float x = c - .17f, y = brow(x) - .20f; roundLamp(x, y, .094f);
+            auto small = [&](float dy, float r, vec3 col, MatParams m) { const float a = c + .015f; grid(out.trim, lowDetail ? 6 : 14, 1, [&](float u, float v) { float t = u * 2 * PI; return skin(a + std::cos(t) * r * v, Y(y + dy + std::sin(t) * r * v), .012f); }, col, m); };
+            small(.055f, .034f, rgb(0xff9018), TURN); small(-.055f, .030f, rgb(0xfff4e0), HEAD);
+        } else if (face("twin")) {
+            strip(out.trim, 0, c + .22f, .035f, .150f, .0045f, rgb(0x15171a), GLOSS);
+            for (int i = 0; i < 2; i++) { const float a = c - .36f + i * .25f; for (int k = 0; k < (lowDetail ? 1 : 3); k++) { const float o = k * .022f; lay(out.trim, {a + o * 2.6f, brow(a) - .140f}, {a + o * 2.6f + (lowDetail ? .16f : .030f), brow(a) - .140f}, {a + .045f + o * 2.6f + (lowDetail ? .16f : .030f), brow(a) - .046f}, {a + .045f + o * 2.6f, brow(a) - .046f}, .009f, rgb(0xf4f8ff), HEAD); } }
+            strip(out.trim, c + .16f, c + .27f, .160f, .176f, .009f, rgb(0xff9018), TURN);
         } else return false;
         return true;
     }
@@ -101,6 +120,21 @@
             strip(out.trim, E - c - .09f, E - c + .06f, .012f, .330f, .0045f, rgb(0x300808), GLOSS);
             strip(out.trim, E - c - .08f, E - c - .02f, .020f, .240f, .008f, rgb(0xc01008), TAIL); strip(out.trim, E - c - .08f, E - c + .28f, .205f, .240f, .008f, rgb(0xc01008), TAIL);
             strip(out.trim, E - c - .08f, E - c + .05f, .252f, .285f, .008f, rgb(0xff6a10), TURN); strip(out.trim, E - c - .08f, E - c + .05f, .292f, .322f, .008f, rgb(0xf0f0ec), REV);
+        } else if (tailIs("stately")) slimTail(c - .50f, c + .14f, .040f, .185f);
+        else if (tailIs("brougham")) { // blades on the corners
+            strip(out.trim, E - c - .10f, E - c + .02f, .010f, .330f, .0045f, CHROME, CHROMED);
+            strip(out.trim, E - c - .085f, E - c + .005f, .022f, .215f, .009f, rgb(0xc01008), TAIL); strip(out.trim, E - c - .085f, E - c + .005f, .222f, .268f, .009f, rgb(0xff6a10), TURN); strip(out.trim, E - c - .085f, E - c + .005f, .275f, .318f, .009f, rgb(0xf0f0ec), REV);
+        } else if (tailIs("boxer")) {
+            slimTail(c - .30f, c + .20f, .040f, .165f);
+            strip(out.trim, E - c - .19f, E - c - .165f, .045f, .160f, .0105f, rgb(0xff5040), TAIL); strip(out.trim, E - c - .17f, E - c + .10f, .045f, .058f, .0105f, rgb(0xff5040), TAIL);
+        } else if (tailIs("frame")) slimTail(c - .42f, c + .24f, .035f, .125f);
+        else if (tailIs("tower")) { // up both sides of the rear window, right to the roof
+            auto pane = [&](float g0, float g1, vec3 col, MatParams m, float lift) { grid(out.trim, 3, lowDetail ? 1 : 6, [&](float u, float v) { return house(lerpf(1.945f, 2.055f, u), lerpf(g0, g1, v), lift); }, col, m); };
+            if (!lowDetail) pane(.0f, .93f, rgb(0x300808), GLOSS, .006f);
+            pane(.30f, .90f, rgb(0xc01008), TAIL, .011f); pane(.16f, .28f, rgb(0xff6a10), TURN, .011f); pane(.03f, .14f, rgb(0xf0f0ec), REV, .011f);
+            strip(out.trim, E - c - .09f, E - c + .05f, .005f, .200f, .006f, rgb(0xc01008), TAIL);
+        } else if (tailIs("twin")) {
+            slimTail(c - .62f, c + .24f, .050f, .120f);
         } else return false;
         return true;
     }
@@ -176,6 +210,40 @@
             lay(out.trim, {0, y0 - .012f}, {x - .01f, y0 - .012f}, {x + .02f, y1 + .010f}, {0, y1 + .010f}, .004f, CHROME, CHROMED); mouth(x - .03f, x, y0, y1, 0, BLACK, 0);
             if (!lowDetail) for (float a = .03f; a < x - .03f; a += .052f) band(out.trim, a - .006f, a + .006f, y0 + .008f, y1 - .008f, .011f, rgb(0xb8bcc0), CHROMED);
             mouth(c - .20f, c - .26f, sill + .045f, sill + .13f, 2, rgb(0x34373c), .008f); badge(lerpf(y0, y1, .5f));
+        } else if (face("stately")) {
+            const float y1 = top - .022f, y0 = sill + .215f, x = c - .50f;
+            lay(out.trim, {0, y0 - .016f}, {x - .02f, y0 - .016f}, {x + .02f, y1 + .012f}, {0, y1 + .012f}, .004f, CHROME, CHROMED); mouth(x - .04f, x, y0, y1, 6, rgb(0x9a9ea2), .007f);
+            band(out.trim, 0, c + .32f, sill + .165f, sill + .182f, .012f, CHROME, CHROMED); mouth(c - .30f, c - .30f, sill + .05f, sill + .12f, 1, rgb(0x34373c), .008f); badge(y1 - .03f);
+        } else if (face("brougham")) {
+            const float y1 = top - .018f, y0 = sill + .24f, x = c - .46f;
+            lay(out.trim, {0, y0 - .014f}, {x + .012f, y0 - .014f}, {x + .012f, y1 + .012f}, {0, y1 + .012f}, .004f, CHROME, CHROMED); mouth(x, x, y0, y1, 4, CHROME, .006f);
+            if (!lowDetail) for (float a = .038f; a < x; a += .076f) band(out.trim, a - .003f, a + .003f, y0, y1, .010f, CHROME, CHROMED);
+            band(out.trim, 0, c + .34f, sill + .10f, sill + .205f, .016f, CHROME, CHROMED); band(out.trim, 0, c + .32f, sill + .135f, sill + .165f, .020f, BLACK, MatParams());
+        } else if (face("boxer")) {
+            const float y1 = top - .030f; mouth(c - .50f, c - .42f, y1 - .115f, y1, 2, rgb(0x34373c), .008f); strip(out.trim, 0, c - .43f, .080f, .092f, .013f, CHROME, CHROMED); badge(y1 - .056f);
+            mouth(c - .22f, c - .34f, sill + .05f, sill + .20f, 3, rgb(0x34373c), .009f);
+            lay(out.trim, {c - .12f, sill + .06f}, {c + .08f, sill + .07f}, {c + .08f, sill + .24f}, {c - .02f, sill + .22f}, .006f, BLACK, MatParams());
+            if (!lowDetail) grid(out.trim, 14, 1, [&](float u, float v) { float t = u * 2 * PI; return skin(c - .005f + std::cos(t) * .042f * v, Y(sill + .145f + std::sin(t) * .042f * v), .012f); }, rgb(0xe8ecf0), HEAD);
+        } else if (face("frame")) { // one deep grille from bonnet to bumper in a bright frame
+            const float y1 = top - .028f, y0 = sill + .075f, x1 = c - .50f, x0 = c - .60f, ym = lerpf(y0, y1, .62f), xm = c - .47f;
+            lay(out.trim, {0, y0 - .014f}, {x0 + .01f, y0 - .014f}, {xm + .016f, ym}, {0, ym}, .004f, CHROME, CHROMED); lay(out.trim, {0, ym}, {xm + .016f, ym}, {x1 + .012f, y1 + .012f}, {0, y1 + .012f}, .004f, CHROME, CHROMED);
+            mouth(x0, xm, y0, ym, 5, rgb(0x3a3e44), .008f); mouth(xm, x1, ym, y1, 3, rgb(0x3a3e44), .008f);
+            if (!lowDetail) for (float a = .05f; a < x0; a += .10f) band(out.trim, a - .004f, a + .004f, y0 + .01f, y1 - .01f, .0085f, rgb(0x3a3e44), GLOSS);
+            lay(out.trim, {c - .36f, sill + .05f}, {c + .10f, sill + .06f}, {c + .12f, sill + .20f}, {c - .28f, sill + .13f}, .006f, BLACK, MatParams()); badge(y1 - .05f);
+        } else if (face("ranger")) {
+            strip(out.trim, 0, c - .33f, .070f, .330f, .006f, rgb(0x191b1d), MatParams()); for (int i = 0; i < 4 && !lowDetail; i++) strip(out.trim, .02f, c - .36f, .100f + i * .058f, .116f + i * .058f, .011f, rgb(0x5c6066), GLOSS);
+            band(out.trim, 0, c + .10f, sill + .05f, sill + .20f, .060f, rgb(0x2a2c2f), GLOSS); badge(top - .045f);
+        } else if (face("twin")) {
+            for (float a : {.075f, .235f}) { // two tall, narrow frames of light side by side
+                const float w = .062f, y1 = top - .020f, y0 = top - .300f;
+                lay(out.trim, {a - w, y0}, {a + w, y0}, {a + w, y1}, {a - w, y1}, .0055f, rgb(0xe8eef4), HEAD); lay(out.trim, {a - w + .013f, y0 + .013f}, {a + w - .013f, y0 + .013f}, {a + w - .013f, y1 - .013f}, {a - w + .013f, y1 - .013f}, .0075f, rgb(0x15171a), GLOSS);
+            }
+            mouth(c - .14f, c - .30f, sill + .05f, sill + .17f, 2, rgb(0x34373c), .008f);
+        } else if (face("tower")) {
+            const float y1 = top - .022f, y0 = sill + .22f, x = c - .42f;
+            lay(out.trim, {0, y0 - .014f}, {x + .012f, y0 - .014f}, {x + .012f, y1 + .012f}, {0, y1 + .012f}, .004f, CHROME, CHROMED); mouth(x, x, y0, y1, 0, BLACK, 0);
+            if (!lowDetail) for (float a = .04f; a < x; a += .062f) band(out.trim, a - .004f, a + .004f, y0 + .006f, y1 - .006f, .010f, rgb(0x6a6e74), GLOSS); badge(lerpf(y0, y1, .5f));
+            mouth(c - .24f, c - .28f, sill + .05f, sill + .14f, 2, rgb(0x34373c), .008f);
         } else return false;
         if (is("pickup")) plate(sill + .17f, true);
         return true;
@@ -228,6 +296,13 @@
             strip(out.trim, 0 + E - c + .30f, E, .045f, .190f, .0035f, rgb(0x15171a), GLOSS);
             band(out.trim, E - c - .16f, E, sill, sill + .16f, .012f, rgb(0x2a2c30), MatParams()); plate(sill + .30f, false);
         } else if (tailIs("nordic")) { diffuser(c - .18f, .11f); plate(brow(E) - .30f, false); strip(out.trim, E - .26f, E, .150f, .164f, .009f, CHROME, CHROMED); }
+        else if (tailIs("stately") || tailIs("brougham") || tailIs("tower") || tailIs("boxer")) {
+            if (tailIs("stately")) { strip(out.trim, E - c + .50f, E, .060f, .165f, .0050f, rgb(0x7a1410), GLOSS); band(out.trim, E - c - .30f, E, sill + .20f, sill + .216f, .012f, CHROME, CHROMED); }
+            if (tailIs("brougham")) band(out.trim, E - c - .28f, E, sill + .10f, sill + .205f, .016f, CHROME, CHROMED);
+            plate(tailIs("stately") ? sill + .115f : tailIs("tower") ? brow(E) - .20f : sill + .33f, false); pipe(c - .32f, sill + .015f, .032f);
+        } else if (tailIs("frame")) {
+            strip(out.trim, E - c + .41f, E, .072f, .086f, .009f, CHROME, CHROMED); diffuser(c - .16f, .12f); plate(form("avant") ? brow(E) - .24f : sill + .30f, false); for (float x : {c - .30f, c - .42f}) pipe(x, sill + .050f, .038f);
+        } else if (tailIs("twin")) { band(out.trim, E - c - .20f, E, sill, sill + .17f, .012f, rgb(0x202225), MatParams()); plate(sill + .28f, false); }
         else return false;
         return true;
     }
@@ -239,6 +314,15 @@
             for (float sx : {1.f, -1.f}) box(out.trim, vec3(sx * (x - .04f), roofTop - .075f, z - .06f), vec3(.010f, .035f, .125f), BLACK, GLOSS);
         }
         if (face("hex") && !lowDetail) for (float sx : {.42f}) { float z = L * .5f * .72f; pod(out.trim, vec3(sx * W * .5f, topAt(z) + .038f, z), vec3(.11f, .012f, .035f), BLACK, GLOSS, .4f); }
+        if (face("boxer") && !d.clad) { // it breathes through the bonnet
+            const float z = L * .5f * .60f, y = topAt(z) + .045f;
+            pod(out.paint, vec3(0, y + .010f, z - .06f), vec3(.235f, .055f, .190f), WHITE, GLOSS, .45f, 1); pod(out.trim, vec3(0, y + .014f, z + .105f), vec3(.200f, .030f, .030f), BLACK, MatParams(), .35f, 1);
+        }
+        if (face("brougham") && !lowDetail) { band(out.trim, atZ(L * .42f), atZ(-L * .44f), .60f, .622f, .008f, CHROME, CHROMED); }
+        if (form("station")) { // the roof steps up behind the front seats
+            const float z0 = s.zc1 * L * .5f + .06f, z1 = lerpf(s.za1, s.zc1, .34f) * L * .5f, zc = (z0 + z1) * .5f, x = W * .5f - s.roofIn - .10f;
+            pod(out.paint, vec3(0, roofTop + .035f, zc), vec3(x, .070f, (z1 - z0) * .5f), WHITE, GLOSS, .18f, 1, mat3(1.f), 16);
+        }
         if (form("mid")) { // lip along the tail, big intakes behind the doors
             float z = -L * .5f + .11f;
             tagged(CarPart::Wing, false, [&] { pod(out.trim, vec3(0, topAt(z) + .045f, z), vec3(W * .42f, .012f, .080f), BLACK, GLOSS, .3f, 1, glm::mat3_cast(glm::angleAxis(.12f, vec3(1, 0, 0))), 16); });

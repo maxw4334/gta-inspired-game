@@ -42,14 +42,14 @@ inline Profile at(Area a, float h) {
 }
 // nullptr keeps the ordinary civilian catalogue in the rotation.
 inline const char* model(Area a, unsigned roll) {
-    constexpr const char* pool[][8] = {
-        {nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr},
-        {"taxi","grand","exec","lift","pixel","nordic",nullptr,nullptr},
-        {"hybrid","trail","minivan","three","long","sweep",nullptr,nullptr},
-        {"pickup","ridge","muscle","van","van","wagon",nullptr,nullptr},
-        {"classic","mid","sports","boxy","slope","pony",nullptr,nullptr}
+    constexpr const char* pool[][12] = {
+        {nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr},
+        {"taxi","taxi","exec","lift","sedan","regal","grand","quat","ix",nullptr,nullptr,nullptr},
+        {"pickup","ridge","pickup","hybrid","three","long","boxer","minivan","sweep","tower",nullptr,nullptr}, // a truck in every third drive
+        {"pickup","ridge","pickup","dune","ridge","barge","tower","muscle","van","boxer","pickup",nullptr},
+        {"classic","coupe","sports","boxy","slope","pony","mid","rover","rally",nullptr,nullptr,nullptr}
     };
-    return pool[static_cast<unsigned>(a)][roll%8];
+    return pool[static_cast<unsigned>(a)][roll%12];
 }
 inline float nightlife(float h) { return std::clamp(std::max(h-19.f,4.f-h),0.f,1.f); }
 }

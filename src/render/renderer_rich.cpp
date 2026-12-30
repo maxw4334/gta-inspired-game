@@ -111,7 +111,7 @@ void Renderer::richDestroyPipelines() {
 
 void Renderer::richTargets(uint32_t w, uint32_t h) {
     const VkImageUsageFlags both = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT; const VkFormat f16 = VK_FORMAT_R16G16B16A16_SFLOAT;
-    tracedPer = quality.ssr >= 2 ? 1 : 2;
+    tracedPer = quality.ssr >= 2 && (uint64_t)w * h <= 2600000 ? 1 : 2; // above 1440p every other pixel is as fine as every one is at 1080p, for a quarter of the work
     if (richMirror) {
         const uint32_t tw = (w + tracedPer - 1) / tracedPer, th = (h + tracedPer - 1) / tracedPer;
         traced = ctx->createImage(tw, th, f16, both, VK_IMAGE_ASPECT_COLOR_BIT);

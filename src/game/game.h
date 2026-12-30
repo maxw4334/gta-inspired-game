@@ -409,7 +409,8 @@ private:
     void offer(const char* a, const char* b);
     void drawChoices(float W, float H, float s);
     // petrol (game_fuel.cpp)
-    struct Pump { int busy = 0; float t = 0, paid = 0; int cost = 0; float dark = 0; bool done = false; } pump; // busy: 1 filling, 2 being repaired
+    struct Pump { int busy = 0; float t = 0, paid = 0; int cost = 0; float dark = 0; bool done = false; float hp = 0, own = 0; } pump; // busy: 1 filling, 2 being repaired
+    void drawEngineLamp(float x, float y, float s) const;
     bool atPump(vec3 at) const;
     bool atCharger(vec3 at) const;
     void updateFuel(float dt);

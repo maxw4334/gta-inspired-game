@@ -8,6 +8,7 @@ layout(location = 0) out vec4 outColor;
 void main() {
     ivec2 p = ivec2(gl_FragCoord.xy); vec4 m = texelFetch(mirrorImage, p, 0);
     if (m.a <= 0.0) discard;
+    if (m.a < 0.02) { outColor = vec4(m.rgb, 0.0); return; }
     vec4 r = vec4(0.0);
     if (pc.size.z < 1.5) r = texelFetch(tracedNow, p, 0);
     else { // made at half the size: from the nearest four, those that lie on the same surface
@@ -22,5 +23,6 @@ void main() {
         r /= w;
     }
     r.rgb /= max(1.0 - max(r.r, max(r.g, r.b)) * 0.25, 0.05); // undoes the pressing in rich_settle.frag
+    r *= smoothstep(0.02, 0.035, m.a);
     outColor = vec4(m.rgb * (1.0 - clamp(r.a, 0.0, 1.0)) + r.rgb * m.a, 0.0);
 }

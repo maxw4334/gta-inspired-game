@@ -225,6 +225,19 @@ void runDriveTest(Physics& phys, const VehicleLibrary& lib, const std::string& w
             for (float t = 0; t < 3.f; t += DT, n++) { r.step({t < 0.5f ? 0.f : 1.f, 0, 1.f, false}); slip = std::max(slip, std::fabs(r.slipDeg())); work += r.v->escWork; lock += r.v->centreLock; spin = std::max(spin, r.v->tireSlip()); }
             LOGI("DRIVE    bend %s: slide %.0f deg, turned %.0f deg, %.0f m/s left, stability control %.0f%%, axles coupled %.0f%%, tyres %.2f", wet < 1 ? "wet" : "dry", slip, glm::degrees(std::acos(clampf(glm::dot(f0, r.v->forward()), -1.f, 1.f))), r.v->speed(), work / n * 100, lock / n * 100, spin);
         }
+        { // which wheels are driven shows here: a steady bend, then flat out, then off the pedal; and pulling away in the wet
+            float bend[3] = {}, slide = 0, go = 0;
+            for (int k = 0; k < 2; k++) {
+                Rig r(phys, d); r.reach(14.f, 30); const float hold = 0.35f;
+                auto curve = [&] { return std::fabs(fromJ(phys.bodies().GetAngularVelocity(r.v->bodyId())).y) * r.v->speed(); }; // sideways pull, so that gaining speed does not count as running wide
+                for (float t = 0; t < 1.2f; t += DT) r.step({hold, 0, 0.8f, false});
+                bend[0] = curve(); int n = 0; float sum = 0;
+                for (float t = 0; t < 0.9f; t += DT) { r.step({k ? 0.f : 1.f, 0, 0.8f, false}); if (t > 0.3f) { sum += curve(); n++; } if (!k) slide = std::max(slide, std::fabs(r.slipDeg())); }
+                bend[1 + k] = sum / n / bend[0] * 100;
+            }
+            { Rig r(phys, d); r.v->gripScale = 0.55f; while (r.v->speed() < 13.4f && go < 20.f) { r.step({1, 0, 0, false}); go += DT; } }
+            LOGI("DRIVE    layout %-9s %s%s: bend keeps %.0f%% under power (slide %.0f deg), %.0f%% off it; 0-30 in the wet %.1fs", d.id.c_str(), d.drive.c_str(), d.locked ? " 4x4" : "", bend[1], slide, bend[2], go);
+        }
         { // landing from 2 m
             Rig r(phys, d); r.reach(20.f, 30); r.v->place(r.v->position() + vec3(0, 2.f, 0), 0);
             phys.bodies().SetLinearVelocity(r.v->bodyId(), JPH::Vec3(0, 0, 20.f));

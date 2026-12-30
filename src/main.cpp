@@ -296,7 +296,7 @@ int main(int argc, char** argv) {
         };
         LOGI("Profile over %zu frames:", profLog.size());
         stat("frame", &FrameProfile::frame); stat("update", &FrameProfile::update); stat("physics", &FrameProfile::physics);
-        stat("gpu", &FrameProfile::gpu); stat("g.shadow", &FrameProfile::gpuShadow); stat("g.world", &FrameProfile::gpuWorld); stat("g.post", &FrameProfile::gpuPost);
+        stat("gpu", &FrameProfile::gpu); stat("g.shadow", &FrameProfile::gpuShadow); stat("g.world", &FrameProfile::gpuWorld); stat("g.post", &FrameProfile::gpuPost); stat("g.rich", &FrameProfile::gpuRich);
         stat("stream", &FrameProfile::stream); stat("events", &FrameProfile::events); stat("render", &FrameProfile::render); stat("wait", &FrameProfile::wait); stat("present", &FrameProfile::present);
     }
     game.shutdown();

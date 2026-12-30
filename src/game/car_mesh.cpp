@@ -80,6 +80,10 @@ public:
         if (form("pixel")) { glass(.50f, .17f, -.68f, -.905f); s.top = {{-1, .98f}, {-.94f, 1.05f}, {-.5f, 1.04f}, {0, 1.00f}, {.50f, .985f}, {.80f, .935f}, {.95f, .875f}, {1, .81f}}; s.panes = {{1.06f, 1.42f}, {1.46f, 1.74f}, {1.78f, 1.91f}}; s.bowF = .07f; s.cornF = .20f; s.cornR = .15f; s.leanF = .05f; s.edge = .030f; s.waist = .035f; s.flare = .045f; s.roofIn = .24f; }
         if (form("sweep")) { glass(.47f, .10f, -.56f, -.91f); s.top = {{-1, 1.00f}, {-.93f, 1.075f}, {-.6f, 1.075f}, {-.2f, 1.03f}, {.2f, 1.00f}, {.47f, .99f}, {.78f, .92f}, {.94f, .84f}, {1, .75f}}; s.panes = {{1.06f, 1.42f}, {1.46f, 1.86f}}; s.cornF = .36f; s.cornR = .28f; s.leanF = .10f; s.leanR = .06f; s.roofIn = .26f; }
         if (form("family")) { glass(.43f, .15f, -.82f, -.95f); s.top = {{-1, 1.06f}, {-.92f, 1.12f}, {-.3f, 1.10f}, {.2f, 1.08f}, {.43f, 1.07f}, {.78f, 1.02f}, {.94f, .95f}, {1, .86f}}; s.panes = {{1.05f, 1.36f}, {1.40f, 1.68f}, {1.72f, 1.93f}}; s.cornF = .28f; s.cornR = .20f; s.leanF = .06f; }
+        if (form("nineties")) { glass(.37f, .11f, -.36f, -.655f); s.top = {{-1, .90f}, {-.95f, .975f}, {-.66f, .985f}, {-.3f, .945f}, {.1f, .93f}, {.37f, .93f}, {.74f, .885f}, {.94f, .815f}, {1, .73f}}; s.bowF = .09f; s.bowR = .06f; s.cornF = .22f; s.cornR = .18f; s.leanF = .03f; s.leanR = .02f; s.waist = .035f; s.flare = .025f; s.edge = .034f; s.roofIn = .26f; }
+        if (form("barge")) { glass(.33f, .13f, -.37f, -.545f); s.top = {{-1, .93f}, {-.965f, 1.00f}, {-.55f, 1.01f}, {-.2f, .965f}, {.1f, .955f}, {.33f, .955f}, {.76f, .915f}, {.955f, .865f}, {1, .79f}}; s.bowF = .05f; s.bowR = .04f; s.cornF = .16f; s.cornR = .13f; s.leanF = .015f; s.leanR = .01f; s.waist = .025f; s.flare = .012f; s.edge = .032f; s.roofIn = .24f; }
+        if (form("avant")) { glass(.42f, .10f, -.72f, -.935f); s.top[0].y = .93f; s.panes = {{1.06f, 1.36f}, {1.40f, 1.68f}, {1.72f, 1.90f}}; s.leanR = .045f; s.flare = .045f; s.cornF = .30f; }
+        if (form("station")) { glass(.47f, .405f, -.955f, -.985f); s.top = {{-1, 1.17f}, {-.5f, 1.17f}, {.47f, 1.17f}, {.80f, 1.155f}, {.96f, 1.13f}, {1, 1.09f}}; s.panes = {{1.04f, 1.33f}, {1.37f, 1.64f}, {1.68f, 1.95f}}; s.bowF = .02f; s.bowR = .02f; s.cornF = .08f; s.cornR = .07f; s.leanF = 0; s.leanR = 0; s.waist = .006f; s.roofIn = .095f; s.shelf = .030f; s.flare = .020f; s.edge = .024f; s.upright = 1.f; }
         s.flare += d.flare; s.archGap -= std::min(.012f, d.flare * .3f);
         ringF = s.za0 * L * 0.5f; ringR = s.zc0 * L * 0.5f;
         makeOutline();
@@ -116,7 +120,7 @@ public:
     // Where a spoiler goes: on the edge of the boot, or of the roof where there is no boot.
     void spoilerSpot() {
         if (is("pickup") || form("box") || form("dune") || d.colors.size() < 2) return;
-        const bool roof = is("van") || (is("suv") && !form("slope")) || form("hatch") || form("wagon") || form("micro");
+        const bool roof = is("van") || (is("suv") && !form("slope")) || form("hatch") || form("wagon") || form("avant") || form("micro");
         const float z = roof ? s.zc1 * L * .5f + .04f : -L * .5f + .20f;
         out.spoilerAt = vec3(0, roof ? Y(s.roof) - .01f : topAt(z), z);
         out.spoilerHalf = roof ? W * .5f - s.roofIn - .05f : W * .5f - .17f;
@@ -897,7 +901,8 @@ private:
         bool tall = is("suv") || is("pickup");
         band(out.trim, a0, a1, s.sill, s.sill + (tall ? .10f : .045f), tall ? .012f : .005f, rgb(0x1c1d20), tall ? MatParams() : GLOSS);
         if (tall && !lowDetail) box(out.trim, vec3(W * .5f + .02f, Y(s.sill + .015f), 0), vec3(.075f, .018f, (d.wheelbase * .5f - R) * .92f), rgb(0x2a2c30), MatParams(), 3);
-        if (is("suv")) // plastic wheel-arch lips
+        if (d.clad) { band(out.trim, a0, a1, s.sill, s.sill + .15f, .010f, rgb(0x2b2d30), MatParams()); band(out.trim, 0, atZ(d.wheelbase * .5f + R + .05f), s.sill, s.sill + .13f, .009f, rgb(0x2b2d30), MatParams()); band(out.trim, atZ(-d.wheelbase * .5f - R - .05f), total(), s.sill, s.sill + .13f, .009f, rgb(0x2b2d30), MatParams()); }
+        if (is("suv") || d.clad) // plastic wheel-arch lips
             for (float zc : {d.wheelbase * .5f, -d.wheelbase * .5f})
                 grid(out.trim, lowDetail ? 8 : 22, 1, [&](float u, float v) { float t = PI * u, r = R + .055f * v; return skin(atZ(zc + r * std::cos(t)), Y(d.wheelRadius + r * std::sin(t)), .008f); }, rgb(0x222427), MatParams());
         if (lowDetail) return;

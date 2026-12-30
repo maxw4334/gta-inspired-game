@@ -49,6 +49,9 @@ private:
     std::vector<Particle> parts;
     std::vector<Tracer> tracers;
     std::vector<Light> lights;
+public:
+    void glow(vec3 at, vec3 colour, float reach, float life) { lights.push_back({at, colour, reach, life, life}); }
+private:
     std::vector<Fire> fires;
     struct Mark { vec3 a, b, n; float w, alpha, age; };
     struct Pen { vec3 last; float alpha; uint32_t tick; };

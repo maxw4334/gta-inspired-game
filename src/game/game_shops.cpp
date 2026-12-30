@@ -33,6 +33,7 @@ struct CarPrice { const char* id; int price; };
 const CarPrice CARS[] = {{"sedan", 3500}, {"van", 5000}, {"pickup", 6500}, {"suv", 9000}, {"muscle", 14000}, {"sports", 24000},
                          {"hatch", 2800}, {"coupe", 11000}, {"exec", 16000}, {"dune", 12000}, {"classic", 19000}, {"super", 65000},
                          {"rally", 13500}, {"estate", 31500}, {"trail", 12000}, {"ridge", 17500},
+                         {"regal", 5500}, {"barge", 3200}, {"boxer", 6500}, {"boxst", 14500}, {"quat", 17500}, {"quatw", 19000}, {"rover", 11000}, {"ix", 26000}, {"tower", 3400}, {"towerx", 5200},
                          {"long", 17000}, {"three", 12500}, {"pixel", 14500}, {"sweep", 13500}, {"hybrid", 9500}, {"nordic", 19500},
                          {"lift", 46000}, {"boxy", 13000}, {"slope", 42000}, {"grand", 26000}, {"micro", 2400}, {"pony", 21000}, {"mid", 38000}};
 
