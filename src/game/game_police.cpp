@@ -158,14 +158,14 @@ void Game::copCombat(Ped& c, float d, vec3 pp, float dt) {
         c.copMove = d > 18.f ? 2 : 0;
         c.goal = pp;
         c.aiming = true;
-        if (c.gang && d <= 18.f && !current) { // nothing to hide behind: at least don't stand still, and back off when it gets close
+        if ((c.gang || c.cop) && d <= 18.f && !current) { // nothing to hide behind: at least don't stand still, and back off when it gets close
             const vec3 to = (pp - c.pos) / std::max(d, 0.1f), side(-to.z, 0, to.x);
             const float sway = std::sin((float)gameTime * 1.1f + c.id * 2.4f) > 0 ? 1.f : -1.f;
             c.goal = c.pos + side * sway * 4.f - to * (d < 6.f ? 3.f : 0.f); c.copMove = 2;
         }
         copShoot(c, d, dt);
     };
-    if (c.gang && c.pose.reload >= 0) { // changing magazines: down, or away
+    if ((c.gang || c.cop) && c.pose.reload >= 0) { // changing magazines: down, or away
         c.aiming = false; c.crouch = 1;
         c.copMove = 0;
         if (c.tactic != TacNone) { c.goal = c.cover; c.copMove = glm::length(vec2(c.pos.x - c.cover.x, c.pos.z - c.cover.z)) > 0.5f ? 1 : 0; }
