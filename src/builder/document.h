@@ -22,13 +22,37 @@ struct Road {
     float width=7;
     bool bridge=false,tunnel=false;
 };
-struct DistrictRow { Id id; std::string name; int index; };
+struct DistrictRow {
+    Id id; std::string name; int index;
+    std::string style;
+    std::map<Id,float> prefab_weights;
+    std::set<Id> exclude;
+    float sand_day=1, sand_evening=1, sand_night=1;
+};
+struct ArrivalWindow {
+    int start_minute=1080,end_minute=1380,interval_minutes=30;
+    bool operator==(const ArrivalWindow&) const = default;
+};
+struct Mooring {
+    Id id;
+    V3 offset{}; // local metres, +Y up, relative to owner
+    float yaw=0;
+    std::optional<ArrivalWindow> arrivals;
+    bool operator==(const Mooring&) const = default;
+};
+struct Features {
+    std::string interior_type="none";
+    std::vector<Id> roof_features;
+    std::vector<Mooring> boat_moorings;
+    bool operator==(const Features&) const = default;
+};
 struct Parcel { Id id; Rect bounds,frontYard,backYard; };
 struct Object {
     Id id,prefab;
     V3 position{},rotation{},scale{1,1,1}; // degrees XYZ
     bool baked=false;
     std::string tag; // what it is in the game: "safehouse", or the name of a fence ("Fence - Island Storage")
+    Features features;
 };
 struct Poi {
     Id id,kind;
@@ -37,6 +61,7 @@ struct Poi {
     int subtype=0;
     bool robbable=false;
     std::vector<Id> missions;
+    Features features;
 };
 struct Prefab {
     Id id,category,recipe,mesh,collision;
