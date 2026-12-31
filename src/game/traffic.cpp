@@ -391,6 +391,11 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
             const float on = glm::dot(rel, fwd), beside_ = std::fabs(rel.x * fwd.y - rel.y * fwd.x);
             if (on > halfLen + 1.3f || beside_ > v.def.size.x * 0.5f + b.radius) continue;
         }
+        if (b.dir != vec2(0) && !b.player && !b.parked && (s < 16.f || toEnd < 6.f)) { // coming round a corner one looks across the other lane: whoever stands in it, facing us, is not in the way
+            const bool on = s < 16.f && s > -1.f; const vec2 way = on ? dn : ndir, from_ = on ? L.a : N.a, o(b.pos.x - from_.x, b.pos.z - from_.y);
+            const float aside = std::fabs(o.x * way.y - o.y * way.x);
+            if (glm::dot(b.dir, way) < -0.8f && glm::length(vec2(b.vel.x, b.vel.z)) < 1.5f && aside > b.halfW + v.def.size.x * 0.5f + 0.25f && glm::length(rel) > halfLen + b.halfW + 0.35f) continue;
+        }
         for (vec2 dir : {fwd, tdir}) {
             float ahead = glm::dot(rel, dir);
             if (ahead < 0 || ahead > (path ? 145.f : 32.f)) continue;
@@ -548,6 +553,8 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
             ai.waiting = rem < 12.f;
         }
     }
+    static const bool frontTrace = getenv("BK_FRONT") != nullptr; // debug: what holds the first car of a queue
+    if (frontTrace && spd < 0.4f && (rem < 4.f || s < 14.f) && std::fmod(clock, 2.f) < 1.f / 60.f) LOGI("front %.0f,%.0f edge %d-%d turn %d rem %.1f limit %.1f waiting %d go %d light %d ped %.1f held %.1f,%.1f blocked %.1f", p.x, p.z, ai.from, ai.to, turn, rem, limit, ai.waiting, ai.go, nodeTo.control == RoadNode::Lights ? (int)world->signalAt(ai.to, dn, clock).light : -1, pedestrianLimit, ai.heldAt.x, ai.heldAt.y, ai.blocked);
     // This veto is independent of signals, patience and the brisk pilot.
     // Once the front bumper crosses the stop line, keep clearing the box.
     if (nodeTo.degree >= 3 && rem >= -.25f && rem < std::max(12.f, spd*spd/6.f + 5.f)) {

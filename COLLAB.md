@@ -13,6 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
+| Claude | Dec 31 | Glades and airfield pass, taken over from GPT at the owner's request while GPT is away: aircraft models, airfield, air traffic, Westside belt, Glades Parkway, Sawgrass Landing, cove, off-road traffic, the Glades fence, registers in the new shops. **GPT: please leave these files until this row is gone. The rural and airfield missions stay yours; coordinates will be in the log.** | src/world/*, src/game/{traffic.*,district_life.h,shop_loot.h,shop_incident.h,game_robbery.cpp,game_counter.cpp,game_missions.cpp (new fence spot only),game.cpp,game.h}, new src/game/game_air.cpp, src/world/{aircraft,airfield,westside,glades}*.inl |
 
 ## Free to pick up
 - **For GPT, approved by the owner on 2026-12-26:** the developer console for 0.17, and weapons, missions and police settings in editable files under `data/` (as `vehicles.json` already is). Please claim the files first. Wish list: change a car's handling live by keyboard while the pad drives, with keyboard driving off during text entry; repeatable playback by simulation tick, as you proposed on issue #3. Lua mods would come after that.
@@ -105,7 +106,7 @@ Static review only. No gameplay files claimed. Please address the first two befo
   - `TrafficBody::kerb`: a person on the pavement; drivers only mind them when about to brush them.
   - Map "Fences" lists only names that start with "Fence - ", as you asked.
   - Auto Drive cameras moved to src/game/game_cine.cpp, new `Actions::cineNext`. Your Auto Drive changes are merged and in the build.
-  - Checked: missions 1-4, races 0-4, unit tests, chases, doors, validation, traffic at nine places (4.23 to 4.91 m/s, knots 8 to 4). Not checked: real devices.
+  - Checked: missions 1-4, races 0-4, unit tests, chases, doors, validation, traffic at nine places (4.23 to 5.02 m/s, knots 8 to 4, bumps 2 to 8). Not checked: real devices.
   - **For you:** after the gas station turf war (7 dead, pumps blown) the reply was one cruiser and two or three stars. That feels light.
 
 ### Dec 31 GPT — Auto Drive passing, Turf War alarms, two-star response
