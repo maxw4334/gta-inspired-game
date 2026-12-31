@@ -1772,7 +1772,10 @@ void Game::drawHud(const Lighting& L) {
         if (!showMap && !garage.open) drawChoices(W, H, s);
         if (toastTimer > 0 && bustedTimer < 0 && wastedTimer < 0 && bannerTimer <= 0) {
             float toastY = touchHud ? H * 0.20f : briefTimer > 0 && mission.active && !inFight() ? H * 0.25f : H * 0.20f; // below the top-centre minimap on touch
-            ui::text(garage.open || shopOpen >= 0 ? W * 0.68f : W * 0.5f, toastY, toast.c_str(), 30 * s, vec4(1, 1, 1, saturate(toastTimer)), 1);
+            const float tx = garage.open || shopOpen >= 0 ? W * 0.68f : W * 0.5f, ta = saturate(toastTimer), tw = ui::textWidth(toast.c_str(), 30 * s) + 36 * s;
+            const bool alarm = toast.find("alarm") != std::string::npos;
+            ui::rect(tx - tw * 0.5f, toastY - 11 * s, tw, 46 * s, vec4(0.02f, 0.02f, 0.03f, 0.62f * ta)); if (alarm) ui::rect(tx - tw * 0.5f, toastY - 11 * s, 6 * s, 46 * s, vec4(1.f, 0.30f, 0.20f, ta));
+            ui::text(tx, toastY, toast.c_str(), 30 * s, alarm ? vec4(1.f, 0.80f, 0.72f, ta) : vec4(1, 1, 1, ta), 1);
         }
     }
     if (!showMap && !garage.open) { drawCombatHud(W, H, s); drawGrapple(W, H, s); }
@@ -2099,7 +2102,8 @@ std::string Game::pauseItemText(int i) const {
     case 10: { static const char* N[] = {"Off", "Light", "Lock on"}; return std::string("Aim assist (controller, touch): ") + N[std::clamp(g_settings.aimAssist, 0, 2)]; }
     case 11: return std::string("Fuel use: ") + (g_settings.fuel ? "On" : "Off");
     case 12: { static const char* N[] = {"Off", "Sport", "On"}; return std::string("Stability control: ") + N[std::clamp(g_settings.esc, 0, 2)]; }
-    case 13: return newGameConfirm ? "Erase saved progress? Press again" : "New game";
+    case 13: return std::string("Auto Drive film bars: ") + (g_settings.cineBars ? "On" : "Off");
+    case 14: return newGameConfirm ? "Erase saved progress? Press again" : "New game";
     default: return "Quit";
     }
 }
@@ -2208,7 +2212,8 @@ void Game::pauseActivate(int i, int dir) {
     case 10: g_settings.aimAssist = cycle(std::clamp(g_settings.aimAssist, 0, 2), 3, dir); break;
     case 11: g_settings.fuel = !g_settings.fuel; break;
     case 12: g_settings.esc = cycle(std::clamp(g_settings.esc, 0, 2), 3, dir); break;
-    case 13:
+    case 13: g_settings.cineBars = !g_settings.cineBars; break;
+    case 14:
         if (dir <= 0) { newGameConfirm = 0; return; }
         if (!newGameConfirm) { newGameConfirm = 1; return; }
         newGameConfirm = 0; newGame(); paused = false; return;
@@ -2329,7 +2334,7 @@ void Game::shutdown() {
     shutdownHumans(*renderer);
     vehicleLib.destroy(*renderer);
     for (auto* m : ownMeshes) renderer->destroyMesh(m); ownMeshes.clear();
-    renderer->destroyMesh(cube); renderer->destroyMesh(helmetMesh);
+    renderer->destroyMesh(cube); renderer->destroyMesh(helmetMesh); for (auto*& m : pumpMesh) { renderer->destroyMesh(m); m = nullptr; }
     world.destroy(*renderer);
     physics.shutdown();
 }

@@ -790,8 +790,7 @@ void placeGasStation(BuildCtx& b, vec2 a, vec2 z, Landmark& lm) {
         vec2 ic(cc.x + sx * 4.f, cc.y);
         solid(b, vec3(ic.x, y0 + 0.12f, ic.y), vec3(0.7f, 0.12f, 3.4f), rgb(0xb8b4ac), MatParams());
         for (float pz : {-1.6f, 1.6f}) {
-            solid(b, vec3(ic.x, y0 + 1.0f, ic.y + pz), vec3(0.4f, 0.8f, 0.3f), rgb(0xc83228), MatParams(MAT_PAINT));
-            b.c.detail.addBox(vec3(ic.x, y0 + 1.45f, ic.y + pz), vec3(0.42f, 0.2f, 0.32f), rgb(0x40c0ff), MatParams(MAT_NEON, 0, 0, 5));
+            addCollisionBox(b.c, vec3(ic.x, y0 + 1.0f, ic.y + pz), vec3(0.4f, 0.8f, 0.3f)); // the pump itself: Game::renderBlasts, since it can go up
             lm.spots.push_back(vec3(ic.x + sx * 1.6f, y0, ic.y + pz));
         }
     }

@@ -16,7 +16,7 @@ struct Actions {
     bool radioPressed = false, radioHeld = false;
     bool signalLeft = false, signalRight = false; // indicators
     bool lookBehind = false; // held while driving
-    bool jumpPressed = false, enterExitPressed = false, cameraPressed = false, pausePressed = false;
+    bool jumpPressed = false, enterExitPressed = false, cameraPressed = false, cineNext = false /* the next angle while the car drives itself */, pausePressed = false;
     bool mapPressed = false, fpsTogglePressed = false, timeSkip = false, resetVehiclePressed = false;
     bool anyPressed = false;
     bool menuUp = false, menuDown = false, menuLeft = false, menuRight = false, confirm = false, back = false;

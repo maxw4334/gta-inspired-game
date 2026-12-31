@@ -55,7 +55,7 @@ struct GameStartOptions {
     int testWeapon = -1;                        // --weapon n: give everything, hold weapon n, aim and fire after 2 s (testing)                     // --crowd: spawn pedestrians close by (testing)
 };
 
-constexpr int PAUSE_ITEMS = 15, SAVE_SLOTS = 4, GRAPHICS_ITEMS = 14;
+constexpr int PAUSE_ITEMS = 16, SAVE_SLOTS = 4, GRAPHICS_ITEMS = 14;
 // Quality settings from the saved graphics options (mobile picks lighter defaults for "auto").
 QualitySettings qualityFromSettings(bool mobile);
 extern bool rayTracingReady;
@@ -179,7 +179,7 @@ private:
     Vehicle* vehicleForBody(JPH::BodyID id);
     void drawCombatHud(float W, float H, float s);
     bool audioOk = false;
-    GpuMesh* cube = nullptr; GpuMesh* helmetMesh = nullptr;
+    GpuMesh* cube = nullptr; GpuMesh* helmetMesh = nullptr; GpuMesh* pumpMesh[2] = {}; // a gas pump, whole and burnt out
 
     // shops (game_shops.cpp): walk-in landmarks with a counter, plus the drive-in Fresh Coat
     struct ShopItem { std::string label, note; int price; int kind; int arg; };
@@ -201,7 +201,13 @@ private:
     struct Hands { uint32_t id = 0; int stage = 0, arcs = 1, in = 0; float age = 0, seed = 0, half = 0.2f, good = 0, tick = 0, needle[2] = {}, sweet[2] = {}; } hands; // stage: 1 at the door, 2 at the ignition; -1..1 along the arcs
     struct DoorWalk { uint32_t id = 0; int side = 0, points = 0, at = 0; bool there = false; float age = 0; vec3 path[4]{}; } doorWalk;
     struct CarCard { Vehicle* look = nullptr; vec4 hint{0}; const Vehicle* car = nullptr; float inCar = 0; bool open = false, told = false, trigger = false; float held = 0, show = 0, age = 0; vec4 all{0}, toggle{0}, less{0}, more{0}; } carCard;
-    struct Cine { bool driving = false, on = false, showing = false; int shot = 3; float left = 0, away = 0, bars = 0, side = 1, hidden = 0; float crowd = 0; vec3 spot{0}; } cine;
+    // game_cine.cpp: the pictures taken while the car drives itself
+    struct Cine {
+        enum Shot { Hero, Windscreen, Flank, Kerb, Crane, Shoulder, Wide, SHOTS };
+        bool driving = false, on = false, showing = false, slow = false, manual = false; int shot = -1, last = -1, tries = 0;
+        float left = 0, age = 0, away = 0, bars = 0, side = 1, hidden = 0, crowd = 0, pace = 0, seed = 0, clock = 0; vec3 spot{0}, lag{0}, lastVel{0};
+    } cine;
+    bool cineBegin(int shot); float cineShare(int shot) const;
     Vehicle* carById(uint32_t id);
     static constexpr bool LOCK_GAME = false; // needles to keep in the green for locks, ignitions and safes: off since 0.46.1, two thumbs on a phone could not do it
     float workHands(float dt, bool cabin, bool premium);
@@ -616,7 +622,7 @@ private:
     void drawPerfGraph(float x, float y, float w, float h);
     void drawPerfOverlay(float x, float y);
     int menuIndex = 0, menuPage = 0; // page 0: main, 1: graphics, 2: save, 3: load, 4: audio, 5: a job gone wrong
-    bool isSetting(int i) const { return menuPage == 4 ? i < 4 : menuPage == 6 ? i < 8 : menuPage == 1 ? i < GRAPHICS_ITEMS - 2 && (i > 0 || mobileDevice) : (menuPage == 0 && i >= 5 && i <= 12); } // has values to step through
+    bool isSetting(int i) const { return menuPage == 4 ? i < 4 : menuPage == 6 ? i < 8 : menuPage == 1 ? i < GRAPHICS_ITEMS - 2 && (i > 0 || mobileDevice) : (menuPage == 0 && i >= 5 && i <= 13); } // has values to step through
     float menuStep() const { return menuPage == 6 ? 72.f : menuPage == 1 ? 51.f : menuPage == 0 ? 47.f : menuPage == 4 ? 92.f : 64.f; } // between rows, at 1080 lines
     float menuTop() const { return menuPage == 1 ? 0.215f : menuPage == 6 ? 0.235f : menuPage >= 2 ? 0.3f : 0.235f; }
     int pageItems() const { return menuPage == 5 ? 3 : menuPage == 6 ? 9 : menuPage == 4 ? 5 : menuPage == 1 ? GRAPHICS_ITEMS : menuPage == 2 ? SAVE_SLOTS : menuPage == 3 ? SAVE_SLOTS + 1 : PAUSE_ITEMS; }

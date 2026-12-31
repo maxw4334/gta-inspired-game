@@ -213,8 +213,9 @@ void buildTunnel(Gen& g) {
             for (float k : {0.2f, 0.8f}) m.addOrientedBox(f.at(k, sg * 1.15f, TUBE_H - 0.08f), vec3(0.28f, 0.09f, 0.05f), glm::mat3_cast(f.rot()), dark, metal);
         }
         if (n % 9 == 5) for (float dir : {-1.f, 1.f}) { // gantry: which lanes are whose
-            const Wall w = face(s + 5.f - dir * 0.12f, dir);
-            if (dir > 0) runBox(ch, run(s + 4.9f, s + 5.1f), 0, TUBE_H - 0.62f, vec3(5.9f, 0.04f, 0), steel, metal, false);
+            const float at_ = n % 4 == 2 ? 8.6f : 5.f; // not beside a door: its sign would stand in front of the signals
+            const Wall w = face(s + at_ - dir * 0.12f, dir);
+            if (dir > 0) runBox(ch, run(s + at_ - 0.1f, s + at_ + 0.1f), 0, TUBE_H - 0.62f, vec3(5.9f, 0.04f, 0), steel, metal, false);
             for (float u : {-5.2f, -1.9f, 1.9f, 5.2f}) laneSignal(m, w, u, TUBE_H - 0.62f, u > 0);
         }
         if (n % 4 == 2) for (float sg : {-1.f, 1.f}) { // a way out, a hose and a telephone
@@ -231,7 +232,7 @@ void buildTunnel(Gen& g) {
             }
         }
         if (n == 1 || s + 20.f > L1 - 10.f && s + 10.f < L1 - 10.f) for (float dir : {-1.f, 1.f}) { // speed limit just inside
-            const Wall w = face(s + 5.f, dir); const float u = hw - 0.42f;
+            const Wall w = face(s + (n % 4 == 2 ? 1.2f : 5.f), dir); const float u = hw - 0.42f; // clear of the way out
             w.quad(m, u - 0.36f, u + 0.36f, 3.3f, 4.2f, 0.f, rgb(0xf2f2ee), MatParams(MAT_SIGN)); letters(m, w, "LIMIT", u, 3.98f, 0.02f, 0.13f, rgb(0x141414), MatParams()); letters(m, w, "45", u, 3.45f, 0.02f, 0.42f, rgb(0x141414), MatParams());
         }
     }

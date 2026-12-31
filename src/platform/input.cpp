@@ -254,7 +254,7 @@ void Input::finalize(float dt) {
     n.fire = mouseL || mouseClicked; n.aim = mouseR;
     n.jumpPressed = pressedKey(SDL_SCANCODE_SPACE);
     n.enterExitPressed = pressedKey(SDL_SCANCODE_F) || pressedKey(SDL_SCANCODE_E) || pressedKey(SDL_SCANCODE_RETURN);
-    n.cameraPressed = pressedKey(SDL_SCANCODE_V);
+    n.cameraPressed = pressedKey(SDL_SCANCODE_V); n.cineNext = driving && pressedKey(SDL_SCANCODE_C);
     n.pausePressed = pressedKey(SDL_SCANCODE_ESCAPE) || pressedKey(SDL_SCANCODE_P);
     n.mapPressed = pressedKey(SDL_SCANCODE_M) || pressedKey(SDL_SCANCODE_TAB);
     n.fpsTogglePressed = pressedKey(SDL_SCANCODE_F3);
@@ -291,7 +291,7 @@ void Input::finalize(float dt) {
         n.horn = n.horn || padBtn[SDL_GAMEPAD_BUTTON_LEFT_STICK];
         n.jumpPressed = n.jumpPressed || pressedPad(SDL_GAMEPAD_BUTTON_SOUTH);
         n.enterExitPressed = n.enterExitPressed || pressedPad(SDL_GAMEPAD_BUTTON_NORTH);
-        n.cameraPressed = n.cameraPressed || pressedPad(SDL_GAMEPAD_BUTTON_BACK) || pressedPad(SDL_GAMEPAD_BUTTON_RIGHT_STICK);
+        n.cameraPressed = n.cameraPressed || pressedPad(SDL_GAMEPAD_BUTTON_BACK) || pressedPad(SDL_GAMEPAD_BUTTON_RIGHT_STICK); n.cineNext |= driving && pressedPad(SDL_GAMEPAD_BUTTON_RIGHT_STICK);
         n.pausePressed = n.pausePressed || pressedPad(SDL_GAMEPAD_BUTTON_START);
         n.mapPressed = n.mapPressed || pressedPad(SDL_GAMEPAD_BUTTON_DPAD_DOWN) || pressedPad(SDL_GAMEPAD_BUTTON_TOUCHPAD);
         if (offered) { n.choiceA |= !choices[0].empty() && pressedPad(SDL_GAMEPAD_BUTTON_DPAD_RIGHT); n.choiceB |= !choices[1].empty() && pressedPad(SDL_GAMEPAD_BUTTON_DPAD_LEFT); }

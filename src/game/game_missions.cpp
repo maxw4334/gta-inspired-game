@@ -1139,8 +1139,9 @@ void Game::drawMissionHud(float W, float H, float s) {
     if (bannerTimer > 0) {
         float k = saturate(bannerTimer / 0.6f) * saturate((5.f - bannerTimer) / 0.4f);
         vec4 col = bannerPassed ? vec4(1.f, 0.82f, 0.2f, k) : vec4(0.9f, 0.2f, 0.15f, k);
-        ui::text(W * 0.5f, H * 0.3f, bannerTitle.empty() ? (bannerPassed ? "MISSION PASSED" : "MISSION FAILED") : bannerTitle.c_str(), 64 * s, col, 1);
-        ui::text(W * 0.5f, H * 0.3f + 80 * s, bannerSub.c_str(), 30 * s, vec4(1, 1, 1, k), 1);
+        const float by = H * 0.105f; ui::rect(W * 0.5f - 420 * s, by - 16 * s, 840 * s, (bannerSub.empty() ? 84 : 122) * s, vec4(0, 0, 0, 0.42f * k)); // up out of the way of the sights
+        ui::text(W * 0.5f, by, bannerTitle.empty() ? (bannerPassed ? "MISSION PASSED" : "MISSION FAILED") : bannerTitle.c_str(), 52 * s, col, 1);
+        ui::text(W * 0.5f, by + 64 * s, bannerSub.c_str(), 30 * s, vec4(1, 1, 1, k), 1);
     }
     if (!mission.active) return;
     if (briefTimer > 0 && !inFight()) {
