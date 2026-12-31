@@ -170,7 +170,7 @@ struct Gen {
     }
 
     const MapEdits* edits = nullptr; bool drawn = false, scatter = false; // scatter: things strewn about go by the roads as they were, so that an edit does not shuffle them
-    std::vector<RoadEdge> baseEdges; struct Ring { vec2 at; float r, y; bool deck; }; std::vector<Ring> rings;
+    std::vector<RoadEdge> baseEdges; struct Ring { vec2 at; float r, y; bool deck; struct Arm { float a, width; }; std::vector<Arm> arms; }; std::vector<Ring> rings;
 
     explicit Gen(WorldData& wd, uint32_t seed) : w(wd), rng(seed) {}
 
@@ -1547,6 +1547,8 @@ void edgeTrim(const Gen& g, const RoadEdge& e, float& ta, float& tb) {
     };
     if (A.through) ta = throughTrim(A);
     if (B.through) tb = throughTrim(B);
+    if (A.ring) ta = e.ring ? 0.f : 3.4f; if (B.ring) tb = e.ring ? 0.f : 3.4f; // up to the round, a little under it
+    if (A.ring || B.ring) return;
     // A bridge that lands beside a street stays flat until its near corner is clear of it, and only then climbs.
     auto clearOf = [&](int ni, vec2 out) {
         const RoadNode& n = g.w.nodes[ni]; float t = 0;
@@ -1595,7 +1597,7 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
     const RoadNode& B = g.w.nodes[e.b];
     vec2 d = B.pos - A.pos;
     float len = glm::length(d);
-    if (len < 0.5f) return;
+    if (len < 0.5f || e.ring) return; // the round is made in one piece: ringIslands
     vec2 dir = d / len, side(-dir.y, dir.x);
     float ta, tb;
     edgeTrim(g, e, ta, tb);
@@ -1798,7 +1800,7 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
 #include "world/airfield.inl"
 
 void buildIntersection(Gen& g, const RoadNode& n) {
-    if (n.bridge || n.through || n.degree < 3) return;
+    if (n.bridge || n.through || n.degree < 3 || n.ring) return;
     float hs = n.size * 0.5f;
     ChunkData& ch = g.chunk(n.pos);
     float y = n.y + 0.04f;
@@ -2513,7 +2515,7 @@ void generateWorld(WorldData& w, uint32_t seed, const MapEdits* edits) {
                 const RoadEdge& e = w.edges[ei]; vec2 d = glm::normalize(w.nodes[e.a].pos - w.nodes[e.b].pos);
                 blv |= e.bridge || std::min(std::fabs(d.x), std::fabs(d.y)) > 0.03f;
             }
-            if (blv && !w.nodes[i].bridge && inc[i].size() >= 3) buildJunctionApron(g, (int)i, inc[i]);
+            if (blv && !w.nodes[i].bridge && !w.nodes[i].ring && inc[i].size() >= 3) buildJunctionApron(g, (int)i, inc[i]);
         }
     }
 

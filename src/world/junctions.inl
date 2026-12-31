@@ -12,7 +12,7 @@ void planJunctions(Gen& g) {
     int count[4] = {};
     for (size_t i = 0; i < w.nodes.size(); i++) {
         RoadNode& n = w.nodes[i];
-        if (n.bridge || inc[i].size() < 3) continue;
+        if (inc[i].size() < 3) continue; // on a bridge deck as well: with nobody first, two cars wait for each other for good
         District d = w.districtAt(n.pos.x, n.pos.y);
         bool town = d != District::Glades && d != District::Keys && d != District::Rock && d != District::Ocean, coral = false, dirt = false;
         auto away = [&](const RoadEdge& e) { return glm::normalize(w.nodes[e.a == (int)i ? e.b : e.a].pos - n.pos); };
@@ -29,6 +29,7 @@ void planJunctions(Gen& g) {
         bool plain = coral; // a boulevard and one street across it: two phases will do
         if (coral) { vec2 o(0); for (int ei : inc[i]) if (!w.edges[ei].boulevard) { const vec2 u = away(w.edges[ei]); if (o != vec2(0) && std::fabs(glm::dot(o, u)) < 0.95f) plain = false; o = u; } else n.main = away(w.edges[ei]); int across = 9; for (int ei : inc[i]) if (!w.edges[ei].boulevard) across = std::min<int>(across, w.edges[ei].tier); plain = plain && across < 4; }
         if (n.ring) { n.control = RoadNode::Yield; for (int ei : inc[i]) if (w.edges[ei].ring) n.main = away(w.edges[ei]); }
+        else if (n.bridge) n.control = RoadNode::Yield;
         else if (town && plain && !dirt) n.control = RoadNode::Lights;
         else if (town && !coral && !dirt && !n.through && wide && (best == 2 || narrowest >= 16.f || q.chance(centre ? 0.8f : 0.45f))) n.control = RoadNode::Lights;
         else if (static const bool stops = getenv("BK_STOPS") != nullptr; !stops && town && !coral && !dirt && !n.through && (centre || (best == 3 && worst == 3)) && inc[i].size() >= 4) n.control = RoadNode::Lights; // two busy streets: taking turns one by one holds everybody up
@@ -51,7 +52,7 @@ void planJunctions(Gen& g) {
             end.halt = !major;
             end.crossing = town && !e.bridge && !e.rural && !e.boulevard && !coral && n.control != RoadNode::Yield && back + 6.f < len * 0.45f;
             end.back = back;
-            end.stop = std::min(back + (end.crossing ? 4.1f : 1.4f), len * 0.45f);
+            end.stop = std::min(back + (end.crossing ? 4.1f : end.halt && (e.bridge || n.ring) ? 2.9f : 1.4f), len * 0.45f); // on a deck the road across begins right at the line: no nose in it
         }
     }
     LOGI("Junctions: %d with lights, %d where the smaller road stops, %d all-way", count[RoadNode::Lights], count[RoadNode::Yield], count[RoadNode::AllWay]);
@@ -158,7 +159,7 @@ void buildJunctions(Gen& g) {
                     placed = true; masts++; break;
                 }
                 missed += !placed;
-            } else if (end.halt && e.type != RoadType::Dirt) {
+            } else if (end.halt && e.type != RoadType::Dirt && !n.bridge && !n.ring) {
                 for (float more : {0.f, 1.5f, 3.f}) {
                     vec2 at = n.pos + u * (end.stop + 0.3f + more) + right * (hw + 0.75f);
                     if (onRoad(g, at, 0.3f)) continue;

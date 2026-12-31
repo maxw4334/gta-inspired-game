@@ -1,4 +1,4 @@
-{"version": 1, "map": "port_solace", "placed": [
+{"version": 2, "map": "port_solace", "placed": [
   {"id": "home", "model": "home.safehouse", "position": [-650.5, 2.65, -795], "rotation": [0, 0, 0], "tag": "safehouse"},
   {"id": "fence-watch", "model": "yard.repairs", "position": [-379, 2.65, -863.9], "rotation": [0, 180, 0], "tag": "Fence - Watch Repair"},
   {"id": "fence-pawn", "model": "yard.trade", "position": [-688, 2.65, -984.9], "rotation": [0, 180, 0], "tag": "Fence - Pawn & Electronics"},
@@ -11,4 +11,7 @@
   {"id": "fence-meridian", "model": "yard.repairs", "position": [1619.7, 2.5, 563], "rotation": [0, 90, 0], "tag": "Fence - Meridian Pawn"},
   {"id": "fence-island", "model": "yard.storage", "position": [816.5, 1.8, -579.4], "rotation": [0, 90, 0], "tag": "Fence - Island Storage"},
   {"id": "fence-rock", "model": "yard.salvage", "position": [-256.2, 3.2, 1545.4], "rotation": [0, -6, 0], "tag": "Fence - Rock Storage"}
-], "notes": []}
+], "roads": [
+  {"id": "ring-palm-t", "kind": "roundabout", "points": [[834.8, 0, -395.4]], "radius": 18},
+  {"id": "ring-palm-end", "kind": "roundabout", "points": [[834.8, 0, -614]], "radius": 15}
+], "gone": [], "notes": []}
