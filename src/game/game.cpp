@@ -220,9 +220,10 @@ void Game::streamVehicles() {
             eraseVehicle(vehicles[far_].v.get());
         }
         Rng rr(s * 7919 + 13);
-        if (!rr.chance(0.75f)) { slots[s].spawned = true; continue; } // leave some spots empty (stay empty until streamed out)
+        if (!ps.import && !rr.chance(0.75f)) { slots[s].spawned = true; continue; } // leave some spots empty (stay empty until streamed out)
         const VehicleDef* d = vehicleLib.randomCivilian(rr);
         if (ps.district == District::Downtown && rr.chance(0.25f)) d = vehicleLib.get("taxi");
+        if (ps.import) { static const char* NEW[] = {"exec", "coupe", "mid", "slope", "grand", "nordic", "regal", "boxst", "quat", "ix", "sports", "boxer", "rover", "sweep", "hybrid", "ix"}; if (auto* in = vehicleLib.get(NEW[rr.next() % 16])) d = in; } // fresh off the ship
         if (d->size.z > 5.75f || d->size.x > 2.45f) d = vehicleLib.get("sedan");
         vec3 col = VehicleLibrary::randomPaint(*d, rr);
         bool twin = false; // the player's own came from here before the game was loaded
@@ -659,7 +660,7 @@ void Game::fixedStep(float dt) {
         for (auto& e : vehicles) e.v->traceBefore = e.v->velocity();
     }
     stepPlanes(dt, false);
-    physics.step(dt);
+    world.sail(physics, dt); physics.step(dt);
     stepPlanes(dt, true);
     if (recorder.active) for (auto& e : vehicles)
         e.v->traceImpulse = e.v->def.mass * glm::length(e.v->velocity()-e.v->traceBefore);

@@ -13,5 +13,6 @@ inline constexpr Row OCEAN_DRIVE {0.60f, {0, 0, 0, 0, 3, 3, 2, 0, 6, 0, 0, 0, 0}
 inline constexpr Row BRAVA       {0.55f, {0, 0, 0, 0, 1, 3, 3, 2, 3, 1, 0, 0, 1}};
 inline constexpr Row SUBURB      {0.70f, {0, 0, 0, 0, 0, 1, 3, 1, 2, 0, 0, 0, 4}}; // of the few lots that are not houses
 inline constexpr Row INDUSTRY    {0.40f, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0}}; // of the warehouses
+inline constexpr float YARDS_BUILT_ON = 0.55f; // of the container yards inland; those of the port stay
 template <class R> int choose(const Row& r, R& q) { float all = 0; for (float x : r.w) all += x; float t = q.f() * all; for (int i = 0; i < 13; i++) if ((t -= r.w[i]) < 0) return i; return 0; }
 }

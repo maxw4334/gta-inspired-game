@@ -1,6 +1,7 @@
 #include "world/world.h"
 #include "world/nightlight.h"
 #include "world/prefabs.h"
+#include "world/harbor.h"
 #include "builder/port.h"
 #include "builder/layer.h"
 #include "game/vehicle.h"
@@ -29,7 +30,7 @@ std::unique_ptr<World::Next> World::build(uint32_t seed, const MapEdits& edits) 
 }
 // The city as it is now, put in place of the one that stands: only the blocks that differ are sent to the graphics card.
 void World::replace(Renderer& r, Physics& p, Next& n) {
-    const double t = nowMs(); const std::vector<Placed> keep = data.placed; for (auto id : placedBodies) p.removeBody(id); placedBodies.clear();
+    const double t = nowMs(); const std::vector<Placed> keep = data.placed; for (auto id : placedBodies) p.removeBody(id); placedBodies.clear(); for (auto& v : vessels) p.removeBody(v.body); vessels.clear();
     for (auto& f : fallen) p.removeBody(f.body); fallen.clear(); for (auto& l : lamps) if (!l.gone && l.fallen < 0) p.removeBody(l.body); lamps.clear(); lampCells.assign(CHUNKS * CHUNKS, {}); for (auto* m : signMesh) r.destroyMesh(m); signMesh.clear();
     data = std::move(*n.data); for (auto& s : data.signs) signMesh.push_back(r.createMesh(s)); nightBase = std::move(n.night); mapCover(); int changed = 0; std::vector<int> stale;
     for (int z = 0; z < CHUNKS; z++) for (int x = 0; x < CHUNKS; x++) { const int i = z * CHUNKS + x; ChunkData& c = data.chunks[z][x]; ChunkGpu& g = gpu[z][x]; GpuMesh** to[7] = {&g.terrain[0], &g.terrain[1], &g.main, &g.farMesh, &g.detail, &g.front, &g.trim}; MeshBuilder* from[7] = {&c.terrain[0], &c.terrain[1], &c.main, &c.farMesh, &c.detail, &c.front, &c.trim}; bool any = false;
@@ -41,13 +42,14 @@ void World::replace(Renderer& r, Physics& p, Next& n) {
 #endif
     for (auto& row : data.chunks) for (auto& c : row) { c.terrain[0] = {}; c.terrain[1] = {}; c.main = {}; c.farMesh = {}; c.detail = {}; c.front = {}; c.trim = {}; }
     p.removeBody(ground); ground = p.addHeightfield(data.height, HM_N, HM_ORIGIN, HM_STEP); std::vector<uint16_t> half(data.height.size()); for (size_t i = 0; i < half.size(); i++) half[i] = toHalf(data.height[i]); r.setHeightmap(half, HM_N, HM_ORIGIN, HM_N * HM_STEP, WATER_LEVEL);
-    r.setMapImage(data.mapImage, WorldData::MAP_RES, WorldData::MAP_RES); buildRoadCells(); for (auto& g : grassCells) g.x = INT_MIN; sums = std::move(n.sums); before.clear(); parkingBefore.clear(); setPlaced(r, p, keep); LOGI("World replaced in %.0f ms, %d blocks changed", nowMs() - t, changed);
+    buildRoadCells(); for (auto& g : grassCells) g.x = INT_MIN; sums = std::move(n.sums); before.clear(); parkingBefore.clear(); setPlaced(r, p, keep); drawPlaced(); r.setMapImage(data.mapImage, WorldData::MAP_RES, WorldData::MAP_RES); LOGI("World replaced in %.0f ms, %d blocks changed", nowMs() - t, changed);
 }
 
 bool World::init(Renderer& r, Physics& p, uint32_t seed) {
     Uint64 t0 = SDL_GetTicks();
     { const MapEdits edits = builder::editsOf(builder::current()); generateWorld(data, seed, &edits); }
     if (editable) weigh(data, sums);
+    if (const char* c = getenv("BK_CLOCK")) clock = (float)atof(c); // debug: where the ships and the lights have got to
     builder::prepare(data, seed);
     Uint64 t1 = SDL_GetTicks();
     size_t tris = 0;
@@ -96,7 +98,7 @@ bool World::init(Renderer& r, Physics& p, uint32_t seed) {
     r.setHeightmap(half, HM_N, HM_ORIGIN, HM_N * HM_STEP, WATER_LEVEL);
     buildRoadCells();
     r.setTunnel(data.tunnel.a, data.tunnel.b, data.tunnel.half, data.tunnel.cut);
-    r.setMapImage(data.mapImage, WorldData::MAP_RES, WorldData::MAP_RES);
+    drawPlaced(); r.setMapImage(data.mapImage, WorldData::MAP_RES, WorldData::MAP_RES);
     LOGI("World generated in %llu ms, uploaded in %llu ms, %zu full-detail triangles",
          (unsigned long long)(t1 - t0), (unsigned long long)(SDL_GetTicks() - t1), tris);
     return true;
@@ -106,9 +108,11 @@ void World::setPlaced(Renderer& r, Physics& p, const std::vector<Placed>& all) {
     builder::models(); // makes sure that those from files are known
     if (before.empty()) { if (editable) { for (auto& row : data.chunks) for (auto& c : row) before.push_back({c.boxes, c.plants}); parkingBefore = data.parking; } }
     else { size_t i = 0; for (auto& row : data.chunks) for (auto& c : row) { c.boxes = before[i].boxes; c.plants = before[i].plants; i++; } data.parking = parkingBefore; }
-    for (auto id : placedBodies) p.removeBody(id); placedBodies.clear(); data.placed.clear();
+    for (auto id : placedBodies) p.removeBody(id); placedBodies.clear(); for (auto& v : vessels) p.removeBody(v.body); vessels.clear(); data.placed.clear();
     for (auto& o : all) {
         const prefabs::Model* m = prefabs::model(o.model); if (!m) continue; prefabs::settle(data, o);
+        if (o.model.rfind("port.crane", 0) == 0) for (const char* part : {"moving.trolley", "moving.spreader", "moving.rope", "moving.box0", "moving.box1", "moving.box2", "moving.box3", "moving.box4", "moving.box5"}) shapeOf(r, part);
+        if (harbor::berth(o.model)) { shapeOf(r, o.model); const char* other = o.model == "port.berth" ? "moving.ship" : "moving.coaster"; shapeOf(r, other); for (int k = 0; k < 2; k++) vessels.push_back({data.placed.size() - 1, k, p.addMovingBoxes(prefabs::model(k ? other : o.model.c_str())->boxes, vec3(o.pos.x, -300.f - 40.f * vessels.size(), o.pos.z), o.rot)}); continue; }
         std::vector<CollisionBox> mine = m->boxes; for (auto& b : mine) { b.center = o.pos + o.rot * (b.center * o.scale); b.half *= o.scale; b.rot = o.rot * b.rot; }
         if (const JPH::BodyID id = p.addStaticBoxes(mine); !id.IsInvalid()) placedBodies.push_back(id);
         if (!shapes.count(o.model)) shapes[o.model] = {m->near_.empty() ? nullptr : r.createMesh(m->near_), m->far_.empty() ? nullptr : r.createMesh(m->far_), std::max(glm::length(m->mn), glm::length(m->mx))};
@@ -212,12 +216,20 @@ void World::submit(Renderer& r, dvec3 cam, const QualitySettings& q, bool tight,
                 if (ld < 62.f) r.castsInLamplight();
             }
         }
-    for (auto& o : data.placed) { // put there by hand
-        auto it = shapes.find(o.model); if (it == shapes.end()) continue; const float d = std::max(0.f, glm::length(o.pos + t) - it->second.radius); if (d > q.viewDistance) continue;
-        const bool little = it->second.radius < 4.f, whole = d < 420.f * std::max(scale, 0.6f); if (little && d > 260.f * std::max(scale, 0.6f)) continue;
-        const mat3 m = glm::mat3_cast(o.rot); const vec3 p = o.pos + t, a = m[0] * o.scale.x, b = m[1] * o.scale.y, c = m[2] * o.scale.z; InstanceData oi;
+    auto stand = [&](const std::string& model, vec3 at, quat rot, vec3 size) {
+        auto it = shapes.find(model); if (it == shapes.end()) return; const float d = std::max(0.f, glm::length(at + t) - it->second.radius); if (d > q.viewDistance) return;
+        const bool little = it->second.radius < 4.f, whole = d < 420.f * std::max(scale, 0.6f); if (little && d > 260.f * std::max(scale, 0.6f)) return;
+        const mat3 m = glm::mat3_cast(rot); const vec3 p = at + t, a = m[0] * size.x, b = m[1] * size.y, c = m[2] * size.z; InstanceData oi;
         oi.row0 = vec4(a.x, b.x, c.x, p.x); oi.row1 = vec4(a.y, b.y, c.y, p.y); oi.row2 = vec4(a.z, b.z, c.z, p.z);
         if (GpuMesh* g = whole ? it->second.whole : it->second.plain) r.draw(g, oi, d < q.shadowDistance, tight && d < 2.f, d);
+    };
+    const double now = clock + (alpha - 1.0) / 60.0;
+    for (auto& o : data.placed) { // put there by hand
+        if (harbor::berth(o.model)) { const auto s = harbor::ship(o, now); stand(s.which ? o.model == "port.berth" ? "moving.ship" : "moving.coaster" : o.model, s.pos, o.rot, o.scale); continue; }
+        stand(o.model, o.pos, o.rot, o.scale); if (o.model.rfind("port.crane", 0) != 0 || glm::length(o.pos + t) > 700.f) continue;
+        const auto k = harbor::crane(data.placed, o, now); auto at = [&](vec3 v) { return o.pos + o.rot * v; }; const float hook = 25.4f - k.low; static const char* BOX[6] = {"moving.box0", "moving.box1", "moving.box2", "moving.box3", "moving.box4", "moving.box5"};
+        stand("moving.trolley", at({0, 26.4f, -k.out}), o.rot, vec3(1)); stand("moving.spreader", at({0, hook, -k.out}), o.rot, vec3(1)); if (k.loaded) stand(BOX[k.color], at({0, hook - 2.78f, -k.out}), o.rot, vec3(1)); else if (k.onQuay) stand(BOX[k.color], at({0, 0.02f, 0}), o.rot, vec3(1));
+        for (float x : {-0.6f, 0.6f}) stand("moving.rope", at({x, hook + 0.4f, -k.out}), o.rot, vec3(1, std::max(0.05f, 26.2f - hook - 0.4f), 1));
     }
     if (q.grass > 0) submitGrass(r, cam, q.grass);
     for (auto& f : fallen) {
@@ -353,6 +365,15 @@ void World::knockLamp(Physics& p, int i, vec3 vel) {
     fallen.push_back(f);
 }
 
+void World::drawPlaced() { // wharves and piers on the map
+    constexpr int R = WorldData::MAP_RES; const float mpp = 2 * WORLD_HALF / R;
+    for (auto& o : data.placed) { const auto* i = prefabs::find(o.model); if (!i || (std::string(i->category) != "Harbor" && std::string(i->category) != "Piers and moorings" && std::string(i->category) != "Canals") || harbor::berth(o.model)) continue; const auto* m = prefabs::model(o.model); if (!m) continue;
+        for (auto& b : m->boxes) { const vec3 h = b.half * o.scale; const float top = b.center.y + b.half.y; if (h.x * h.z < 3 || top > 3) continue; const quat q = o.rot * b.rot; const vec3 c = o.pos + o.rot * (b.center * o.scale); const uint32_t col = h.y > 2 ? 0xff8a8e90u : 0xff5a7890u; const float s = mpp * 0.5f;
+            for (float x = -h.x; x <= h.x + s; x += s) for (float z = -h.z; z <= h.z + s; z += s) { const vec3 p = c + q * vec3(std::min(x, h.x), 0, std::min(z, h.z)); const int u = (int)((p.x + WORLD_HALF) / mpp), v = (int)((p.z + WORLD_HALF) / mpp); if (u >= 0 && v >= 0 && u < R && v < R) data.mapImage[v * R + u] = col; } } }
+}
+void World::sail(Physics& p, float dt) {
+    for (auto& v : vessels) { const Placed& o = data.placed[v.placed]; const auto s = harbor::ship(o, clock); const bool here = s.which == v.which; p.moveBody(v.body, here ? s.pos : vec3(o.pos.x, -300.f - 40.f * (&v - vessels.data()), o.pos.z), o.rot, dt); }
+}
 void World::updateLamps(Physics& p, vec3 player) {
     for (size_t k = 0; k < fallen.size();) {
         FallenLamp& f = fallen[k];

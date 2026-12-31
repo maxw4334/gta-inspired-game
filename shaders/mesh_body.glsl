@@ -241,7 +241,7 @@ void main() {
             float sf = step(0.6, vUV.y) * step(vUV.y, 3.0) * step(0.08, fract(vUV.x / 6.0)) * step(fract(vUV.x / 6.0), 0.92);
             albedo = mix(albedo * 0.8, vec3(0.06, 0.08, 0.1), sf);
             spec = mix(spec, 0.5, sf);
-            float shop = floor(vUV.x / 6.0), kind = hash12(vec2(shop, seed) * 1.31 + 5.0), open = step(0.3, hash12(floor(vec2(vUV.x / 6.0, seed))));
+            float shop = floor(vUV.x / 6.0), kind = hash12(vec2(shop, seed) * 1.31 + 5.0), open = style == 5u ? 1.0 : step(0.3, hash12(floor(vec2(vUV.x / 6.0, seed)))); // 5: a restaurant all along
             float glow = fine ? mix(0.30, 1.0, night) : night; // by day the shop is only a dim shape behind the glass
             if (sf * glow * open > 0.0 && (night > 0.0 || farOff < 1.0)) { // a shop floor: shelves of goods along the back and sides, strip lights
                 vec3 q = vec3((fract(vUV.x / 6.0) - 0.5) * 6.0, vUV.y, 0.0);
@@ -249,7 +249,7 @@ void main() {
                 float ty = ((into.y > 0.0 ? 3.2 : 0.05) - q.y) / (abs(into.y) < 1e-3 ? 1e-3 : into.y);
                 float tt = min(min(abs(tx), abs(ty)), tz);
                 vec3 at = q + into * tt, c;
-                int bay = int(shop), trade = (bay * 5 + bay / 3 * 2 + int(vParams.w)) % 6; // shopTrade() in facades.inl
+                int bay = int(shop), trade = style == 5u ? 2 : (bay * 5 + bay / 3 * 2 + int(vParams.w)) % 6; // shopTrade() in facades.inl
                 vec3 wall = shopWall(trade, kind);
                 if (tt == abs(ty)) {
                     float lamp = smoothstep(0.30, 0.20, abs(fract(at.x / 2.0) - 0.5) * 2.0) * step(0.15, fract(at.z / 1.5));

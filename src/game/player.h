@@ -31,6 +31,7 @@ public:
 private:
     HumanPose prevPose; FootPlanter feet; mocap::Mover mover; float yawWas = 0;
     Physics* phys = nullptr;
+    vec3 carried{0}, carriedBefore{0}; // by the ground he stands on
     JPH::Ref<JPH::CharacterVirtual> character;
     vec3 prevPos{0}, curPos{0};
     float prevYaw = 0;

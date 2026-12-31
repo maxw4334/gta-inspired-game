@@ -1513,9 +1513,10 @@ void buildBlock(Gen& g, Gen::Block& blk, int landmark) {
         // Many of them are put together from the kit instead (kit.inl). The plain one is made first and taken back, so that whatever
         // is drawn at random after it stays as it was: the same city, the same lots, other buildings on some of them.
         auto fill = [&](BuildCtx& b, vec2 a, vec2 z) {
-            const Mark m(g, c); plain(b, a, z); const std::string w = what; const vec2 size = z - a; if (std::min(size.x, size.y) < 13.f || size.x * size.y < 240.f || (w != "Tower" && w != "Block" && w != "Hotel" && w != "Warehouse")) return;
+            const Mark m(g, c); plain(b, a, z); const std::string w = what; const vec2 size = z - a; if (std::min(size.x, size.y) < 13.f || size.x * size.y < 240.f || (w != "Tower" && w != "Block" && w != "Hotel" && w != "Warehouse" && !(w == "Container yard" && blk.d == District::Industrial))) return;
             using namespace kit_weights; const Row& row = blk.d == District::Downtown ? DOWNTOWN : blk.d == District::Midtown ? MIDTOWN : blk.d == District::Meridian ? MERIDIAN : blk.d == District::Beach ? (w == "Hotel" ? OCEAN_DRIVE : BEACH) : blk.d == District::Brava ? BRAVA : w == "Warehouse" ? INDUSTRY : SUBURB;
-            Rng kq(hash2i((int)std::lround(a.x + z.x), (int)std::lround(a.y + z.y), 8821)); if (!kq.chance(row.share)) return; const float tall = m.top(b.y + 0.15f) - b.y - 0.15f; m.back(g); const int shape = choose(row, kq);
+            Rng kq(hash2i((int)std::lround(a.x + z.x), (int)std::lround(a.y + z.y), 8821)); if (w == "Container yard") { if (!kq.chance(YARDS_BUILT_ON)) return; m.back(g); BuildCtx yb{g, ch, b.y, blk.d, kq, b.imn, b.imx, b.open}; const int t = kq.irange(0, 3); if (t == 0) (what = "Parking lot"), buildParkingLot(yb, a, z); else if (t == 1) (what = "Warehouse"), buildWarehouse(yb, a, z); else (what = "Block"), kit::build(yb, a, z, 14, kit::Loft, 0, blk.d, kq); return; }
+            if (!kq.chance(row.share)) return; const float tall = m.top(b.y + 0.15f) - b.y - 0.15f; m.back(g); const int shape = choose(row, kq);
             const float gap[4] = {b.imx.y - z.y, a.y - b.imn.y, b.imx.x - z.x, a.x - b.imn.x}; int side = 0; for (int i = 1; i < 4; i++) if (gap[i] < gap[side] - 0.5f) side = i; if (w == "Hotel") side = 2; // the way to the street, or to the sea
             BuildCtx kb{g, ch, b.y, blk.d, kq, b.imn, b.imx, b.open}; kit::build(kb, a, z, std::max(7.f, tall * (shape == kit::Curve || shape == kit::Terrace ? 0.9f : 1.f)), shape, side, blk.d, kq);
         };
@@ -2784,6 +2785,7 @@ void settle(WorldData& w, const Placed& p) {
         for (int z = -1; z <= 1; z += 2) for (int x = -1; x <= 1; x += 2) std::erase_if(w.chunkAt(at.x + x, at.z + z).boxes, [&](auto& b) { return !b.placed && b.half.x < 0.5f && b.half.z < 0.5f && glm::length(vec2(b.center.x - at.x, b.center.z - at.z)) < 0.6f; }); // and its trunk
         c.plants.erase(c.plants.begin() + i); }
     for (auto b : m->boxes) { b.center = p.pos + p.rot * (b.center * p.scale); b.half *= p.scale; b.rot = p.rot * b.rot; b.placed = true; w.chunkAt(b.center.x, b.center.z).boxes.push_back(b); }
+    for (auto& k : m->parks) { const vec3 f = p.rot * vec3(std::sin(k.w), 0, std::cos(k.w)); ParkingSpot s; s.pos = p.pos + p.rot * (vec3(k) * p.scale); s.yaw = std::atan2(f.x, f.z); s.district = District::Port; s.lot = s.import = true; w.parking.push_back(s); }
     for (auto t : m->plants) { t.pos = p.pos + p.rot * (t.pos * p.scale); t.height *= p.scale.y; w.chunkAt(t.pos.x, t.pos.z).plants.push_back(t); }
 }
 }

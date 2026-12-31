@@ -26,6 +26,7 @@ public:
     struct Next { std::unique_ptr<WorldData> data; std::vector<uint32_t> night; std::vector<ChunkSum> sums; };
     static std::unique_ptr<Next> build(uint32_t seed, const MapEdits& edits);
     void replace(Renderer& r, Physics& p, Next& n);
+    void drawPlaced(); void sail(Physics& p, float dt); // the ships, once a physics step
     bool editable = false; // keeps what setPlaced() needs to begin again (the World Builder)
     // Street lamps stand on their own so that a car can knock them down. They are back up once the player has gone far away.
     static constexpr float LAMP_H = 7.5f, SIGN_H = 2.8f; // road signs give way in the same manner
@@ -43,7 +44,7 @@ public:
 private:
     static void weigh(const WorldData& d, std::vector<ChunkSum>& out); std::vector<ChunkSum> sums; JPH::BodyID ground;
     struct Shape { GpuMesh *whole = nullptr, *plain = nullptr; float radius = 1; }; std::map<std::string, Shape> shapes; // of the placed things, by model
-    std::vector<JPH::BodyID> placedBodies; struct Solid { JPH::BodyID body; size_t parts = 0; }; std::vector<Solid> solid; // of each chunk
+    struct Vessel { size_t placed; int which; JPH::BodyID body; }; std::vector<Vessel> vessels; std::vector<JPH::BodyID> placedBodies; struct Solid { JPH::BodyID body; size_t parts = 0; }; std::vector<Solid> solid; // of each chunk
     struct Before { std::vector<CollisionBox> boxes; std::vector<Plant> plants; }; std::vector<Before> before; std::vector<ParkingSpot> parkingBefore; // as generated
     std::vector<std::vector<int>> lampCells; // by chunk
     Voxels voxels;                           // for bounced light on desktops

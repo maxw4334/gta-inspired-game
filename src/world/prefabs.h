@@ -16,6 +16,8 @@ struct Model {
     std::vector<CollisionBox> boxes;
     std::vector<Plant> plants;
     std::vector<vec3> bays;            // where a car can be kept, or where somebody stands: the place's own marks
+    std::vector<vec4> parks;           // parked cars: where, and which way they face
+    std::vector<vec4> spots;           // floodlights: where on the ground, how strong
     vec3 mn{0}, mx{0};
     vec2 gate{0};                      // the way in for cars, along x on the street side: kept free of trees and lamps
 };

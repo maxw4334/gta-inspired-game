@@ -126,7 +126,8 @@ std::vector<uint32_t> bakeNightLight(const WorldData& w) {
 
 void lightPlaced(std::vector<uint32_t>& rgba, const WorldData& w) {
     Canvas c; Glows all; bool any = false;
-    for (auto& o : w.placed) { const prefabs::Model* m = prefabs::model(o.model); if (!m || m->near_.empty()) continue; MeshBuilder at; at.append(m->near_, glm::translate(mat4(1.f), o.pos) * glm::mat4_cast(o.rot) * glm::scale(mat4(1.f), o.scale)); all.gather(&at); shopWindows(c, at); any = true; }
+    for (auto& o : w.placed) { const prefabs::Model* m = prefabs::model(o.model); if (!m || m->near_.empty()) continue; MeshBuilder at; at.append(m->near_, glm::translate(mat4(1.f), o.pos) * glm::mat4_cast(o.rot) * glm::scale(mat4(1.f), o.scale)); all.gather(&at); shopWindows(c, at); any = true;
+        for (auto& k : m->spots) { const vec3 p = o.pos + o.rot * (vec3(k) * o.scale); c.splat({p.x, p.z}, 44.f, vec3(1.f, 0.90f, 0.74f) * k.w, [](float d, vec2) { const float q = d * d + 90.f; return 150.f / (q * q * 0.006f + q); }); } }
     if (!any) return; all.shed(c, w);
     for (size_t i = 0; i < rgba.size(); i++) { // on top of what is there: the stored value is rolled off, so back, add, and roll off again
         vec3 add = c.light[i]; if (add.x + add.y + add.z < 0.002f) continue; vec3 v = vec3(rgba[i] & 255, rgba[i] >> 8 & 255, rgba[i] >> 16 & 255) / 255.f; v = v * v * NIGHT_MAX; const float top = std::min(std::max(v.x, std::max(v.y, v.z)), 1.25f); v = v / (1.f - 0.75f * top) + add; v /= 1.f + 0.75f * std::max(v.x, std::max(v.y, v.z));
