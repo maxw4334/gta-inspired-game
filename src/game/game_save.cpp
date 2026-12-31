@@ -4,6 +4,7 @@
 #include "game/game.h"
 #include <nlohmann/json.hpp>
 #include <cstdio>
+#include <algorithm>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
@@ -58,6 +59,8 @@ bool Game::saveProgress(int slot) {
     j["stolenGoods"] = fenceBag.value();
     { json rest = json::array(); for (auto& [i, left] : shopRest) if (left > 0) rest.push_back({i, left}); if (heist.lm >= 0 && heist.touched) rest.push_back({heist.lm, 720.f}); if (payday.lm >= 0 && payday.touched) rest.push_back({payday.lm, 1500.f}); j["robbed"] = rest; }
     j["hour"] = hour;
+    j["stash"]=home.stash;
+    for(auto& a:home.bought) if(a.second) j["wardrobe"].push_back(a.first);
     j["missionsPassed"] = missionsPassed;
     json w = json::array();
     for (int i = 1; i < W_COUNT; i++) w.push_back({{"owned", arsenal.owned[i]}, {"clip", arsenal.clip[i]}, {"reserve", arsenal.reserve[i]}});
@@ -77,6 +80,7 @@ bool Game::saveProgress(int slot) {
     if (current && current->kept) noteCar(*current);
     for (auto& c : myCars) {
         json o = carJson(c.model, c.look);
+        if(home.bay.count(c.id) && !liveCar(c.id)) o["bay"]=home.bay.at(c.id);
         o["pos"] = col(c.pos); o["yaw"] = c.yaw; o["wrecked"] = c.wrecked; o["fuel"] = c.fuel; o["bought"] = c.bought; o["last"] = current && current->kept == c.id;
         mc.push_back(o);
     }
@@ -147,6 +151,8 @@ bool Game::loadProgress(int slot) {
         if (j.contains("robbed") && j["robbed"].is_array()) for (auto& o : j["robbed"]) if (o.is_array() && o.size() == 2 && o[0].is_number_integer() && o[1].is_number()) shopRest[o[0].get<int>()] = clampf(o[1].get<float>(), 0.f, 36000.f);
         playerHealth = clampf(j.value("health", 100.f), 10.f, 100.f);
         playerArmor = clampf(j.value("armor", 0.f), 0.f, 100.f);
+        home={}; home.stash=std::clamp(j.value("stash",0),0,2000000000);
+        if(j.contains("wardrobe")) for(auto& a:j["wardrobe"]) if(a.is_number_integer()) home.bought[a.get<int>()]=true;
         hour = clampf(j.value("hour", hour), 0.f, 23.99f);
         missionsPassed = std::max(0, j.value("missionsPassed", 0));
         if (j.contains("weapons") && j["weapons"].is_array())
@@ -183,6 +189,8 @@ bool Game::loadProgress(int slot) {
                 if (!d || d->id != c.model || myCars.size() >= 12) continue;
                 c.id = ++lastCarId; c.look = readLook(o);
                 c.pos = readCol(o.value("pos", json()), vec3(0)); c.yaw = o.value("yaw", 0.f); c.wrecked = o.value("wrecked", false); c.fuel = clampf(o.value("fuel", 0.8f), 0.f, 1.f); c.bought = o.value("bought", false);
+                int bay=o.value("bay",0);
+                if(bay==1 || bay==2) home.bay[c.id]=bay;
                 myCars.push_back(c);
                 if (!goBack && o.value("last", false) && !c.wrecked && starter && !current) { // the one last driven waits outside in place of the loaner
                     vec3 at = starter->position() - vec3(0, starter->def.clearance + starter->bodyBottomOffset(), 0); float yaw = std::atan2(starter->forward().x, starter->forward().z);
@@ -255,7 +263,7 @@ void Game::resetGame() {
     lessonsDone=0; lessonSample=false; fenceBag={};
     money = 2500; playerHealth = 100; playerArmor = 0; missionsPassed = missionsFailed = 0;
     for (auto& e : vehicles) e.v->kept = 0;
-    myCars.clear(); garage = {};
+    home={}; myCars.clear(); garage = {};
     fists = {};
     storeScanner = circuitKit = false; gadgets = {}; tagged = 0;
     arsenal = Arsenal{};

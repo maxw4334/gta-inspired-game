@@ -1115,6 +1115,15 @@ void Game::updatePolice(float dt) {
         }
     }
 
+    if (dev.quiet || dev.freezeWanted) {
+        int hold=dev.quiet ? 0 : dev.fixedStars;
+        if (!hold) { if(wantedStars) clearWanted(nullptr); reports.pending={}; reports.cancelCall(); }
+        else {
+            if(!wantedStars) forceWanted(hold,pp);
+            wantedStars=starsDue=hold; wantedHeat=STAR_HEAT[hold];
+            unseenTime=std::min(unseenTime,searchLimit(hold,wantedSpotted)-.5f);
+        }
+    }
     // ---- send units
     int active=0, assigned=0, swats=0;
     const vec3 known=copsSeePlayer ? pp : lastSeenPos;
