@@ -565,6 +565,11 @@ private:
     std::vector<VehicleEntry> vehicles;
     SeatTransfer transfer;
     street::Jack jack;
+    // carjacking, what it looks like (game_jack.cpp)
+    struct Leaving { Vehicle* car; uint32_t ped; int side; bool done = false; }; std::vector<Leaving> leaving;
+    Vehicle* jackCar = nullptr; bool jackDoor = false; float hangRise = 0; // jackDoor: he came in by the far side, they go out by their own door
+    bool farDoor(const Vehicle& v) const;
+    void jackOut(Vehicle& v, Ped& driver); void updateJack(float dt); void letGoOfCar(Ped& d, vec3 vel, const char* why);
     uint32_t oustedId = 0;      // the driver being pulled out of the car the player is taking
     Vehicle* exitCar = nullptr; // the car the player is climbing out of
     Vehicle* current = nullptr;     // vehicle the player is driving

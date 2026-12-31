@@ -86,6 +86,10 @@ void SeatTransfer::solve(BonePose& out, mat4& root, HumanPose& up, bool female) 
             facing += wrapAngle(yaw - sx * 0.35f - facing) * reachK;
         }
     }
+    const float heave = pulled == 1 && !entering ? std::sin(saturate(1.f - in) * PI) : 0.f; // hauled out: shoulders first, arms anywhere
+    if (heave > 0) { facing = yaw + sx * lerpf(0.15f, 1.10f, street_motion::fold(1.f - in)); up.shove = vec2(sx * 0.9f, -0.3f) * heave; up.hit = heave * 0.6f; }
+    if (pulled == 2 && !entering && t > hold * 0.6f) up.handsUp = part(t, hold * 0.6f, hold + PUSH * 0.5f);
+    if (grabK > 0) feet += glm::angleAxis(yaw, vec3(0, 1, 0)) * vec3(sx * tug, 0, 0);
     // the hips go down first, then across the sill; the head ducks under the roof
     float pose = street_motion::fold(in * 1.22f), across = street_motion::fold((in - 0.14f) / 0.80f), bend = std::sin(saturate(in * 1.05f) * PI);
     up.crouch = bend * 0.42f;
@@ -100,14 +104,17 @@ void SeatTransfer::solve(BonePose& out, mat4& root, HumanPose& up, bool female) 
     root = glm::rotate(glm::translate(mat4(1.f), origin), facing, vec3(0, 1, 0));
     root = glm::scale(root, vec3(lerpf(1.f, fit, across))); // as they are drawn once they sit there, or the head goes through a low roof
     if (leap > 0) root = glm::rotate(root, leap * 1.05f, vec3(1, 0, 0));
-    if (reachK > 0 && hasHandle) {
+    if (heave > 0) { const float lean = 0.62f * heave, rel = wrapAngle(yaw + sx * PI * 0.5f - facing); root = glm::rotate(root, lean, vec3(std::cos(rel), 0, -std::sin(rel))); } // tipped out of the car, toward whoever has them
+    if (pulled == 2 && !entering) sit.handsUp = up.handsUp;
+    if (grabK > 0) for (int i = 0; i < 2; i++) { up.reach[i] = sit.reach[i] = vec3(glm::inverse(root) * vec4(grab[i], 1)); up.reachK[i] = sit.reachK[i] = grabK; }
+    if (reachK > 0 && hasHandle && grabK < 0.5f) {
         vec3 l = vec3(glm::inverse(root) * vec4(handle, 1));
         up.reach[hand] = sit.reach[hand] = l; up.reachK[hand] = sit.reachK[hand] = reachK;
     }
     BonePose b; const auto& sk = skeleton(female);
     solveHuman(sk, sit, out); solveHuman(sk, up, b);
     const float under = fit < 0.95f ? part(in, 0.30f, 0.60f) * (1 - part(in, 0.93f, 1.f)) : 0.f; // still or already under the roof of a low car: bend right down
-    quat duck = glm::angleAxis(bend * 0.70f + under * 0.50f, vec3(1, 0, 0));
+    quat duck = glm::angleAxis(bend * 0.70f + under * 0.50f + grabK * std::max(0.f, 0.42f - tug), vec3(1, 0, 0));
     for (int i = 0; i < BONE_COUNT; ++i) {
         out.b[i].p = glm::mix(b.b[i].p, out.b[i].p, pose);
         quat q = b.b[i].q; if (glm::dot(q, out.b[i].q) < 0) q = -q;

@@ -231,6 +231,8 @@ struct SeatTransfer {
     int points = 0, side = 0, place = 0;     // side: 0 left, 1 right. place: seat, 0 driver
     float yaw = 0, startYaw = 0, drop = 0.3f, fit = 1.f, remaining = 0, duration = 0.5f, walk = 0, quick = 1, wait = 0, hold = 0; // hold: stays in the seat this long first
     vec3 slideBy{0}; float slide = 0;        // in by the other door: from that seat over to the driver's, and how long it takes
+    vec3 grab[2]{}; float grabK = 0, tug = 0; // taking hold of whoever sits there: his left hand, his right; and how far he has stepped back with them
+    uint8_t pulled = 0;                      // on the way out: 1 dragged out by the shoulders, 2 with their hands up
     bool entering = false, hasHandle = false, dive = false; // dive: out head first, from a car on the move
     static SeatTransfer make(const Vehicle& car, int place, vec3 from, float facing, bool entering, float quick = 1.f, float wait = 0.f);
     void tick(float dt) { remaining = remaining > dt ? remaining - dt : 0.f; }

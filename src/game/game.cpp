@@ -341,14 +341,10 @@ void Game::enterVehicle(Vehicle* v) {
             // carjacking: the driver bails out and runs
             if (e.ai->enabled) {
                 e.confront = 0;
-                peds.spawnFleeing(v->doorPosition(boardTime > 0 ? transfer.side : 0) + v->rotation() * vec3(boardTime > 0 && transfer.side ? 0.8f : -0.8f, 0, 0), player.position(), e.seats > 0 ? &e.crew[0] : nullptr);
+                peds.spawnFleeing(v->doorPosition(0), player.position(), e.seats > 0 ? &e.crew[0] : nullptr);
                 Ped& driver = peds.peds.back();
                 driver.witness = false; oustedId = driver.id;
                 if (getenv("BK_STREET_TRACE")) LOGI("street %.2f: carjack %s at %.1f %.1f, player %.1f %.1f", gameTime, v->def.id.c_str(), v->position().x, v->position().z, player.position().x, player.position().z);
-                if (boardTime > 0) { driver.transfer = SeatTransfer::make(*v, transfer.side, driver.pos, driver.yaw, false, 1.05f);
-                    driver.transfer.hold = transfer.walk + 0.16f; driver.transfer.remaining = driver.transfer.duration += driver.transfer.hold; // once the door is open
-                    driver.transfer.threshold -= v->forward() * 0.95f; // out toward the back, past whoever is pulling them out
-                    driver.pos = vec3(driver.transfer.threshold.x, driver.pos.y, driver.transfer.threshold.z); }
                 jack = {};
                 jack.driver = driver.id;
                 jack.car = v->bodyId().GetIndexAndSequenceNumber();
@@ -357,6 +353,7 @@ void Game::enterVehicle(Vehicle* v) {
                 const bool armed = !gunAway && arsenal.current != W_FIST && arsenal.current != W_GRENADE && aimBlend > .35f;
                 jack.intent = street::reaction(jack.roll,armed,false);
                 driver.temper = jack.intent == street::Intent::Fight ? Ped::Brave : Ped::Timid;
+                if (boardTime > 0) jackOut(*v, driver);
                 reportCrime(15.f, 1, v->position(), true);
             }
             e.ai.reset();
@@ -817,6 +814,7 @@ void Game::update(float dt) {
         if (there && !tumble.leaving) exitCar->openDoor(transfer.side, transfer.remaining > 0 && transfer.doorWanted());
         else if (!there) exitCar = nullptr;
     }
+    updateJack(dt);
     if (jack.driver) {
         using street::Intent;
         jack.elapsed += dt;
@@ -922,14 +920,15 @@ void Game::update(float dt) {
             bool entering = !current;
             vec3 from = player.position();
             float facing = player.yaw;
-            const int side = doorSide(*v);
+            int side = doorSide(*v);
+            if (!current && side == 0 && farDoor(*v)) side = 1; // he stands at the other door, and somebody is in the way over there
             const bool upright = (v->rotation() * vec3(0, 1, 0)).y > 0.7f;
             bool animate = !opts.bot && v->speed() < 3.f && upright && side >= 0;
             if (!entering && !opts.bot && upright && side >= 0 && v->speed() >= 3.f) { bailOut(side); goto left; }
             bool driver = false;
             for (auto& e : vehicles) if (e.v.get() == v && e.ai && e.ai->enabled) driver = true;
             if (animate && entering) {
-                transfer = SeatTransfer::make(*v, side, from, facing, true, pace::SEAT, driver ? 0.62f : 0.f);
+                transfer = SeatTransfer::make(*v, side, from, facing, true, pace::SEAT, driver ? side == 1 ? 0.10f : 1.00f : 0.f); // time to have the driver out first
                 if (side == 1) transfer.slideOver(v->rotation() * vec3(v->def.seat.x * 2.f, 0, 0), 0.45f);
                 boardTime = transfer.duration;
             }

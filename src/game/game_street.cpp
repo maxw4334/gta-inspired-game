@@ -92,6 +92,7 @@ void Game::driverOut(VehicleEntry& e, bool angry) {
     peds.spawnFleeing(door, playerTargetPos(), e.seats > 0 ? &e.crew[0] : nullptr);
     e.seats = 0;
     Ped& p = peds.peds.back();
+    if (v->speed() < 1.5f) { p.transfer = SeatTransfer::make(*v, side, p.pos, p.yaw, false, 1.f); p.pos = vec3(p.transfer.threshold.x, p.pos.y, p.transfer.threshold.z); p.transfer.pulled = angry ? 0 : 2; leaving.push_back({v, p.id, side}); } // out by the door, not beside it all at once
     p.witness = true;
     if (angry) provoke(p, aiRng.chance(0.12f));
 }
@@ -231,8 +232,7 @@ void Game::updateStreet(float dt) {
                 if (e.v->speed() < 5.f && doorSide(*e.v) >= 0) {
                     driverOut(e,false);
                     Ped& driver = peds.peds.back();
-                    peds.cower(driver,pp,3.f);
-                    driver.pose.handsUp = 1.f;
+                    driver.threat = pp; if (driver.transfer.remaining > 0) driver.yields = true; else { peds.cower(driver,pp,3.f); driver.pose.handsUp = 1.f; }
                     driver.witness = true;
                     oustedId = driver.id;
                     break;

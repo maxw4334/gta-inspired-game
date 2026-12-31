@@ -406,7 +406,8 @@ void PedSystem::bones(const Ped& p, BonePose& bp, mat4& root) const {
     HumanPose pose = p.pose; pose.girth = girthOf(p.outfit);
     root = glm::rotate(glm::translate(mat4(1.f), p.pos), p.yaw, vec3(0, 1, 0));
     if (p.dive > 0) root = glm::rotate(glm::translate(root, vec3(0, 0.16f * p.dive, 0)), p.dive * PI * 0.46f, vec3(1, 0, 0));
-    root = glm::scale(root, vec3(p.scale));
+    root = glm::scale(root, vec3(p.scale)); if (p.hung) root = p.hang;
+    if (p.limp) { bp = *p.limp; root = p.hang; return; }
     solveHuman(skeleton(p.outfit.female), pose, bp);
     blendRecovery(p, bp);
 }
@@ -731,7 +732,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
         p.runOver -= dt;
         wounded(p, dt);
         // ---- vehicles hitting peds
-        for (auto& o : obs) {
+        if (!p.hung) for (auto& o : obs) {
             float relSpeed = glm::length(o.vel - p.vel);
             if (relSpeed < 2.5f) continue;
             vec3 rel = p.pos + vec3(0, 0.9f, 0) - o.pos;
@@ -827,7 +828,10 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
                 keepOut(p, p.pos, false); // a body that starts inside a car is thrown out of it, over the roof
                 quat q = glm::angleAxis(p.yaw, vec3(0, 1, 0));
                 if (p.dive > 0) q = q * glm::angleAxis(p.dive * PI * 0.46f, vec3(1, 0, 0));
-                p.rag = rags->spawn(bp, p.pos + vec3(0, 0.03f + 0.16f * p.dive, 0), q, p.scale, p.outfit.female, p.vel + p.stumble, p.kick, p.state == Ped::Down, p.lights);
+                vec3 from = p.pos + vec3(0, 0.03f + 0.16f * p.dive, 0);
+                if (p.limp) { bp = *p.limp; p.limp.reset(); p.hung = true; }
+                if (p.hung) { p.hung = false; from = vec3(p.hang[3]); q = glm::normalize(glm::quat_cast(glm::mat3(p.hang) / std::max(0.01f, p.scale))); p.pose.reachK[0] = p.pose.reachK[1] = 0; }
+                p.rag = rags->spawn(bp, from, q, p.scale, p.outfit.female, p.vel + p.stumble, p.kick, p.state == Ped::Down, p.lights);
                 if (p.struck && p.rag) { rags->strike(p.rag, p.struckBone, p.struckAt, p.struckBy); rags->hurtAt(p.rag, p.struckBone, 5.f); }
                 p.struck = false; p.pose.jolts = {};
                 p.stumble = vec3(0); p.balance.stop(); p.upright = false; p.pose.ground = 0; p.pose.stride = 1;
@@ -867,6 +871,8 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
         }
 
         if (p.state == Ped::Flee && p.transfer.remaining > 0) { p.vel = vec3(0); continue; } // still climbing out
+        if (p.hung) continue;
+        if (p.yields) { p.yields = false; cower(p, p.threat, 6.f); p.pose.handsUp = 1.f; }
         Ped* buddy = p.companion ? find(p.companion) : nullptr;
         bool chatting = false;
         auto steady = [](const Ped& w) { return glm::dot(w.stumble, w.stumble) <= 0.2f; };
@@ -1185,7 +1191,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
                 b.pos.x -= push.x + sidev.x * 0.5f; b.pos.z -= push.y + sidev.y * 0.5f;
             }
         }
-    for (auto& p : peds) if (p.alive() && p.state != Ped::Down && p.transfer.remaining <= 0) keepOut(p, p.pos, false); // and not pushed into them by each other
+    for (auto& p : peds) if (p.alive() && p.state != Ped::Down && p.transfer.remaining <= 0 && !p.hung) keepOut(p, p.pos, false); // and not pushed into them by each other
     if (static const bool tell = getenv("BK_SOLID") != nullptr; tell) { // debug: who stands in a car, in an open door, or went through a wall
         static std::map<uint32_t, vec3> was; static int seen = 0, inCar = 0, inDoor = 0, through = 0; static float say = 0;
         for (auto& p : peds) {
@@ -1238,9 +1244,8 @@ void PedSystem::render(Renderer& r, GpuMesh* cube, dvec3 cam, float alpha) const
         } else {
             mat4 root = glm::rotate(glm::translate(mat4(1.f), p.pos), p.yaw, vec3(0, 1, 0));
             if (p.dive > 0) root = glm::rotate(glm::translate(root, vec3(0, 0.16f * p.dive, 0)), p.dive * PI * 0.46f, vec3(1, 0, 0));
-            root = glm::scale(root, vec3(p.scale));
-            solveHuman(skeleton(p.outfit.female), pose, bp);
-            blendRecovery(p, bp);
+            root = glm::scale(root, vec3(p.scale)); if (p.hung || p.limp) root = p.hang;
+            if (p.limp) bp = *p.limp; else { solveHuman(skeleton(p.outfit.female), pose, bp); blendRecovery(p, bp); }
             drawHumanPosed(r, root, bp, pose, p.outfit, cam);
         }
         if (p.state == Ped::Dead && p.timer > 0.6f && p.rag) {
