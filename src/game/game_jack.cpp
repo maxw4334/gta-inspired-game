@@ -53,6 +53,10 @@ void Game::updateJack(float dt) {
         bool there = false; for (auto& q : vehicles) there |= q.v.get() == car; if (!there) car = nullptr;
         if (step == 1 && car && car->speed() < 0.2f) { const vec3 p = car->doorPosition((int)side) + car->rotation() * vec3(side > 0.5f ? -0.5f : 0.5f, 0, -0.2f); const RayHit g = physics.castRay(p + vec3(0, 1.5f, 0), vec3(0, -1, 0), 6.f, true);
             player.teleport(g.hit ? g.point + vec3(0, 0.05f, 0) : p, std::atan2(-(p - car->position()).x, -(p - car->position()).z)); step = 2; LOGI("jackbot: at the door, t %.2f, side free %d", gameTime, doorSide(*car)); }
+        else if (step == 2 && getenv("BK_JACK") && *getenv("BK_JACK") == 'g') { // told to get out at gunpoint, from three metres
+            player.teleport(player.position() + car->rotation() * vec3(2.6f, 0, 0), player.yaw); step = 9;
+            for (auto& q : vehicles) if (q.v.get() == car) { driverOut(q, false); Ped& d = peds.peds.back(); d.threat = player.position(); d.yields = d.transfer.remaining > 0; exitCar = car; break; }
+        }
         else if (step == 2) { input->a.enterExitPressed = true; step = 3; }
         else if (step == 3 && transfer.remaining <= 0) { input->a.throttle = gas; if (gas < 0) { input->a.throttle = 0; } }
     }

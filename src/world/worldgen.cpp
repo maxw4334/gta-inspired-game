@@ -2087,8 +2087,8 @@ void generateWorld(WorldData& w, uint32_t seed) {
                 District d = districtFor(p.x, p.y, landSD(p.x, p.y).lm);
                 if (g.roadable(p, gs.margin) && d != District::Glades && (d >= District::Brava) == gs.outer) ids[i][j] = g.node(p, nodeY(p));
             }
-        auto widthX = [&](size_t i) { return gs.avenueX[i] ? 18.f : 12.f; };
-        auto widthZ = [&](size_t j) { return gs.avenueZ[j] ? 18.f : 12.f; };
+        auto widthX = [&](size_t i) { return gs.avenueX[i] ? 20.f : 14.f; };
+        auto widthZ = [&](size_t j) { return gs.avenueZ[j] ? 20.f : 14.f; };
         // Superblocks: drop some interior street segments so pairs of cells merge (T-junctions, bigger lots).
         // removedX[i][j]: the segment of x-line i between z-lines j and j+1; removedZ[i][j]: z-line j between x-lines i and i+1.
         std::vector<std::vector<char>> removedX(NX, std::vector<char>(NZ, 0)), removedZ(NX, std::vector<char>(NZ, 0));

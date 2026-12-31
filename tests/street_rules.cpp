@@ -12,6 +12,11 @@ int main() {
     assert(yields(true,true,13,12) && !yields(true,true,12,13));
     assert(!yields(false,false,13,12));
     assert(yields(true,false,12,13));
+    // Two cars nose to nose, whatever room each has and whichever asks: never both back, and one does if either can.
+    for(int r=0;r<4;r++) for(uint32_t a=1;a<40;a++) for(uint32_t b=1;b<40;b++) if(a!=b) {
+        const bool ra=r&1, rb=r&2, first=yields(ra,rb,a,b), second=yields(rb,ra,b,a);
+        assert(!(first&&second)); assert((first||second)==(ra||rb)); assert(!first||ra); assert(!second||rb);
+    }
     int cling=0, accelerated=0;
     for(int i=0;i<1000;i++){
         float roll=(i+.5f)/1000.f;

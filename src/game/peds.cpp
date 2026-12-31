@@ -94,6 +94,7 @@ int PedSystem::loopAt(vec2 p, float pad) const {
 
 float PedSystem::groundAt(const Ped& p) const {
     RayHit h = phys->castRay(p.pos + vec3(0, 1.2f, 0), vec3(0, -1, 0), 4.f, true);
+    if (h.hit && h.fraction < 0.004f) return std::min(p.pos.y, world->heightAt(p.pos.x, p.pos.z) + 0.15f); // their chest is inside something: that is no ground, or they climb it
     float t = world->heightAt(p.pos.x, p.pos.z);
     return h.hit ? std::max(h.point.y, t) : t;
 }
@@ -600,8 +601,8 @@ void PedSystem::keepOut(Ped& p, vec3 from, bool world_) {
     const float r = 0.27f;
     if (world_ && glm::length(vec2(p.pos.x, p.pos.z) - p.solidsAt) > 2.5f) {
         p.solidsAt = vec2(p.pos.x, p.pos.z); p.solids.clear(); const ChunkData* seen[9]; int n = 0;
-        for (int o = 0; o < 9; o++) { // a big building may belong to the next chunk but one
-            const vec2 q = p.solidsAt + vec2(o % 3 - 1, o / 3 - 1) * 42.f; if (std::fabs(q.x) >= WORLD_HALF || std::fabs(q.y) >= WORLD_HALF) continue;
+        for (int o = 0; o < 9; o++) { // a building is filed under the middle of its block, which may be the next chunk
+            const vec2 q = p.solidsAt + vec2(o % 3 - 1, o / 3 - 1) * (CHUNK_SIZE * 0.5f); if (std::fabs(q.x) >= WORLD_HALF || std::fabs(q.y) >= WORLD_HALF) continue;
             const ChunkData* c = &const_cast<WorldData*>(world)->chunkAt(q.x, q.y); if (std::find(seen, seen + n, c) != seen + n) continue; seen[n++] = c;
             for (const CollisionBox& b : c->boxes) if (glm::length(vec2(b.center.x, b.center.z) - p.solidsAt) < glm::length(vec2(b.half.x, b.half.z)) + 3.5f) p.solids.push_back(b);
         }
@@ -1202,9 +1203,15 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
                 if (std::fabs(l.x) < c.half.x + (d ? 0.12f : -0.10f) && std::fabs(l.z) < c.half.z + (d ? -0.05f : -0.10f)) (d ? door : car) = true; }
             if (car && !seat) { inCar++; } if (door) { inDoor++; static int told = 0; if (told++ % 10 == 0) LOGI("solid: %s %u in a door, seat %d entering %d state %d way %d tactic %d", p.cop ? "officer" : "somebody", p.id, seat, p.transfer.entering, (int)p.state, p.copMove, (int)p.tactic); }
             if (auto it = was.find(p.id); it != was.end() && !seat) { const vec3 d = at - it->second; const float l = glm::length(d); if (l > 0.02f && l < 2.f) if (const RayHit h = phys->castRay(it->second + vec3(0, 1.f, 0), d / l, l, true); h.hit) { through++; { std::string w; for (auto& c : p.solids) { const vec3 q = glm::conjugate(c.rot) * (h.point - c.center); if (std::fabs(q.x) < c.half.x + 0.05f && std::fabs(q.y) < c.half.y + 0.05f && std::fabs(q.z) < c.half.z + 0.05f) w += " box " + std::to_string(c.half.x) + " " + std::to_string(c.half.y) + " " + std::to_string(c.half.z); }
-                LOGI("solid: %s %u through a wall at %.1f %.1f state %d n %.1f %.1f %.1f%s", p.cop ? "officer" : "somebody", p.id, at.x, at.z, (int)p.state, h.normal.x, h.normal.y, h.normal.z, w.c_str()); } } }
+                LOGI("solid: hit at y %.2f, feet %.2f, ground %.2f", h.point.y, at.y, world->heightAt(at.x, at.z)); LOGI("solid: %s %u through a wall at %.1f %.1f state %d n %.1f %.1f %.1f%s", p.cop ? "officer" : "somebody", p.id, at.x, at.z, (int)p.state, h.normal.x, h.normal.y, h.normal.z, w.c_str()); } } }
             was[p.id] = at;
         }
+        static std::map<uint32_t, vec3> fell; static float most = 0; static int falls = 0, high = 0; // BK_FELL: officers by an open door lose their feet; how far up does the body go?
+        if (static const bool f = getenv("BK_FELL") != nullptr; f) for (auto& p : peds) {
+            if (p.cop && p.alive() && p.state == Ped::Police && p.transfer.remaining <= 0 && rng.chance(0.4f * dt)) for (auto& c : cars) if (c.half.x < 0.3f && glm::length(vec2(p.pos.x - c.center.x, p.pos.z - c.center.z)) < 1.6f) { fell[p.id] = vec3(p.pos.y, 0, 0); topple(p, vec3(rng.range(-2.f, 2.f), 0, rng.range(-2.f, 2.f))); falls++; break; }
+            if (auto it = fell.find(p.id); it != fell.end() && p.rag) { it->second.z += dt; const float up = rags->point(p.rag, B_PELVIS).y - it->second.x; it->second.y = std::max(it->second.y, up); if (up > most) most = up; if (it->second.z > 1.5f) { if (it->second.y > 1.25f) high++; fell.erase(it); } }
+        }
+        if (say + dt > 10.f && falls) LOGI("solid: %d falls by a door, hips at most %.2f m up, %d of them above 1.25 m", falls, most, high);
         static int near_ = 0, seats = 0, copsUp = 0; for (auto& p : peds) if (p.alive() && p.state != Ped::Down) { if (p.cop) copsUp++; if (p.transfer.remaining > 0) seats++; for (auto& c : cars) if (c.half.x < 0.3f && glm::length(vec2(p.pos.x - c.center.x, p.pos.z - c.center.z)) < 1.3f) { near_++;
             if (static int n = 0; p.cop && n++ % 20 == 0) { const vec3 l = glm::conjugate(c.rot) * (p.pos - c.center); LOGI("solid: officer %u by a door: %.2f across %.2f along (half %.2f), box y %.2f, up %.2f, seat %.2f", p.id, l.x, l.z, c.half.z, c.center.y - p.pos.y, (c.rot * vec3(0, 1, 0)).y, p.transfer.remaining); } } }
         if (say + dt > 10.f) LOGI("solid: %d by an open door, %d in seats, %d officers up", near_, seats, copsUp);

@@ -6,10 +6,10 @@
 #include "game/vehicle.h"
 #include <cstring>
 
-// Avenues (18 m) have two lanes a side and a parking strip, streets (12 m) one lane clear of the parked cars.
+// Avenues (20 m) have two lanes a side and a parking strip, streets (14 m) one lane with a metre to spare beside the parked cars.
 static float laneOffset(const RoadEdge& e, int k) {
-    if (e.width >= 16.f && e.type != RoadType::Dirt) return e.width == 18.f ? (k ? 5.0f : 2.1f) : e.width * (k ? 0.375f : 0.125f);
-    return e.width == 12.f ? 2.35f : std::max(2.6f, e.width * 0.25f);
+    if (e.width >= 16.f && e.type != RoadType::Dirt) return e.width == 20.f ? (k ? 5.55f : 2.1f) : e.width * (k ? 0.375f : 0.125f);
+    return e.width == 14.f ? 2.35f : std::max(2.6f, e.width * 0.25f);
 }
 
 static float nodeTrim(const RoadNode& n) {

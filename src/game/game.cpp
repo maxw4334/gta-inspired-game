@@ -997,7 +997,7 @@ void Game::update(float dt) {
         peds.cars.clear();
         for (auto& e : vehicles) {
             Vehicle* v = e.v.get();
-            if (v->speed() > 1.f || (v->rotation() * vec3(0, 1, 0)).y < 0.5f || glm::length(v->position() - pp) > 130.f) continue;
+            if (v->speed() > 2.6f || (v->rotation() * vec3(0, 1, 0)).y < 0.5f || glm::length(v->position() - pp) > 130.f) continue;
             vec3 f = v->forward();
             peds.cars.push_back({v->position(), v->def.size * 0.5f, glm::angleAxis(std::atan2(f.x, f.z), vec3(0, 1, 0))});
         }
