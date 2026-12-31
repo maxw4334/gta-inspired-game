@@ -5,6 +5,8 @@
 
 std::vector<Game::DevRow> Game::devRows() const {
     std::vector<DevRow> rows;
+    for(int i=0;i<int(pilot::names.size());++i)
+        rows.push_back({"Planes",pilot::names[i],"plane "+std::to_string(i)});
     for(const auto& v:vehicleLib.defs) {
         const auto type=v.style+" "+v.body+" "+v.id;
         const char* group=type.find("police")!=std::string::npos || v.id=="swat" ? "Police" :
@@ -41,6 +43,17 @@ std::string Game::devCommand(std::string command) {
     float x=0; std::istringstream number(arg);
     bool numeric=bool(number>>x)&&std::isfinite(x)&&!(number>>extra);
     auto integer=[&](int hi){return numeric && x>=0 && x<=hi && x==std::floor(x);};
+    if(k=="plane"){
+        if(!integer(3))return "plane 0..3";
+        if(!flight.spawn||!flight.ready())return "Flight controller unavailable";
+        if(current||transfer.remaining>0||tumble.down||garage.open||rollOut.car||wastedTimer>=0||bustedTimer>=0)
+            return "Stand on foot in a clear area";
+        auto* body=flight.spawn(int(x),player.position(),player.yaw);
+        if(!body)return "No clear aircraft spawn";
+        if(dev.drive&&!boardPlane(body,int(x)))return "Plane spawned, boarding unavailable";
+        return pilot::names[int(x)];
+    }
+    if(k=="spawn" && flight.active)return "Leave the aircraft first";
     if(k=="spawn") {
         if(transfer.remaining>0 || garage.open || rollOut.car) return "Finish vehicle transfer first";
         for(auto& d:vehicleLib.defs) if(d.id==arg) {devSpawn(d,dev.drive); return d.name;}
@@ -121,4 +134,33 @@ float Game::devGet(const std::string& key) const {
     if(key=="wanted") return wantedStars;
     if(key=="drive") return traffic.autoDrive.speed;
     return 0;
+}
+
+bool Game::boardPlane(Vehicle* body,int kind){
+    if(current||traffic.security.attempt.active||!body||body->occupied||body->wrecked||!flight.board({body,kind},firstPerson))return false;
+    traffic.autoDrive.stop("Boarded plane");
+    current=body;body->occupied=body->playerDriving=body->driven=true;
+    player.velocity=vec3(0);player.setEnabled(false);
+    camDist=body->def.size.z*1.25f+2.8f;
+    return true;
+}
+
+bool Game::pilotInput(){
+    if(flight.active && current!=flight.active)flight.clear();
+    if(!input->a.enterExitPressed||paused||showMap||shopOpen>=0||garage.open||transfer.remaining>0||
+       tumble.down||wastedTimer>=0||bustedTimer>=0)return false;
+    if(flight.active){
+        vec3 door;
+        if(!flight.leave(door)){showToast("Land and stop with room to exit");return true;}
+        float yaw=std::atan2(current->forward().x,current->forward().z);
+        current->occupied=current->playerDriving=false;
+        current=nullptr;player.setEnabled(true);player.teleport(door,yaw);
+        player.velocity=vec3(0);camDist=4.2f;
+        return true;
+    }
+    if(current||!flight.nearby||!flight.ready()||traffic.security.attempt.active)return false;
+    auto c=flight.nearby(player.position(),4.5f);
+    if(!c.body)return false;
+    if(!boardPlane(c.body,c.kind))showToast("Cannot board this aircraft");
+    return true;
 }

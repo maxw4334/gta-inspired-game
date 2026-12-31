@@ -386,6 +386,7 @@ void Game::enterVehicle(Vehicle* v) {
 }
 
 void Game::exitVehicle(int side) {
+    if(flight.active && flight.active==current){flight.control(*current,false);flight.clear();}
     if (!current) return;
     if (side < -1) side = doorSide(*current);
     vec3 door = current->doorPosition(std::max(side, 0));
@@ -416,7 +417,8 @@ void Game::onFocusLost() {
 
 void Game::fixedStep(float dt) {
     const Actions& a = input->a;
-    if (current) {
+    if (current && current==flight.active) flight.step(*current,a,dt);
+    else if (current) {
         VehicleInput vi{a.throttle, a.brake, a.steer, a.handbrake};
         if (opts.autoDrive) { vi.throttle = 0.75f; vi.steer = gameTime > opts.autoSteerAt ? opts.autoSteer : 0.f; vi.brake = 0; vi.handbrake = opts.autoSlide > 0 && gameTime > opts.autoSteerAt && gameTime < opts.autoSteerAt + opts.autoSlide; }
         if (opts.bot && botDriving) { if (botBrake) vi = {0, 1.f, 0, false}; else policeDrive(botUnit, dt, vi); }
@@ -951,6 +953,7 @@ void Game::update(float dt) {
         action.aim = action.fire = action.firePressed = action.coverPressed = false;
     }
     heistInput(dt); paydayInput(dt); chaseBot(dt);
+    if(pilotInput()) input->a.enterExitPressed=false;
     updateShop(); // strips movement / combat input while the shop menu is open
     if (bustedTimer >= 0 || transfer.remaining > 0 || tumble.down) {
         Actions& m = input->a; m.coverPressed = false;
@@ -966,7 +969,7 @@ void Game::update(float dt) {
     }
     if (!afloat() && a.coverPressed && !current && wastedTimer < 0 && bustedTimer < 0 && transfer.remaining <= 0 && !tumble.down) { takeCover(); if (getenv("BK_COVER")) LOGI("cover %d kind high=%d car=%d at %.1f %.1f", cover.on, cover.high, cover.car != nullptr, cover.home.x, cover.home.z); }
     if (a.jumpPressed) jumpQueued = true;
-    if (a.enterExitPressed && wastedTimer < 0) {
+    if (a.enterExitPressed && !flight.active && wastedTimer < 0) {
         int shop = current ? -1 : counterNear(player.position());
         Vehicle* v = current ? current : nearestEnterable(4.5f);
         if (!current && shop >= 0) openShop(shop);
@@ -993,6 +996,7 @@ void Game::update(float dt) {
     }
     left:;
     if (a.cameraPressed) firstPerson = !firstPerson;
+    if(flight.active)flight.cockpit=firstPerson;
     if (a.resetVehiclePressed && current) { if (race.stage == Race::Running) placeRacer(race.cars[0], race.cars[0].s, 0.f); else current->resetUpright(); }
 
     accumulator += dt;
@@ -1061,13 +1065,6 @@ void Game::update(float dt) {
         peds.cars.insert(peds.cars.end(), openDoors.begin(), openDoors.end());
         peds.clock = world.clock;
         peds.update(dt, current ? current->position() : player.position(), player.velocity, vec3(cam.pos), cam.forward, !current, pedObstacles);
-        // a car tearing along the sidewalk scatters people
-        if (current && current->speed() > 12.f) {
-            vec3 ahead = current->position() + current->velocity() * 0.6f;
-            for (auto& p : peds.peds)
-                if (p.state == Ped::Walk || p.state == Ped::Cross)
-                    if (glm::length(p.pos - ahead) < 6.f) peds.alarm(p.pos, 4.f);
-        }
         if (!current) {
             int cash = peds.collectPickups(player.position());
             if (cash > 0) { money += cash; showToast("+$" + std::to_string(cash), 1.5f); }
@@ -2345,6 +2342,7 @@ void Game::drawPerfGraph(float x, float y, float w, float h) {
 }
 
 void Game::shutdown() {
+    flight={};
     saveProgress();
     audio.shutdown();
     ragdolls.clear();
