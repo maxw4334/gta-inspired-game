@@ -1,3 +1,4 @@
+#include "builder/port.h"
 #include "game/road_guidance.h"
 #include <cstring>
 #include "game/game.h"
@@ -8,6 +9,7 @@
 #include "game/car_damage.h"
 #include "game/sky.h"
 #include "render/ui.h"
+#include "game/map_icons.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
 
@@ -16,38 +18,6 @@ int carPrice(const std::string&);
 static constexpr float FIXED_DT = 1.f / 60.f;
 static constexpr float HOURS_PER_SECOND = 24.f / (48.f * 60.f); // one in-game day = 48 minutes
 
-static const char* landmarkIcon(LandmarkType t) {
-    switch (t) {
-    case LandmarkType::Safehouse: return "H";
-    case LandmarkType::Police: return "P";
-    case LandmarkType::Fire: return "F";
-    case LandmarkType::Hospital: return "+";
-    case LandmarkType::GunShop: return "G";
-    case LandmarkType::Clothes: return "C";
-    case LandmarkType::CarDealer: return "W";
-    case LandmarkType::Garage: return "S";
-    case LandmarkType::Bar: return "B";
-    case LandmarkType::Store: return "N";
-    case LandmarkType::Barber: return "%";
-    case LandmarkType::Pharmacy: return "+";
-    case LandmarkType::Burger: return "E";
-    case LandmarkType::Sneakers: return "K";
-    case LandmarkType::Hats: return "O";
-    case LandmarkType::Tattoo: return "I";
-    case LandmarkType::Electronics: return "Z";
-    case LandmarkType::GasStation: return "U";
-    case LandmarkType::Diner: return "D";
-    case LandmarkType::Nightclub: return "*";
-    case LandmarkType::Motel: return "M";
-    case LandmarkType::Bank: return "V";
-    case LandmarkType::Construction: return "T";
-    case LandmarkType::Docks: return "A";
-    case LandmarkType::Mansion: return "R";
-    case LandmarkType::Airstrip: return "^";
-    case LandmarkType::Payday: return "L";
-    }
-    return "?";
-}
 
 bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& opt) {
     renderer = r; input = in; window = w; opts = opt;
@@ -71,7 +41,9 @@ bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& o
     }
 
     physics.init();
+    world.editable = opts.editor;
     if (!world.init(*renderer, physics, 1337)) return false;
+    placedMarks();
     if (!vehicleLib.load(*renderer)) return false;
     {
         MeshBuilder mb; mb.addBox(vec3(0), vec3(0.5f), vec3(1), MatParams(), 0, true);
@@ -122,12 +94,14 @@ bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& o
         camYaw = cy;
         enterVehicle(v);
     } else if (interiorAt(spawn) < 0) {
+        bool inGarage = false;
         // a car waiting at the curb next to the safehouse
         const VehicleDef* d = vehicleLib.get("sports");
         vec3 p = spawn + glm::angleAxis(yaw, vec3(0, 1, 0)) * vec3(-4.5f, 0, 3.f); // parked at the kerb
-        RayHit g = physics.castRay(p + vec3(0, 30, 0), vec3(0, -1, 0), 60, true);
+        if (!opt.hasPos) for (auto& l : world.data.landmarks) if (l.type == LandmarkType::Safehouse && l.spots.size() > 1) { p = l.spots[1] + vec3(0, 0.3f, 0); inGarage = true; }
+        RayHit g = physics.castRay(p + vec3(0, inGarage ? 1 : 30, 0), vec3(0, -1, 0), 60, true);
         if (g.hit) p.y = g.point.y;
-        starter = spawnVehicle(*d, p, yaw + PI * 0.5f, d->colors[1], -1);
+        starter = spawnVehicle(*d, p, inGarage ? yaw : yaw + PI * 0.5f, d->colors[1], -1); // his own two-car garage, nose out
     }
     streamVehicles();
 
@@ -384,6 +358,7 @@ void Game::enterVehicle(Vehicle* v) {
 }
 
 void Game::exitVehicle(int side) {
+    if(flight.active && flight.active==current){flight.control(*current,false);flight.clear();}
     if (!current) return;
     if (side < -1) side = doorSide(*current);
     vec3 door = current->doorPosition(std::max(side, 0));
@@ -414,7 +389,8 @@ void Game::onFocusLost() {
 
 void Game::fixedStep(float dt) {
     const Actions& a = input->a;
-    if (current) {
+    if (current && current==flight.active) flight.step(*current,a,dt);
+    else if (current) {
         VehicleInput vi{a.throttle, a.brake, a.steer, a.handbrake};
         if (opts.autoDrive) { vi.throttle = 0.75f; vi.steer = gameTime > opts.autoSteerAt ? opts.autoSteer : 0.f; vi.brake = 0; vi.handbrake = opts.autoSlide > 0 && gameTime > opts.autoSteerAt && gameTime < opts.autoSteerAt + opts.autoSlide; }
         if (opts.bot && botDriving) { if (botBrake) vi = {0, 1.f, 0, false}; else policeDrive(botUnit, dt, vi); }
@@ -949,6 +925,7 @@ void Game::update(float dt) {
         action.aim = action.fire = action.firePressed = action.coverPressed = false;
     }
     heistInput(dt); paydayInput(dt); chaseBot(dt);
+    if(pilotInput()) input->a.enterExitPressed=false;
     updateShop(); // strips movement / combat input while the shop menu is open
     if (bustedTimer >= 0 || transfer.remaining > 0 || tumble.down) {
         Actions& m = input->a; m.coverPressed = false;
@@ -964,7 +941,7 @@ void Game::update(float dt) {
     }
     if (!afloat() && a.coverPressed && !current && wastedTimer < 0 && bustedTimer < 0 && transfer.remaining <= 0 && !tumble.down) { takeCover(); if (getenv("BK_COVER")) LOGI("cover %d kind high=%d car=%d at %.1f %.1f", cover.on, cover.high, cover.car != nullptr, cover.home.x, cover.home.z); }
     if (a.jumpPressed) jumpQueued = true;
-    if (a.enterExitPressed && wastedTimer < 0) {
+    if (a.enterExitPressed && !flight.active && wastedTimer < 0) {
         int shop = current ? -1 : counterNear(player.position());
         Vehicle* v = current ? current : nearestEnterable(4.5f);
         if (!current && shop >= 0) openShop(shop);
@@ -991,6 +968,7 @@ void Game::update(float dt) {
     }
     left:;
     if (a.cameraPressed) firstPerson = !firstPerson;
+    if(flight.active)flight.cockpit=firstPerson;
     if (a.resetVehiclePressed && current) { if (race.stage == Race::Running) placeRacer(race.cars[0], race.cars[0].s, 0.f); else current->resetUpright(); }
 
     accumulator += dt;
@@ -1059,13 +1037,6 @@ void Game::update(float dt) {
         peds.cars.insert(peds.cars.end(), openDoors.begin(), openDoors.end());
         peds.clock = world.clock;
         peds.update(dt, current ? current->position() : player.position(), player.velocity, vec3(cam.pos), cam.forward, !current, pedObstacles);
-        // a car tearing along the sidewalk scatters people
-        if (current && current->speed() > 12.f) {
-            vec3 ahead = current->position() + current->velocity() * 0.6f;
-            for (auto& p : peds.peds)
-                if (p.state == Ped::Walk || p.state == Ped::Cross)
-                    if (glm::length(p.pos - ahead) < 6.f) peds.alarm(p.pos, 4.f);
-        }
         if (!current) {
             int cash = peds.collectPickups(player.position());
             if (cash > 0) { money += cash; showToast("+$" + std::to_string(cash), 1.5f); }
@@ -1660,7 +1631,7 @@ void Game::render() {
         nightCars(L, lights);
     }
     lap("lamps"); ui::begin(&renderer->ui(), W, H, H / 1080.f);
-    drawHud(L); lap("hud");
+    if (!bare) drawHud(L); lap("hud");
     CameraView shown = cam;
     shown.fovY = clampf(cam.fovY + g_settings.fovOffset * PI / 180.f, 0.5f, 2.2f);
     renderer->renderFrame(shown, L, head, (float)gameTime);
@@ -1718,7 +1689,10 @@ void Game::drawHud(const Lighting& L) {
         float r = 116 * s;
         float mx = 34 * s + r, my = H - 44 * s - r;
         if (input->lastDevice == InputDevice::Touch) { r = 94 * s; mx = 0.16f * H + r; my = 20 * s + r; } // in the corner, past PAUSE and above where the thumb rests
-        if (shopOpen < 0 && !garage.open && !dev.open) drawMinimap(mx, my, r, 0.92f);
+        const bool wanted_ = current || nav.picked || wantedStars > 0 || mission.active || racing(); mapSeen = wanted_ ? (float)gameTime + 6.f : std::min(mapSeen, (float)gameTime + 6.f);
+        mapOut += ((g_settings.minimap == 1 && gameTime > mapSeen ? 1.f : 0.f) - mapOut) * 0.10f; if (mapOut < 0.003f) mapOut = 0;
+        if (g_settings.minimap == 2) { if (shopOpen < 0 && !garage.open && !dev.open) drawCompass(W, H); }
+        else if (shopOpen < 0 && !garage.open && !dev.open && mapOut < 0.98f) { if (input->lastDevice == InputDevice::Touch) my -= mapOut * (2 * r + 60 * s); else my += mapOut * (2 * r + 80 * s); drawMinimap(mx, my, r, 0.92f); }
         if (shopOpen < 0 && !garage.open && briefTimer <= 0) { // the next turn: over the map, or to the left of it on a phone
             if (input->lastDevice == InputDevice::Touch) drawTurnPanel(mx + r + 22 * s, my - 31 * s, 270 * s);
             else drawTurnPanel(mx - r, my - r - 82 * s, std::max(2 * r, 264 * s));
@@ -1812,6 +1786,15 @@ void Game::drawHud(const Lighting& L) {
     if (paused) drawPause();
 }
 
+// Instead of the map: which way he looks, and where the places that matter lie.
+void Game::drawCompass(float W, float H) {
+    const float s = ui::scale(), w = 300 * s, cx = W * 0.5f, y = input->lastDevice == InputDevice::Touch ? 16 * s : H - 64 * s; const vec3 me = playerTargetPos();
+    ui::rect(cx - w - 14 * s, y, 2 * w + 28 * s, 34 * s, vec4(0.03f, 0.04f, 0.07f, 0.55f)); auto at = [&](float a) { return std::remainder(camYaw - a, 2 * PI); }; // to the right is clockwise
+    for (int i = 0; i < 24; i++) { const float a = PI - i * PI / 12, d = at(a); if (std::fabs(d) > 1.35f) continue; const float x = cx + d / 1.35f * w; if (i % 6 == 0) { static const char* N[] = {"N", "E", "S", "W"}; ui::text(x, y + 8 * s, N[i / 6], 18 * s, i ? vec4(1, 1, 1, 0.95f) : vec4(1, 0.42f, 0.70f, 1), 1); } else ui::rect(x - s, y + (i % 3 ? 14 : 10) * s, 2 * s, (i % 3 ? 7 : 14) * s, vec4(1, 1, 1, 0.45f)); }
+    auto mark = [&](vec2 p, vec4 col) { const vec2 d = p - vec2(me.x, me.z); if (glm::length(d) < 4) return; const float x = cx + std::clamp(at(std::atan2(d.x, d.y)) / 1.35f, -1.f, 1.f) * w; ui::triangle({x - 8 * s, y - 13 * s}, {x + 8 * s, y - 13 * s}, {x, y - 1 * s}, col); };
+    for (auto& l : world.data.landmarks) if (l.type == LandmarkType::Safehouse) mark({l.pos.x, l.pos.z}, mapicon::family(l)); if (nav.picked) mark(nav.dest, vec4(1.f, 0.42f, 0.78f, 1)); else if (vec2 to; navTarget(to)) mark(to, vec4(1.f, 0.8f, 0.1f, 1)); if (wantedStars) for (auto& u : units) if (u.car) mark({u.car->position().x, u.car->position().z}, vec4(1, 0.2f, 0.2f, 0.9f));
+}
+
 void Game::drawMinimap(float cx, float cy, float r, float alphaV) {
     vec3 pp = current ? current->interpPosition(alpha) : player.interpPosition(alpha);
     float metersRadius = current ? lerpf(220.f, 420.f, saturate(current->speed() / 40.f)) : 200.f;
@@ -1829,9 +1812,8 @@ void Game::drawMinimap(float cx, float cy, float r, float alphaV) {
         float len = glm::length(sp);
         if (len > r * 0.9f && l.type != LandmarkType::Safehouse) continue; // only home is always on it
         if (len > r * 0.9f) sp *= r * 0.9f / len;
-        float ir = 9.5f * ui::scale();
-        ui::circle(cx + sp.x, cy + sp.y, ir, vec4(0.05f, 0.05f, 0.08f, 0.9f));
-        ui::text(cx + sp.x, cy + sp.y - ir * 0.45f, landmarkIcon(l.type), ir * 0.95f, vec4(l.color, 1), 1, false);
+        float ir = 10.f * ui::scale();
+        mapicon::draw(l, cx + sp.x, cy + sp.y, ir);
         robMark(int(&l - world.data.landmarks.data()), cx + sp.x + ir * 0.85f, cy + sp.y - ir * 0.75f, ir * 0.62f);
     }
     // police: flashing red / blue blips
@@ -1866,11 +1848,13 @@ void Game::drawMinimap(float cx, float cy, float r, float alphaV) {
         vec4 gold(1.f, 0.8f, 0.1f, 1.f), red(0.95f, 0.15f, 0.12f, 1.f);
         const vec4 cyan(0.15f, 0.85f, 1.f, 1.f);
         if (racing()) { for (auto& c : race.cars) if (!c.me && !c.out && c.car) dot(c.car->position(), 6 * ui::scale(), cyan, true); }
-        for (auto& c : myCars) if (!c.wrecked && !(current && current->kept == c.id)) dot(c.pos, 5 * ui::scale(), vec4(0.55f, 0.95f, 0.55f, 1.f), false);
+        for (auto& c : myCars) if (!c.wrecked && !(current && current->kept == c.id)) { const vec2 d(c.pos.x - pp.x, c.pos.z - pp.z), sp(glm::dot(d, camR) * k, -glm::dot(d, camF) * k); if (glm::length(sp) < r * 0.9f) mapicon::car(cx + sp.x, cy + sp.y, 9 * ui::scale()); }
         if (racing()) {} else if (!mission.active) for (auto& e : raceEvents) dot(e.pos, 6 * ui::scale(), cyan, false);
         if (event.kind != StreetEvent::None && !racing()) { vec3 q = eventPlace(); if (glm::length(q - pp) < 170.f) dot(q, 6 * ui::scale(), event.kind == StreetEvent::Mugging ? red : vec4(0.92f, 0.92f, 0.95f, 1.f), false); }
         if (racing()) {}
-        else if (!mission.active) { for (auto& c : contacts) dot(c.pos, 7 * ui::scale(), c.bigReady() ? vec4(1.f, 0.4f, 0.7f, 1.f) : gold, true); }
+        else if (!mission.active) { for (auto& c : contacts) { // the three who give the main jobs are always on the rim; the others only when near
+            const vec2 d(c.pos.x - pp.x, c.pos.z - pp.z); vec2 sp(glm::dot(d, camR) * k, -glm::dot(d, camF) * k); const float len = glm::length(sp); if (len > r * 0.88f) { if (c.regional) continue; sp *= r * 0.88f / len; }
+            mapicon::pin(cx + sp.x, cy + sp.y, 7 * ui::scale(), !c.regional, c.bigReady()); } }
         else {
             if (mission.markerOn) dot(mission.marker, 8 * ui::scale(), gold, true);
             else if (mission.stage == 0) dot(world.data.landmarks[mission.place].pos, 8 * ui::scale(), gold, true);
@@ -1974,14 +1958,12 @@ void Game::drawFullMap() {
     for (auto& l : world.data.landmarks) {
         if (!onMap(l)) continue;
         vec2 m = toMap(l.pos);
-        if (nav.sort) ui::circle(m.x, m.y, 15 * s, vec4(l.color, 0.9f));
-        ui::circle(m.x, m.y, 11 * s, vec4(0.05f, 0.05f, 0.08f, 0.9f));
-        ui::text(m.x, m.y - 5 * s, landmarkIcon(l.type), 11 * s, vec4(l.color, 1), 1, false);
+        mapicon::draw(l, m.x, m.y, (nav.sort ? 14 : 10) * s, nav.picked && glm::length(nav.dest - vec2(l.pos.x, l.pos.z)) < 1.f);
         robMark(int(&l - world.data.landmarks.data()), m.x + 11 * s, m.y - 10 * s, 9 * s);
     }
     vec3 pp = current ? current->position() : player.position();
     if (!mission.active) for (auto& e : raceEvents) mark(e.pos, 6 * s, vec4(0.15f, 0.85f, 1.f, 1.f));
-    if (!mission.active) for (auto& c : contacts) mark(c.pos, 6 * s, c.bigReady() ? vec4(1.f, 0.4f, 0.7f, 1.f) : vec4(1.f, 0.8f, 0.1f, 1.f));
+    if (!mission.active) for (int main_ = 0; main_ < 2; main_++) for (auto& c : contacts) if ((c.regional == 0) == (main_ == 1) && (main_ || !nav.sort || jobsOnMap())) { const vec2 q = toMap(c.pos); mapicon::pin(q.x, q.y, (main_ ? 9 : 7) * s, main_, c.bigReady()); }
     else if (vec2 to; !nav.picked && navTarget(to)) mark(vec3(to.x, 0, to.y), 8 * s, vec4(1.f, 0.8f, 0.1f, 1.f));
     if (nav.picked) mark(vec3(nav.dest.x, 0, nav.dest.y), 9 * s, vec4(1.f, 0.42f, 0.78f, 1.f));
     if (gadgets.tag && !current) if (const Vehicle* v = carById(tagged)) mark(v->position(), 7 * s, vec4(0.16f, 0.85f, 0.78f, 1.f));
@@ -2120,8 +2102,9 @@ std::string Game::pauseItemText(int i) const {
     case 11: return std::string("Fuel use: ") + (g_settings.fuel ? "On" : "Off");
     case 12: { static const char* N[] = {"Off", "Sport", "On"}; return std::string("Stability control: ") + N[std::clamp(g_settings.esc, 0, 2)]; }
     case 13: return std::string("Auto Drive film bars: ") + (g_settings.cineBars ? "On" : "Off");
-    case 14: return "Developer menu";
-    case 15: return newGameConfirm ? "Erase saved progress? Press again" : "New game";
+    case 14: { static const char* N[] = {"Always", "When needed", "Compass"}; return std::string("Minimap: ") + N[std::clamp(g_settings.minimap, 0, 2)]; }
+    case 15: return "Developer menu";
+    case 16: return newGameConfirm ? "Erase saved progress? Press again" : "New game";
     default: return "Quit";
     }
 }
@@ -2231,8 +2214,9 @@ void Game::pauseActivate(int i, int dir) {
     case 11: g_settings.fuel = !g_settings.fuel; break;
     case 12: g_settings.esc = cycle(std::clamp(g_settings.esc, 0, 2), 3, dir); break;
     case 13: g_settings.cineBars = !g_settings.cineBars; break;
-    case 14: if (dir > 0) { paused = false; input->devPressed = true; } return;
-    case 15:
+    case 14: g_settings.minimap = cycle(std::clamp(g_settings.minimap, 0, 2), 3, dir); break;
+    case 15: if (dir > 0) { paused = false; input->devPressed = true; } return;
+    case 16:
         if (dir <= 0) { newGameConfirm = 0; return; }
         if (!newGameConfirm) { newGameConfirm = 1; return; }
         newGameConfirm = 0; newGame(); paused = false; return;
@@ -2343,6 +2327,7 @@ void Game::drawPerfGraph(float x, float y, float w, float h) {
 }
 
 void Game::shutdown() {
+    flight={};
     saveProgress();
     audio.shutdown();
     ragdolls.clear();

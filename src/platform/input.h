@@ -58,6 +58,7 @@ public:
     Actions a;
     InputDevice lastDevice = InputDevice::KeyboardMouse;
     bool touchEnabled = false;
+    bool handsOff = false;   // the World Builder has the mouse
     bool mapOpen = false;    // set by the game: the big map has the pad's A button
     bool rearHeld = false; // the look back, until the stick is clicked again
     bool southTaken = false; // ...and keeps it until it is let go, so that picking a place never brakes

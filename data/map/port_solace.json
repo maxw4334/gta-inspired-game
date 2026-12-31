@@ -1,0 +1,14 @@
+{"version": 1, "map": "port_solace", "placed": [
+  {"id": "home", "model": "home.safehouse", "position": [-650.5, 2.65, -795], "rotation": [0, 0, 0], "tag": "safehouse"},
+  {"id": "fence-watch", "model": "yard.repairs", "position": [-379, 2.65, -863.9], "rotation": [0, 180, 0], "tag": "Fence - Watch Repair"},
+  {"id": "fence-pawn", "model": "yard.trade", "position": [-688, 2.65, -984.9], "rotation": [0, 180, 0], "tag": "Fence - Pawn & Electronics"},
+  {"id": "fence-neon", "model": "yard.storage", "position": [1152, 1.8, -1783.3], "rotation": [0, 0, 0], "tag": "Fence - Neon Lounge"},
+  {"id": "fence-brava", "model": "yard.trade", "position": [-834, 2.5, 919.7], "rotation": [0, 0, 0], "tag": "Fence - Brava Lounge"},
+  {"id": "fence-import", "model": "yard.trade", "position": [1619.7, 2.5, 893], "rotation": [0, 90, 0], "tag": "Fence - Import Export"},
+  {"id": "fence-harbor", "model": "yard.trade", "position": [-800, 2.5, -1883.3], "rotation": [0, 0, 0], "tag": "Fence - Harbor Export"},
+  {"id": "fence-west", "model": "yard.storage", "position": [-724.3, 2.65, -1284], "rotation": [0, 90, 0], "tag": "Fence - West Storage"},
+  {"id": "fence-trailer", "model": "yard.salvage", "position": [-868.1, 1.22, -1808], "rotation": [0, 90, 0], "tag": "Fence - Trailer Storage"},
+  {"id": "fence-meridian", "model": "yard.repairs", "position": [1619.7, 2.5, 563], "rotation": [0, 90, 0], "tag": "Fence - Meridian Pawn"},
+  {"id": "fence-island", "model": "yard.storage", "position": [816.5, 1.8, -579.4], "rotation": [0, 90, 0], "tag": "Fence - Island Storage"},
+  {"id": "fence-rock", "model": "yard.salvage", "position": [-256.2, 3.2, 1545.4], "rotation": [0, -6, 0], "tag": "Fence - Rock Storage"}
+], "notes": []}

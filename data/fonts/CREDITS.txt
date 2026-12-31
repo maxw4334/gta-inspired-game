@@ -1,0 +1,2 @@
+Roboto-Medium.ttf, by Christian Robertson (Google). Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0
+Used by the World Builder only. The World Builder also contains Dear ImGui (Omar Cornut) and ImGuizmo (Cedric Guillemet), MIT License.

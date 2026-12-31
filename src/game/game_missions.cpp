@@ -3,6 +3,7 @@
 // chosen so the same place and type don't come round twice in a row. Enemies are armed crews that use the same
 // cover-and-peek combat as the police; hold-ups bring the police down on you afterwards.
 #include "game/game.h"
+#include "world/prefabs.h"
 #include "game/injury_ai.h"
 #include <map>
 #include "render/ui.h"
@@ -57,6 +58,8 @@ void Game::initBuyers() {
         for(int i=0;i<int(w.landmarks.size());++i) if(w.landmarks[i].name==label) index=i;
         vec3 point(0),along(1,0,0);
         bool found=false;
+        const Placed* yard=nullptr; for(auto& p:w.placed) if(p.tag==label) yard=&p; // a yard put there by hand
+        if(yard) { point=prefabs::bay(*yard,0); along=yard->rot*vec3(1,0,0); found=true; }
         auto tryAt=[&](vec3 p,vec3 tangent) {
             if(found || w.districtAt(p.x,p.z)!=site.district) return;
             for(const auto& l:w.landmarks) if(glm::length(l.pos-p)<15.f) return;
@@ -94,7 +97,7 @@ void Game::initBuyers() {
             l.enterable=true; l.floorY=point.y; l.pos=l.counter=point; l.clerk=point+along;
             l.inMn=l.inMx=vec2(point.x,point.z);
             index=int(w.landmarks.size()); w.landmarks.push_back(l);
-        } else {point=w.landmarks[index].pos; along=w.landmarks[index].clerk-point;}
+        } else if(!yard) {point=w.landmarks[index].pos; along=w.landmarks[index].clerk-point;}
         // A second street counter at the far end of the frontage. It buys
         // nothing from the player and is separate from the illicit buyer.
         if(site.district==D::Downtown || site.district==D::Midtown) {
@@ -117,6 +120,25 @@ void Game::initBuyers() {
         c.pos=contacts.front().pos+vec3(-6,0,0); c.landmark=contacts.front().landmark;
         c.regional=-1; c.bigDone=true; c.offers={MissionType::Courier}; contacts.push_back(c);
     }
+}
+
+// The home and the fences stand where their buildings were put (builder/layer.h).
+void Game::placedMarks() {
+    auto& w=world.data;
+    for(auto& p:w.placed) for(size_t i=0;i<w.landmarks.size();++i) {
+        auto& l=w.landmarks[i];
+        if(p.tag=="safehouse" && l.type==LandmarkType::Safehouse) {
+            l.pos=prefabs::bay(p,0); l.spots={prefabs::bay(p,1),prefabs::bay(p,2)}; const vec3 f=p.rot*vec3(0,0,1);
+            w.spawnPos=l.pos; w.spawnYaw=std::atan2(f.x,f.z);
+        } else if(!p.tag.empty() && l.name==p.tag) {
+            const vec3 along=p.rot*vec3(1,0,0); l.pos=l.counter=prefabs::bay(p,0); l.floorY=l.pos.y; l.clerk=l.pos+along; l.inMn=l.inMx=vec2(l.pos.x,l.pos.z);
+            for(auto& c:contacts) if(c.landmark==int(i) && c.regional>0) c.pos=l.pos+along*11.f;
+        }
+    }
+}
+void Game::setLayout(const std::vector<Placed>& all) { // the World Builder: at once, in the running game
+    for(size_t i=vehicles.size();i-->0;) if(vehicles[i].slot>=0) { if(vehicles[i].v.get()==current) vehicles[i].slot=-1; else eraseVehicle(vehicles[i].v.get()); }
+    world.setPlaced(*renderer,physics,all); slots.assign(world.data.parking.size(),{}); placedMarks();
 }
 
 void Game::startLesson(int ci) {

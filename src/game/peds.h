@@ -26,6 +26,8 @@ struct Ped {
     int loop = -1, corner = 0, dir = 1;
     vec2 target{0};
     float laneOff = 0; // lateral offset from the loop line, so walkers spread across the sidewalk
+    int originLoop=-1,originCorner=0,originDir=1;
+    vec2 crossStart{0}; bool rushing=false;
     int waitNode = -1; vec2 waitDir{0}; bool crossing = false;          // at the kerb until the lights there let them cross
     float health = 100, timer = 0, fall = 0, fallYaw = 0, panic = 0, probe = 0;
     vec3 threat{0};

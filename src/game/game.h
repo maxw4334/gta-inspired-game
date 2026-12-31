@@ -1,3 +1,4 @@
+#include "game/pilot.h"
 #pragma once
 #include <map>
 #include "game/drive_trace.h"
@@ -34,6 +35,7 @@ struct GameStartOptions {
     std::string testPlace;   // --place name: put the test mission there
     int lineup = 0; float lineupGap = 0.9f, lineupTurn = 0; vec3 lineupCam{5.5f, 1.3f, 0}; uint64_t seedPeople = 5;
     bool openPause = false;
+    bool editor = false;     // the World Builder: the map can be changed while it runs
     bool noSave = false;     // debug switches in use: leave the saved game alone
     int testRace = -1;       // debug: --race n, start this race at once
     int testMission = -1;    // debug: start a mission of this type at once, next to its place
@@ -55,7 +57,7 @@ struct GameStartOptions {
     int testWeapon = -1;                        // --weapon n: give everything, hold weapon n, aim and fire after 2 s (testing)                     // --crowd: spawn pedestrians close by (testing)
 };
 
-constexpr int PAUSE_ITEMS = 17, SAVE_SLOTS = 4, GRAPHICS_ITEMS = 14;
+constexpr int PAUSE_ITEMS = 18, SAVE_SLOTS = 4, GRAPHICS_ITEMS = 14;
 // Quality settings from the saved graphics options (mobile picks lighter defaults for "auto").
 QualitySettings qualityFromSettings(bool mobile);
 extern bool rayTracingReady;
@@ -80,6 +82,8 @@ public:
     bool wantsQuit = false;
 
 private:
+    friend class Editor; // src/editor: the World Builder, a program of its own
+    bool bare = false;   // nothing drawn over the picture
     Renderer* renderer = nullptr;
     Input* input = nullptr;
     SDL_Window* window = nullptr;
@@ -162,6 +166,9 @@ private:
         int tab = 0, at = 0, scroll = 0, drag = -1; float power = 1, grip = 1, pace = 1, flySpeed = 24, held = -1; vec3 eye{0}; vec2 last{0}; std::vector<Vehicle*> made; } dev;
     bool updateDev(float& dt); void drawDev(float W, float H); void drawDevWorld(float W, float H); void devSpawn(const VehicleDef& d, bool drive); void devGo(vec3 to);
     void devPage(int tab, void* rows);
+    pilot::Seat<Vehicle,Actions> flight;
+    bool pilotInput();
+    bool boardPlane(Vehicle*,int);
     struct DevRow { std::string group,label,command; };
     int garageCount(int group) const {
         int n=0;
@@ -525,7 +532,7 @@ private:
     bool bannerPassed = false;
     std::string bannerSub, bannerTitle; // title: empty for a mission
     void initMissions();
-    void initBuyers();
+    void initBuyers(); void placedMarks(); void setLayout(const std::vector<Placed>& all);
     void finishHotWheels(uint32_t id);
     int lessonsDone = 0; bool lessonSample=false;
     bool training() const { return mission.active && mission.lesson==1; }
@@ -651,7 +658,7 @@ private:
     void drawPerfGraph(float x, float y, float w, float h);
     void drawPerfOverlay(float x, float y);
     int menuIndex = 0, menuPage = 0; // page 0: main, 1: graphics, 2: save, 3: load, 4: audio, 5: a job gone wrong
-    bool isSetting(int i) const { return menuPage == 4 ? i < 4 : menuPage == 6 ? i < 8 : menuPage == 1 ? i < GRAPHICS_ITEMS - 2 && (i > 0 || mobileDevice) : (menuPage == 0 && i >= 5 && i <= 13); } // has values to step through
+    bool isSetting(int i) const { return menuPage == 4 ? i < 4 : menuPage == 6 ? i < 8 : menuPage == 1 ? i < GRAPHICS_ITEMS - 2 && (i > 0 || mobileDevice) : (menuPage == 0 && i >= 5 && i <= 14); } // has values to step through
     float menuStep() const { return menuPage == 6 ? 72.f : menuPage == 1 ? 51.f : menuPage == 0 ? 42.f : menuPage == 4 ? 92.f : 64.f; } // between rows, at 1080 lines
     float menuTop() const { return menuPage == 1 ? 0.215f : menuPage == 6 ? 0.235f : menuPage >= 2 ? 0.3f : 0.205f; }
     int pageItems() const { return menuPage == 5 ? 3 : menuPage == 6 ? 9 : menuPage == 4 ? 5 : menuPage == 1 ? GRAPHICS_ITEMS : menuPage == 2 ? SAVE_SLOTS : menuPage == 3 ? SAVE_SLOTS + 1 : PAUSE_ITEMS; }
@@ -713,7 +720,7 @@ private:
     void bulletPass(vec3 from, vec3 to);
     void bulletHit(vec3 at, vec3 normal, bool metal);
     void drawHud(const Lighting& L);
-    void drawMinimap(float cx, float cy, float r, float alphaV);
+    void drawCompass(float W, float H); bool jobsOnMap() const; float mapSeen = 0, mapOut = 0; void drawMinimap(float cx, float cy, float r, float alphaV);
     void drawFullMap();
     struct MapPage { float x, y, size, lx, ly, lw, row, listY; int rows = 0; std::vector<std::pair<float, int>> near_; };
     MapPage mapPage() const;

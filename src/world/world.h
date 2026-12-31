@@ -4,6 +4,7 @@
 #include "world/voxels.h"
 #include "game/physics.h"
 #include <climits>
+#include <map>
 
 // Runtime side of the world: GPU meshes per chunk, physics, and per-frame chunk submission.
 class World {
@@ -14,9 +15,14 @@ public:
     vec3 nearestRoadPoint(vec3 p) const;
     bool paved(vec2 p) const;   // on a sealed road, its pavement, or in the built-up middle of the city
     WorldData data;
+    // What was put on the map by hand (builder/layer.h). It stands on its own: moved, added or taken away while the game runs.
+    void setPlaced(Renderer& r, Physics& p, const std::vector<Placed>& all);
+    void movePlaced(size_t i, const Placed& to) { if (i < data.placed.size()) data.placed[i] = to; } // only the picture, while it is being dragged
+    GpuMesh* shapeOf(Renderer& r, const std::string& model); // for the one still in the hand
+    bool editable = false; // keeps what setPlaced() needs to begin again (the World Builder)
     // Street lamps stand on their own so that a car can knock them down. They are back up once the player has gone far away.
     static constexpr float LAMP_H = 7.5f, SIGN_H = 2.8f; // road signs give way in the same manner
-    struct Lamp { vec3 pos; vec2 arm; JPH::BodyID body; int fallen = -1; int sign = -1; int node = -1; bool thin() const { return sign >= 0 && node < 0; } float height() const { return thin() ? SIGN_H : LAMP_H; } };
+    struct Lamp { vec3 pos; vec2 arm; JPH::BodyID body; int fallen = -1; int sign = -1; int node = -1; bool gone = false; /* in the way of something placed by hand */ bool thin() const { return sign >= 0 && node < 0; } float height() const { return thin() ? SIGN_H : LAMP_H; } };
     struct FallenLamp { int lamp; JPH::BodyID body; vec3 prevP, p; quat prevQ, q; };
     float clock = 0;             // seconds, for the traffic lights
     std::vector<Lamp> lamps;
@@ -27,6 +33,9 @@ public:
     void updateLamps(Physics& p, vec3 player);   // once per physics step
 
 private:
+    struct Shape { GpuMesh *whole = nullptr, *plain = nullptr; float radius = 1; }; std::map<std::string, Shape> shapes; // of the placed things, by model
+    std::vector<JPH::BodyID> placedBodies; struct Solid { JPH::BodyID body; size_t parts = 0; }; std::vector<Solid> solid; // of each chunk
+    struct Before { std::vector<CollisionBox> boxes; std::vector<Plant> plants; }; std::vector<Before> before; std::vector<ParkingSpot> parkingBefore; // as generated
     std::vector<std::vector<int>> lampCells; // by chunk
     Voxels voxels;                           // for bounced light on desktops
     GpuMesh* lampMesh = nullptr;

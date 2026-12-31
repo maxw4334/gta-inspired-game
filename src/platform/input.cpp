@@ -38,6 +38,7 @@ void Input::init() {
 
 void Input::setRelativeMouse(SDL_Window* w, bool on) {
 #ifndef SDL_PLATFORM_ANDROID
+    if (handsOff) on = false;
     SDL_SetWindowRelativeMouseMode(w, on);
     relativeMouse = on;
 #endif

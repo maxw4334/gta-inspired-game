@@ -146,6 +146,7 @@ public:
     int addSkin(const SkinInstance& s, vec3 relCenter, float radius); // -1 when full
     void drawSkin(GpuMesh* mesh, GpuMesh* shadowMesh, int skin);
     std::vector<UIVertex>& ui() { return uiVerts; }
+    void (*overlay)(VkCommandBuffer) = nullptr; // drawn last, straight onto the screen (the World Builder's windows)
 
     // Records and presents a frame. Returns false if nothing was drawn.
     bool renderFrame(const CameraView& cam, const Lighting& light, const Headlight& head, float time);
