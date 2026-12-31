@@ -53,7 +53,7 @@ if(NOT ANDROID)
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/data $<TARGET_FILE_DIR:${GAME_TARGET}>/data)
 
   # The World Builder: Dear ImGui with docking, and ImGuizmo
-  breakaway_dep(imgui https://github.com/ocornut/imgui.git v1.91.8-docking)
+  breakaway_dep(imgui https://github.com/ocornut/imgui.git v1.92.9-docking)
   breakaway_dep(ImGuizmo https://github.com/CedricGuillemet/ImGuizmo.git 5b473bc30438dc128520b90b688745bca85c4a91)
   add_library(breakaway_imgui STATIC ${imgui_SOURCE_DIR}/imgui.cpp ${imgui_SOURCE_DIR}/imgui_draw.cpp ${imgui_SOURCE_DIR}/imgui_tables.cpp ${imgui_SOURCE_DIR}/imgui_widgets.cpp
     ${imgui_SOURCE_DIR}/misc/cpp/imgui_stdlib.cpp ${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp ${imgui_SOURCE_DIR}/backends/imgui_impl_vulkan.cpp ${ImGuizmo_SOURCE_DIR}/src/ImGuizmo.cpp)

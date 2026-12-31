@@ -3,7 +3,14 @@
 #include "game/game.h"
 #include "world/prefabs.h"
 #include <string>
+#include <future>
 #include <vector>
+
+inline float rayBox(vec3 from, vec3 dir, vec3 c, vec3 h, quat q) { // how far along, or -1
+    const quat i = glm::conjugate(q); const vec3 o = i * (from - c), d = i * dir; float a = 0, b = 1e9f;
+    for (int k = 0; k < 3; k++) { if (std::fabs(d[k]) < 1e-7f) { if (std::fabs(o[k]) > h[k]) return -1; continue; } float s = (-h[k] - o[k]) / d[k], t = (h[k] - o[k]) / d[k]; if (s > t) std::swap(s, t); a = std::max(a, s); b = std::min(b, t); if (a > b) return -1; }
+    return a;
+}
 
 // Breakaway World Builder: the map from above, things to put on it, notes to pin to it, and the game itself to try it in. A program
 // of its own for computers (breakaway_editor); it runs the same Game, so what is seen here is what the game shows.
@@ -20,10 +27,17 @@ public:
 private:
     struct Ray { vec3 from, dir; };
     struct Hit { bool on = false; vec3 at{0}, normal{0, 1, 0}; };
-    enum class Pick { None, Placed, Note, Building, Road, Mark };
+    enum class Pick { None, Placed, Note, Building, Road, Mark, Drawn };
+    enum class Mode { Select, Bulldoze, Roads };
     Game game; Renderer* renderer = nullptr; Input* input = nullptr; SDL_Window* window = nullptr;
     builder::Layer layer, saved; std::vector<builder::Layer> past, ahead;
-    builder::Document survey;      // what the city generator made: to look at, not to move
+    // Changes to the city itself are built on another thread and put in place when ready
+    std::future<std::unique_ptr<World::Next>> building; builder::Layer inWork, standing; double workFrom = 0;
+    Mode mode = Mode::Select; unsigned targets = 31;  // what the bulldozer takes: a bit for each of WHAT
+    struct Target { int what = -1; int index = -1; std::string id; vec3 at{0}; }; // what: 0 buildings, 1 container yards, 2 roads, 3 small things, 4 placed by hand
+    vec2 boxFrom{0}; bool boxing = false; std::vector<Target> aimed; std::string denied;
+    // the road in the hand
+    std::string kind = "street"; int shape = 0; std::vector<vec3> bends; float lift = 0, ringSize = 18; bool pinsOnly = false; int hoverNote = -1;
     std::string toast; float toastT = 0; float ui = 1;
     // the view
     vec3 target{0}; float yaw = PI, pitch = -0.9f, dist = 120; vec2 mouse{0}; bool flying = false; float fov = 0.9f; mat4 view{1.f}, proj{1.f}; vec3 eye{0};
@@ -34,6 +48,7 @@ private:
     uint64_t sheet = 0; Image img; VkSampler smp = VK_NULL_HANDLE; std::vector<int> cells; bool playCar = false; std::string playModel = "sedan"; vec3 keepTarget{0};
 
     void camera(float dt); void windows(); void toolbar(); void shelf(); void inspector(); void notes(); void look(); void help(); void overlay(); void shortcuts(); void order();
+    void rebuild(); void settle(); bool cityDiffers(const builder::Layer& a, const builder::Layer& b) const; Target aim(const Ray& r, bool fixedToo = false) const; std::vector<Target> inBox(vec2 a, vec2 b) const; void raze(const std::vector<Target>& t); void outline(const Target& t, uint32_t col) const; void bulldozer(); void roadTool(); void roadPanel(); vec3 snapRoad_(vec3 p, std::string& say) const; std::vector<vec3> sampled(const std::vector<vec3>& c) const; bool vet(const std::vector<vec3>& p, float width, std::vector<int>& lost, std::string& why) const; void commitRoad(); void setMode(Mode m); const WorldData::Lot* lotAt() const; float groundAt(vec2 p);
     Ray ray(vec2 at) const; Hit ground(const Ray& r); bool onScreen(vec3 p, vec2& at) const;
     void click(vec2 at); void put(vec3 at); Placed ghost(vec3 at); void sites(const std::string& model, float slope); void toRoad(Placed& p) const;
     void remember(); void changed(); void undo(); void redo(); bool save(); bool dirty() const; void say(const std::string& s) { toast = s; toastT = 3.5f; }

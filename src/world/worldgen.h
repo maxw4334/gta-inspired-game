@@ -82,6 +82,7 @@ struct Placed { std::string id, model; vec3 pos{0}; quat rot{1, 0, 0, 0}; vec3 s
 struct WorldData {
     // Everything of the city's that stands on a lot of its own: what the bulldozer can have. fixed: the game needs it.
     struct Lot { vec3 center, half; const char* what = ""; bool fixed = false, gone = false; }; std::vector<Lot> lots;
+    struct Street { vec2 a, b; float y, width; bool fixed; }; std::vector<Street> streets; // the city's own roads before any edit: what the bulldozer goes by
     std::vector<Placed> placed;
     std::vector<swimming::Pool> pools;
     std::vector<float> height;       // HM_N*HM_N, final (roads flattened)

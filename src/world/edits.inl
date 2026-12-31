@@ -103,7 +103,7 @@ void drawRing(Gen& g, const MapEdits::Ring& O) {
     for (auto& s : g.squares) if (glm::length(s.b - O.at) < R + 8) s.b = s.a; std::erase_if(g.squares, [](auto& s) { return s.a == s.b; }); g.rings.push_back({O.at, R, y, deck, {}}); for (auto& k : arms) for (auto& e : w.edges) if (!e.ring && (e.a == k.node || e.b == k.node)) g.rings.back().arms.push_back({k.a, e.width}); g.drawn = true;
 }
 void editRoads(Gen& g) {
-    g.baseEdges = g.w.edges; if (!g.edits) return; takeRoads(g); for (auto& r : g.edits->roads) drawRoad(g, r); for (auto& r : g.edits->rings) drawRing(g, r);
+    g.baseEdges = g.w.edges; for (auto& e : g.w.edges) { const auto &a = g.w.nodes[e.a], &b = g.w.nodes[e.b]; g.w.streets.push_back({a.pos, b.pos, (a.y + b.y) * 0.5f, e.width, e.tunnel || e.hung}); } if (!g.edits) return; takeRoads(g); for (auto& r : g.edits->roads) drawRoad(g, r); for (auto& r : g.edits->rings) drawRing(g, r);
 }
 
 // The paved ground of a block, laid in strips up to the sidewalk of a drawn road.
