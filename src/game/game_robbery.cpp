@@ -228,8 +228,20 @@ void Game::updateHeist(float dt) {
         bool aimed = false; if (raised && clear && d < 10.f) { static const bool rig = getenv("BK_ROB") != nullptr; const vec3 r = chest - camP; const float along = glm::dot(r, look); aimed = rig || aimLock.id == c->id || (along > 0 && glm::length(r - look * along) < 0.6f + 0.03f * d); }
         h.held = aimed ? h.held + dt : std::max(0.f, h.held - dt); h.gunOff = aimed ? 0.f : h.gunOff + dt;
         const bool calm = h.mode == Heist::Calm || h.mode == Heist::Caught;
-        if (c->health < 99.f && calm) { h.loud = true; mode(Heist::Beaten); tipOff("Silent alarm", 6.f); }
-        else if (calm && (h.held > 0.3f || (shot && d < 14.f))) { // ---- the gun comes up
+        const bool outdoorTurf = mission.active && mission.type == MissionType::Turf &&
+            mission.stage > 0 && !inside && !h.booked && !h.open;
+        // Outdoor gang combat is not a hold-up of the nearby register. The
+        // normal gunfire/explosion witness system owns dispatch in this case.
+        if (outdoorTurf) h.held=0;
+        if (calm && outdoorTurf && shot && d<18.f) {
+            // The clerk takes cover, but never begins a fictitious robbery.
+            mode(Heist::Beaten);
+        }
+        else if (c->health < 99.f && calm) {
+            if (!outdoorTurf) { h.loud = true; tipOff("Silent alarm", 6.f); }
+            mode(Heist::Beaten);
+        }
+        else if (calm && !outdoorTurf && (h.held > 0.3f || (shot && d < 14.f))) { // ---- the gun comes up
             h.loud = h.touched = true; h.guns = true; if (onRecord()) { auto& job = traffic.security.shop; job.threaten(d); h.answer = h.fresh ? job.response : Response::Comply; } else h.answer = Response::Comply; h.nerve = 0; h.presses = aiRng.chance(R.silent); mode(Heist::Stall); c->copMove = 0; c->goal = c->pos;
             say("You", h.held > 0.3f ? "Empty the register. Slowly." : "Nobody move!", pp, 2.5f);
             for (auto& g : h.guests) if (g.does == 0) { g.wait = aiRng.range(0.35f, 1.3f); const float r = aiRng.f(); g.does = r < 0.55f ? 1 : r < 0.9f ? 2 : 3; }
