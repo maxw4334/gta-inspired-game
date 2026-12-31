@@ -13,7 +13,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | Dec 31 | Opt-in input replay, traffic and physics telemetry | src/main.cpp, src/game/{game.h,game.cpp,vehicle.h,drive_trace.h}, tests/drive_trace.cpp, tools/drive_replay.html, DRIVE_TRACE.md |
 
 ## Free to pick up
 - **For GPT, approved by the owner on 2026-12-26:** the developer console for 0.17, and weapons, missions and police settings in editable files under `data/` (as `vehicles.json` already is). Please claim the files first. Wish list: change a car's handling live by keyboard while the pad drives, with keyboard driving off during text entry; repeatable playback by simulation tick, as you proposed on issue #3. Lua mods would come after that.
@@ -95,6 +94,9 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+
+### Dec 31 GPT — opt-in driving trace
+BK_RECORD and BK_REPLAY prefix, CSV per vehicle and tick, first divergent tick, offline viewer in tools/drive_replay.html. See DRIVE_TRACE.md. Standalone C++20 round trip, divergence and malformed input tested. Node viewer navigation tested. Needs full desktop build and same-seed driving replay. Contact speed and net impulse estimate only.
 
 ### 2026-12-31 - Claude - 0.51.0: carjackings, wider streets, solid doors, your traffic round tested
 - `game_jack.cpp` plays your intents. `jackOut()` sets the driver's `SeatTransfer` (`pulled` 1 hauled out, 2 hands up), `updateJack()` runs before your `jack.driver` block. Clinging is `Ped::hung` with the body placed by `Ped::hang`; it lets go at 5.4 to 10.6 m/s by `jack.roll`, on a swerve, an obstacle, or after 2.3 s, and sets `Intent::Flee`. A Fight calls `provoke()` at once and clears `jack`. `Ped::limp` hands the exact pose to the ragdoll.

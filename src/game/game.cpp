@@ -674,7 +674,13 @@ void Game::fixedStep(float dt) {
     }
     double tp = nowMs();
     hitLamps(dt);
+    if (recorder.active) {
+        recorder.beginTick();
+        for (auto& e : vehicles) e.v->traceBefore = e.v->velocity();
+    }
     physics.step(dt);
+    if (recorder.active) for (auto& e : vehicles)
+        e.v->traceImpulse = e.v->def.mass * glm::length(e.v->velocity()-e.v->traceBefore);
     world.updateLamps(physics, playerTargetPos());
     world.clock += dt;
     ragdolls.watcher = playerTargetPos();
@@ -713,6 +719,42 @@ void Game::fixedStep(float dt) {
     for (auto& e : vehicles) {
         Vehicle& v = *e.v;
         v.postPhysics();
+        if (recorder.active) {
+            const auto id = v.bodyId().GetIndexAndSequenceNumber();
+            const vec3 pos = v.position(), vel = v.velocity(), f = v.forward();
+            const auto& ctl = v.traceControls();
+            const auto* ai = e.ai.get();
+            const char* role = current == &v ? "player" : e.police ? "police" :
+                ai && ai->enabled ? "traffic" : v.occupied ? "occupied" : "parked";
+            const char* state = !ai || !ai->enabled ? "none" : ai->backing>0 ? "reverse" :
+                ai->yieldTime>0 ? "yield" : ai->pass>0 ? "pass" : ai->waiting ? "wait" :
+                ai->panic ? "panic" : ai->blocked>.1f ? "blocked" : "drive";
+            float impact = 0;
+            for (const auto& hit : touches) if (hit.a == v.bodyId() || hit.b == v.bodyId())
+                impact = std::max(impact,hit.speed);
+            recorder.mix(id);
+            for (float n : {pos.x,pos.y,pos.z,vel.x,vel.y,vel.z,f.x,f.y,f.z,ctl.throttle,ctl.brake,ctl.steer,impact})
+                recorder.sample(n);
+            recorder.mix(ctl.handbrake);
+            recorder.mix(current == &v);
+            recorder.mix(ai ? ai->edge+1 : 0);
+            recorder.mix(ai ? ai->to+1 : 0);
+            for (auto c=state; *c; ++c) recorder.mix(*c);
+            auto& log = recorder.csv;
+            log << recorder.ticks << ',' << recorder.frames << ',' << lastFrame.frame << ',' << id << ',' << role
+                << ',' << pos.x << ',' << pos.y << ',' << pos.z << ',' << f.x << ',' << f.z
+                << ',' << vel.x << ',' << vel.y << ',' << vel.z << ',' << v.speed()
+                << ',' << ctl.throttle << ',' << ctl.brake << ',' << ctl.steer << ',' << ctl.handbrake
+                << ',' << v.lastImpact << ',' << v.traceImpulse << ',' << impact << ',' << state
+                << ',' << (ai?ai->edge:-1) << ',' << (ai?ai->to:-1) << ',' << (ai?ai->lane:-1)
+                << ',' << (ai?ai->blocked:0.f) << ',' << (ai?ai->limit:0.f) << ',' << v.def.size.x << ',' << v.def.size.z;
+            for (int i=0;i<4;++i) {
+                const auto& w = v.wheel(i);
+                recorder.mix(w.contact); recorder.sample(w.slide); recorder.sample(v.traceCompression(i));
+                log << ',' << w.contact << ',' << w.slide << ',' << v.traceCompression(i);
+            }
+            log << '\n';
+        }
         // tyres dragged over the ground: marks on tarmac, smoke when it's hard, dirt thrown up off the road
         vec3 vp = v.position();
         if (v.speed() < 1.f && v.throttleAmount() < 0.5f) continue;
@@ -727,6 +769,7 @@ void Game::fixedStep(float dt) {
             if (w.contact && puff > 0.05f && aiRng.chance(dt * (5.f + 17.f * puff))) effects.tyreSmoke(w.point, v.velocity(), puff, v.offRoad);
         }
     }
+    if (recorder.active) recorder.endTick();
     if (race.stage == Race::Running || race.stage == Race::Over) stepRaceClock(dt);
 }
 

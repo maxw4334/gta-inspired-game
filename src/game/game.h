@@ -1,5 +1,6 @@
 #pragma once
 #include <map>
+#include "game/drive_trace.h"
 #include "game/melee.h"
 #include "game/police_spawn.h"
 #include "game/race_line.h"
@@ -68,6 +69,7 @@ template<class T = LandmarkType> constexpr T electronicsCounter() {
 
 class Game {
 public:
+    DriveTrace recorder;
     FrameProfile lastFrame; // timings of the last whole frame, for the overlay (set by main)
     bool mobileDevice = false; // lighter graphics defaults (set before init)
     bool init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& opt);

@@ -135,6 +135,13 @@ public:
     bool openDoorBox(int side, CollisionBox& out) const; // the panel of a door that stands open. False: it is shut, or gone
     float doorOpen(int side) const { return doorAt[side & 1]; }
     vec3 doorHandle(int side, float a) const; // outside handle, in the world
+    const VehicleInput& traceControls() const { return input; }
+    float traceCompression(int i) const {
+        const float omega = 6.2831853f * def.suspFreq;
+        return wheelLen[i] > 0 && omega > 0 ? def.clearance + .1f - def.drop + 9.81f/(omega*omega) - wheelLen[i] : 0.f;
+    }
+    vec3 traceBefore{0};
+    float traceImpulse = 0;
     float tireSlip() const { return slip; }
     bool brakeLamps() const { return braking && occupied; }
     float brakeWork() const { return braking ? pedal * grip4 : 0.f; } // 0..1, for the sound: pedal while the wheels are on the ground
