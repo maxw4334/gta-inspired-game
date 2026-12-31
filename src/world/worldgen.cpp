@@ -1,5 +1,6 @@
 #include "world/worldgen.h"
 #include "world/edits.h"
+#include "builder/coupling.h"
 #include <memory>
 #include <functional>
 #include "world/aircraft.h"
@@ -169,8 +170,10 @@ struct Gen {
         return false;
     }
 
-    const MapEdits* edits = nullptr; bool drawn = false, scatter = false; // scatter: things strewn about go by the roads as they were, so that an edit does not shuffle them
+    const MapEdits* edits = nullptr; const vec2* lotKey = nullptr; bool drawn = false, scatter = false; // scatter: things strewn about go by the roads as they were, so that an edit does not shuffle them
     std::vector<RoadEdge> baseEdges; struct Ring { vec2 at; float r, y; bool deck; struct Arm { float a, width; }; std::vector<Arm> arms; }; std::vector<Ring> rings;
+    std::map<int, builder::coupling::Plan> coupled; // junctions touched by a drawn road: how far each road stops short, the corners, the one surface in the middle
+    const builder::coupling::End* seam(int node, const RoadEdge& e) const { if (coupled.empty()) return nullptr; auto it = coupled.find(node); if (it == coupled.end()) return nullptr; const int k = int(&e - w.edges.data()); for (auto& s : it->second.ends) if (s.arm.edge == k) return &s; return nullptr; }
 
     explicit Gen(WorldData& wd, uint32_t seed) : w(wd), rng(seed) {}
 
@@ -1504,7 +1507,7 @@ void buildBlock(Gen& g, Gen::Block& blk, int landmark) {
         const Rng asWas = r; vec2 na = a, nz = z; const bool cut = drawnRoom(g, a, z) < 3.4f;
         if (cut) { // the drawn road wants some of it: the biggest rectangle left beside it
             float best = 0; for (int side = 0; side < 4; side++) for (float f : {0.15f, 0.3f, 0.45f, 0.6f}) { vec2 p = a, q = z; const vec2 d = (z - a) * f; if (side == 0) p.x += d.x; else if (side == 1) q.x -= d.x; else if (side == 2) p.y += d.y; else q.y -= d.y; const vec2 k = q - p; if (std::min(k.x, k.y) > 9.f && k.x * k.y > best && drawnRoom(g, p, q) > 3.4f) { best = k.x * k.y; na = p; nz = q; } }
-            const Mark m(g, c); fill(b, a, z); m.back(g); if (best <= 0) continue; Rng own = asWas; BuildCtx bb{g, ch, y, blk.d, own, b.imn, b.imx, b.open, b.front}; const size_t at = g.w.lots.size(); unit(g, na, nz, y, what, false, [&] { fill(bb, na, nz); }); g.w.lots[at].what = what; continue;
+            const Mark m(g, c); fill(b, a, z); m.back(g); if (best <= 0) continue; Rng own = asWas; BuildCtx bb{g, ch, y, blk.d, own, b.imn, b.imx, b.open, b.front}; const size_t at = g.w.lots.size(); const vec2 key = (a + z) * 0.5f; g.lotKey = &key; unit(g, na, nz, y, what, false, [&] { fill(bb, na, nz); }); g.lotKey = nullptr; g.w.lots[at].what = what; continue;
         }
         const size_t at = g.w.lots.size(); unit(g, a, z, y, "", false, [&] { fill(b, a, z); }); g.w.lots[at].what = what;
     }
@@ -1548,7 +1551,8 @@ void edgeTrim(const Gen& g, const RoadEdge& e, float& ta, float& tb) {
     if (A.through) ta = throughTrim(A);
     if (B.through) tb = throughTrim(B);
     if (A.ring) ta = e.ring ? 0.f : 3.4f; if (B.ring) tb = e.ring ? 0.f : 3.4f; // up to the round, a little under it
-    if (A.ring || B.ring) return;
+    if (const auto* c = g.seam(e.a, e)) ta = c->back; if (const auto* c = g.seam(e.b, e)) tb = c->back;
+    if (A.ring || B.ring || !g.coupled.empty() && (g.coupled.count(e.a) || g.coupled.count(e.b))) return;
     // A bridge that lands beside a street stays flat until its near corner is clear of it, and only then climbs.
     auto clearOf = [&](int ni, vec2 out) {
         const RoadNode& n = g.w.nodes[ni]; float t = 0;
@@ -1607,8 +1611,8 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
     // for bridge ramps this is what lets cars drive up from street level.
     float ya = A.y, yb = B.y;
     float hw = e.width * 0.5f;
-    uint8_t style = e.type == RoadType::Street ? 0 : (e.type == RoadType::Dirt ? 3 : 1);
-    if (style == 0 && hood::quiet(g, e, pa, pb)) style = 5; // no paint on a street of houses
+    uint8_t style = e.oneWay ? (e.lanes > 1 ? 0 : 5) : e.type == RoadType::Street ? 0 : (e.type == RoadType::Dirt ? 3 : 1);
+    if (style == 0 && !e.drawn && hood::quiet(g, e, pa, pb)) style = 5; // no paint on a street of houses
     vec3 col = e.type == RoadType::Dirt ? rgb(0x8a7a5a) : rgb(0xffffff);
     // params.y = 1 marks roads without street lamps (bridges); the shader places lamp light pools from uv.
     MatParams m(e.type == RoadType::Dirt ? MAT_TERRAIN : MAT_ROAD, e.bridge ? 1 : 0, style, (uint8_t)std::min(255.f, e.width));
@@ -1621,7 +1625,7 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
     // the +side corner of this road move along `on`, the way it leaves the node.
     auto mitre = [&](int ni, vec2 on) {
         const RoadNode& n = g.w.nodes[ni];
-        if (n.degree != 2) return vec2(0);
+        if (n.degree != 2 || g.coupled.count(ni)) return vec2(0);
         for (auto& o : g.w.edges) {
             if (&o == &e || (o.a != ni && o.b != ni)) continue;
             vec2 from = glm::normalize(n.pos - g.w.nodes[o.a == ni ? o.b : o.a].pos); // straight on would be from == on
@@ -2502,7 +2506,8 @@ void generateWorld(WorldData& w, uint32_t seed, const MapEdits* edits) {
     for (auto& e : w.edges) buildRoadEdge(g, e);
     tiers::squares(g);
     hood::acrossCrossings(g);
-    for (auto& n : w.nodes) buildIntersection(g, n);
+    for (size_t i = 0; i < w.nodes.size(); i++) if (!g.coupled.count((int)i)) buildIntersection(g, w.nodes[i]);
+    aprons(g);
     buildJunctions(g);
     buildSigns(g);
     {
@@ -2515,7 +2520,7 @@ void generateWorld(WorldData& w, uint32_t seed, const MapEdits* edits) {
                 const RoadEdge& e = w.edges[ei]; vec2 d = glm::normalize(w.nodes[e.a].pos - w.nodes[e.b].pos);
                 blv |= e.bridge || std::min(std::fabs(d.x), std::fabs(d.y)) > 0.03f;
             }
-            if (blv && !w.nodes[i].bridge && !w.nodes[i].ring && inc[i].size() >= 3) buildJunctionApron(g, (int)i, inc[i]);
+            if (blv && !g.coupled.count((int)i) && !w.nodes[i].bridge && !w.nodes[i].ring && inc[i].size() >= 3) buildJunctionApron(g, (int)i, inc[i]);
         }
     }
 

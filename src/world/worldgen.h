@@ -25,7 +25,7 @@ struct RoadEdge { int a, b; float width; RoadType type; bool bridge; bool boulev
     // each end: how far from the node the roads across begin, where to stop, whether to, and whether people cross there
     struct End { float back = 0, stop = 0; bool halt = false, crossing = false; } endA, endB;
     // for roads somebody drew (edits.h). oneWay: from a to b only; ring: part of a roundabout; run: metres from where the road began
-    bool oneWay = false, drawn = false, median = false, walk = false, ring = false; uint8_t lanes = 0; float run = 0;
+    bool oneWay = false, drawn = false, median = false, walk = false, ring = false; uint8_t lanes = 0; const char* kind = nullptr; float run = 0; // lanes: of a one-way road; kind: of builder/coupling.h
     const End& end(int node) const { return node == a ? endA : endB; } };
 struct Signal { enum Light : uint8_t { Red, Amber, Green } light = Red; bool walk = false, hurry = false; float left = 0, since = 0; }; // hurry: finish crossing, do not start // rural: no pavement beside it; hung: carried by cables, no piers
 
@@ -81,7 +81,8 @@ struct Placed { std::string id, model; vec3 pos{0}; quat rot{1, 0, 0, 0}; vec3 s
 
 struct WorldData {
     // Everything of the city's that stands on a lot of its own: what the bulldozer can have. fixed: the game needs it.
-    struct Lot { vec3 center, half; const char* what = ""; bool fixed = false, gone = false; }; std::vector<Lot> lots;
+    struct Lot { vec3 center, half; const char* what = ""; bool fixed = false, gone = false; vec2 key{0}; }; // key: the middle of the lot as the city was laid out, whatever a road has since cut off it
+    std::vector<Lot> lots;
     struct Street { vec2 a, b; float y, width; bool fixed; }; std::vector<Street> streets; // the city's own roads before any edit: what the bulldozer goes by
     std::vector<Placed> placed;
     std::vector<swimming::Pool> pools;

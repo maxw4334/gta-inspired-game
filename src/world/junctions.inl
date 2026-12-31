@@ -46,6 +46,7 @@ void planJunctions(Gen& g) {
                 if (s > 0.3f) back = std::max(back, (w.edges[oi].width * 0.5f + e.width * 0.5f * c) / s);
             }
             if (back <= 0) back = n.size * 0.5f;
+            if (const auto* c = g.seam((int)i, e)) back = c->back;
             float len = glm::length(w.nodes[e.a == (int)i ? e.b : e.a].pos - n.pos);
             RoadEdge::End& end = e.a == (int)i ? e.endA : e.endB;
             bool major = n.ring ? e.ring : n.control == RoadNode::Yield && (coral ? e.boulevard : (widest > narrowest + 1.f ? e.width >= widest - 1.f : e.tier == best));
@@ -124,6 +125,13 @@ int stopSign(Gen& g, bool allWay) {
     });
 }
 
+int oneWaySign(Gen& g) { // beside the way in: a white arrow on black
+    return signMesh(g, "oneway", [&](MeshBuilder& m) { post(m, 2.6f); Wall w = signFace(2.2f); plate(m, w, 0.46f, 0.17f, rgb(0x16181a), SIGN_WHITE); letters(m, w, "ONE WAY", 0, -0.075f, 0.014f, 0.16f, SIGN_WHITE, SIGN); });
+}
+int noEntrySign(Gen& g) { // for whoever would come in at the wrong end
+    return signMesh(g, "noentry", [&](MeshBuilder& m) { post(m, 2.7f); Wall w = signFace(2.3f); plate(m, w, 0.38f, 0.38f, rgb(0xb3141c), SIGN_WHITE); w.quad(m, -0.28f, 0.28f, -0.055f, 0.055f, 0.016f, SIGN_WHITE, SIGN); letters(m, w, "DO NOT", 0, 0.13f, 0.016f, 0.11f, SIGN_WHITE, SIGN); letters(m, w, "ENTER", 0, -0.24f, 0.016f, 0.11f, SIGN_WHITE, SIGN); });
+}
+
 void buildJunctions(Gen& g) {
     WorldData& w = g.w;
     const MatParams paint(MAT_ROAD, 0, 4);
@@ -147,7 +155,10 @@ void buildJunctions(Gen& g) {
                 vec3 a = p(s0, r0), b = p(s0, r1), c = p(s1, r1), d = p(s1, r0);
                 if (glm::cross(b - a, d - a).y >= 0) ch.detail.addQuad(a, b, c, d, vec3(1), paint); else ch.detail.addQuad(d, c, b, a, vec3(1), paint);
             };
-            if (e.type != RoadType::Dirt && end.halt) bar(end.stop - 0.25f, end.stop + 0.25f, 0.35f, hw - 0.7f);
+            const bool leaves = e.oneWay && e.a == (int)i; // nobody comes in by this one
+            if (e.type != RoadType::Dirt && end.halt && !leaves) bar(end.stop - 0.25f, end.stop + 0.25f, e.oneWay ? 0.7f - hw : 0.35f, hw - 0.7f);
+            if (e.oneWay && !e.ring && !n.ring) { const vec2 at = n.pos + u * (end.back + 1.2f) + right * (leaves ? -1.f : 1.f) * (hw + 0.75f); if (!n.bridge && !onRoad(g, at, 0.2f)) { const float up = std::max(ground(end.back) + (e.walk ? 0.08f : 0.f), w.heightAt(at.x, at.y)); if (leaves) placeSign(g, at, up, -u, oneWaySign(g)); else placeSign(g, n.pos + u * (end.back + 1.2f) - right * (hw + 0.75f), up, -u, noEntrySign(g)); } }
+            if (leaves) continue;
             if (end.crossing) for (float r = -hw + 0.75f; r < hw - 0.5f; r += 1.15f) bar(end.back + 0.7f, end.back + 3.3f, r - 0.27f, r + 0.27f);
             if (n.control == RoadNode::Lights) {
                 // the far right corner, clear of the pavement's middle where people wait

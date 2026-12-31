@@ -21,8 +21,9 @@ struct Profile {
 inline constexpr Profile palette[]={
     {"2-Lane","street","Street",1,1,25,14,0,true},
     {"2-Lane","main","Main street",1,1,35,14,0,true},
-    {"2-Lane","alley","Alley",1,1,15,8,0,false},
+    {"2-Lane","alley","Alley",1,1,15,8,0,true},
     {"2-Lane","dirt","Dirt road",1,1,25,9,0,false},
+    {"2-Lane","oneway","One-way street",2,0,25,14,0,true},
     {"3-Lane","asym21","Asymmetric 2+1",2,1,35,15,0,true},
     {"3-Lane","asym12","Asymmetric 1+2",1,2,35,15,0,true},
     {"3-Lane","avenue","4-Lane avenue",2,2,35,20,0,true},

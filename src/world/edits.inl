@@ -21,7 +21,8 @@ float drawnRoom(const Gen& g, vec2 a, vec2 z, bool levelOnly = false) {
     float best = 1e9f; if (!g.drawn) return best; const vec2 c = (a + z) * 0.5f, h = (z - a) * 0.5f;
     for (auto& e : g.w.edges) { if (!e.drawn || (levelOnly && e.bridge)) continue; const vec2 p = g.w.nodes[e.a].pos, d = g.w.nodes[e.b].pos - p; const float len = glm::length(d);
         if (glm::length((p + d * 0.5f) - c) > len * 0.5f + glm::length(h) + 40.f) continue;
-        for (float s = 0; s <= len + 0.01f; s += std::max(1.f, len / std::ceil(len / 2.f))) { const vec2 q = glm::max(glm::abs(p + d * (s / std::max(len, 0.01f)) - c) - h, vec2(0)); best = std::min(best, glm::length(q) - e.width * 0.5f); } }
+        float from = 0, to = len; if (levelOnly && !g.coupled.empty()) { if (const auto* c = g.seam(e.a, e)) from = c->back; if (const auto* c = g.seam(e.b, e)) to = len - c->back; } // the junction itself is asked about apart: onApron
+        for (float s = from; s <= to + 0.01f; s += std::max(1.f, len / std::ceil(len / 2.f))) { const vec2 q = glm::max(glm::abs(p + d * (s / std::max(len, 0.01f)) - c) - h, vec2(0)); best = std::min(best, glm::length(q) - e.width * 0.5f); } }
     return best;
 }
 bool isGone(const Gen& g, MapEdits::Gone::What what, vec2 at, float near_) { if (g.edits) for (auto& o : g.edits->gone) if (o.what == what && glm::length(o.at - at) < near_) return true; return false; }
@@ -30,8 +31,8 @@ bool isGone(const Gen& g, MapEdits::Gone::What what, vec2 at, float near_) { if 
 // building is made in any case, and unmade: whatever is drawn at random after it stays as it was.
 template <class F> void unit(Gen& g, vec2 a, vec2 z, float y, const char* what, bool fixed, F&& build, bool lawn) {
     const Mark m(g, (a + z) * 0.5f); build(); const vec2 c = (a + z) * 0.5f, h = (z - a) * 0.5f; const float top = std::max(m.top(y), y + 1.f);
-    WorldData::Lot l{vec3(c.x, (y + top) * 0.5f, c.y), vec3(h.x, (top - y) * 0.5f, h.y), what, fixed, false};
-    if (!fixed && (isGone(g, MapEdits::Gone::Building, c, 1.f) || drawnRoom(g, a, z) < 1.5f)) {
+    WorldData::Lot l{vec3(c.x, (y + top) * 0.5f, c.y), vec3(h.x, (top - y) * 0.5f, h.y), what, fixed, false, g.lotKey ? *g.lotKey : c};
+    if (!fixed && (isGone(g, MapEdits::Gone::Building, l.key, 1.f) || drawnRoom(g, a, z) < 1.5f)) {
         m.back(g); l.gone = true; l.center.y = y + 0.5f; l.half.y = 0.5f;
         if (lawn && drawnRoom(g, a, z) > 1.5f) { ChunkData& ch = g.chunk(c); for (auto* b : {&ch.main, &ch.farMesh}) b->addQuad(vec3(a.x, y + 0.17f, z.y), vec3(z.x, y + 0.17f, z.y), vec3(z.x, y + 0.17f, a.y), vec3(a.x, y + 0.17f, a.y), rgb(0x5d7a3a), MatParams(MAT_TERRAIN)); ch.lawns.push_back({a, z, y + 0.17f}); }
     }
@@ -58,7 +59,7 @@ void drawRoad(Gen& g, const MapEdits::Road& R) {
     auto hold = [&](Stop& q) {
         int best = -1; float bd = 1e9f; for (size_t i = 0; i < w.nodes.size(); i++) { auto& n = w.nodes[i]; if (n.degree <= 0) continue; const float d = glm::length(n.pos - q.p); if (d < std::max(9.f, n.size * 0.5f + 5.f) && d < bd && std::fabs(n.y - q.y) < 4.f) { bd = d; best = (int)i; } }
         if (best < 0) { int on = -1; bd = 1e9f; vec2 at(0); for (size_t i = 0; i < w.edges.size(); i++) { auto& e = w.edges[i]; if (e.tunnel || e.hung) continue; const vec2 a = w.nodes[e.a].pos, d = w.nodes[e.b].pos - a; const float t = saturate(glm::dot(q.p - a, d) / std::max(glm::dot(d, d), 0.01f)), l = glm::length(a + d * t - q.p); if (l < e.width * 0.5f + 5.f && l < bd && std::fabs(lerpf(w.nodes[e.a].y, w.nodes[e.b].y, t) - q.y) < 4.f) { bd = l; on = (int)i; at = a + d * t; } }
-            if (on >= 0) { const RoadEdge e = w.edges[on]; for (int k : {e.a, e.b}) if (glm::length(w.nodes[k].pos - at) < 14.f) best = k; if (best < 0) best = splitEdge(g, on, at); } }
+            if (on >= 0) { const RoadEdge e = w.edges[on]; for (int k : {e.a, e.b}) if (glm::length(w.nodes[k].pos - at) < (w.nodes[k].degree > 2 ? 24.f : 14.f)) best = k; if (best < 0) best = splitEdge(g, on, at); } }
         if (best >= 0) { q.node = best; q.p = w.nodes[best].pos; q.y = w.nodes[best].y; q.deck = w.nodes[best].bridge; }
     };
     hold(s[0]); hold(s[N - 1]); if (N == 2 && s[0].node >= 0 && s[0].node == s[1].node) return;
@@ -72,16 +73,18 @@ void drawRoad(Gen& g, const MapEdits::Road& R) {
         const vec2 P = s[i].p, Q = s[i + 1].p, d = Q - P; struct Hit { float t; Stop s; }; std::vector<Hit> hits; const size_t many = w.edges.size();
         for (size_t k = 0; k < many; k++) { const RoadEdge e = w.edges[k]; if (e.tunnel || e.hung) continue; bool own = false; for (int n : {e.a, e.b}) own |= n == s[i].node || n == s[i + 1].node; if (own) continue; const vec2 a = w.nodes[e.a].pos, r = w.nodes[e.b].pos - a; const float den = d.x * r.y - d.y * r.x; if (std::fabs(den) < 1e-4f) continue;
             const vec2 ap = a - P; const float t = (ap.x * r.y - ap.y * r.x) / den, u = (ap.x * d.y - ap.y * d.x) / den; if (t < 0 || t > 1 || u < 0 || u > 1) continue; const float mine = lerpf(s[i].y, s[i + 1].y, t), theirs = lerpf(w.nodes[e.a].y, w.nodes[e.b].y, u); if (std::fabs(mine - theirs) > APART) continue; // over or under it
-            int n = -1; const float len = glm::length(r); if (u * len < 14.f) n = e.a; else if ((1 - u) * len < 14.f) n = e.b; else n = splitEdge(g, (int)k, a + r * u); hits.push_back({t, {w.nodes[n].pos, w.nodes[n].y, n, w.nodes[n].bridge}}); }
+            int n = -1; const float len = glm::length(r); if (u * len < (w.nodes[e.a].degree > 2 ? 24.f : 14.f)) n = e.a; else if ((1 - u) * len < (w.nodes[e.b].degree > 2 ? 24.f : 14.f)) n = e.b; else n = splitEdge(g, (int)k, a + r * u); hits.push_back({t, {w.nodes[n].pos, w.nodes[n].y, n, w.nodes[n].bridge}}); }
         std::sort(hits.begin(), hits.end(), [](auto& a, auto& b) { return a.t < b.t; }); for (auto& h : hits) if (way.back().node != h.s.node) way.push_back(h.s); way.push_back(s[i + 1]);
     }
-    // plain points too near a junction would leave a stub
-    for (size_t i = 1; i + 1 < way.size();) { bool near_ = false; if (way[i].node < 0) for (size_t k : {i - 1, i + 1}) near_ |= way[k].node >= 0 && glm::length(way[k].p - way[i].p) < 13.f + w.nodes[way[k].node].size * 0.25f; if (near_ || (way[i].node >= 0 && way[i].node == way[i - 1].node)) way.erase(way.begin() + i); else i++; }
+    // Plain points within what a junction needs for its corners go: the sharper the angle, the more. Then straight runs become one piece.
+    auto needs = [&](int node, vec2 to) { const vec2 u = glm::normalize(to - w.nodes[node].pos + vec2(1e-4f, 0)); const float hw = K->width * 0.5f; float most = 10.f; for (auto& e : w.edges) if (e.a == node || e.b == node) { const vec2 v = glm::normalize(w.nodes[e.a == node ? e.b : e.a].pos - w.nodes[node].pos + vec2(1e-4f, 0)); const float c = glm::dot(u, v), sn = std::fabs(u.x * v.y - u.y * v.x); if (sn > 0.2f) most = std::max(most, (e.width * 0.5f + hw * c) / sn + 6.f); } return std::min(most, 60.f) + 7.f; };
+    for (size_t i = 1; i + 1 < way.size();) { bool near_ = false; if (way[i].node < 0) for (size_t k : {i - 1, i + 1}) near_ |= way[k].node >= 0 && glm::length(way[k].p - way[i].p) < needs(way[k].node, way[i].p); if (near_ || (way[i].node >= 0 && way[i].node == way[i - 1].node)) way.erase(way.begin() + i); else i++; }
+    for (size_t i = 1; i + 1 < way.size();) { const Stop &a = way[i - 1], &q = way[i], &z = way[i + 1]; const vec2 d = z.p - a.p; const float len = glm::length(d), t = glm::dot(q.p - a.p, d) / std::max(len * len, 0.01f); if (q.node < 0 && len < 130.f && t > 0 && t < 1 && glm::length(a.p + d * t - q.p) < 0.3f && std::fabs(lerpf(a.y, z.y, t) - q.y) < 0.25f && q.deck == z.deck) way.erase(way.begin() + i); else i++; }
     float run = 0; int prev = -1; std::vector<int> mine;
     for (auto& q : way) {
         int n = q.node; if (n < 0) { RoadNode o; o.pos = q.p; o.y = q.y; o.bridge = q.deck; w.nodes.push_back(o); n = (int)w.nodes.size() - 1; } mine.push_back(n);
         if (prev >= 0 && prev != n) { const size_t was = w.edges.size(); const bool deck = w.nodes[prev].bridge || w.nodes[n].bridge; g.edge(prev, n, K->width, K->dirt ? RoadType::Dirt : K->tier == 1 ? RoadType::Highway : K->tier == 2 ? RoadType::Avenue : RoadType::Street, deck);
-            if (w.edges.size() > was) { RoadEdge& e = w.edges.back(); e.tier = K->tier; e.drawn = true; e.median = K->median; e.walk = K->walk; e.run = run; } run += glm::length(w.nodes[n].pos - w.nodes[prev].pos); }
+            if (w.edges.size() > was) { RoadEdge& e = w.edges.back(); e.tier = K->tier; e.drawn = true; e.median = K->median; e.walk = K->walk; e.run = run; e.oneWay = K->oneWay > 0; e.lanes = K->oneWay; e.kind = K->id; if (e.a != prev) std::swap(e.a, e.b); } run += glm::length(w.nodes[n].pos - w.nodes[prev].pos); }
         prev = n;
     }
     g.drawn = true;
@@ -102,14 +105,48 @@ void drawRing(Gen& g, const MapEdits::Ring& O) {
     float run = 0; for (size_t i = 0; i < round.size(); i++) { const int a = round[i], b = round[(i + 1) % round.size()]; if (a == b) continue; RoadEdge e{a, b, 10.f, RoadType::Street, deck}; e.tier = 3; e.drawn = e.oneWay = e.ring = true; e.run = run; run += glm::length(w.nodes[b].pos - w.nodes[a].pos); w.edges.push_back(e); w.nodes[a].degree++; w.nodes[b].degree++; }
     for (auto& s : g.squares) if (glm::length(s.b - O.at) < R + 8) s.b = s.a; std::erase_if(g.squares, [](auto& s) { return s.a == s.b; }); g.rings.push_back({O.at, R, y, deck, {}}); for (auto& k : arms) for (auto& e : w.edges) if (!e.ring && (e.a == k.node || e.b == k.node)) g.rings.back().arms.push_back({k.a, e.width}); g.drawn = true;
 }
+// How the roads meet: builder/coupling.h works it out from their directions and widths, for every junction a drawn road is part of,
+// and for places where a road goes on as one of another width.
+const char* kindOf(const RoadEdge& e) { return e.kind ? e.kind : e.type == RoadType::Dirt ? "dirt" : e.median ? "boulevard" : e.tier == 1 ? "highway" : e.width >= 19.f ? "avenue" : e.width < 13.f ? "alley" : e.tier == 3 ? "main" : "street"; }
+void couple(Gen& g) {
+    WorldData& w = g.w; std::vector<std::vector<int>> inc(w.nodes.size()); for (size_t i = 0; i < w.edges.size(); i++) { inc[w.edges[i].a].push_back((int)i); inc[w.edges[i].b].push_back((int)i); } int made = 0, left = 0;
+    for (size_t i = 0; i < w.nodes.size(); i++) {
+        const RoadNode& n = w.nodes[i]; if (n.ring || n.through || inc[i].size() < 2) continue; bool drawn = false, differ = false, odd = false; for (int k : inc[i]) { const RoadEdge& e = w.edges[k]; drawn |= e.drawn; differ |= std::strcmp(kindOf(e), kindOf(w.edges[inc[i][0]])) != 0; odd |= e.tunnel || e.hung || e.ring || e.boulevard; } if (!drawn || odd || (inc[i].size() == 2 && !differ)) continue;
+        std::vector<builder::coupling::Arm> arms; for (int k : inc[i]) { const RoadEdge& e = w.edges[k]; const bool atA = e.a == (int)i; const vec2 d = w.nodes[atA ? e.b : e.a].pos - n.pos; builder::coupling::Arm a; a.edge = k; a.dir = d; a.available = glm::length(d) - 4.f; a.kind = kindOf(e); a.atA = atA; a.width = e.width; arms.push_back(a); }
+        for (int go = 0; go < 2; go++) try { g.coupled[(int)i] = builder::coupling::build(n.pos, arms); made++; break; } catch (const std::exception& e) { if (!go) { for (auto& a : arms) a.available = 999.f; continue; } // a stub too short for its corner lies under it altogether
+            left++; LOGI("Junction %.0f,%.0f as before: %s", n.pos.x, n.pos.y, e.what()); }
+    }
+    for (size_t k = 0; k < w.edges.size(); k++) { const RoadEdge& e = w.edges[k]; const auto *a = g.seam(e.a, e), *z = g.seam(e.b, e); if (a && z && a->back + z->back > glm::length(w.nodes[e.a].pos - w.nodes[e.b].pos) - 2.f) { LOGI("Junctions %.0f,%.0f and %.0f,%.0f too near each other", w.nodes[e.a].pos.x, w.nodes[e.a].pos.y, w.nodes[e.b].pos.x, w.nodes[e.b].pos.y); g.coupled.erase(a->back > z->back ? e.a : e.b); left++; made--; } }
+    for (auto& [i, p] : g.coupled) { float most = 0; for (auto& e : p.ends) most = std::max(most, e.back); w.nodes[i].size = std::max(2.f, 2 * most - 2.f); } if (made + left) LOGI("Coupled %d junctions, %d left as before", made, left);
+}
+bool onApron(const Gen& g, vec2 p) { for (auto& [i, c] : g.coupled) { if (glm::length(g.w.nodes[i].pos - p) > 45.f) continue; bool in = false; for (size_t k = 0, j = c.apron.size() - 1; k < c.apron.size(); j = k++) { const vec2 a = c.apron[k], b = c.apron[j]; if ((a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) in = !in; } if (in) return true; } return false; }
+void aprons(Gen& g) {
+    for (auto& [i, c] : g.coupled) {
+        const RoadNode& n = g.w.nodes[i]; ChunkData& ch = g.chunk(n.pos); const bool deck = n.bridge; const float y = n.y + (deck ? 0.f : 0.042f); const MatParams road(MAT_ROAD, deck ? 1 : 0, 3, 14), paint(MAT_ROAD, 0, 4), stone, walk(MAT_SIDEWALK); const vec3 concrete = rgb(0xb8b4aa);
+        for (auto* set : {&c.triangles, &c.gorePaving}) for (auto& t : *set) for (auto* m : {&ch.main, &ch.farMesh}) { uint32_t v[3]; for (int k = 0; k < 3; k++) v[k] = m->vertex(vec3(t[k].x, y, t[k].y), vec3(0, 1, 0), vec3(1), t[k] - n.pos, road); m->tri(v[0], v[2], v[1]); }
+        auto stripe = [&](vec2 a, vec2 b, float half, vec3 col) { const vec2 d = b - a; const float l = glm::length(d); if (l < 0.02f) return; const vec2 s = vec2(-d.y, d.x) / l * half; auto at = [&](vec2 p) { return vec3(p.x, y + 0.012f, p.y); }; ch.detail.addQuad(at(a - s), at(a + s), at(b + s), at(b - s), col, paint); };
+        for (auto& l : c.markings) for (size_t k = 0; k + 1 < l.size(); k++) stripe(l[k], l[k + 1], 0.07f, vec3(1));
+        const vec3 curb = rgb(0xb0aca4), paved = rgb(0xc8c4bc);
+        auto own = [&](const std::vector<vec2>& l) { for (auto& e : c.ends) if (g.w.edges[e.arm.edge].drawn && (glm::length(e.seam.a - l.back()) < 0.2f || glm::length(e.seam.b - l.front()) < 0.2f)) return true; return deck; }; // between two of the city's own roads there is a corner already
+        for (auto* set : {&c.curbs, &c.shoulders}) for (auto& l : *set) if (own(l)) for (size_t k = 0; k + 1 < l.size(); k++) { // the corner: its curb and the sidewalk behind; on a deck the parapet
+            const vec2 a = l[k], b = l[k + 1], d = b - a; const float len = glm::length(d); if (len < 0.02f) continue; auto away = [&](size_t j) { const vec2 q = l[std::min(j + 1, l.size() - 1)] - l[j ? j - 1 : 0]; return glm::normalize(vec2(q.y, -q.x)); }; vec2 na = away(k), nb = away(k + 1); if (glm::dot(na, a - n.pos) < 0 && l.size() < 4) { na = -na; nb = -nb; }
+            const quat q = glm::angleAxis(std::atan2(d.x, d.y), vec3(0, 1, 0)); const vec2 m = (a + b) * 0.5f + (na + nb) * 0.5f * (deck ? 0.3f : 1.55f);
+            if (deck) { ch.main.addOrientedBox(vec3(m.x, n.y + 0.5f, m.y), vec3(0.25f, 0.5f, len * 0.5f + 0.1f), glm::mat3_cast(q), rgb(0xd0ccc4), stone); ch.boxes.push_back({vec3(m.x, n.y + 0.8f, m.y), vec3(0.25f, 0.8f, len * 0.5f + 0.1f), q}); continue; } if (set == &c.shoulders) continue;
+            const float top = n.y + 0.165f; auto at = [&](vec2 p, float h) { return vec3(p.x, h, p.y); }; const vec2 oa = a + na * 3.1f, ob = b + nb * 3.1f; for (auto* mb : {&ch.main, &ch.farMesh}) { const vec3 A = at(a, top), B = at(b, top), C = at(ob, top), D = at(oa, top); if (glm::cross(B - A, D - A).y > 0) mb->addQuad(A, B, C, D, paved, walk, a, b, ob, oa); else mb->addQuad(B, A, D, C, paved, walk, b, a, oa, ob); }
+            for (int side = 0; side < 2; side++) { const vec3 A = at(a, n.y), B = at(b, n.y), C = at(b, top), D = at(a, top); if (side) ch.main.addQuad(A, B, C, D, curb, stone); else ch.main.addQuad(B, A, D, C, curb, stone); } ch.boxes.push_back({at(m, n.y + 0.08f), vec3(1.55f, 0.085f, len * 0.5f + 0.3f), q}); }
+        if (deck) { for (auto& t : c.triangles) { uint32_t v[3]; for (int k = 0; k < 3; k++) v[k] = ch.main.vertex(vec3(t[k].x, n.y - 1.2f, t[k].y), vec3(0, -1, 0), concrete, t[k], stone); ch.main.tri(v[0], v[1], v[2]); }
+            for (size_t k = 0; k < c.apron.size(); k++) { const vec2 a = c.apron[k], b = c.apron[(k + 1) % c.apron.size()]; const vec3 A(a.x, n.y, a.y), B(b.x, n.y, b.y), dn(0, 1.2f, 0); ch.main.addQuad(A, B, B - dn, A - dn, concrete, stone); ch.main.addQuad(B, A, A - dn, B - dn, concrete, stone); }
+            for (auto& e : c.ends) { const vec2 m = n.pos + e.arm.dir * e.back * 0.5f; ch.boxes.push_back({vec3(m.x, n.y - 0.6f, m.y), vec3(e.half + 1.2f, 0.588f, e.back * 0.5f + 0.4f), glm::angleAxis(std::atan2(e.arm.dir.x, e.arm.dir.y), vec3(0, 1, 0))}); } const float gy = g.w.heightAt(n.pos.x, n.pos.y) - 1.f, h = (n.y - 1.2f - gy) * 0.5f; if (h > 1) { ch.main.addBox(vec3(n.pos.x, gy + h, n.pos.y), vec3(1.1f, h, 1.1f), rgb(0xa8a49a), stone); ch.boxes.push_back({vec3(n.pos.x, gy + h, n.pos.y), vec3(1.1f, h, 1.1f)}); } }
+    }
+}
 void editRoads(Gen& g) {
-    g.baseEdges = g.w.edges; for (auto& e : g.w.edges) { const auto &a = g.w.nodes[e.a], &b = g.w.nodes[e.b]; g.w.streets.push_back({a.pos, b.pos, (a.y + b.y) * 0.5f, e.width, e.tunnel || e.hung}); } if (!g.edits) return; takeRoads(g); for (auto& r : g.edits->roads) drawRoad(g, r); for (auto& r : g.edits->rings) drawRing(g, r);
+    g.baseEdges = g.w.edges; for (auto& e : g.w.edges) { const auto &a = g.w.nodes[e.a], &b = g.w.nodes[e.b]; g.w.streets.push_back({a.pos, b.pos, (a.y + b.y) * 0.5f, e.width, e.tunnel || e.hung}); } if (!g.edits) return; takeRoads(g); for (auto& r : g.edits->roads) drawRoad(g, r); for (auto& r : g.edits->rings) drawRing(g, r); couple(g);
 }
 
 // The paved ground of a block, laid in strips up to the sidewalk of a drawn road.
 void stripSlab(Gen& g, ChunkData& ch, vec2 mn, vec2 mx, float y) {
     for (float x = mn.x; x < mx.x - 0.01f; x += 2.f) { const float x1 = std::min(mx.x, x + 2.f); float from = 0; bool open = false; auto close = [&](float z) { if (open && z - from > 0.4f) { const vec3 c((x + x1) * 0.5f, y + 0.075f, (from + z) * 0.5f), h((x1 - x) * 0.5f, 0.075f, (z - from) * 0.5f); ch.main.addBoxSides(c, h, rgb(0xb0aca4), MatParams(MAT_DEFAULT), rgb(0xc8c4bc), MatParams(MAT_SIDEWALK)); ch.farMesh.addQuad(vec3(x, y + 0.15f, z), vec3(x1, y + 0.15f, z), vec3(x1, y + 0.15f, from), vec3(x, y + 0.15f, from), rgb(0xc8c4bc), MatParams(MAT_SIDEWALK)); ch.boxes.push_back({c, h}); } open = false; };
-        for (float z = mn.y; z < mx.y; z += 1.f) { const bool ok = drawnRoom(g, {x, z}, {x1, std::min(mx.y, z + 1.f)}, true) > 1.0f; if (ok && !open) { open = true; from = z; } else if (!ok) close(z); } close(mx.y); }
+        for (float z = mn.y; z < mx.y; z += 1.f) { const bool ok = drawnRoom(g, {x, z}, {x1, std::min(mx.y, z + 1.f)}, true) > 1.0f && !onApron(g, {(x + x1) * 0.5f, z + 0.5f}) && !onApron(g, {x, z}) && !onApron(g, {x1, z}) && !onApron(g, {x, z + 1.f}) && !onApron(g, {x1, z + 1.f}); if (ok && !open) { open = true; from = z; } else if (!ok) close(z); } close(mx.y); }
 }
 // The sidewalk of a drawn road, along both its sides, open where another road comes in. cut: how the ends lean, at half a road's width.
 void ribbon(Gen& g, const RoadEdge& e, vec2 pa, vec2 pb, float ya, float yb, vec2 cutA, vec2 cutB) {
@@ -123,7 +160,7 @@ void ribbon(Gen& g, const RoadEdge& e, vec2 pa, vec2 pb, float ya, float yb, vec
 }
 // The planted strip down the middle of a divided boulevard, short of the junctions.
 void median(Gen& g, const RoadEdge& e, vec2 pa, vec2 pb, float ya, float yb) {
-    if (!e.median || e.bridge) return; const float len = glm::length(pb - pa); const vec2 d = (pb - pa) / std::max(len, 0.1f); const float a0 = g.w.nodes[e.a].degree >= 3 ? 14.f : -0.1f, a1 = g.w.nodes[e.b].degree >= 3 ? len - 14.f : len + 0.1f; if (a1 - a0 < 3.f) return;
+    if (!e.median || e.bridge) return; const float len = glm::length(pb - pa); const vec2 d = (pb - pa) / std::max(len, 0.1f); const float a0 = g.w.nodes[e.a].degree >= 3 ? 8.f : -0.1f, a1 = g.w.nodes[e.b].degree >= 3 ? len - 8.f : len + 0.1f; if (a1 - a0 < 3.f) return;
     const mat3 R = glm::mat3_cast(glm::angleAxis(std::atan2(d.x, d.y), vec3(0, 1, 0))); Rng q(hash2i((int)(pa.x + pb.x), (int)(pa.y + pb.y), 734));
     for (float s = a0; s < a1 - 0.1f;) { const float l = std::min(16.f, a1 - s); const vec2 m = pa + d * (s + l * 0.5f); const float y = lerpf(ya, yb, saturate((s + l * 0.5f) / len)) + 0.04f; ChunkData& ch = g.chunk(m); const vec3 h(0.95f, 0.16f, l * 0.5f + 0.02f);
         ch.main.addOrientedBox(vec3(m.x, y, m.y), h, R, rgb(0xc4beb0), MatParams()); ch.main.addOrientedBox(vec3(m.x, y + 0.012f, m.y), h - vec3(0.16f, 0, 0), R, rgb(0x5a6a34), MatParams(MAT_TERRAIN)); ch.boxes.push_back({vec3(m.x, y, m.y), h, glm::quat_cast(R)});

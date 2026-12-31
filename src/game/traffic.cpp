@@ -8,7 +8,7 @@
 
 // Avenues (20 m) have two lanes a side and one in the middle to turn left from, streets (14 m) one lane with a metre to spare beside the parked cars.
 static float laneOffset(const RoadEdge& e, int k) {
-    if (e.oneWay) return e.width < 14.f ? 0.f : (k ? 0.25f : -0.25f) * e.width; // both halves of it go the same way
+    if (e.oneWay) return e.lanes < 2 ? 0.f : (k ? 0.25f : -0.25f) * e.width; // both halves of it go the same way
     if (e.width >= 16.f && e.type != RoadType::Dirt) return e.width == 20.f ? (k ? 7.05f : 3.55f) : e.width * (k ? 0.375f : 0.125f);
     return e.width == 14.f ? 2.35f : std::max(2.6f, e.width * 0.25f);
 }

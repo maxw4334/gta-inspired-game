@@ -81,7 +81,7 @@ public:
     int turnSide(const DriverAI& ai) const;            // the turn planned at the next junction, however far
     // Lane geometry of edge e travelled from node `from`; k: 0 by the middle, 1 by the kerb (the same on narrow roads).
     TrafficLane lane(int e, int from, int k = 1) const;
-    int lanes(int e) const { return world->edges[e].width >= 16.f && world->edges[e].type != RoadType::Dirt ? 2 : 1; }
+    int lanes(int e) const { if (world->edges[e].oneWay) return world->edges[e].lanes > 1 ? 2 : 1; return world->edges[e].width >= 16.f && world->edges[e].type != RoadType::Dirt ? 2 : 1; }
     // Choose a spawn spot: an edge + direction on a lane between rMin..rMax from p and out of view. Returns false if none.
     bool pickSpawn(vec3 p, vec3 camPos, vec3 camFwd, float rMin, float rMax, Rng& rng, vec3& pos, float& yaw, DriverAI& ai, bool civilian = true) const;
     // One fixed step of driving; writes throttle/brake/steer.
