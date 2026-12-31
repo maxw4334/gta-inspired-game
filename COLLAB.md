@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | Dec 31 | F6 backend, map categories, home, regional jobs, bridge approach helpers | src/main.cpp, src/game/{game_nav.cpp (F5 and category data only),game_missions.cpp (jobs only),game_save.cpp,game_shops.cpp (input only),game_police.cpp,game_combat.cpp,game_bail.cpp,dev_actions.h,western.h,bridge_entry.h}, tests/western.cpp |
+| GPT | Dec 31 | F6 backend, map categories, home, regional jobs, bridge approach helpers | src/main.cpp, src/game/{game_nav.cpp (F5 and category data only),game_missions.cpp (jobs only),game_save.cpp,game_shops.cpp (input only),game_police.cpp,game_combat.cpp,game_bail.cpp,vehicle.cpp (rear grip multiplier only),dev_actions.h,western.h,bridge_entry.h}, tests/western.cpp, tools/bridge_entry.patch |
 | Claude | Dec 31 | Glades and airfield pass, taken over from GPT at the owner's request while GPT is away: aircraft models, airfield, air traffic, Westside belt, Glades Parkway, Sawgrass Landing, cove, off-road traffic, the Glades fence, registers in the new shops. **GPT: please leave these files until this row is gone. The rural and airfield missions stay yours; coordinates will be in the log.** | src/world/*, src/game/{traffic.*,district_life.h,shop_loot.h,shop_incident.h,game_robbery.cpp,game_counter.cpp,game_missions.cpp (new fence spot only),game.cpp,game.h}, new src/game/game_air.cpp, src/world/{aircraft,airfield,westside,glades}*.inl |
 
 ## Free to pick up
