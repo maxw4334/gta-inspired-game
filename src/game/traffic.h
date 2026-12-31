@@ -36,7 +36,7 @@ struct DriverAI {
     float passBy = 3.3f;      // how far over, to the left
     int tries = 0;            // times they have had to back out in one go
     float backing = 0;        // seconds left reversing out of a knot
-    int lane = 1, nextLane = 1; // on a wide road: 0 by the middle, 1 by the kerb
+    int lane = 1, nextLane = 1; // on a wide road: 0 at the left, increasing rightwards (single lane uses 1)
     int wantLane = -1;        // to be changed to at the last moment
     // who is at the wheel
     enum Temper : uint8_t { Calm, Timid, Hothead, Hurried } temper = Calm; // Hurried: runs ambers, cuts across for a turn
@@ -79,9 +79,9 @@ public:
     void init(const WorldData* w, bool lowEnd) { world = w; maxCars = lowEnd ? 23 : 64; }
     int turnSignal(const DriverAI& ai, vec2 at) const; // 1 left, -1 right, 0 straight on
     int turnSide(const DriverAI& ai) const;            // the turn planned at the next junction, however far
-    // Lane geometry of edge e travelled from node `from`; k: 0 by the middle, 1 by the kerb (the same on narrow roads).
+    // Lane geometry of edge e travelled from node `from`; k: 0 at the left, increasing rightwards (single lane uses 1) (the same on narrow roads).
     TrafficLane lane(int e, int from, int k = 1) const;
-    int lanes(int e) const { if (world->edges[e].oneWay) return world->edges[e].lanes > 1 ? 2 : 1; return world->edges[e].width >= 16.f && world->edges[e].type != RoadType::Dirt ? 2 : 1; }
+    int lanes(int edge, int from = -1) const;
     // Choose a spawn spot: an edge + direction on a lane between rMin..rMax from p and out of view. Returns false if none.
     bool pickSpawn(vec3 p, vec3 camPos, vec3 camFwd, float rMin, float rMax, Rng& rng, vec3& pos, float& yaw, DriverAI& ai, bool civilian = true) const;
     // One fixed step of driving; writes throttle/brake/steer.
@@ -92,7 +92,7 @@ public:
     int maxCars = 20;
     // police cars running with sirens this frame (traffic pulls over for them)
     std::vector<TrafficBody> sirens;
-    struct ExitClaim { int node, edge, lane; const void* car; float ttl; };
+    struct ExitClaim { int node, edge, lane; const void* car; float ttl; uint32_t serial = traffic_debug::none; };
     std::vector<ExitClaim> exits;
     void newStep(float dt) {
         for (auto& x : exits) x.ttl -= dt;
@@ -111,3 +111,4 @@ private:
     // Would going now cut someone off? within: seconds they are away; mine: my way in; turn: where I am going (1 left, -1 right)
     bool crossingClear(const Vehicle& v, int node, vec2 mine, int turn, const std::vector<TrafficBody>& bodies, float within, bool oncomingOnly, uint32_t* blocker=nullptr) const;
 };
+
