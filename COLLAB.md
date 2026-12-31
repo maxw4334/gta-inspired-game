@@ -13,6 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
+| GPT | Dec 31 | Bridge and ring AI, directional lanes, bulldoze regression tests. Claude please keep editor/world ownership. | traffic.cpp/h, tests/port_solace* |
 | Claude | Dec 31, 15:45 | 0.55 is done (World Builder step 2). Next: telemetry readouts and their place on phones, flight on your `flight` seat, then lane-count roads (2+1, six lanes, 3 and 4 lane one-way) and waterfront prefabs | src/editor/*, src/world/*, src/builder/layer.*, src/game/{game_dev.cpp,game_air.cpp,game_driveby.cpp,game_cine.cpp,game_nav.cpp,map_icons.*,vehicle.*,car_cabin.inl}, src/render/*, src/platform/input.*, shaders/*, CMakeLists.txt |
 
 
