@@ -45,21 +45,21 @@ void Game::devGo(vec3 to) {
 }
 
 void Game::devPage(int tab, void* out) {
-    DevRows& r = *(DevRows*)out; Dev& d = dev;
+    DevRows& r = *(DevRows*)out; Dev& d = dev; auto say = [this](const std::string& c) { showToast(devCommand(c), 1.8f); };
     switch (tab) {
     case 0:
         r.flag("Get in when spawned", d.drive);
         if (current) {
             r.head(current->def.name);
             r.press("Repair", [this] { current->repair(); }, std::to_string((int)std::lround(current->condition() * 100)) + "%"); r.press("Fill up", [this] { current->fuel = 1.f; }, std::to_string((int)std::lround(current->fuel * 100)) + "%");
-            r.press("Turn it over", [this] { const vec3 p = current->position(); current->place(p + vec3(0, 0.8f, 0), std::atan2(current->forward().x, current->forward().z)); }); r.press("Next color", [this] { const auto& c = current->stock().colors; if (!c.empty()) { static int k = 0; current->paint = c[++k % c.size()]; } });
+            r.press("Best of every part", [say] { say("maxmods"); }); r.press("Turn it over", [this] { const vec3 p = current->position(); current->place(p + vec3(0, 0.8f, 0), std::atan2(current->forward().x, current->forward().z)); }); r.press("Next color", [this] { const auto& c = current->stock().colors; if (!c.empty()) { static int k = 0; current->paint = c[++k % c.size()]; } });
         }
         r.press("Remove the cars I spawned", [this] { for (auto* v : dev.made) { bool there = false; for (auto& e : vehicles) there |= e.v.get() == v; if (there && v != current) eraseVehicle(v); } dev.made.clear(); if (current) dev.made.push_back(current); }, std::to_string(d.made.size()));
         r.head("Spawn"); { std::vector<const VehicleDef*> all; for (auto& v : vehicleLib.defs) all.push_back(&v); std::sort(all.begin(), all.end(), [](auto* a, auto* b) { return a->name < b->name; });
             for (auto* v : all) r.press(v->name, [this, v] { devSpawn(*v, dev.drive); }, std::string(v->ev ? "EV " : v->hybrid ? "hybrid " : "") + v->drive); } break;
     case 1:
         r.flag("Cannot be hurt", d.god); r.flag("Ammunition never runs out", d.ammo); r.press("Health and armor", [this] { playerHealth = 100; playerArmor = 100; }, std::to_string((int)playerHealth) + " / " + std::to_string((int)playerArmor));
-        r.pick("Money", "$" + std::to_string(money), [this](int k) { money = std::max(0, money + k * 1000); }); r.press("Add $100,000", [this] { money += 100000; });
+        r.flag("Seat belt: never thrown out", d.belt); r.pick("Money", "$" + std::to_string(money), [this](int k) { money = std::max(0, money + k * 1000); }); r.press("Add $100,000", [this] { money += 100000; }); r.press("Stolen goods, $5,000", [say] { say("goods"); }); r.press("Marked bills, $10,000", [say] { say("bills"); }, "$" + std::to_string(marked));
         r.head("Weapons"); r.press("All of them", [this] { for (int w = 1; w < W_COUNT; w++) arsenal.give(w, w == W_GRENADE ? 10 : 200); }); for (int w = 1; w < W_COUNT; w++) r.press(WEAPONS[w].name, [this, w] { arsenal.give(w, w == W_GRENADE ? 5 : 90); arsenal.select(w); }, std::to_string(arsenal.total(w)));
         r.head("Gadgets"); r.flag("Laser sight", gadgets.laser); r.flag("Police scanner", gadgets.scanner); r.flag("Car tag", gadgets.tag); r.pick("Alarm jammers", std::to_string(gadgets.jammers), [this](int k) { gadgets.jammers = std::max(0, gadgets.jammers + k); }); r.flag("Bandana", player.outfit.mask); break;
     case 2: {
@@ -67,17 +67,18 @@ void Game::devPage(int tab, void* out) {
         static const char* W[] = {"Dynamic", "Clear", "Rain", "Storm"}; r.pick("Weather", W[(int)weather.mode()], [this](int k) { const vec3 p = playerTargetPos(); weather.setMode((WeatherMode)(((int)weather.mode() + k + 4) % 4), vec2(p.x, p.z)); });
         r.flag("Free camera", d.fly); r.slide("Camera speed", d.flySpeed, 2.f, 200.f, 2.f, 0, " m/s");
         if (nav.picked && !nav.path.empty()) r.press("Go to the map marker", [this] { const vec2 p = nav.path.back(); devGo(vec3(p.x, world.data.heightAt(p.x, p.y), p.y)); });
+        r.head("Nearest"); for (auto& [label, key] : {std::pair{"Home", "home"}, {"Airfield", "airfield"}, {"Docks", "docks"}, {"Fence", "fence"}, {"Mod shop", "mods"}}) { const std::string c = std::string("go ") + key; r.press(label, [say, c] { say(c); }); }
         r.head("Go to"); std::vector<int> all(world.data.landmarks.size()); for (size_t i = 0; i < all.size(); i++) all[i] = (int)i; std::sort(all.begin(), all.end(), [&](int a, int b) { return world.data.landmarks[a].name < world.data.landmarks[b].name; });
         for (int i : all) { const auto& l = world.data.landmarks[i]; const vec3 p = l.pos; r.press(l.name, [this, p] { devGo(p); }, num(glm::length(p - playerTargetPos()) / 1609.34f, 1) + " mi"); } break; }
     case 3:
-        r.pick("Stars", std::to_string(wantedStars), [this](int k) { const int want = std::clamp(wantedStars + k, 0, 5); if (want == 0) clearWanted(nullptr); else if (want > wantedStars) reportCrime(60.f, want, playerTargetPos()); else { clearWanted(nullptr); reportCrime(60.f, want, playerTargetPos()); } });
-        r.press("Lose the police", [this] { clearWanted(nullptr); }); r.flag("Police leave me alone", d.quiet);
-        r.head("Traffic"); { float cars = (float)traffic.maxCars; r.rows.push_back({Slider, "Cars on the road", std::to_string(traffic.maxCars), [this](int k) { traffic.maxCars = std::clamp(traffic.maxCars + 4 * k, 0, 120); }, cars / 120.f, [this](float u) { traffic.maxCars = (int)std::lround(u * 30) * 4; }}); }
-        r.press("Clear the streets", [this] { for (size_t i = vehicles.size(); i-- > 0;) if (auto& e = vehicles[i]; e.ai && !e.mission && !e.police && e.v.get() != current) eraseVehicle(e.v.get()); }); r.head("Planes"); for (size_t i = 0; i < air.planes.size(); i++) { auto& p = air.planes[i]; r.press(p.kind ? "Twin" : "Small plane", [this, i] { air.planes[i].wait = 0; }, p.pos.y > 4 ? num(p.pos.y, 0) + " m up" : p.wait > 0 ? "send it off" : "on the ground"); } break;
+        r.pick("Stars", std::to_string(wantedStars), [this, say](int k) { say("wanted " + std::to_string(std::clamp(wantedStars + k, 0, 5))); });
+        r.press("Lose the police", [this] { clearWanted(nullptr); }); r.flag("Police leave me alone", d.quiet); r.flag("Stars stay as they are", d.freezeWanted);
+        r.head("Traffic"); r.slide("Traffic", d.density, 0, 200, 5, 0, "%");
+        r.press("Clear the streets", [say] { say("cleartraffic"); }); r.head("Planes"); for (size_t i = 0; i < air.planes.size(); i++) { auto& p = air.planes[i]; r.press(p.kind ? "Twin" : "Small plane", [this, i] { air.planes[i].wait = 0; }, p.pos.y > 4 ? num(p.pos.y, 0) + " m up" : p.wait > 0 ? "send it off" : "on the ground"); } break;
     default:
-        r.head(current ? current->def.name : "Get in a car to tune it"); if (current) { r.slide("Power", d.power, 0.25f, 4.f, 0.05f, 2, "x"); r.slide("Grip", d.grip, 0.3f, 2.f, 0.02f, 2, "x"); r.slide("Brakes", current->consoleBrakeScale, 0.5f, 2.f, 0.05f, 2, "x"); static const char* E[] = {"Off", "Sport", "On"}; r.pick("Stability control", E[std::clamp(g_settings.esc, 0, 2)], [](int k) { g_settings.esc = (g_settings.esc + k + 3) % 3; }); }
-        r.slide("Game speed", d.pace, 0.1f, 2.f, 0.05f, 2, "x"); r.head("Show"); r.flag("Telemetry of the car", d.telemetry); r.flag("Solid boxes", d.boxes); r.flag("Ranks of the roads", d.roads); r.flag("Parking places", d.parking); r.flag("Where the traffic is going", d.splines);
-        r.head(""); r.press("Reset to defaults", [this] { dev.power = dev.grip = dev.pace = 1; if (current) current->consoleBrakeScale = 1; g_settings.esc = 2; dev.telemetry = dev.boxes = dev.roads = dev.parking = dev.splines = dev.clock = dev.fly = dev.god = dev.ammo = dev.quiet = false; traffic.maxCars = mobileDevice ? 23 : 64; });
+        r.head(current ? current->def.name : "Get in a car to tune it"); if (current) { r.slide("Power", d.power, 0.25f, 4.f, 0.05f, 2, "x"); r.slide("Grip", d.grip, 0.3f, 2.f, 0.02f, 2, "x"); r.slide("Brakes", current->consoleBrakeScale, 0.5f, 2.5f, 0.05f, 2, "x"); r.slide("Rear grip", d.rear, 0.5f, 2.5f, 0.05f, 2, "x"); static const char* E[] = {"Off", "Sport", "On"}; r.pick("Stability control", E[std::clamp(g_settings.esc, 0, 2)], [](int k) { g_settings.esc = (g_settings.esc + k + 3) % 3; }); }
+        r.slide("Game speed", d.pace, 0.25f, 2.f, 0.05f, 2, "x"); r.head("Show"); r.flag("Telemetry of the car", d.telemetry); r.flag("Solid boxes", d.boxes); r.flag("Ranks of the roads", d.roads); r.flag("Parking places", d.parking); r.flag("Where the traffic is going", d.splines);
+        r.head(""); r.press("Reset to defaults", [this] { devCommand("reset"); if (current) current->consoleBrakeScale = 1; g_settings.esc = 2; dev.telemetry = dev.boxes = dev.roads = dev.parking = dev.splines = dev.clock = dev.fly = dev.god = dev.ammo = dev.quiet = false; dev.belt = dev.freezeWanted = false; });
     }
 }
 
@@ -92,7 +93,7 @@ bool Game::updateDev(float& dt) {
     }
     if (input->devPressed) { input->devPressed = false; d.open = !d.open && !paused && !showMap && shopOpen < 0 && !garage.open; if (audioOk) audio.playUI(Sfx::Click, 0.35f); }
     if (paused || showMap || shopOpen >= 0 || garage.open) d.open = false;
-    if (current) { current->devPower = d.power; current->devGrip = d.grip; for (auto& e : vehicles) if (e.v.get() != current) e.v->devPower = e.v->devGrip = 1; }
+    if (current) { current->devPower = d.power; current->devGrip = d.grip; current->devRear = d.rear; for (auto& e : vehicles) if (e.v.get() != current) e.v->devPower = e.v->devGrip = e.v->devRear = 1; }
     if (d.god) { playerHealth = 100; } if (d.ammo) for (int w = 1; w < W_COUNT; w++) if (arsenal.owned[w]) { arsenal.reserve[w] = std::max(arsenal.reserve[w], 60); if (w != W_GRENADE) arsenal.clip[w] = std::max(arsenal.clip[w], 2); else arsenal.clip[w] = std::max(arsenal.clip[w], 1); }
     if (d.quiet && (wantedStars || traffic.reports.pending.stars)) clearWanted(nullptr);
     if (d.clock) { if (d.held < 0) d.held = hour; if (!d.open) hour = d.held; else d.held = hour; } else d.held = -1;
