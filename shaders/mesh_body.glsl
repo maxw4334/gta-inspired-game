@@ -312,9 +312,9 @@ void main() {
             float edge = STRIPE(abs(ax - (halfW - 0.6)), 0.08);
             if (style != 4u) line = max(line, edge);
             if (style >= 1u && style != 4u) {
-                bool parking = halfW == 10.0; // avenues: two lanes and a strip along the kerb
-                if (parking) line = max(line, STRIPE(abs(ax - 6.5), 0.06));
-                float lane = STRIPE(abs(ax - (parking ? 3.85 : halfW * 0.5)), 0.07) * step(fract(vUV.y / 9.0), 0.4);
+                bool turning = halfW == 10.0; // avenues: two lanes a side and one in the middle to turn left from, solid yellow outside, broken inside
+                if (turning) { line = max(STRIPE(abs(ax - 1.85), 0.06), STRIPE(abs(ax - 1.6), 0.06) * step(fract(vUV.y / 9.0), 0.4)); lineCol = vec3(0.95, 0.75, 0.15); float side_ = STRIPE(abs(ax - 8.85), 0.08); if (ax > 4.0) { line = side_; lineCol = vec3(0.9); } }
+                float lane = STRIPE(abs(ax - (turning ? 5.35 : halfW * 0.5)), 0.07) * step(fract(vUV.y / 9.0), 0.4);
                 line = max(line, lane);
             }
         }
@@ -666,6 +666,14 @@ void main() {
         boreEnv = (vec3(0.055, 0.052, 0.047) + mix(vec3(1.0, 0.86, 0.64), vec3(1.0, 0.96, 0.88), warm) * strip * (mat == MAT_PAINT ? 1.9 : 0.8)) / max(g.ambientSky.w, 0.2) + g.fogColor.rgb * dayIn * 0.5;
         refl = boreEnv * (ground_ ? (0.010 + 0.30 * fres) * smoothstep(0.30, 0.75, noise2(world.xz * 0.35) * 0.7 + noise2(world.xz * 1.9) * 0.3) : min(spec, 0.6) * (0.10 + 0.6 * fres)); // the road is damp in patches: it always seeps a little
     }
+    // Under a shop's roof everything shiny shows a pale ceiling with its lamps and the walls below that, never the sky.
+    bool roofed = indoor && !room && !bore && !cabin && tube < 0.0 && (abs(n.y) > 0.5 || inInterior(vRel) || mat == MAT_PAINT);
+    vec3 hall = vec3(0.0);
+    if (roofed) {
+        float tubes = smoothstep(0.55, 0.95, R.y) * smoothstep(0.34, 0.22, abs(fract((world.x + R.x * 2.0 / max(R.y, 0.2)) * 0.36) - 0.5));
+        hall = (mix(vec3(0.16, 0.15, 0.13), vec3(0.40, 0.37, 0.32), smoothstep(-0.1, 0.6, R.y)) + vec3(1.0, 0.94, 0.84) * tubes * 0.5) / max(g.ambientSky.w, 0.2);
+        if (mat != MAT_PAINT && spec > 0.0) refl = hall * min(spec, 0.8) * (0.10 + 0.6 * fres);
+    }
     if (cabin) refl = mix(refl, vec3(dot(refl, vec3(0.30, 0.59, 0.11))), 0.55) * (indoor ? 0.45 : 1.0); // through the windows, not straight from the sky
     if (room && mat == MAT_SIDEWALK && n.y > 0.5) refl += lampsHere * (0.035 + fres * 0.5);
     bool burnt = (uint(max(vInst.w, 0.0) + 0.5) & 16u) != 0u;
@@ -678,6 +686,7 @@ void main() {
         // a darker band where buildings and trees stand against the sky
         vec3 env = mix(ground, skyWithClouds(vec3(R.x, max(R.y, 0.03), R.z)) * mix(0.55, 1.0, smoothstep(0.05, 0.45, R.y)), line);
         if (room) env = mix(vec3(0.05), vec3(0.30, 0.28, 0.25), smoothstep(-0.2, 0.4, R.y)) / max(g.ambientSky.w, 0.2) + lampsHere * 1.6;
+        if (roofed) env = hall;
         if (bore) env = mix(vec3(0.03) / max(g.ambientSky.w, 0.2), boreEnv, smoothstep(-0.05, 0.10, R.y));
         refl = env * coat * mix(0.4, 1.0, ao) * (1.0 - worn);
         if (ndl > 0.0) specular += (1.0 - worn) * g.sunColor.rgb * pow(max(dot(n, H), 0.0), 900.0) * 18.0 * sh * g.sunDir.w * ndl;

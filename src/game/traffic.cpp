@@ -6,9 +6,9 @@
 #include "game/vehicle.h"
 #include <cstring>
 
-// Avenues (20 m) have two lanes a side and a parking strip, streets (14 m) one lane with a metre to spare beside the parked cars.
+// Avenues (20 m) have two lanes a side and one in the middle to turn left from, streets (14 m) one lane with a metre to spare beside the parked cars.
 static float laneOffset(const RoadEdge& e, int k) {
-    if (e.width >= 16.f && e.type != RoadType::Dirt) return e.width == 20.f ? (k ? 5.55f : 2.1f) : e.width * (k ? 0.375f : 0.125f);
+    if (e.width >= 16.f && e.type != RoadType::Dirt) return e.width == 20.f ? (k ? 7.05f : 3.55f) : e.width * (k ? 0.375f : 0.125f);
     return e.width == 14.f ? 2.35f : std::max(2.6f, e.width * 0.25f);
 }
 
@@ -51,11 +51,11 @@ void TrafficSystem::bendLanes(TrafficLane& l, TrafficLane& n, int node) const {
 }
 
 float TrafficSystem::roadSpeed(const RoadEdge& e) const {
-    if (e.bridge || e.tunnel) return e.type == RoadType::Highway ? 21.f : 19.f; // nothing crosses it: people get on with it
+    if (e.bridge || e.tunnel) return e.type == RoadType::Highway ? 25.f : 19.f; // nothing crosses it: people get on with it
     switch (e.type) {
-    case RoadType::Street: return 11.f;
-    case RoadType::Avenue: return e.boulevard ? 16.f : 14.f;
-    case RoadType::Highway: return 21.f;
+    case RoadType::Street: return e.tier == 4 ? 10.f : 14.5f;
+    case RoadType::Avenue: return 20.f;
+    case RoadType::Highway: return 25.f;
     case RoadType::Dirt: return 8.f;
     }
     return 11.f;
@@ -73,10 +73,11 @@ int TrafficSystem::chooseNext(int ei, int node, int lane, Rng& rng) const {
         if (E.type == RoadType::Dirt && cur.type != RoadType::Dirt) continue;
         int other = E.a == node ? E.b : E.a;
         vec2 dout = world->nodes[other].pos - world->nodes[node].pos;
-        if (glm::length(dout) < 0.1f) continue;
+        if (glm::length(dout) < 0.1f || world->nodes[other].degree == 1) continue; // only those who live there turn into a dead end
         float c = glm::dot(din, glm::normalize(dout));
         if (c < -0.5f) continue; // no sharp hairpins
         float wgt = c > 0.7f ? 2.2f : 1.f;
+        if (E.tier == 4 && cur.tier < 4) wgt *= 0.35f; // through traffic keeps to the bigger roads
         if (const vec2 to = focus - world->nodes[node].pos; glm::length(to) > 60.f) wgt *= glm::dot(glm::normalize(to), glm::normalize(dout)) > 0.3f ? 2.0f : 0.8f; // the streets round the player are the busy ones
         if (c <= 0.7f && lane >= 0 && lanes(ei) == 2) { // turn left from the middle, right from the kerb
             vec2 o = glm::normalize(dout); bool left = din.y * o.x - din.x * o.y > 0;
@@ -106,6 +107,7 @@ bool TrafficSystem::pickSpawn(vec3 p, vec3 camPos, vec3 camFwd, float rMin, floa
         if (e.type == RoadType::Dirt && (!civilian || rng.f() > .16f)) continue;
         int from = rng.chance(0.5f) ? e.a : e.b;
         int k = rng.irange(0, 1);
+        if (world->nodes[e.a].degree == 1) from = e.a; else if (world->nodes[e.b].degree == 1) from = e.b; // out of a dead end, not into it
         TrafficLane l = lane(ei, from, k);
         float len = glm::length(l.b - l.a);
         if (len < 25.f) continue;
@@ -289,6 +291,12 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
         if (!skirting) ai.skirtTo = 0;
     } else ai.skirtTo = 0;
     ai.skirt += clampf(ai.skirtTo - ai.skirt, -2.4f * dt, 2.4f * dt);
+    { // the lane in the middle of an avenue is for those about to turn left
+        const RoadEdge& road = world->edges[ai.edge]; const float left_ = len - s;
+        const bool in = road.tier == 2 && road.width == 20.f && !road.boulevard && ai.lane == 0 && turnSide(ai) > 0 && left_ < 46.f && world->nodes[ai.to].control == RoadNode::Lights;
+        ai.pocket += clampf((in ? 3.4f : 0.f) - ai.pocket, -3.f * dt, std::max(1.2f, spd * 0.22f) * dt * (spd > 0.5f ? 1.f : 0.f));
+        if (ai.pocket > 0.02f && want <= len + conn) target += vec2(dn.y, -dn.x) * (ai.pocket * (want <= len ? 1.f : 1.f - (want - len) / std::max(conn, 1.f)));
+    }
     if (std::fabs(ai.skirt) > 0.02f && want <= len + conn) target += vec2(dn.y, -dn.x) * ai.skirt;
     if (ai.pass > 0) { // pulling out round something parked in the lane
         ai.pass -= dt;

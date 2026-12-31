@@ -121,7 +121,7 @@ void buildSigns(Gen& g) {
     auto other = [&](int e, int n) { return w.edges[e].a == n ? w.edges[e].b : w.edges[e].a; };
     auto away = [&](int e, int n) { return glm::normalize(w.nodes[other(e, n)].pos - w.nodes[n].pos); };
     auto town = [&](vec2 p) { District d = w.districtAt(p.x, p.y); return d != District::Glades && d != District::Keys && d != District::Rock && d != District::Ocean; };
-    auto mph = [&](const RoadEdge& e) { return e.type == RoadType::Highway ? 55 : e.type == RoadType::Avenue ? 40 : 30; };
+    auto mph = [&](const RoadEdge& e) { return e.tier == 1 ? 65 : e.tier == 2 ? 45 : e.tier == 3 ? 35 : 25; };
     auto clear = [&](vec2 p, const RoadEdge* self) {
         if (onRoad(g, p, 0.25f, self) || g.built(p, 0.4f)) return false;
         for (auto& l : g.chunk(p).lamps) if (glm::length(vec2(l.pos.x, l.pos.z) - p) < 1.4f) return false;
