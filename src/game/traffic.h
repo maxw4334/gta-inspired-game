@@ -1,4 +1,5 @@
 #pragma once
+#include "game/stop_debug.h"
 #include "game/dispatch.h"
 #include "game/car_security.h"
 #include "game/auto_drive.h"
@@ -52,6 +53,8 @@ struct DriverAI {
     bool go = false;          // has decided to go
     bool waiting = false;     // held by a light, a sign or right of way (not stuck)
     bool blockedByPlayer = false;
+    traffic_debug::Reason stop_reason{};
+    float stopped_seconds=0;
     vec2 heldAt{0}; float limit = 0; // debug: what holds them up
 };
 
@@ -106,5 +109,5 @@ private:
     struct Turn { int node; const void* who; float left; }; // whose turn it is where everyone stops
     std::vector<Turn> turns;
     // Would going now cut someone off? within: seconds they are away; mine: my way in; turn: where I am going (1 left, -1 right)
-    bool crossingClear(const Vehicle& v, int node, vec2 mine, int turn, const std::vector<TrafficBody>& bodies, float within, bool oncomingOnly) const;
+    bool crossingClear(const Vehicle& v, int node, vec2 mine, int turn, const std::vector<TrafficBody>& bodies, float within, bool oncomingOnly, uint32_t* blocker=nullptr) const;
 };
