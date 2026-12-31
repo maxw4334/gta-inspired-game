@@ -77,7 +77,8 @@ struct ChunkData {
 };
 
 // Something put on the map by hand (builder/layer.h): a model of world/prefabs.h, where it stands and what it is in the game.
-struct Placed { std::string id, model; vec3 pos{0}; quat rot{1, 0, 0, 0}; vec3 scale{1}; std::string tag; };
+struct Slip { vec3 at{0}; float yaw = 0; int from = 0, until = 0, every = 0; }; // where a boat can tie up, and when one calls (minutes of the day; every 0: nobody does)
+struct Placed { std::string id, model; vec3 pos{0}; quat rot{1, 0, 0, 0}; vec3 scale{1}; std::string tag; std::vector<Slip> slips; };
 
 struct WorldData {
     // Everything of the city's that stands on a lot of its own: what the bulldozer can have. fixed: the game needs it.

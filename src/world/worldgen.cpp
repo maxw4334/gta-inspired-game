@@ -1,4 +1,5 @@
 #include "world/worldgen.h"
+#include "builder/district.h"
 #include "world/kit_weights.h"
 #include "world/terrain_edit.h"
 #include "world/edits.h"
@@ -1420,8 +1421,9 @@ void buildBlock(Gen& g, Gen::Block& blk, int landmark) {
     case District::Port: target = 42; break;
     default: break;
     }
+    const auto& rules = builder::districtRules(int(blk.d));
     // whole-block parks now and then
-    if (landmark < 0 && !blk.crossed && blk.d != District::Industrial && blk.d != District::Port && r.chance(blk.d == District::Downtown ? 0.06f : 0.08f)) { unit(g, imn, imx, y, "Park", false, [&] { buildPark(b, imn, imx); }); return; }
+    if (!rules.exclude.count("park") && landmark < 0 && !blk.crossed && blk.d != District::Industrial && blk.d != District::Port && r.chance(blk.d == District::Downtown ? 0.06f : 0.08f)) { unit(g, imn, imx, y, "Park", false, [&] { buildPark(b, imn, imx); }); return; }
     std::vector<std::pair<vec2, vec2>> lots;
     subdivide(r, imn, imx, target, lots);
     float dtDist = glm::length(c - DT_CENTER);
@@ -1472,6 +1474,49 @@ void buildBlock(Gen& g, Gen::Block& blk, int landmark) {
             a = na; z = nz;
         }
         const char* what = "Building"; auto plain = [&](BuildCtx& b, vec2 a, vec2 z) {
+        if (!rules.prefab_weights.empty()) {
+            // Use the original lot for the draw even when a new road clips it.
+            const vec2 mid=(lmn+lmx)*.5f, size=z-a;
+            const float roll=hash2f(int(mid.x*10),int(mid.y*10),0x1ab5);
+            auto fits=[&](const std::string& id){
+                if(id=="quay"){
+                    if(std::min(size.x,size.y)<18.f)return false;
+                    for(vec2 dir : {vec2(1,0),vec2(-1,0),vec2(0,1),vec2(0,-1)}){
+                        vec2 q=mid+dir*60.f;
+                        if(g.w.heightAt(q.x,q.y)<=WATER_LEVEL)return true;
+                    }
+                    return false;
+                }
+                if(id=="terminal")return size.x>=20 && size.y>=24;
+                if(id=="duplex")return size.x>=12 && size.y>=10;
+                if(id=="resort")return size.x>=12 && size.y>=12;
+                return id=="house" || id=="garden_block" || id=="promenade" ||
+                       id=="warehouse" || id=="containers" || id=="parking" || id=="tower";
+            };
+            const auto style=builder::chooseFill(rules,roll,fits);
+            if(style=="resort"){what="Hotel";buildHotel(b,a,z,b.r.range(12,30),mid.x>1200);}
+            else if(style=="promenade"){what="Promenade";buildMidrise(b,a,z,b.r.range(7,16),true);}
+            else if(style=="garden_block"){what="Garden block";buildMidrise(b,a,z,b.r.range(8,15),true);}
+            else if(style=="duplex"){what="Low-rise block";buildMidrise(b,a,z,7.f,true);}
+            else if(style=="house"){what="House";buildHouse(b,a,z);}
+            else if(style=="tower"){what="Tower";buildTower(b,a,z,b.r.range(48,80));}
+            else if(style=="containers"){what="Container yard";buildContainerYard(b,a,z);}
+            else if(style=="warehouse"){what="Warehouse";buildWarehouse(b,a,z);}
+            else if(style=="parking"){what="Parking lot";buildParkingLot(b,a,z);}
+            else if(style=="terminal" || style=="quay"){
+                // Keep an open paved working apron in front of the loading doors.
+                what=style=="quay"?"Quayside lot":"Freight terminal";
+                const float cut=a.y+size.y*(style=="quay"?.62f:.36f);
+                const vec3 center((a.x+z.x)*.5f,b.y+.16f,(a.y+cut)*.5f);
+                const vec3 half(size.x*.5f,.015f,(cut-a.y)*.5f);
+                b.c.main.addBox(center,half,rgb(0x93918a),MatParams());
+                b.c.farMesh.addBox(center,half,rgb(0x93918a),MatParams());
+                Rng tq(hash2i((int)std::lround(a.x+z.x),(int)std::lround(a.y+z.y),4417));
+                if(z.x-a.x>=16.f && z.y-cut>=14.f && tq.chance(kit_weights::TERMINAL.share)){BuildCtx kb{b.g,b.c,b.y,b.d,tq,b.imn,b.imx,b.open};kit::build(kb,{a.x,cut},z,7.5f,kit_weights::choose(kit_weights::TERMINAL,tq),1,b.d,tq);}
+                else buildWarehouse(b,{a.x,cut},z);
+            } else what="Vacant";
+            return;
+        }
         switch (blk.d) {
         case District::Downtown: {
             float hmax = lerpf(190.f, 45.f, saturate(dtDist / 430.f));
@@ -1513,11 +1558,13 @@ void buildBlock(Gen& g, Gen::Block& blk, int landmark) {
         // Many of them are put together from the kit instead (kit.inl). The plain one is made first and taken back, so that whatever
         // is drawn at random after it stays as it was: the same city, the same lots, other buildings on some of them.
         auto fill = [&](BuildCtx& b, vec2 a, vec2 z) {
-            const Mark m(g, c); plain(b, a, z); const std::string w = what; const vec2 size = z - a; if (std::min(size.x, size.y) < 13.f || size.x * size.y < 240.f || (w != "Tower" && w != "Block" && w != "Hotel" && w != "Warehouse" && !(w == "Container yard" && blk.d == District::Industrial))) return;
-            using namespace kit_weights; const Row& row = blk.d == District::Downtown ? DOWNTOWN : blk.d == District::Midtown ? MIDTOWN : blk.d == District::Meridian ? MERIDIAN : blk.d == District::Beach ? (w == "Hotel" ? OCEAN_DRIVE : BEACH) : blk.d == District::Brava ? BRAVA : w == "Warehouse" ? INDUSTRY : SUBURB;
-            Rng kq(hash2i((int)std::lround(a.x + z.x), (int)std::lround(a.y + z.y), 8821)); if (w == "Container yard") { if (!kq.chance(YARDS_BUILT_ON)) return; m.back(g); BuildCtx yb{g, ch, b.y, blk.d, kq, b.imn, b.imx, b.open}; const int t = kq.irange(0, 3); if (t == 0) (what = "Parking lot"), buildParkingLot(yb, a, z); else if (t == 1) (what = "Warehouse"), buildWarehouse(yb, a, z); else (what = "Block"), kit::build(yb, a, z, 14, kit::Loft, 0, blk.d, kq); return; }
-            if (!kq.chance(row.share)) return; const float tall = m.top(b.y + 0.15f) - b.y - 0.15f; m.back(g); const int shape = choose(row, kq);
-            const float gap[4] = {b.imx.y - z.y, a.y - b.imn.y, b.imx.x - z.x, a.x - b.imn.x}; int side = 0; for (int i = 1; i < 4; i++) if (gap[i] < gap[side] - 0.5f) side = i; if (w == "Hotel") side = 2; // the way to the street, or to the sea
+            const Mark m(g, c); plain(b, a, z); const std::string w = what; const vec2 size = z - a; if (std::min(size.x, size.y) < 13.f || size.x * size.y < 240.f) return;
+            using namespace kit_weights; const Row* row = nullptr;
+            if (w == "Hotel") row = c.x > 1200 ? &OCEAN_DRIVE : &BEACH; else if (w == "Promenade") row = &PROMENADE; else if (w == "Garden block" || w == "Low-rise block") row = blk.d == District::Beach ? &BEACH_GARDEN : &GARDEN; else if (w == "Warehouse") row = &INDUSTRY;
+            else if (w == "Tower" || w == "Block") row = blk.d == District::Downtown ? &DOWNTOWN : blk.d == District::Midtown ? &MIDTOWN : blk.d == District::Meridian ? &MERIDIAN : blk.d == District::Beach ? &BEACH : blk.d == District::Brava ? &BRAVA : &SUBURB;
+            Rng kq(hash2i((int)std::lround(a.x + z.x), (int)std::lround(a.y + z.y), 8821)); static const bool off = getenv("BK_NOKIT") != nullptr; if (off || !row || !kq.chance(row->share)) return; float tall = m.top(b.y + 0.15f) - b.y - 0.15f; m.back(g); const int shape = choose(*row, kq);
+            if (w == "Hotel" && kq.chance(TALL_RESORTS)) tall = kq.range(44, 76); // some stand out, or the beach is one even row
+            const float gap[4] = {b.imx.y - z.y, a.y - b.imn.y, b.imx.x - z.x, a.x - b.imn.x}; int side = 0; for (int i = 1; i < 4; i++) if (gap[i] < gap[side] - 0.5f) side = i; if (w == "Hotel" && c.x > 1200) side = 2; // the way to the street, or to the sea
             BuildCtx kb{g, ch, b.y, blk.d, kq, b.imn, b.imx, b.open}; kit::build(kb, a, z, std::max(7.f, tall * (shape == kit::Curve || shape == kit::Terrace ? 0.9f : 1.f)), shape, side, blk.d, kq);
         };
         const Rng asWas = r; vec2 na = a, nz = z; const bool cut = drawnRoom(g, a, z) < 3.4f;

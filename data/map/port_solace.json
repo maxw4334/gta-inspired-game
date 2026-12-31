@@ -619,7 +619,38 @@
     1.0,
     1.0
    ],
-   "tag": ""
+   "tag": "",
+   "interior_type": "parallax",
+   "boat_moorings": [
+    {
+     "id": "guest-0",
+     "offset": [
+      -7.0,
+      0.0,
+      -15.3
+     ],
+     "yaw": 0.0,
+     "arrivals": {
+      "start_minute": 1050,
+      "end_minute": 1430,
+      "interval_minutes": 80
+     }
+    },
+    {
+     "id": "guest-1",
+     "offset": [
+      7.0,
+      0.0,
+      -15.3
+     ],
+     "yaw": 0.0,
+     "arrivals": {
+      "start_minute": 1085,
+      "end_minute": 25,
+      "interval_minutes": 80
+     }
+    }
+   ]
   },
   {
    "id": "rest-walk-1",
@@ -679,7 +710,38 @@
     1.0,
     1.0
    ],
-   "tag": ""
+   "tag": "",
+   "interior_type": "parallax",
+   "boat_moorings": [
+    {
+     "id": "guest-0",
+     "offset": [
+      -7.0,
+      0.0,
+      -15.3
+     ],
+     "yaw": 0.0,
+     "arrivals": {
+      "start_minute": 1070,
+      "end_minute": 10,
+      "interval_minutes": 80
+     }
+    },
+    {
+     "id": "guest-1",
+     "offset": [
+      7.0,
+      0.0,
+      -15.3
+     ],
+     "yaw": 0.0,
+     "arrivals": {
+      "start_minute": 1105,
+      "end_minute": 45,
+      "interval_minutes": 80
+     }
+    }
+   ]
   },
   {
    "id": "rest-walk-2",
@@ -739,7 +801,38 @@
     1.0,
     1.0
    ],
-   "tag": ""
+   "tag": "",
+   "interior_type": "parallax",
+   "boat_moorings": [
+    {
+     "id": "guest-0",
+     "offset": [
+      -7.0,
+      0.0,
+      -15.3
+     ],
+     "yaw": 0.0,
+     "arrivals": {
+      "start_minute": 1090,
+      "end_minute": 30,
+      "interval_minutes": 80
+     }
+    },
+    {
+     "id": "guest-1",
+     "offset": [
+      7.0,
+      0.0,
+      -15.3
+     ],
+     "yaw": 0.0,
+     "arrivals": {
+      "start_minute": 1125,
+      "end_minute": 65,
+      "interval_minutes": 80
+     }
+    }
+   ]
   },
   {
    "id": "rest-dock",

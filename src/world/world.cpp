@@ -112,6 +112,7 @@ void World::setPlaced(Renderer& r, Physics& p, const std::vector<Placed>& all) {
     for (auto& o : all) {
         const prefabs::Model* m = prefabs::model(o.model); if (!m) continue; prefabs::settle(data, o);
         if (o.model.rfind("port.crane", 0) == 0) for (const char* part : {"moving.trolley", "moving.spreader", "moving.rope", "moving.box0", "moving.box1", "moving.box2", "moving.box3", "moving.box4", "moving.box5"}) shapeOf(r, part);
+        for (size_t i = 0; i < o.slips.size(); i++) if (o.slips[i].every > 0) { for (auto* b : {"boat.white", "boat.blue", "boat.red"}) shapeOf(r, b); vessels.push_back({data.placed.size() - 1, 0, p.addMovingBoxes(prefabs::model("boat.white")->boxes, vec3(o.pos.x, -300.f - 40.f * vessels.size(), o.pos.z), quat(1, 0, 0, 0)), (int)i}); }
         if (harbor::berth(o.model)) { shapeOf(r, o.model); const char* other = o.model == "port.berth" ? "moving.ship" : "moving.coaster"; shapeOf(r, other); for (int k = 0; k < 2; k++) vessels.push_back({data.placed.size() - 1, k, p.addMovingBoxes(prefabs::model(k ? other : o.model.c_str())->boxes, vec3(o.pos.x, -300.f - 40.f * vessels.size(), o.pos.z), o.rot)}); continue; }
         std::vector<CollisionBox> mine = m->boxes; for (auto& b : mine) { b.center = o.pos + o.rot * (b.center * o.scale); b.half *= o.scale; b.rot = o.rot * b.rot; }
         if (const JPH::BodyID id = p.addStaticBoxes(mine); !id.IsInvalid()) placedBodies.push_back(id);
@@ -226,6 +227,7 @@ void World::submit(Renderer& r, dvec3 cam, const QualitySettings& q, bool tight,
     const double now = clock + (alpha - 1.0) / 60.0;
     for (auto& o : data.placed) { // put there by hand
         if (harbor::berth(o.model)) { const auto s = harbor::ship(o, now); stand(s.which ? o.model == "port.berth" ? "moving.ship" : "moving.coaster" : o.model, s.pos, o.rot, o.scale); continue; }
+        for (auto& s : o.slips) if (const auto b = harbor::boat(o, s, minute); b.here) { static const char* B[3] = {"boat.white", "boat.blue", "boat.red"}; stand(B[b.which], b.pos, glm::angleAxis(b.yaw, vec3(0, 1, 0)), vec3(1)); }
         stand(o.model, o.pos, o.rot, o.scale); if (o.model.rfind("port.crane", 0) != 0 || glm::length(o.pos + t) > 700.f) continue;
         const auto k = harbor::crane(data.placed, o, now); auto at = [&](vec3 v) { return o.pos + o.rot * v; }; const float hook = 25.4f - k.low; static const char* BOX[6] = {"moving.box0", "moving.box1", "moving.box2", "moving.box3", "moving.box4", "moving.box5"};
         stand("moving.trolley", at({0, 26.4f, -k.out}), o.rot, vec3(1)); stand("moving.spreader", at({0, hook, -k.out}), o.rot, vec3(1)); if (k.loaded) stand(BOX[k.color], at({0, hook - 2.78f, -k.out}), o.rot, vec3(1)); else if (k.onQuay) stand(BOX[k.color], at({0, 0.02f, 0}), o.rot, vec3(1));
@@ -372,7 +374,7 @@ void World::drawPlaced() { // wharves and piers on the map
             for (float x = -h.x; x <= h.x + s; x += s) for (float z = -h.z; z <= h.z + s; z += s) { const vec3 p = c + q * vec3(std::min(x, h.x), 0, std::min(z, h.z)); const int u = (int)((p.x + WORLD_HALF) / mpp), v = (int)((p.z + WORLD_HALF) / mpp); if (u >= 0 && v >= 0 && u < R && v < R) data.mapImage[v * R + u] = col; } } }
 }
 void World::sail(Physics& p, float dt) {
-    for (auto& v : vessels) { const Placed& o = data.placed[v.placed]; const auto s = harbor::ship(o, clock); const bool here = s.which == v.which; p.moveBody(v.body, here ? s.pos : vec3(o.pos.x, -300.f - 40.f * (&v - vessels.data()), o.pos.z), o.rot, dt); }
+    for (auto& v : vessels) { const Placed& o = data.placed[v.placed]; if (v.slip >= 0) { const auto b = harbor::boat(o, o.slips[v.slip], minute); p.moveBody(v.body, b.here ? b.pos : vec3(o.pos.x, -300.f - 40.f * (&v - vessels.data()), o.pos.z), glm::angleAxis(b.yaw, vec3(0, 1, 0)), dt); continue; } const auto s = harbor::ship(o, clock); const bool here = s.which == v.which; p.moveBody(v.body, here ? s.pos : vec3(o.pos.x, -300.f - 40.f * (&v - vessels.data()), o.pos.z), o.rot, dt); }
 }
 void World::updateLamps(Physics& p, vec3 player) {
     for (size_t k = 0; k < fallen.size();) {

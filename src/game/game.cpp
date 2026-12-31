@@ -660,7 +660,7 @@ void Game::fixedStep(float dt) {
         for (auto& e : vehicles) e.v->traceBefore = e.v->velocity();
     }
     stepPlanes(dt, false);
-    world.sail(physics, dt); physics.step(dt);
+    world.minute = hour * 60; world.sail(physics, dt); physics.step(dt);
     stepPlanes(dt, true);
     if (recorder.active) for (auto& e : vehicles)
         e.v->traceImpulse = e.v->def.mass * glm::length(e.v->velocity()-e.v->traceBefore);

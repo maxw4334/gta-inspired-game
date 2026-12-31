@@ -9,6 +9,9 @@ constexpr float SIDE = 16.7f;                                                   
 bool berth(const std::string& model);                                            // is this a place where ships lie?
 struct Ship { vec3 pos{0}; int which = 0; bool moored = false; float since = 0; int visit = 0; }; // which of the two ships; since it tied up
 Ship ship(const Placed& berth, double clock);
+// The boats of guests (boat_moorings in the map's rows): one calls every so many minutes, stays a while, and goes. -z of the slip is the water.
+struct Boat { vec3 pos{0}; float yaw = 0; int which = 0; bool here = false, tied = false; };
+Boat boat(const Placed& owner, const Slip& s, float minute);
 struct Crane { float out = 0, low = 0; bool loaded = false; bool onQuay = false; int color = 0; }; // trolley toward the ship; the hook below it; what hangs there; what stands between its legs
 Crane crane(const std::vector<Placed>& all, const Placed& crane, double clock);
 }
