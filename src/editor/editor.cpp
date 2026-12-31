@@ -1,4 +1,5 @@
 #include "editor/editor.h"
+#include "game/traffic_hover.h"
 #include "builder/port.h"
 #include "core/settings.h"
 #include "render/ui.h"
@@ -19,11 +20,6 @@ V3 a3(vec3 a) { return {a.x, a.y, a.z}; }
 quat turnOf(const V3& r) { return quat(glm::radians(v3(r))); }
 const char* const TIERS[] = {"", "Highway", "Avenue", "Collector", "Side street"};
 constexpr uint32_t TEAL = IM_COL32(92, 240, 218, 255), PINK = IM_COL32(255, 107, 178, 255), GOLD = IM_COL32(255, 200, 80, 255), GREY = IM_COL32(190, 200, 215, 200), RED = IM_COL32(255, 90, 80, 255);
-float rayBox(vec3 from, vec3 dir, vec3 c, vec3 h, quat q) { // how far along, or -1
-    const quat i = glm::conjugate(q); const vec3 o = i * (from - c), d = i * dir; float a = 0, b = 1e9f;
-    for (int k = 0; k < 3; k++) { if (std::fabs(d[k]) < 1e-7f) { if (std::fabs(o[k]) > h[k]) return -1; continue; } float s = (-h[k] - o[k]) / d[k], t = (h[k] - o[k]) / d[k]; if (s > t) std::swap(s, t); a = std::max(a, s); b = std::min(b, t); if (a > b) return -1; }
-    return a;
-}
 }
 
 const char* Editor::nameOf(const std::string& m) { if (auto* i = prefabs::find(m)) return i->name; static std::string s; s = m; return s.c_str(); }
@@ -41,17 +37,18 @@ bool Editor::init(Renderer* r, Input* in, SDL_Window* w, GameStartOptions o) {
     col(ImGuiCol_CheckMark, 0.36f, 0.95f, 0.86f, 1); col(ImGuiCol_SliderGrab, 0.30f, 0.78f, 0.72f, 1); col(ImGuiCol_SliderGrabActive, 0.36f, 0.95f, 0.86f, 1); col(ImGuiCol_Tab, 0.11f, 0.13f, 0.18f, 1); col(ImGuiCol_TabSelected, 0.17f, 0.32f, 0.35f, 1); col(ImGuiCol_TabHovered, 0.20f, 0.42f, 0.44f, 1); col(ImGuiCol_DockingEmptyBg, 0, 0, 0, 0);
     s.ScaleAllSizes(ui);
     VkContext* c = r->context(); if (!ImGui_ImplSDL3_InitForVulkan(window)) return false;
-    ImGui_ImplVulkan_LoadFunctions([](const char* n, void* u) { return vkGetInstanceProcAddr((VkInstance)u, n); }, c->instance);
-    ImGui_ImplVulkan_InitInfo vi{}; vi.Instance = c->instance; vi.PhysicalDevice = c->gpu; vi.Device = c->device; vi.QueueFamily = c->queueFamily; vi.Queue = c->queue; vi.DescriptorPoolSize = 16; vi.MinImageCount = 2; vi.ImageCount = std::max(2u, (uint32_t)c->swapImages.size()); vi.UseDynamicRendering = true;
-    static VkFormat format; format = c->swapFormat; vi.PipelineRenderingCreateInfo = {VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO_KHR}; vi.PipelineRenderingCreateInfo.colorAttachmentCount = 1; vi.PipelineRenderingCreateInfo.pColorAttachmentFormats = &format;
-    if (!ImGui_ImplVulkan_Init(&vi)) return false; ImGui_ImplVulkan_CreateFontsTexture();
+    ImGui_ImplVulkan_LoadFunctions(VK_API_VERSION_1_3, [](const char* n, void* u) { return vkGetInstanceProcAddr((VkInstance)u, n); }, c->instance);
+    ImGui_ImplVulkan_InitInfo vi{}; vi.Instance = c->instance; vi.PhysicalDevice = c->gpu; vi.Device = c->device; vi.QueueFamily = c->queueFamily; vi.Queue = c->queue; vi.ApiVersion = VK_API_VERSION_1_3; vi.DescriptorPoolSize = 64; vi.MinImageCount = 2; vi.ImageCount = std::max(2u, (uint32_t)c->swapImages.size()); vi.UseDynamicRendering = true;
+    static VkFormat format; format = c->swapFormat; vi.PipelineInfoMain.PipelineRenderingCreateInfo = {VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO_KHR}; vi.PipelineInfoMain.PipelineRenderingCreateInfo.colorAttachmentCount = 1; vi.PipelineInfoMain.PipelineRenderingCreateInfo.pColorAttachmentFormats = &format;
+    if (!ImGui_ImplVulkan_Init(&vi)) return false;
     if (!game.init(renderer, input, window, o)) return false;
     renderer->overlay = [](VkCommandBuffer cmd) { if (ImDrawData* d = ImGui::GetDrawData()) ImGui_ImplVulkan_RenderDrawData(d, cmd); };
-    layer = saved = builder::current(); survey = builder::snapshot(game.world.data, 1337); makeSheet(); g_settings.perfOverlay = 0;
+    layer = saved = standing = builder::current(); makeSheet(); g_settings.perfOverlay = 0;
     target = game.world.data.spawnPos; game.dev.god = game.dev.quiet = true; game.audio.pause(true); return true;
 }
 
 void Editor::shutdown() {
+    if (building.valid()) building.wait();
     vkDeviceWaitIdle(renderer->context()->device); renderer->overlay = nullptr; ImGui_ImplVulkan_Shutdown(); ImGui_ImplSDL3_Shutdown(); ImGui::DestroyContext(); renderer->context()->destroyImage(img); vkDestroySampler(renderer->context()->device, smp, nullptr); game.shutdown();
 }
 
@@ -63,11 +60,11 @@ void Editor::askQuit() {
 
 // ------------------------------------------------------------------ changes
 bool Editor::dirty() const {
-    if (layer.objects.size() != saved.objects.size() || layer.notes.size() != saved.notes.size()) return true;
+    if (layer.objects.size() != saved.objects.size() || layer.notes.size() != saved.notes.size() || cityDiffers(layer, saved)) return true;
     for (size_t i = 0; i < layer.objects.size(); i++) if (!builder::same(layer.objects[i], saved.objects[i])) return true; for (size_t i = 0; i < layer.notes.size(); i++) if (!builder::same(layer.notes[i], saved.notes[i])) return true; return false;
 }
 void Editor::remember() { past.push_back(layer); if (past.size() > 200) past.erase(past.begin()); ahead.clear(); }
-void Editor::changed() { const double t = nowMs(); game.setLayout(builder::placedOf(layer)); warnedFor.clear(); if (!script.empty()) LOGI("layout set in %.1f ms", nowMs() - t); }
+void Editor::changed() { const double t = nowMs(); game.setLayout(builder::placedOf(layer)); warnedFor.clear(); rebuild(); if (!script.empty()) LOGI("layout set in %.1f ms", nowMs() - t); }
 void Editor::undo() { if (past.empty()) return; ahead.push_back(layer); layer = past.back(); past.pop_back(); changed(); say("Undone"); }
 void Editor::redo() { if (ahead.empty()) return; past.push_back(layer); layer = ahead.back(); ahead.pop_back(); changed(); say("Done again"); }
 bool Editor::save() { std::string why; if (builder::saveEdits(layer, why)) { saved = layer; say("Saved. The game shows it the next time it starts"); return true; } say("Could not save: " + why); LOGE("Save: %s", why.c_str()); return false; }
@@ -75,12 +72,23 @@ std::string Editor::newId(const char* kind) const { static uint32_t n = 0; for (
 Object* Editor::chosen() { if (pick == Pick::Placed) for (auto& o : layer.objects) if (o.id == picked) return &o; return nullptr; }
 Note* Editor::chosenNote() { if (pick == Pick::Note) for (auto& n : layer.notes) if (n.id == picked) return &n; return nullptr; }
 void Editor::remove() {
+    if (pick == Pick::Building && pickedAt >= 0) { raze({{std::string(game.world.data.lots[pickedAt].what) == "Container yard" ? 1 : 0, pickedAt, "", game.world.data.lots[pickedAt].center}}); pick = Pick::None; return; }
+    if (pick == Pick::Drawn) { raze({{2, -1, picked, vec3(0)}}); pick = Pick::None; return; }
+    if (pick == Pick::Road) { const auto& e = game.world.data.edges[pickedAt]; const vec2 m = (game.world.data.nodes[e.a].pos + game.world.data.nodes[e.b].pos) * 0.5f; const auto& S = game.world.data.streets; int best = -1; float bd = 20; for (size_t i = 0; i < S.size(); i++) { const vec2 d = S[i].b - S[i].a; const float t = saturate(glm::dot(m - S[i].a, d) / std::max(glm::dot(d, d), 0.01f)), l = glm::length(S[i].a + d * t - m); if (l < bd) { bd = l; best = (int)i; } } if (best >= 0) raze({{2, best, "", vec3(0)}}); pick = Pick::None; return; }
     if (Object* o = chosen()) { remember(); const std::string id = o->id; std::erase_if(layer.objects, [&](auto& a) { return a.id == id; }); pick = Pick::None; changed(); say("Removed. Ctrl+Z brings it back"); }
     else if (Note* n = chosenNote()) { remember(); const std::string id = n->id; std::erase_if(layer.notes, [&](auto& a) { return a.id == id; }); pick = Pick::None; say("Note removed"); }
 }
 void Editor::twin() { if (Object* o = chosen()) { Object c = *o; const prefabs::Model* m = prefabs::model(c.prefab); remember(); c.id = newId("p"); c.tag.clear(); const vec3 s = turnOf(c.rotation) * vec3((m ? m->mx.x - m->mn.x : 4) * c.scale[0] + 1.f, 0, 0); for (int i = 0; i < 3; i++) c.position[i] += s[i]; layer.objects.push_back(c); picked = c.id; changed(); } }
 void Editor::drop() { // onto whatever is under it, but not onto itself
     Object* o = chosen(); if (!o) return; Layer without = layer; std::erase_if(without.objects, [&](auto& a) { return a.id == o->id; }); game.world.setPlaced(*renderer, game.physics, builder::placedOf(without)); const RayHit h = game.physics.castRay(v3(o->position) + vec3(0, 40, 0), vec3(0, -1, 0), 200, true); remember(); o = chosen(); if (h.hit) o->position[1] = h.point.y; changed(); }
+
+bool Editor::cityDiffers(const Layer& a, const Layer& b) const { if (a.roads.size() != b.roads.size() || a.gone.size() != b.gone.size()) return true; for (size_t i = 0; i < a.roads.size(); i++) if (!builder::same(a.roads[i], b.roads[i])) return true; for (size_t i = 0; i < a.gone.size(); i++) if (!builder::same(a.gone[i], b.gone[i])) return true; return false; }
+void Editor::rebuild() { // starts one if the city that stands is not the one asked for, and none is on its way
+    if (building.valid() || !cityDiffers(layer, standing)) return; inWork = layer; workFrom = nowMs(); building = std::async(std::launch::async, [e = builder::editsOf(layer)] { return World::build(1337, e); });
+}
+void Editor::settle() { // done? Then swap it in, and go on if there have been more changes meanwhile
+    if (!building.valid()) return; if (building.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return; auto next = building.get(); if (dragging) return; game.setWorld(*next); standing = inWork; game.setLayout(builder::placedOf(layer)); if (pick == Pick::Building || pick == Pick::Road) pick = Pick::None; LOGI("city rebuilt in %.0f ms", nowMs() - workFrom); rebuild();
+}
 
 std::vector<std::string> Editor::roles() const { std::vector<std::string> v{"safehouse"}; for (auto& l : game.world.data.landmarks) if (l.name.rfind("Fence - ", 0) == 0) v.push_back(l.name); return v; }
 
@@ -142,8 +150,9 @@ void Editor::click(vec2 at) {
     float best = 1e9f; pick = Pick::None; if (g.on) best = glm::length(g.at - eye) + 0.6f; const float reach = best; bool any = false;
     for (auto& o : layer.objects) { const prefabs::Model* m = prefabs::model(o.prefab); if (!m) continue; const quat q = turnOf(o.rotation); const vec3 s = v3(o.scale), p = v3(o.position); auto test = [&](vec3 c, vec3 h, quat k) { const float t = rayBox(r.from, r.dir, p + q * (c * s), h * s, q * k); if (t >= 0 && t < best + (any ? 0 : 0.3f)) { best = t; any = true; pick = Pick::Placed; picked = o.id; } }; if (m->boxes.empty()) test((m->mn + m->mx) * 0.5f, (m->mx - m->mn) * 0.5f, quat(1, 0, 0, 0)); for (auto& b : m->boxes) test(b.center, b.half, b.rot); for (auto& b : m->plants) test(b.pos + vec3(0, b.height * 0.5f, 0), vec3(b.height * 0.18f, b.height * 0.5f, b.height * 0.18f), quat(1, 0, 0, 0)); }
     if (pick == Pick::Placed) return; best = reach;
-    for (size_t i = 0; i < survey.objects.size(); i++) { auto& b = survey.objects[i]; const float t = rayBox(r.from, r.dir, v3(b.position), v3(b.scale) * 0.5f + vec3(0.1f), turnOf(b.rotation)); if (t >= 0 && t < best) { best = t; pick = Pick::Building; pickedAt = (int)i; } }
-    if (pick != Pick::None || !g.on) return; const auto& D = game.world.data; float near_ = 1e9f;
+    { const auto& L = game.world.data.lots; for (size_t i = 0; i < L.size(); i++) { if (!L[i].what[0]) continue; const float t = rayBox(r.from, r.dir, L[i].center, L[i].half + vec3(0.1f), quat(1, 0, 0, 0)); if (t >= 0 && t < best) { best = t; pick = Pick::Building; pickedAt = (int)i; } } }
+    if (pick != Pick::None || !g.on) return; for (auto& q : layer.roads) for (size_t k = 0; k < q.points.size(); k++) { const vec2 at2(g.at.x, g.at.z), a(q.points[k][0], q.points[k][2]), d2 = k + 1 < q.points.size() ? vec2(q.points[k + 1][0], q.points[k + 1][2]) - a : vec2(0); const float t = saturate(glm::dot(at2 - a, d2) / std::max(glm::dot(d2, d2), 0.01f)); const RoadKind* K = roadKind(q.kind); if (glm::length(a + d2 * t - at2) < (q.radius > 0 ? q.radius + 5.f : K ? K->width * 0.5f : 5.f)) { pick = Pick::Drawn; picked = q.id; return; } }
+    const auto& D = game.world.data; float near_ = 1e9f;
     for (size_t i = 0; i < D.edges.size(); i++) { auto& e = D.edges[i]; const vec2 a = D.nodes[e.a].pos, d = D.nodes[e.b].pos - a, q = vec2(g.at.x, g.at.z) - a; const float t = saturate(glm::dot(q, d) / std::max(glm::dot(d, d), 0.01f)), l = glm::length(q - d * t); if (l < e.width * 0.5f + 0.5f && l < near_ && std::fabs(lerpf(D.nodes[e.a].y, D.nodes[e.b].y, t) - g.at.y) < 3) { near_ = l; pick = Pick::Road; pickedAt = (int)i; } }
 }
 
@@ -179,8 +188,18 @@ void Editor::frame(float dt) {
     else { game.weather.update(dt, game.hour, target); if (game.weather.mapDirty) { renderer->setWeatherMap(game.weather.map.data(), Weather::MAP_N, Weather::MAP_ORIGIN, Weather::MAP_SIZE); game.weather.mapDirty = false; } game.gameTime += dt; }
     if (speed != tried) { tried = speed != 0; game.audio.pause(!tried); }
     camera(dt); ImGuizmo::SetOrthographic(false); ImGuizmo::SetRect(0, 0, ImGui::GetIO().DisplaySize.x, ImGui::GetIO().DisplaySize.y); ImGuizmo::SetDrawlist(ImGui::GetBackgroundDrawList());
-    windows(); shortcuts(); if (playing) { ImGui::Render(); game.render(); return; } overlay();
-    auto& io = ImGui::GetIO(); const vec2 m(io.MousePos.x, io.MousePos.y); const bool over = !io.WantCaptureMouse && !ImGuizmo::IsOver() && !ImGuizmo::IsUsing(); static vec2 down(0); if (over && ImGui::IsMouseClicked(0)) down = m; if (over && ImGui::IsMouseReleased(0) && glm::length(m - down) < 6 * ui) click(m);
+    settle(); windows(); shortcuts(); if (playing) { ImGui::Render(); game.render(); return; } overlay();
+    auto& io = ImGui::GetIO(); const vec2 m(io.MousePos.x, io.MousePos.y); const bool over = !io.WantCaptureMouse && !ImGuizmo::IsOver() && !ImGuizmo::IsUsing(); static vec2 down(0); if (mode == Mode::Bulldoze && holding.empty() && !noting) bulldozer(); else if (mode == Mode::Roads && holding.empty() && !noting) roadTool(); else if (over && ImGui::IsMouseClicked(0)) down = m; if (mode == Mode::Select || !holding.empty() || noting) if (over && ImGui::IsMouseReleased(0) && glm::length(m - down) < 6 * ui) click(m);
+    if(over && !ImGui::IsAnyMouseDown() && !ImGui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopup)){
+        const Ray cursor=ray(m);
+        auto label=traffic_debug::hover(game.vehicles,[&](const Vehicle& car){
+            return rayBox(cursor.from,cursor.dir,car.position(),car.def.size*0.5f,car.rotation());
+        },[&](float t){
+            const Hit surface=ground(cursor);
+            return !surface.on || t<=glm::length(surface.at-cursor.from)+0.3f;
+        });
+        if(!label.empty())ImGui::SetTooltip("%s",label.c_str());
+    }
     bool shown = false; if (!holding.empty() && !io.WantCaptureMouse) if (const Hit g = ground(ray(m)); g.on) { game.world.shapeOf(*renderer, holding); const Placed p = ghost(g.at); game.world.data.placed.push_back(p); shown = true; if (auto* q = prefabs::model(holding)) frameBox(p.pos + p.rot * ((q->mn + q->mx) * 0.5f), (q->mx - q->mn) * 0.5f, p.rot, TEAL, 1.5f); }
     ImGui::Render(); game.render(); if (shown) game.world.data.placed.pop_back();
 }

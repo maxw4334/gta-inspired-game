@@ -314,6 +314,7 @@ std::vector<vec2> Game::findRoute(vec2 from, vec2 to) const {
         if (d > dist[n]) continue;
         if ((n == g || n == g2) && dist[g] < 1e29f && dist[g2] < 1e29f) break;
         for (int ei : world.data.nodeEdges[n]) {
+            if (E[ei].oneWay && E[ei].a != n) continue;
             int m = E[ei].a == n ? E[ei].b : E[ei].a;
             float nd = d + glm::length(N[m].pos - N[n].pos) * (E[ei].type == RoadType::Dirt ? 1.6f : 1.f);
             if (nd < dist[m]) { dist[m] = nd; prev[m] = n; q.push({nd, m}); }

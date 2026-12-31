@@ -213,7 +213,7 @@ void buildSigns(Gen& g) {
         const RoadNode& n = w.nodes[i];
         if (n.bridge) continue;
         for (int e0 : inc[i]) {
-            const RoadEdge& e = w.edges[e0]; if (!e.bridge) continue;
+            const RoadEdge& e = w.edges[e0]; if (!e.bridge || (e.drawn && e.tier > 1)) continue;
             int at = (int)i, e1 = e0; float len = 0; bool tube = false;
             for (int guard = 0; guard < 200; guard++) { // along the deck to its other end, keeping straight on
                 len += glm::length(w.nodes[other(e1, at)].pos - w.nodes[at].pos); tube |= w.edges[e1].tunnel;

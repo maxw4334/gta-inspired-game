@@ -8,12 +8,13 @@
 #include <variant>
 #include <optional>
 #include <map>
+#include <set>
 
 namespace builder {
 using Id=std::string;
 using V3=std::array<float,3>; // metres, +Y up
 using Rect=std::array<float,4>; // minX,minZ,maxX,maxZ
-struct Node { Id id; V3 position; int control=0; };
+struct Node { Id id; V3 position; int control=0; std::string junction; float radius=16; };
 struct Road {
     Id id,a,b;
     V3 c1,c2; // absolute cubic Bezier handles
@@ -44,7 +45,13 @@ struct Prefab {
     std::vector<V3> vertices;
     std::vector<std::array<uint32_t,4>> faces; // ABC and 0xRRGGBB
 };
+struct Transform { V3 position{},rotation{}; };
+struct Overlay {
+    std::set<Id> deleted;
+    std::map<Id,Transform> transforms;
+};
 struct Document {
+    Overlay overlay;
     std::string name="port_solace";
     uint32_t seed=1337;
     int side=1024;
@@ -64,7 +71,7 @@ void validate(const Document&,const Catalog&);
 Document load(const Path&,const Catalog&);
 void save(const Path&,const Document&,const Catalog&);
 
-using Record=std::variant<Node,Road,DistrictRow,Parcel,Object,Poi>;
+using Record=std::variant<Node,Road,DistrictRow,Parcel,Object,Poi,Overlay>;
 struct Change { std::optional<Record> before,after; size_t index=size_t(-1); };
 enum Dirty : unsigned { Visual=1, Collision=2, Parking=4, Navigation=8, Traffic=16, Gameplay=32 };
 struct Rebuild { unsigned dirty; Change change; };
@@ -80,6 +87,9 @@ class History {
 public:
     History(Document& d,const Catalog& c,Apply a):doc(d),assets(c),apply(std::move(a)){}
     bool edit(Change);
+    bool DeleteObject(const Id&);
+    bool MoveObject(const Id&,V3 position,V3 rotation);
+    bool BulldozeRegion(Rect bounds,unsigned filterMask=7);
     bool undo();
     bool redo();
 };

@@ -532,7 +532,7 @@ private:
     bool bannerPassed = false;
     std::string bannerSub, bannerTitle; // title: empty for a mission
     void initMissions();
-    void initBuyers(); void placedMarks(); void setLayout(const std::vector<Placed>& all);
+    void initBuyers(); void placedMarks(); void setWorld(World::Next& next); void setLayout(const std::vector<Placed>& all);
     void finishHotWheels(uint32_t id);
     int lessonsDone = 0; bool lessonSample=false;
     bool training() const { return mission.active && mission.lesson==1; }

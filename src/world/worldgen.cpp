@@ -1,4 +1,6 @@
 #include "world/worldgen.h"
+#include "world/edits.h"
+#include "builder/coupling.h"
 #include <memory>
 #include <functional>
 #include "world/aircraft.h"
@@ -167,6 +169,11 @@ struct Gen {
         }
         return false;
     }
+
+    const MapEdits* edits = nullptr; const vec2* lotKey = nullptr; bool drawn = false, scatter = false; // scatter: things strewn about go by the roads as they were, so that an edit does not shuffle them
+    std::vector<RoadEdge> baseEdges; struct Ring { vec2 at; float r, y; bool deck; struct Arm { float a, width; }; std::vector<Arm> arms; }; std::vector<Ring> rings;
+    std::map<int, builder::coupling::Plan> coupled; // junctions touched by a drawn road: how far each road stops short, the corners, the one surface in the middle
+    const builder::coupling::End* seam(int node, const RoadEdge& e) const { if (coupled.empty()) return nullptr; auto it = coupled.find(node); if (it == coupled.end()) return nullptr; const int k = int(&e - w.edges.data()); for (auto& s : it->second.ends) if (s.arm.edge == k) return &s; return nullptr; }
 
     explicit Gen(WorldData& wd, uint32_t seed) : w(wd), rng(seed) {}
 
@@ -393,6 +400,7 @@ void buildHouse(BuildCtx& b, vec2 mn, vec2 mx) {
     }
 }
 
+template <class F> void unit(Gen& g, vec2 a, vec2 z, float y, const char* what, bool fixed, F&& build, bool lawn = true); // edits.inl
 #include "world/glades_homes.inl"
 
 void buildWarehouse(BuildCtx& b, vec2 mn, vec2 mx) {
@@ -1267,6 +1275,7 @@ void buildLandmark(BuildCtx& b, vec2 mn, vec2 mx, LandmarkType t, vec2& outMn, v
     b.g.w.landmarks.push_back(lm);
 }
 
+#include "world/edits.inl"
 // ------------------------------------------------------------------ blocks
 void subdivide(Rng& r, vec2 mn, vec2 mx, float target, std::vector<std::pair<vec2, vec2>>& out, int depth = 0) {
     vec2 s = mx - mn;
@@ -1367,7 +1376,9 @@ void buildBlock(Gen& g, Gen::Block& blk, int landmark) {
     Rng r(hash2i((int)c.x, (int)c.y, 991));
     // Sidewalk slab with curb
     vec2 h = (mx - mn) * 0.5f;
-    if (!blk.crossed) {
+    const bool driven = drawnRoom(g, mn, mx, true) < 0.f; // somebody drew a road through it
+    if (driven && !blk.crossed) stripSlab(g, ch, mn, mx, y);
+    else if (!blk.crossed) {
         ch.main.addBoxSides(vec3(c.x, y + 0.075f, c.y), vec3(h.x, 0.075f, h.y), rgb(0xb0aca4), MatParams(MAT_DEFAULT), rgb(0xc8c4bc), MatParams(MAT_SIDEWALK));
         ch.farMesh.addQuad(vec3(mn.x, y + 0.15f, mx.y), vec3(mx.x, y + 0.15f, mx.y), vec3(mx.x, y + 0.15f, mn.y), vec3(mn.x, y + 0.15f, mn.y), rgb(0xc8c4bc), MatParams(MAT_SIDEWALK));
         ch.boxes.push_back({vec3(c.x, y + 0.075f, c.y), vec3(h.x, 0.075f, h.y)});
@@ -1384,6 +1395,7 @@ void buildBlock(Gen& g, Gen::Block& blk, int landmark) {
     if (landmark >= 0) {
         vec2 la, lz;
         buildLandmark(b, imn, imx, (LandmarkType)(landmark & 255), la, lz, landmark >> 8);
+        { const Landmark& lm = g.w.landmarks.back(); const vec2 c2 = (la + lz) * 0.5f, h2 = (lz - la) * 0.5f; g.w.lots.push_back({vec3(c2.x, y + 4.f, c2.y), vec3(h2.x, 4.f, h2.y), lm.type == LandmarkType::Safehouse ? "" : "Place", true, false}); }
         exMn = la - vec2(4.f); exMx = vec2(lz.x + 4.f, imx.y + 1.f); // keep the forecourt in front of the door clear
         if ((LandmarkType)landmark == LandmarkType::CarDealer && lz.x + 18.f < imx.x) {
             buildParkingLot(b, vec2(lz.x + 4.f, imn.y + (imx.y - imn.y) * 0.4f), imx); // forecourt lot beside the showroom
@@ -1403,7 +1415,7 @@ void buildBlock(Gen& g, Gen::Block& blk, int landmark) {
     default: break;
     }
     // whole-block parks now and then
-    if (landmark < 0 && !blk.crossed && blk.d != District::Industrial && blk.d != District::Port && r.chance(blk.d == District::Downtown ? 0.06f : 0.08f)) { buildPark(b, imn, imx); return; }
+    if (landmark < 0 && !blk.crossed && blk.d != District::Industrial && blk.d != District::Port && r.chance(blk.d == District::Downtown ? 0.06f : 0.08f)) { unit(g, imn, imx, y, "Park", false, [&] { buildPark(b, imn, imx); }); return; }
     std::vector<std::pair<vec2, vec2>> lots;
     subdivide(r, imn, imx, target, lots);
     float dtDist = glm::length(c - DT_CENTER);
@@ -1453,43 +1465,51 @@ void buildBlock(Gen& g, Gen::Block& blk, int landmark) {
             if (best == 0) nz.x = exMn.x; else if (best == 1) na.x = exMx.x; else if (best == 2) nz.y = exMn.y; else na.y = exMx.y;
             a = na; z = nz;
         }
+        const char* what = "Building"; auto fill = [&](BuildCtx& b, vec2 a, vec2 z) {
         switch (blk.d) {
         case District::Downtown: {
             float hmax = lerpf(190.f, 45.f, saturate(dtDist / 430.f));
-            if (r.chance(0.08f)) buildParkingLot(b, a, z);
-            else buildTower(b, a, z, r.range(hmax * 0.45f, hmax));
+            if (b.r.chance(0.08f)) (what = "Parking lot", buildParkingLot(b, a, z));
+            else (what = "Tower"), buildTower(b, a, z, b.r.range(hmax * 0.45f, hmax));
             break;
         }
         case District::Midtown:
-            if (r.chance(0.1f)) buildParkingLot(b, a, z);
-            else buildMidrise(b, a, z, r.range(10, 42), r.chance(0.3f));
+            if (b.r.chance(0.1f)) (what = "Parking lot", buildParkingLot(b, a, z));
+            else (what = "Block"), buildMidrise(b, a, z, b.r.range(10, 42), b.r.chance(0.3f));
             break;
         case District::Residential: case District::Islet:
-            if (r.chance(0.12f)) buildMidrise(b, a, z, r.range(7, 14), true);
-            else buildHouse(b, a, z);
+            if (b.r.chance(0.12f)) (what = "Block"), buildMidrise(b, a, z, b.r.range(7, 14), true);
+            else (what = "House"), buildHouse(b, a, z);
             break;
         case District::Brava:
-            if (r.chance(0.5f)) buildMidrise(b, a, z, r.range(7, 21), true);
-            else buildHouse(b, a, z);
+            if (b.r.chance(0.5f)) (what = "Block"), buildMidrise(b, a, z, b.r.range(7, 21), true);
+            else (what = "House"), buildHouse(b, a, z);
             break;
         case District::Meridian:
-            if (r.chance(0.08f)) buildParkingLot(b, a, z);
-            else if (r.chance(0.25f)) buildMidrise(b, a, z, r.range(18, 45), false);
-            else buildTower(b, a, z, r.range(55, 150) * lerpf(0.6f, 1.f, saturate((800.f - c.y) / 350.f)));
+            if (b.r.chance(0.08f)) (what = "Parking lot", buildParkingLot(b, a, z));
+            else if (b.r.chance(0.25f)) (what = "Block"), buildMidrise(b, a, z, b.r.range(18, 45), false);
+            else (what = "Tower"), buildTower(b, a, z, b.r.range(55, 150) * lerpf(0.6f, 1.f, saturate((800.f - c.y) / 350.f)));
             break;
         case District::Industrial: case District::Port:
-            if (r.chance(blk.d == District::Port ? 0.55f : 0.35f)) buildContainerYard(b, a, z);
-            else if (r.chance(0.2f)) buildParkingLot(b, a, z);
-            else buildWarehouse(b, a, z);
+            if (b.r.chance(blk.d == District::Port ? 0.55f : 0.35f)) (what = "Container yard"), buildContainerYard(b, a, z);
+            else if (b.r.chance(0.2f)) (what = "Parking lot", buildParkingLot(b, a, z));
+            else (what = "Warehouse"), buildWarehouse(b, a, z);
             break;
         case District::Beach: {
             bool oceanDrive = c.x > 1200;
-            if (oceanDrive) buildHotel(b, a, z, r.range(12, 34), true);
-            else buildMidrise(b, a, z, r.range(18, 75), r.chance(0.6f));
+            if (oceanDrive) (what = "Hotel"), buildHotel(b, a, z, b.r.range(12, 34), true);
+            else (what = "Block"), buildMidrise(b, a, z, b.r.range(18, 75), b.r.chance(0.6f));
             break;
         }
         default: break;
         }
+        };
+        const Rng asWas = r; vec2 na = a, nz = z; const bool cut = drawnRoom(g, a, z) < 3.4f;
+        if (cut) { // the drawn road wants some of it: the biggest rectangle left beside it
+            float best = 0; for (int side = 0; side < 4; side++) for (float f : {0.15f, 0.3f, 0.45f, 0.6f}) { vec2 p = a, q = z; const vec2 d = (z - a) * f; if (side == 0) p.x += d.x; else if (side == 1) q.x -= d.x; else if (side == 2) p.y += d.y; else q.y -= d.y; const vec2 k = q - p; if (std::min(k.x, k.y) > 9.f && k.x * k.y > best && drawnRoom(g, p, q) > 3.4f) { best = k.x * k.y; na = p; nz = q; } }
+            const Mark m(g, c); fill(b, a, z); m.back(g); if (best <= 0) continue; Rng own = asWas; BuildCtx bb{g, ch, y, blk.d, own, b.imn, b.imx, b.open, b.front}; const size_t at = g.w.lots.size(); const vec2 key = (a + z) * 0.5f; g.lotKey = &key; unit(g, na, nz, y, what, false, [&] { fill(bb, na, nz); }); g.lotKey = nullptr; g.w.lots[at].what = what; continue;
+        }
+        const size_t at = g.w.lots.size(); unit(g, a, z, y, "", false, [&] { fill(b, a, z); }); g.w.lots[at].what = what;
     }
 }
 
@@ -1530,6 +1550,9 @@ void edgeTrim(const Gen& g, const RoadEdge& e, float& ta, float& tb) {
     };
     if (A.through) ta = throughTrim(A);
     if (B.through) tb = throughTrim(B);
+    if (A.ring) ta = e.ring ? 0.f : 3.4f; if (B.ring) tb = e.ring ? 0.f : 3.4f; // up to the round, a little under it
+    if (const auto* c = g.seam(e.a, e)) ta = c->back; if (const auto* c = g.seam(e.b, e)) tb = c->back;
+    if (A.ring || B.ring || !g.coupled.empty() && (g.coupled.count(e.a) || g.coupled.count(e.b))) return;
     // A bridge that lands beside a street stays flat until its near corner is clear of it, and only then climbs.
     auto clearOf = [&](int ni, vec2 out) {
         const RoadNode& n = g.w.nodes[ni]; float t = 0;
@@ -1560,7 +1583,7 @@ float edgeHeight(const Gen& g, const RoadEdge& e, float s) {
 
 // Is this spot on some road's surface (other than `self`)? Keeps lamps and trees out of the lanes.
 bool onRoad(const Gen& g, vec2 p, float pad, const RoadEdge* self) {
-    for (auto& o : g.w.edges) {
+    for (auto& o : g.scatter ? g.baseEdges : g.w.edges) {
         if (&o == self) continue;
         vec2 a = g.w.nodes[o.a].pos, ab = g.w.nodes[o.b].pos - a;
         float t = clampf(glm::dot(p - a, ab) / std::max(glm::dot(ab, ab), 1e-3f), 0.f, 1.f);
@@ -1578,7 +1601,7 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
     const RoadNode& B = g.w.nodes[e.b];
     vec2 d = B.pos - A.pos;
     float len = glm::length(d);
-    if (len < 0.5f) return;
+    if (len < 0.5f || e.ring) return; // the round is made in one piece: ringIslands
     vec2 dir = d / len, side(-dir.y, dir.x);
     float ta, tb;
     edgeTrim(g, e, ta, tb);
@@ -1588,8 +1611,8 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
     // for bridge ramps this is what lets cars drive up from street level.
     float ya = A.y, yb = B.y;
     float hw = e.width * 0.5f;
-    uint8_t style = e.type == RoadType::Street ? 0 : (e.type == RoadType::Dirt ? 3 : 1);
-    if (style == 0 && hood::quiet(g, e, pa, pb)) style = 5; // no paint on a street of houses
+    uint8_t style = e.oneWay ? (e.lanes > 1 ? 0 : 5) : e.type == RoadType::Street ? 0 : (e.type == RoadType::Dirt ? 3 : 1);
+    if (style == 0 && !e.drawn && hood::quiet(g, e, pa, pb)) style = 5; // no paint on a street of houses
     vec3 col = e.type == RoadType::Dirt ? rgb(0x8a7a5a) : rgb(0xffffff);
     // params.y = 1 marks roads without street lamps (bridges); the shader places lamp light pools from uv.
     MatParams m(e.type == RoadType::Dirt ? MAT_TERRAIN : MAT_ROAD, e.bridge ? 1 : 0, style, (uint8_t)std::min(255.f, e.width));
@@ -1602,7 +1625,7 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
     // the +side corner of this road move along `on`, the way it leaves the node.
     auto mitre = [&](int ni, vec2 on) {
         const RoadNode& n = g.w.nodes[ni];
-        if (n.degree != 2) return vec2(0);
+        if (n.degree != 2 || g.coupled.count(ni)) return vec2(0);
         for (auto& o : g.w.edges) {
             if (&o == &e || (o.a != ni && o.b != ni)) continue;
             vec2 from = glm::normalize(n.pos - g.w.nodes[o.a == ni ? o.b : o.a].pos); // straight on would be from == on
@@ -1621,7 +1644,7 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
         // a ramp meets the street at the height of the junction it starts from
         float l0 = e.bridge ? (A.bridge ? 0.f : 0.045f) : lift, l1 = e.bridge ? (B.bridge ? 0.f : 0.045f) : lift;
         float y0 = lerpf(ya, yb, t0) + lerpf(l0, l1, t0), y1 = lerpf(ya, yb, t1) + lerpf(l0, l1, t1);
-        float v0 = segLen * t0, v1 = segLen * t1; // metres from the trimmed start (matches lamp spacing)
+        float v0 = segLen * t0 + (e.drawn ? e.run : 0.f), v1 = segLen * t1 + (e.drawn ? e.run : 0.f); // metres from the trimmed start (matches lamp spacing)
         ChunkData& ch = g.chunk((p0 + p1) * 0.5f);
         vec3 a0(p0.x - side.x * hw, y0, p0.y - side.y * hw), a1(p0.x + side.x * hw, y0, p0.y + side.y * hw);
         vec3 b0(p1.x - side.x * hw, y1, p1.y - side.y * hw), b1(p1.x + side.x * hw, y1, p1.y + side.y * hw);
@@ -1707,7 +1730,8 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
         bool hasSidewalk = dd != District::Glades && dd != District::Keys && dd != District::Rock && !e.rural;
         float spacing = LAMP_EVERY;
         int idx = 0;
-        for (float s = LAMP_FIRST; s < segLen - 4.f; s += spacing, idx++) {
+        float first = LAMP_FIRST; if (e.drawn) { idx = std::max(0, (int)std::ceil((e.run - LAMP_FIRST) / spacing)); first = LAMP_FIRST + idx * spacing - e.run; } // counted from where the drawn road begins
+        for (float s = first; s < segLen - (e.drawn ? 0.f : 4.f) && !e.ring; s += spacing, idx++) {
             vec2 p = pa + dir * s;
             float sideSign = (idx & 1) ? 1.f : -1.f;
             float off = hw + (hasSidewalk ? 1.0f : 1.5f);
@@ -1719,8 +1743,10 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
             CollisionBox post{vec3(lp.x, y + 2.f, lp.y), vec3(0.15f, 2.f, 0.15f)}; post.post = true;
             ch.boxes.push_back(post);
         }
+        if (e.drawn && hasSidewalk && (e.walk || e.ring)) ribbon(g, e, pa, pb, ya, yb, cutA, cutB);
+        median(g, e, pa, pb, ya, yb);
         if (homes) hood::street(g, e, pa, pb, ya, yb);
-        if (hasSidewalk) { tiers::islands(g, e, pa, pb, ya, yb); tiers::buildBay(g, e, pa, pb, ya, yb); }
+        if (hasSidewalk && !e.ring) { if (!e.median) tiers::islands(g, e, pa, pb, ya, yb); tiers::buildBay(g, e, pa, pb, ya, yb); }
         // Trees along the pavement, half way between the lamps, in the parts of town with houses and offices
         bool shady = dd == District::Residential || dd == District::Midtown || dd == District::Downtown || dd == District::Brava || dd == District::Meridian;
         if (shady && hasSidewalk && !e.boulevard && e.type != RoadType::Highway) {
@@ -1747,7 +1773,7 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
                     ch.boxes.push_back({vec3(q.x, y + 2.f, q.y), vec3(0.2f, 2.f, 0.2f)});
                 }
         }
-        if (e.tier > 2 && hasSidewalk) { // nobody parks on a highway or an avenue
+        if (e.tier > 2 && hasSidewalk && !e.ring && (!e.drawn || e.walk)) { // nobody parks on a highway or an avenue
             float bay = -99.f, baySide = 0; tiers::busBay(g, e, segLen, bay, baySide);
             Rng r(hash2i((int)pa.x * 7, (int)pb.y * 3, 55));
             for (float s = 18.f; s < segLen - 16.f; s += 7.f) {
@@ -1778,7 +1804,7 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
 #include "world/airfield.inl"
 
 void buildIntersection(Gen& g, const RoadNode& n) {
-    if (n.bridge || n.through || n.degree < 3) return;
+    if (n.bridge || n.through || n.degree < 3 || n.ring) return;
     float hs = n.size * 0.5f;
     ChunkData& ch = g.chunk(n.pos);
     float y = n.y + 0.04f;
@@ -2115,8 +2141,8 @@ void clearGarageEntrances(Gen& g) {
     }
 }
 
-void generateWorld(WorldData& w, uint32_t seed) {
-    Gen g(w, seed);
+void generateWorld(WorldData& w, uint32_t seed, const MapEdits* edits) {
+    Gen g(w, seed); g.edits = edits && !edits->empty() ? edits : nullptr;
     w.pools.clear();
     w.height.resize(HM_N * HM_N);
     w.district.resize(HM_N * HM_N);
@@ -2425,6 +2451,7 @@ void generateWorld(WorldData& w, uint32_t seed) {
 
     glades_homes::roads(g);
     tiers::rank(g); tiers::cut(g);
+    editRoads(g);
     flattenRoads(g);
     flattenRural(g);
     carveTunnel(g);
@@ -2479,7 +2506,8 @@ void generateWorld(WorldData& w, uint32_t seed) {
     for (auto& e : w.edges) buildRoadEdge(g, e);
     tiers::squares(g);
     hood::acrossCrossings(g);
-    for (auto& n : w.nodes) buildIntersection(g, n);
+    for (size_t i = 0; i < w.nodes.size(); i++) if (!g.coupled.count((int)i)) buildIntersection(g, w.nodes[i]);
+    aprons(g);
     buildJunctions(g);
     buildSigns(g);
     {
@@ -2492,10 +2520,11 @@ void generateWorld(WorldData& w, uint32_t seed) {
                 const RoadEdge& e = w.edges[ei]; vec2 d = glm::normalize(w.nodes[e.a].pos - w.nodes[e.b].pos);
                 blv |= e.bridge || std::min(std::fabs(d.x), std::fabs(d.y)) > 0.03f;
             }
-            if (blv && !w.nodes[i].bridge && inc[i].size() >= 3) buildJunctionApron(g, (int)i, inc[i]);
+            if (blv && !g.coupled.count((int)i) && !w.nodes[i].bridge && !w.nodes[i].ring && inc[i].size() >= 3) buildJunctionApron(g, (int)i, inc[i]);
         }
     }
 
+    ringIslands(g); g.scatter = true;
     // ---- beach: sand strip with palms east of Ocean Drive, lifeguard towers ----
     {
         Rng r(seed + 5);
@@ -2511,13 +2540,14 @@ void generateWorld(WorldData& w, uint32_t seed) {
             float x = 1318;
             float y = w.heightAt(x, z);
             if (y < 0.3f || onRoad(g, {x, z}, 4.f)) continue;
+            unit(g, vec2(x, z) - vec2(2), vec2(x, z) + vec2(2), y, "Lifeguard tower", false, [&] {
             ChunkData& ch = w.chunkAt(x, z);
             vec3 c = rgb(PAL_PASTEL[(int)std::fabs(z) % 8]);
             ch.main.addBox(vec3(x, y + 2.6f, z), vec3(1.6f, 1.2f, 1.6f), c, MatParams());
             ch.main.addPrism(vec3(x, y + 3.8f, z), 1.9f, 1.9f, 1.0f, 0.2f, 0.2f, 0, rgb(0xff5050), MatParams());
             for (float sx : {-1.f, 1.f}) for (float sz : {-1.f, 1.f})
                 ch.detail.addCylinder(vec3(x + sx * 1.3f, y, z + sz * 1.3f), 0.1f, 1.5f, 5, rgb(0xd8d0c0), MatParams(), -1, false);
-            ch.boxes.push_back({vec3(x, y + 2.6f, z), vec3(1.6f, 1.2f, 1.6f)});
+            ch.boxes.push_back({vec3(x, y + 2.6f, z), vec3(1.6f, 1.2f, 1.6f)}); }, false);
         }
     }
     buildBeach(g, seed);
@@ -2547,7 +2577,7 @@ void generateWorld(WorldData& w, uint32_t seed) {
                     if (home) {
                         const vec2 q = a + d * t + s * (sd * std::max(24.f, std::fabs(glm::dot(p - a, s)))); bool dry = true; float lo = 1e9f, hi = -1e9f;
                         for (vec2 o : {vec2(-10, -10), vec2(10, -10), vec2(-10, 10), vec2(10, 10)}) { const float hh = w.heightAt(q.x + o.x, q.y + o.y); lo = std::min(lo, hh); hi = std::max(hi, hh); dry = dry && hh > 0.9f; }
-                        if (dry && hi - lo < 1.2f && !onRoad(g, q, 15.f) && clear(q, 21.f) && (std::fabs(q.x - bp.x) > 32.f || std::fabs(q.y - bp.y) > 28.f)) { homes.push_back(q); BuildCtx bc{g, w.chunkAt(q.x, q.y), hi - 0.15f, District::Keys, r}; buildHouse(bc, q - vec2(9), q + vec2(9)); continue; }
+                        if (dry && hi - lo < 1.2f && !onRoad(g, q, 15.f) && clear(q, 21.f) && (std::fabs(q.x - bp.x) > 32.f || std::fabs(q.y - bp.y) > 28.f)) { homes.push_back(q); BuildCtx bc{g, w.chunkAt(q.x, q.y), hi - 0.15f, District::Keys, r}; unit(g, q - vec2(9), q + vec2(9), hi, "House", false, [&] { buildHouse(bc, q - vec2(9), q + vec2(9)); }, false); continue; }
                     }
                     if (tree && !onRoad(g, p, 4.f)) trees.push_back(p);
                 }
@@ -2578,12 +2608,12 @@ void generateWorld(WorldData& w, uint32_t seed) {
             bool shack = r.chance(0.08f);
             if (onRoad(g, p, shack ? 6.f : 1.5f)) continue;
             ChunkData& ch = w.chunkAt(p.x, p.y);
-            if (shack) {
+            if (shack) unit(g, p - vec2(5), p + vec2(5), y, "Shack", false, [&] {
                 float turn = r.range(0, PI);
                 vec3 c = pick(r, PAL_INDUSTRIAL);
                 ch.main.addBoxSides(vec3(p.x, y + 1.8f, p.y), vec3(4, 1.8f, 3), c, MatParams(), rgb(0x7a6a5a), MatParams(MAT_ROOF), turn);
                 ch.boxes.push_back({vec3(p.x, y + 1.8f, p.y), vec3(4, 1.8f, 3), glm::angleAxis(turn, vec3(0, 1, 0))});
-            } else {
+            }, false); else {
                 // cypress-like tree: trunk + stacked foliage blobs
                 float h = r.range(5, 11);
                 addPlant(ch, PlantKind::Cypress, vec3(p.x, y - 0.1f, p.y), h * 1.25f, r, 9);
@@ -2601,6 +2631,7 @@ void generateWorld(WorldData& w, uint32_t seed) {
             for (int k = 0; k <= 8; k++) { vec2 q = glm::mix(A->pos, B->pos, k / 8.f); hs += " " + std::to_string(w.heightAt(q.x, q.y) - lerpf(A->y, B->y, k / 8.f)).substr(0, 5); }
             LOGI("after: ramp %.0f,%.0f terrain-road:%s", A->pos.x, A->pos.y, hs.c_str());
         }
+    g.scatter = false; clearProps(g);
     buildTerrain(g);
     if (getenv("BK_RAMP_TRACE")) {
         vec2 q(620, -1125);

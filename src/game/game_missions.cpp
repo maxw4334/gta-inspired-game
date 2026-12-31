@@ -136,6 +136,11 @@ void Game::placedMarks() {
         }
     }
 }
+void Game::setWorld(World::Next& next) { // the World Builder: the city itself has changed
+    if(current) { const vec3 at=current->position(); current->occupied=false; current=nullptr; player.teleport(at+vec3(0,1,0),player.yaw); }
+    clearWanted(nullptr); while(!vehicles.empty()) eraseVehicle(vehicles.back().v.get()); starter=nullptr; exitCar=nullptr; camCar=nullptr; dev.made.clear(); peds.peds.clear(); gasPumps.clear(); mission={}; event={}; nav.path.clear(); nav.turns.clear(); nav.picked=false; traffic.nearEdges.clear(); traffic.nearFrom=vec2(1e9f);
+    world.replace(*renderer,physics,next); slots.assign(world.data.parking.size(),{}); placedMarks(); initMissions(); initRaces(); placedMarks();
+}
 void Game::setLayout(const std::vector<Placed>& all) { // the World Builder: at once, in the running game
     for(size_t i=vehicles.size();i-->0;) if(vehicles[i].slot>=0) { if(vehicles[i].v.get()==current) vehicles[i].slot=-1; else eraseVehicle(vehicles[i].v.get()); }
     world.setPlaced(*renderer,physics,all); slots.assign(world.data.parking.size(),{}); placedMarks();

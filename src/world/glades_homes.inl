@@ -85,6 +85,7 @@ void lots(Gen& g, uint32_t seed) {
             vec2 a(x-pitch/2,side<0 ? curb+5 : mid.y);
             vec2 b(x+pitch/2,side<0 ? mid.y : curb-5);
             auto& lot = g.chunk((a+b)*0.5f);
+            unit(g,a,b,grade,park?"Trailer":"House",false,[&]{
             if (!park) {
                 BuildCtx ctx{g,lot,grade,District::Residential,r,mn+vec2(5),mx-vec2(5)};
                 buildHouse(ctx,a,b);
@@ -104,6 +105,7 @@ void lots(Gen& g, uint32_t seed) {
                             rgb(0xb3aea2),MatParams(MAT_SIDEWALK));
             if (r.chance(0.55f)) g.w.parking.push_back({{driveX,grade+0.19f,curb-side*8.5f},
                                                         side>0 ? 0.f : PI,District::Residential});
+            },true);
         }
     }
 }

@@ -12,7 +12,7 @@ void planJunctions(Gen& g) {
     int count[4] = {};
     for (size_t i = 0; i < w.nodes.size(); i++) {
         RoadNode& n = w.nodes[i];
-        if (n.bridge || inc[i].size() < 3) continue;
+        if (inc[i].size() < 3) continue; // on a bridge deck as well: with nobody first, two cars wait for each other for good
         District d = w.districtAt(n.pos.x, n.pos.y);
         bool town = d != District::Glades && d != District::Keys && d != District::Rock && d != District::Ocean, coral = false, dirt = false;
         auto away = [&](const RoadEdge& e) { return glm::normalize(w.nodes[e.a == (int)i ? e.b : e.a].pos - n.pos); };
@@ -28,7 +28,9 @@ void planJunctions(Gen& g) {
         const bool centre = d == District::Downtown || d == District::Midtown;
         bool plain = coral; // a boulevard and one street across it: two phases will do
         if (coral) { vec2 o(0); for (int ei : inc[i]) if (!w.edges[ei].boulevard) { const vec2 u = away(w.edges[ei]); if (o != vec2(0) && std::fabs(glm::dot(o, u)) < 0.95f) plain = false; o = u; } else n.main = away(w.edges[ei]); int across = 9; for (int ei : inc[i]) if (!w.edges[ei].boulevard) across = std::min<int>(across, w.edges[ei].tier); plain = plain && across < 4; }
-        if (town && plain && !dirt) n.control = RoadNode::Lights;
+        if (n.ring) { n.control = RoadNode::Yield; for (int ei : inc[i]) if (w.edges[ei].ring) n.main = away(w.edges[ei]); }
+        else if (n.bridge) n.control = RoadNode::Yield;
+        else if (town && plain && !dirt) n.control = RoadNode::Lights;
         else if (town && !coral && !dirt && !n.through && wide && (best == 2 || narrowest >= 16.f || q.chance(centre ? 0.8f : 0.45f))) n.control = RoadNode::Lights;
         else if (static const bool stops = getenv("BK_STOPS") != nullptr; !stops && town && !coral && !dirt && !n.through && (centre || (best == 3 && worst == 3)) && inc[i].size() >= 4) n.control = RoadNode::Lights; // two busy streets: taking turns one by one holds everybody up
         else if (coral) n.control = RoadNode::Yield;
@@ -44,13 +46,14 @@ void planJunctions(Gen& g) {
                 if (s > 0.3f) back = std::max(back, (w.edges[oi].width * 0.5f + e.width * 0.5f * c) / s);
             }
             if (back <= 0) back = n.size * 0.5f;
+            if (const auto* c = g.seam((int)i, e)) back = c->back;
             float len = glm::length(w.nodes[e.a == (int)i ? e.b : e.a].pos - n.pos);
             RoadEdge::End& end = e.a == (int)i ? e.endA : e.endB;
-            bool major = n.control == RoadNode::Yield && (coral ? e.boulevard : (widest > narrowest + 1.f ? e.width >= widest - 1.f : e.tier == best));
+            bool major = n.ring ? e.ring : n.control == RoadNode::Yield && (coral ? e.boulevard : (widest > narrowest + 1.f ? e.width >= widest - 1.f : e.tier == best));
             end.halt = !major;
             end.crossing = town && !e.bridge && !e.rural && !e.boulevard && !coral && n.control != RoadNode::Yield && back + 6.f < len * 0.45f;
             end.back = back;
-            end.stop = std::min(back + (end.crossing ? 4.1f : 1.4f), len * 0.45f);
+            end.stop = std::min(back + (end.crossing ? 4.1f : end.halt && (e.bridge || n.ring) ? 2.9f : 1.4f), len * 0.45f); // on a deck the road across begins right at the line: no nose in it
         }
     }
     LOGI("Junctions: %d with lights, %d where the smaller road stops, %d all-way", count[RoadNode::Lights], count[RoadNode::Yield], count[RoadNode::AllWay]);
@@ -122,6 +125,13 @@ int stopSign(Gen& g, bool allWay) {
     });
 }
 
+int oneWaySign(Gen& g) { // beside the way in: a white arrow on black
+    return signMesh(g, "oneway", [&](MeshBuilder& m) { post(m, 2.6f); Wall w = signFace(2.2f); plate(m, w, 0.46f, 0.17f, rgb(0x16181a), SIGN_WHITE); letters(m, w, "ONE WAY", 0, -0.075f, 0.014f, 0.16f, SIGN_WHITE, SIGN); });
+}
+int noEntrySign(Gen& g) { // for whoever would come in at the wrong end
+    return signMesh(g, "noentry", [&](MeshBuilder& m) { post(m, 2.7f); Wall w = signFace(2.3f); plate(m, w, 0.38f, 0.38f, rgb(0xb3141c), SIGN_WHITE); w.quad(m, -0.28f, 0.28f, -0.055f, 0.055f, 0.016f, SIGN_WHITE, SIGN); letters(m, w, "DO NOT", 0, 0.13f, 0.016f, 0.11f, SIGN_WHITE, SIGN); letters(m, w, "ENTER", 0, -0.24f, 0.016f, 0.11f, SIGN_WHITE, SIGN); });
+}
+
 void buildJunctions(Gen& g) {
     WorldData& w = g.w;
     const MatParams paint(MAT_ROAD, 0, 4);
@@ -145,7 +155,10 @@ void buildJunctions(Gen& g) {
                 vec3 a = p(s0, r0), b = p(s0, r1), c = p(s1, r1), d = p(s1, r0);
                 if (glm::cross(b - a, d - a).y >= 0) ch.detail.addQuad(a, b, c, d, vec3(1), paint); else ch.detail.addQuad(d, c, b, a, vec3(1), paint);
             };
-            if (e.type != RoadType::Dirt && end.halt) bar(end.stop - 0.25f, end.stop + 0.25f, 0.35f, hw - 0.7f);
+            const bool leaves = e.oneWay && e.a == (int)i; // nobody comes in by this one
+            if (e.type != RoadType::Dirt && end.halt && !leaves) bar(end.stop - 0.25f, end.stop + 0.25f, e.oneWay ? 0.7f - hw : 0.35f, hw - 0.7f);
+            if (e.oneWay && !e.ring && !n.ring) { const vec2 at = n.pos + u * (end.back + 1.2f) + right * (leaves ? -1.f : 1.f) * (hw + 0.75f); if (!n.bridge && !onRoad(g, at, 0.2f)) { const float up = std::max(ground(end.back) + (e.walk ? 0.08f : 0.f), w.heightAt(at.x, at.y)); if (leaves) placeSign(g, at, up, -u, oneWaySign(g)); else placeSign(g, n.pos + u * (end.back + 1.2f) - right * (hw + 0.75f), up, -u, noEntrySign(g)); } }
+            if (leaves) continue;
             if (end.crossing) for (float r = -hw + 0.75f; r < hw - 0.5f; r += 1.15f) bar(end.back + 0.7f, end.back + 3.3f, r - 0.27f, r + 0.27f);
             if (n.control == RoadNode::Lights) {
                 // the far right corner, clear of the pavement's middle where people wait
@@ -157,7 +170,7 @@ void buildJunctions(Gen& g) {
                     placed = true; masts++; break;
                 }
                 missed += !placed;
-            } else if (end.halt && e.type != RoadType::Dirt) {
+            } else if (end.halt && e.type != RoadType::Dirt && !n.bridge && !n.ring) {
                 for (float more : {0.f, 1.5f, 3.f}) {
                     vec2 at = n.pos + u * (end.stop + 0.3f + more) + right * (hw + 0.75f);
                     if (onRoad(g, at, 0.3f)) continue;
