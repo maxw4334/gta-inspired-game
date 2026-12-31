@@ -9,6 +9,8 @@ void planJunctions(Gen& g) {
     WorldData& w = g.w;
     std::vector<std::vector<int>> inc(w.nodes.size());
     for (size_t i = 0; i < w.edges.size(); i++) { inc[w.edges[i].a].push_back((int)i); inc[w.edges[i].b].push_back((int)i); }
+    map_authoring::Plan authored;
+    map_authoring::read(authored);
     int count[4] = {};
     for (size_t i = 0; i < w.nodes.size(); i++) {
         RoadNode& n = w.nodes[i];
@@ -35,6 +37,11 @@ void planJunctions(Gen& g) {
         else if (static const bool stops = getenv("BK_STOPS") != nullptr; !stops && town && !coral && !dirt && !n.through && (centre || (best == 3 && worst == 3)) && inc[i].size() >= 4) n.control = RoadNode::Lights; // two busy streets: taking turns one by one holds everybody up
         else if (coral) n.control = RoadNode::Yield;
         else n.control = widest > narrowest + 1.f || best < worst ? RoadNode::Yield : RoadNode::AllWay;
+        if (!n.ring) {
+            const int mode=authored.modeAt({n.pos.x,n.y,n.pos.y});
+            if(mode==1)n.control=RoadNode::Lights;
+            if(mode==2)n.control=RoadNode::AllWay;
+        }
         count[n.control]++;
         for (int ei : inc[i]) {
             RoadEdge& e = w.edges[ei]; vec2 u = away(e);
@@ -181,3 +188,4 @@ void buildJunctions(Gen& g) {
     }
     LOGI("Junctions: %d sets of lights (%d without room), %d stop signs", masts, missed, stops);
 }
+

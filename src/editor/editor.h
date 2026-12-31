@@ -1,6 +1,9 @@
 #pragma once
 #include "builder/layer.h"
 #include "game/game.h"
+#include <imgui.h>
+#include <imgui_stdlib.h>
+#include "game/map_authoring_ui.h"
 #include "world/prefabs.h"
 #include <string>
 #include <future>
@@ -29,6 +32,7 @@ private:
     struct Hit { bool on = false; vec3 at{0}, normal{0, 1, 0}; };
     enum class Pick { None, Placed, Note, Building, Road, Mark, Drawn };
     enum class Mode { Select, Bulldoze, Roads };
+    map_authoring::Panel author;
     Game game; Renderer* renderer = nullptr; Input* input = nullptr; SDL_Window* window = nullptr;
     builder::Layer layer, saved; std::vector<builder::Layer> past, ahead;
     // Changes to the city itself are built on another thread and put in place when ready
@@ -57,3 +61,4 @@ private:
     void play(); void stop(); std::vector<std::string> roles() const; void makeSheet(); void frameBox(vec3 c, vec3 h, quat q, uint32_t col, float w = 2) const; void line(vec3 a, vec3 b, uint32_t col, float w) const;
     static const char* nameOf(const std::string& model);
 };
+
