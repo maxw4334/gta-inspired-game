@@ -65,7 +65,7 @@ struct Gen{WorldData w;MapEdits* edits;struct Square{vec2 b;};std::vector<Square
 using V3=std::array<float,3>;
 namespace builder{
 struct Layer{
- struct Gone{std::string id,what;V3 at;};
+ struct Gone{std::string id,what;V3 at;std::string fill;};
  struct Road{std::string id;std::vector<V3> points;};
  struct Object{std::string id;V3 position;};
  std::vector<Gone> gone;std::vector<Road> roads;std::vector<Object> objects;
@@ -73,7 +73,7 @@ struct Layer{
 struct Editor{
  struct Lamp{int node;bool gone;vec3 pos;};
  struct Game{struct World{WorldData data;std::vector<Lamp> lamps;}world;}game;
- vec3 eye{};unsigned targets=0;
+ vec3 eye{};unsigned targets=0;std::string leave;
  using Layer=builder::Layer; Layer layer;std::vector<Layer>past,ahead;
  struct Target{int what,index;std::string id;vec3 at;};
  bool onScreen(vec3 p,vec2& q)const{q={p.x,p.z};return true;}

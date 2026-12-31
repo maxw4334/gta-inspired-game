@@ -20,7 +20,7 @@ enum class RoadType : uint8_t { Street, Avenue, Highway, Dirt };
 
 struct RoadNode { vec2 pos; float y; float size = 0; int degree = 0; bool bridge = false; bool through = false;
     enum Control : uint8_t { None, Lights, Yield, AllWay }; // who goes first (junctions.inl); Yield: the smaller road stops
-    uint8_t control = None; vec2 main{1, 0}; bool ring = false; /* on a roundabout: whoever is on it goes first */ bool coupled = false; /* each road stops short by a measure of its own: RoadEdge::End::back */ }; // through: a boulevard runs straight across (no square)
+    uint8_t control = None; vec2 main{1, 0}; bool ring = false; /* on a roundabout: whoever is on it goes first */ bool eased = false; /* only there to round off a crest */ bool coupled = false; /* each road stops short by a measure of its own: RoadEdge::End::back */ }; // through: a boulevard runs straight across (no square)
 struct RoadEdge { int a, b; float width; RoadType type; bool bridge; bool boulevard = false; bool tunnel = false; bool rural = false; bool hung = false; uint8_t tier = 0; // 1 highway, 2 arterial, 3 collector, 4 local (road_tiers.inl)
     // each end: how far from the node the roads across begin, where to stop, whether to, and whether people cross there
     struct End { float back = 0, stop = 0; bool halt = false, crossing = false; } endA, endB;

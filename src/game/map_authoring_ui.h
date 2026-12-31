@@ -34,7 +34,7 @@ struct Panel {
         if(!open){picking=0;return;}
         load();
         ImGui::SetNextWindowSize({390,530},ImGuiCond_FirstUseEver);
-        if(!ImGui::Begin("Signals and missions",&open)){ImGui::End();return;}
+        if(!ImGui::Begin("Missions",&open)){ImGui::End();return;}
         if(error){ImGui::TextWrapped("Cannot read authoring.v1. No changes written.");ImGui::End();return;}
         auto commit=[&](Plan next,int direction=0){
             if(!save(next)){say("Check names, payment, locations and file permissions");return;}
@@ -46,26 +46,14 @@ struct Panel {
             }
             plan=std::move(next);reset();apply();
         };
-        ImGui::TextWrapped("Apply saves these edits separately and rebuilds the city. Save road changes with the main Save button.");
+        ImGui::TextWrapped("Give it a start on the map, a type and a place. Apply saves it at once; Play Here to try it.");
         ImGui::BeginDisabled(busy);
         ImGui::BeginDisabled(undo.empty());
         if(ImGui::Button("Undo applied edit"))commit(undo.back(),-1);
         ImGui::EndDisabled();ImGui::SameLine();ImGui::BeginDisabled(redo.empty());
         if(ImGui::Button("Redo"))commit(redo.back(),1);
         ImGui::EndDisabled();
-        if(ImGui::CollapsingHeader("Intersection controls",ImGuiTreeNodeFlags_DefaultOpen)){
-            if(ImGui::Button("Pick junction"))picking=1;
-            ImGui::TextWrapped("Click a three-way or larger intersection. Circles always yield on entry.");
-            if(selected){
-                mark(junction,"Junction");
-                const char* names[]={"Automatic","Traffic lights","All-way stop"};
-                ImGui::Text("%.0f, %.0f   %s",junction.x,junction.z,names[plan.modeAt(junction)]);
-                for(int i=0;i<3;i++){
-                    if(i)ImGui::SameLine();
-                    if(ImGui::Button(names[i])){Plan p=plan;p.set(junction,i);commit(std::move(p));}
-                }
-            }
-        }
+        // Who goes first at a junction is set by clicking it with Select: that is part of the map file (builder/layer.h).
         if(ImGui::CollapsingHeader("Missions",ImGuiTreeNodeFlags_DefaultOpen)){
             if(ImGui::Button("New mission"))reset();
             for(int i=0;i<int(plan.jobs.size());++i){

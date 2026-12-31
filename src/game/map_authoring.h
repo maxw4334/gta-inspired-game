@@ -14,7 +14,7 @@ namespace map_authoring {
 struct Point {
     float x=0,y=0,z=0;
     bool valid() const { return std::abs(x)<100000 && std::abs(y)<10000 && std::abs(z)<100000; }
-    bool near(Point b,float r) const {
+    bool within(Point b,float r) const {
         return std::abs(y-b.y)<2 && (x-b.x)*(x-b.x)+(z-b.z)*(z-b.z)<r*r;
     }
 };
@@ -29,7 +29,7 @@ struct Job {
         return start.valid() && type>=0 && type<6 && pay>=0 && pay<=10000000 &&
             !contact.empty() && contact.size()<=64 && !title.empty() && title.size()<=120 &&
             brief.size()<=1500 && source.pos.valid() && !source.name.empty() &&
-            dest.pos.valid() && (!delivery() || (!dest.name.empty() && !source.pos.near(dest.pos,3)));
+            dest.pos.valid() && (!delivery() || (!dest.name.empty() && !source.pos.within(dest.pos,3)));
     }
 };
 struct Junction { Point pos; int mode=1; }; // 1 lights, 2 all-way stop
@@ -37,11 +37,11 @@ struct Plan {
     std::vector<Junction> controls;
     std::vector<Job> jobs;
     int modeAt(Point at) const {
-        for (auto& j:controls) if (j.pos.near(at,1.f)) return j.mode;
+        for (auto& j:controls) if (j.pos.within(at,1.f)) return j.mode;
         return 0;
     }
     void set(Point at,int mode) {
-        std::erase_if(controls,[&](const auto& j){return j.pos.near(at,1.f);});
+        std::erase_if(controls,[&](const auto& j){return j.pos.within(at,1.f);});
         if (mode) controls.push_back({at,mode});
     }
     bool valid() const {
@@ -49,7 +49,7 @@ struct Plan {
         for (auto& j:controls) if (!j.pos.valid() || j.mode<1 || j.mode>2) return false;
         for (size_t i=0;i<jobs.size();++i) {
             if (!jobs[i].valid()) return false;
-            for (size_t k=0;k<i;++k) if (jobs[k].start.near(jobs[i].start,4.f)) return false;
+            for (size_t k=0;k<i;++k) if (jobs[k].start.within(jobs[i].start,4.f)) return false;
         }
         return true;
     }
@@ -94,7 +94,7 @@ template<class V> Point point(const V& p){return {p.x,p.y,p.z};}
 template<class L> Site site(const L& l){return {l.name,point(l.pos)};}
 template<class List> int resolve(const List& list,const Site& s){
     int match=-1;
-    for(size_t i=0;i<list.size();i++) if(list[i].name==s.name && s.pos.near(point(list[i].pos),3.f)){
+    for(size_t i=0;i<list.size();i++) if(list[i].name==s.name && s.pos.within(point(list[i].pos),3.f)){
         if(match>=0)return -1;
         match=int(i);
     }

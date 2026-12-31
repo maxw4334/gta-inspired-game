@@ -5,6 +5,7 @@
 #include "game/district_life.h"
 #include "game/vehicle.h"
 #include <cstring>
+#include <map>
 #include "builder/coupling.h"
 
 // Avenues (20 m) have two lanes a side and one in the middle to turn left from, streets (14 m) one lane with a metre to spare beside the parked cars.
@@ -297,6 +298,7 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
             }
         }
         L = lane(ai.edge, ai.from, ai.lane);
+        if (world->edges[ai.edge].ring && !world->edges[ai.nextEdge].ring) ai.nextLane = 0; // off a roundabout into the lane by the middle: the outer one begins behind him
         N = lane(ai.nextEdge, ai.to, ai.nextLane);
         bendLanes(L, N, ai.to);
         d = L.b - L.a;
@@ -322,7 +324,9 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
                 d=L.b-L.a; len=std::max(glm::length(d),.01f); dn=d/len; s=glm::dot(p2-L.a,dn);
             }
         }
-        if (s < len - 0.5f || guard == 2) break;
+        // On and off a roundabout the corner is cut: someone already on the next road is on it, though they never came to the end of this one.
+        bool over = false; if (world->nodes[ai.to].ring && world->edges[ai.edge].ring != world->edges[ai.nextEdge].ring) { const vec2 nd = glm::normalize(N.b - N.a + vec2(1e-4f, 0)), r = p2 - N.a; const float along = glm::dot(r, nd); over = along > 0.5f && along < glm::length(N.b - N.a) + 4.f && std::fabs(r.x * nd.y - r.y * nd.x) < 2.6f && glm::dot(vec2(v.forward().x, v.forward().z), nd) > 0.35f; }
+        if ((s < len - 0.5f && !over) || guard == 2) break;
         // passed the end of this lane: move on to the next road
         ai.turned = (float)turnSide(ai);
         ai.from = ai.to; ai.edge = ai.nextEdge; ai.to = ai.nextTo; ai.nextEdge = -1; ai.wantLane = -1; ai.lane = ai.nextLane;
@@ -358,6 +362,7 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
         target = L.b * ((1 - t) * (1 - t)) + bend * (2 * t * (1 - t)) + N.a * (t * t);
     }
     else target = N.a + (N.b - N.a) * std::min(1.f, (want - len - conn) / std::max(nlen, 0.01f));
+    if (static const char* tr = getenv("BK_AITRACE"); tr) { float x = 0, z = 0; sscanf(tr, "%f,%f", &x, &z); if (static std::map<const void*, float> last; glm::length(p2 - vec2(x, z)) < 26.f && (last[&v] += dt) > 0.4f) { last[&v] = 0; const vec3 fw = v.forward(); LOGI("ai %x %.1f,%.1f yaw %.0f %.1f m/s edge %d-%d%s lane %d next %d%s lane %d s %.1f of %.1f target %.1f,%.1f", (unsigned)((size_t)&v >> 6 & 0xffff), p.x, p.z, std::atan2(fw.x, fw.z) * 57.3f, spd, ai.from, ai.to, world->edges[ai.edge].ring ? "r" : "", ai.lane, ai.nextTo, world->edges[ai.nextEdge].ring ? "r" : "", ai.nextLane, s, len, target.x, target.y); } } // debug
     // ---- something stands in the lane further on: over to the side with room in good time, back in once past it
     // Only the head of a queue may pass a lone stalled driver. Never pass
     // someone waiting for a signal, a crossing or a second car ahead.

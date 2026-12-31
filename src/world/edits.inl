@@ -78,9 +78,22 @@ void softenGrade(Gen& g, std::vector<Stop>& s) {
 }
 // Heights set by hand; the free stretches beside them follow, so that nothing gets steeper than one in nine.
 void setLevels(Gen& g) {
-    if (!g.edits || g.edits->levels.empty()) return; WorldData& w = g.w; std::vector<uint8_t> held(w.nodes.size(), 0); int n_ = 0; for (auto& o : g.edits->levels) for (size_t i = 0; i < w.nodes.size(); i++) if (w.nodes[i].degree > 0 && !w.nodes[i].ring && glm::length(w.nodes[i].pos - o.at) < 2.5f) { auto& n = w.nodes[i]; n.y = std::max(o.y, std::max(w.heightAt(n.pos.x, n.pos.y) + 0.1f, 1.1f)); held[i] = 1; n_++; } if (!n_) return;
+    if (!g.edits || g.edits->levels.empty()) return; WorldData& w = g.w;
+    for (auto& o : g.edits->levels) { bool there = false; for (auto& n : w.nodes) there |= n.degree > 0 && glm::length(n.pos - o.at) < 2.5f; if (there) continue; for (size_t k = 0; k < w.edges.size(); k++) { const RoadEdge& e = w.edges[k]; if (e.hung || e.tunnel || e.ring || !(e.bridge || e.drawn)) continue; const vec2 A = w.nodes[e.a].pos, d = w.nodes[e.b].pos - A; const float l = glm::length(d), t = glm::dot(o.at - A, d) / std::max(l * l, 0.01f); if (t * l > 8 && (1 - t) * l > 8 && glm::length(A + d * t - o.at) < 2.5f) { splitEdge(g, (int)k, o.at); break; } } } // the point it was set at may have been smoothed away since
+    std::vector<uint8_t> held(w.nodes.size(), 0); int n_ = 0; for (auto& o : g.edits->levels) for (size_t i = 0; i < w.nodes.size(); i++) if (w.nodes[i].degree > 0 && !w.nodes[i].ring && glm::length(w.nodes[i].pos - o.at) < 2.5f) { auto& n = w.nodes[i]; n.y = std::max(o.y, std::max(w.heightAt(n.pos.x, n.pos.y) + 0.1f, 1.1f)); held[i] = 1; n_++; } if (!n_) return;
     for (auto& e : w.edges) if (e.hung || e.tunnel) held[e.a] = held[e.b] = 2; auto loose = [&](int i) { return !held[i] && w.nodes[i].bridge && !w.nodes[i].ring; }; for (int pass = 0; pass < 60; pass++) for (auto& e : w.edges) { if (e.hung || e.tunnel) continue; const float most = 0.11f * glm::length(w.nodes[e.a].pos - w.nodes[e.b].pos), d = w.nodes[e.b].y - w.nodes[e.a].y; if (std::fabs(d) <= most) continue; const float over = d > 0 ? d - most : d + most; const bool A = loose(e.a), B = loose(e.b); if (A && B) { w.nodes[e.a].y += over * 0.5f; w.nodes[e.b].y -= over * 0.5f; } else if (A) w.nodes[e.a].y += over; else if (B) w.nodes[e.b].y -= over; }
     for (size_t i = 0; i < w.nodes.size(); i++) { auto& n = w.nodes[i]; if (held[i] != 1 && !loose((int)i)) continue; const float land = w.heightAt(n.pos.x, n.pos.y); n.y = std::max(n.y, std::max(land + 0.1f, 1.1f)); n.bridge = n.y - land > 1.3f; } for (auto& e : w.edges) if (!e.hung && !e.tunnel && (held[e.a] == 1 || held[e.b] == 1 || e.bridge)) e.bridge = w.nodes[e.a].bridge || w.nodes[e.b].bridge;
+}
+int splitEdge(Gen& g, int ei, vec2 at);
+// Where a bridge changes its slope it does so over some length: a crest or a dip, not a corner.
+void roundCrests(Gen& g) {
+    WorldData& w = g.w; const size_t many = w.nodes.size(); for (size_t i = 0; i < many; i++) {
+        if (!w.nodes[i].bridge || w.nodes[i].degree != 2 || w.nodes[i].ring || w.nodes[i].eased) continue; int e[2], n = 0; bool fine = true; for (size_t k = 0; k < w.edges.size(); k++) if (w.edges[k].a == (int)i || w.edges[k].b == (int)i) { if (n < 2) e[n] = (int)k; n++; fine &= !w.edges[k].hung && !w.edges[k].tunnel && !w.edges[k].ring && !w.edges[k].boulevard; } if (n != 2 || !fine) continue;
+        const vec2 P = w.nodes[i].pos; const float y = w.nodes[i].y; vec2 dir[2]; float len[2], up[2]; for (int k = 0; k < 2; k++) { const RoadNode& o = w.nodes[w.edges[e[k]].a == (int)i ? w.edges[e[k]].b : w.edges[e[k]].a]; len[k] = glm::length(o.pos - P); dir[k] = (o.pos - P) / std::max(len[k], 0.1f); up[k] = (o.y - y) / std::max(len[k], 0.1f); }
+        const float bend = up[0] + up[1]; if (std::fabs(bend) < 0.025f) continue; const float L = std::min({std::max(26.f, std::fabs(bend) * 260.f), len[0] * 0.45f, len[1] * 0.45f, 60.f}); if (L < 15.f) continue; // both slopes seen from here: their sum is the corner between them
+        const int parts = std::max(2, (int)std::lround(L / 12.f)); auto at = [&](float x, int k) { return y + up[k] * x + bend * (L - x) * (L - x) / (4 * L); };
+        for (int k = 0; k < 2; k++) for (int j = parts; j >= 1; j--) { const float x = L * j / parts; int on = -1; for (size_t q = 0; q < w.edges.size() && on < 0; q++) if (w.edges[q].a == (int)i || w.edges[q].b == (int)i) { const vec2 o = w.nodes[w.edges[q].a == (int)i ? w.edges[q].b : w.edges[q].a].pos - P; if (glm::dot(o, dir[k]) > 0.99f * glm::length(o)) on = (int)q; } if (on < 0) break; const int m = splitEdge(g, on, P + dir[k] * x); w.nodes[m].y = at(x, k); w.nodes[m].eased = true; }
+        w.nodes[i].y = at(0, 0); }
 }
 void drawRoad(Gen& g, const MapEdits::Road& R) {
     WorldData& w = g.w; const RoadKind* K = roadKind(R.kind); if (!K || R.points.size() < 2) return; 
@@ -97,6 +110,8 @@ void drawRoad(Gen& g, const MapEdits::Road& R) {
         if (best >= 0) { q.node = best; q.p = w.nodes[best].pos; q.y = w.nodes[best].y; q.deck = w.nodes[best].bridge; }
     };
     hold(s[0]); hold(s[N - 1]); if (N == 2 && s[0].node >= 0 && s[0].node == s[1].node) return;
+    // Over water it goes from shore to shore in one even line, unless somebody asked for more height, or the water needs it.
+    for (int i = 0; i < N; i++) { auto tied = [&](int k) { return s[k].node >= 0 || w.heightAt(s[k].p.x, s[k].p.y) >= 0.5f; }; if (tied(i)) continue; int a = i, b = i; float da = 0, db = 0; while (a > 0 && !tied(a)) { da += glm::length(s[a].p - s[a - 1].p); a--; } while (b + 1 < N && !tied(b)) { db += glm::length(s[b + 1].p - s[b].p); b++; } if (!tied(a) || !tied(b) || da + db < 1) continue; s[i].y = std::max(s[i].y, lerpf(s[a].y, s[b].y, da / (da + db)) + std::max(0.f, pts[i].y)); }
     // no steeper than a tenth: up early for what lies ahead, and never off the ends
     for (int pass = 0; pass < 2; pass++) { for (int i = 1; i < N; i++) if (s[i].node < 0) s[i].y = std::max(s[i].y, s[i - 1].y - SLOPE * glm::length(s[i].p - s[i - 1].p)); for (int i = N - 2; i >= 0; i--) if (s[i].node < 0) s[i].y = std::max(s[i].y, s[i + 1].y - SLOPE * glm::length(s[i].p - s[i + 1].p)); }
     for (int end : {0, N - 1}) if (s[end].node >= 0) { float d = 0; for (int k = 1; k < N; k++) { const int i = end ? N - 1 - k : k, j = end ? i + 1 : i - 1; d += glm::length(s[i].p - s[j].p); if (s[i].node < 0) s[i].y = std::min(s[i].y, s[end].y + SLOPE * d); } }
@@ -132,6 +147,8 @@ void drawRoad(Gen& g, const MapEdits::Road& R) {
 // A ring on the spot of a junction: every road that comes in ends on it; within it there is an island. One way, the island on the left.
 void drawRing(Gen& g, const MapEdits::Ring& O) {
     WorldData& w = g.w; const float R = std::clamp(O.radius, 14.f, 40.f); struct Arm { float a; int node; }; std::vector<Arm> arms; float y = 0; int many = 0; bool deck = false;
+    // A road drawn up to the ring ends on its edge, or a step short of it: it comes in all the same.
+    for (auto& n : w.nodes) if (const float d = glm::length(n.pos - O.at); n.degree == 1 && d > R * 0.8f && d < R + 9.f) n.pos = O.at + (n.pos - O.at) / d * (R * 0.75f);
     for (auto& n : w.nodes) if (n.degree > 0 && glm::length(n.pos - O.at) < R * 0.8f) { y = many ? (y * many + n.y) / (many + 1) : n.y; many++; deck |= n.bridge; } if (!many) y = std::max(w.heightAt(O.at.x, O.at.y), 1.1f);
     auto spot = [&](float a) { RoadNode n; n.pos = O.at + vec2(std::cos(a), std::sin(a)) * R; n.y = y; n.bridge = deck; n.ring = true; n.size = 10; w.nodes.push_back(n); return (int)w.nodes.size() - 1; };
     auto arm = [&](float a) { for (auto& k : arms) if (std::fabs(std::remainder(k.a - a, 2 * PI)) * R < 9.f) return k.node; arms.push_back({a, spot(a)}); return arms.back().node; };
@@ -180,7 +197,7 @@ void aprons(Gen& g) {
     }
 }
 void editRoads(Gen& g) {
-    g.baseEdges = g.w.edges; for (auto& e : g.w.edges) { const auto &a = g.w.nodes[e.a], &b = g.w.nodes[e.b]; g.w.streets.push_back({a.pos, b.pos, (a.y + b.y) * 0.5f, e.width, e.tunnel || e.hung}); } if (!g.edits) return; takeRoads(g); for (auto& r : g.edits->roads) drawRoad(g, r); for (auto& r : g.edits->rings) drawRing(g, r); setLevels(g); couple(g);
+    g.baseEdges = g.w.edges; for (auto& e : g.w.edges) { const auto &a = g.w.nodes[e.a], &b = g.w.nodes[e.b]; g.w.streets.push_back({a.pos, b.pos, (a.y + b.y) * 0.5f, e.width, e.tunnel || e.hung}); } if (!g.edits) return; takeRoads(g); for (auto& r : g.edits->roads) drawRoad(g, r); for (auto& r : g.edits->rings) drawRing(g, r); setLevels(g); roundCrests(g); couple(g);
 }
 
 // The paved ground of a block, laid in strips up to the sidewalk of a drawn road.

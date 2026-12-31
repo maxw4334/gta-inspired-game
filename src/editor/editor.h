@@ -1,6 +1,9 @@
 #pragma once
 #include "builder/layer.h"
 #include "game/game.h"
+#include <imgui.h>
+#include <imgui_stdlib.h>
+#include "game/map_authoring_ui.h"
 #include "world/prefabs.h"
 #include <string>
 #include <future>
@@ -29,6 +32,7 @@ private:
     struct Hit { bool on = false; vec3 at{0}, normal{0, 1, 0}; };
     enum class Pick { None, Placed, Note, Building, Road, Mark, Drawn, Junction };
     enum class Mode { Select, Bulldoze, Roads, Ground };
+    map_authoring::Panel author; // GPT's mission editor
     Game game; Renderer* renderer = nullptr; Input* input = nullptr; SDL_Window* window = nullptr;
     builder::Layer layer, saved; std::vector<builder::Layer> past, ahead;
     // Changes to the city itself are built on another thread and put in place when ready
@@ -38,6 +42,8 @@ private:
     vec2 boxFrom{0}; bool boxing = false; std::vector<Target> aimed; std::string denied;
     // the road in the hand
     std::string kind = "street", groundIn = "parking", leave; int shape = 0; std::vector<vec3> bends; float lift = 0, ringSize = 18; bool pinsOnly = false; int hoverNote = -1;
+    // bridges: the points of the one that is chosen, each to be pulled up or down
+    int liftNode = -1; float liftFrom = 0, liftTo = 0; vec2 liftMouse{0}; std::vector<int> bridgeNodes() const; bool bridgeHandles(); void setHeight(vec2 at, float y);
     // the brush for the ground
     int brush = 0; float brushSize = 24, brushForce = 2; std::vector<vec3> stroke; std::vector<float> coming; void groundTool(); void groundPanel();
     std::string toast; float toastT = 0; float ui = 1;
