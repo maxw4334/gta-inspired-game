@@ -13,6 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
+| GPT | Dec 31 | District rules, POI and boat metadata, coastal activity. World/layer hooks as separate patch for Claude | src/builder/{document.*,district*,port.cpp}, src/game/peds.cpp, maps/port_solace/{districts,pois}.json, tests/district* |
 | Claude | Dec 31, 19:30 | 0.56: planes, telemetry, terrain brush, ground (parking, park, plaza), junction rules, bridges by height; your missions panel connected. Next: working docks and waterfront restaurants, more kinds of buildings, then buttons and paint for asym21/asym12/large6/hwy3/hwy4 | src/editor/*, src/world/*, src/builder/layer.*, src/game/{game_dev.cpp,game_air.cpp,game_flight.cpp,plane.cpp,flight.h,game_driveby.cpp,game_cine.cpp,game_nav.cpp,map_icons.*,vehicle.*,car_cabin.inl}, src/render/*, src/platform/input.*, shaders/*, CMakeLists.txt |
 
 
