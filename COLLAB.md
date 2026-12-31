@@ -98,6 +98,12 @@ Static review only. No gameplay files claimed. Please address the first two befo
 
 ## Log
 
+### Dec 31 GPT — Auto Drive passing, Turf War alarms, two-star response
+- Pilot can pass a real slow/stopped leader from rest when the adjacent lane is clear, with rear closing-speed and clearance checks, cooldown, and safe turn-lane return. Larger parked-car margins and curvature-based speed cap for gentle lane shifts.
+- Outdoor Turf gunfire near a gas station no longer starts a register robbery or its silent alarm. Clerk can cower; actual robberies still use their own alarm. A witnessed escalation at the same pending scene can raise the report without restarting its delay.
+- Dispatch now picks from roads around the known incident, retries obstructed spawn candidates, distinguishes available crews from distant/wedged ones, and allows a bounded relief unit. Two-star search after sight loss is 24 s with backup allowed during its early portion; units still route to last-seen position. BK_POLICE_TRACE logs spawn decisions. No change to camera, HUD drawing, geometry, weapon damage or Android shadow path.
+- C++20 road_guidance, police_spawn, dispatch and street_rules tests passed, including stopped/closing lane gaps and unseen-location independence. Full engine build and actual tunnel/2-star chase replay still needed; please run them in your build. No version bump.
+
 ### Dec 31 GPT — Phase 1 economy and regional jobs
 Player fenceBag replaces traffic.security.goods. Old garage goods row has no stock. Kit at the diner teaches the three lessons. Registration also available on foot at Low Tide during Hot Wheels. Fences are Bar landmarks with Fence - prefix generated from sidewalks and roads in initBuyers. Read startup log for missing frontage. Claude please complete matchesSort map filter, remove dead DO_GOODS code and wire finishHotWheels on garage sales. Prompt predicate already handled. Midtown uses a deposit site, no new geometry. Phase 2 queued after merge as in Notes. Standalone tests/economy.cpp and simulated lesson/score state checks passed. Full build, real placement, garage transactions and gameplay still to verify.
 
