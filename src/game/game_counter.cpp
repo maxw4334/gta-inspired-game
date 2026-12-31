@@ -34,7 +34,7 @@ void Game::updateCounter(float dt) {
     auto& C = counter; auto& sec = traffic.security; auto& job = sec.shop; const auto& shops = world.data.landmarks; const vec3 pp = playerTargetPos();
     if (!job.active()) C.jammed = -1;
     int best = -1; float bd = C.lm >= 0 ? 46.f : 34.f;
-    for (size_t i = 0; i < shops.size(); i++) { const Landmark& l = shops[i]; if (!l.enterable || !l.shop.empty() || !l.pay.empty() || l.type == LandmarkType::Garage) continue; if (const float d = flat(pp, l.clerk) - ((int)i == C.lm ? 12.f : 0.f); d < bd) { bd = d; best = (int)i; } }
+    for (size_t i = 0; i < shops.size(); i++) { const Landmark& l = shops[i]; if (!l.enterable || !l.shop.empty() || !l.pay.empty() || l.type == LandmarkType::Garage) continue; if (const float d = flat(pp, l.clerk) - ((int)i == C.lm ? 4.f : 0.f) - (flat(pp,l.counter)<2.2f ? 14.f : 0.f); d < bd) { bd = d; best = (int)i; } }
     if (best != C.lm) {
         closeCounter(); C.lm = best;
         if (best >= 0) { C.who = peds.spawnActor(shops[best].clerk, 0.f); if (Ped* c = peds.find(C.who)) { c->outfit = clerkOutfit(shops[best]); c->staff = true; c->hasCash = false; c->temper = Ped::Timid; } }
@@ -44,7 +44,7 @@ void Game::updateCounter(float dt) {
     const bool held = job.counterJob && job.store == C.lm && job.active(), inside = !current && interiorAt(pp) == C.lm, robbable = counterTarget(l);
     if (inside && !C.told) {
         C.told = true; const char* label = robberyLabel(C.lm);
-        if (label && std::string(label) == "Robbable" && C.seen < 3 && !job.active() && !mission.active) { C.seen++; showToast(l.name.substr(0, l.name.find(',')) + ": can be robbed. Shops like it have a $ on the map", 4.f); }
+        if (label && std::string(label) == "Robbable" && C.seen < 3 && !job.active() && (!mission.active || mission.lesson==2 || (training() && mission.place==C.lm && player.outfit.mask))) { C.seen++; showToast(l.name.substr(0, l.name.find(',')) + ": can be robbed. Shops like it have a $ on the map", 4.f); }
     }
 
     // ---- the person
@@ -75,16 +75,18 @@ void Game::updateCounter(float dt) {
     } else if (C.mode == SERVING) C.mode = DONE;
 
     // ---- a gun on them (the rules of the hold-up are GPT's)
-    const bool onFoot = !current && !tumble.down && !grapple.on && !afloat() && wastedTimer < 0 && bustedTimer < 0 && !mission.active && shopOpen < 0;
+    const bool onFoot = !current && !tumble.down && !grapple.on && !afloat() && wastedTimer < 0 && bustedTimer < 0 && (!mission.active || mission.lesson==2 || (training() && mission.place==C.lm && player.outfit.mask)) && shopOpen < 0;
     const bool aimed = onFoot && arsenal.current >= W_PISTOL && arsenal.current <= W_RIFLE && input->a.aim && player.pose.aim > .55f;
     const bool atCounter = onFoot && counterNear(player.position()) == C.lm;
     if (sec.storeRestock.size() < shops.size()) sec.storeRestock.resize(shops.size());
     auto start = [&] {
         auto config = shop_loot::defaults(l.type == LandmarkType::Store ? shop_loot::Tier::Low : shop_loot::Tier::Medium); config.hasValuables = true; config.hasKeypad = false;
-        static const char* fix = getenv("BK_ROBREACT"); if (!job.begin(C.lm, config, fix ? atoi(fix) : (int)(aiRng.f() * 100), (int)(aiRng.f() * 100))) return false;
-        job.counterJob = true; job.identify(player.outfit.shades ? "Suspect wearing shades" : player.outfit.hat != HAT_NONE ? "Suspect wearing a hat" : "Suspect on foot", false);
+        if(commercial(l)) { config.securityTier=shop_loot::Tier::High; config.takeRange={3000,9000}; config.hasKeypad=true; }
+        else config.takeRange={800,2400};
+        static const char* fix = getenv("BK_ROBREACT"); if (!job.begin(C.lm, config, training() ? 0 : fix ? atoi(fix) : (int)(aiRng.f() * 100), (int)(aiRng.f() * 100))) return false;
+        job.counterJob = true; job.identify(player.outfit.mask ? "Suspect wearing a bandana" : player.outfit.shades ? "Suspect wearing shades" : player.outfit.hat != HAT_NONE ? "Suspect wearing a hat" : "Suspect on foot", player.outfit.mask);
         sec.storeRestock[C.lm] = gameTime + 300; return true; };
-    const bool open = robbable && !job.active() && !wantedStars && !mission.active && gameTime >= sec.storeRestock[C.lm];
+    const bool open = robbable && !job.active() && !wantedStars && (!mission.active || mission.lesson==2 || (training() && mission.place==C.lm && player.outfit.mask)) && gameTime >= sec.storeRestock[C.lm];
     bool onClerk = false;
     if (robbable && atCounter && aimed && well && (!job.active() || job.counterJob)) {
         const vec3 chest = c->pos + vec3(0, 1.25f, 0), delta = chest - vec3(cam.pos);
@@ -97,7 +99,7 @@ void Game::updateCounter(float dt) {
     if (!job.counterJob || job.outside || job.store != C.lm || !job.active()) return;
     if (!onFoot || flat(player.position(), l.counter) > 5.f) {
         const int cash = job.cashTake, goods = job.baggedValuables; job.exit();
-        if (wastedTimer < 0 && bustedTimer < 0) showToast(cash || goods ? "Out with $" + std::to_string(cash) + (goods ? " and goods worth $" + std::to_string(goods) + " (sell them at Low Tide Salvage)" : "") : std::string("Out with nothing"), 4.f);
+        if (wastedTimer < 0 && bustedTimer < 0) showToast(cash || goods ? "Out with $" + std::to_string(cash) + (goods ? " and goods worth $" + std::to_string(goods) + " (Map > Fences)" : "") : std::string("Out with nothing"), 4.f);
         return;
     }
     if (job.staff == Staff::Threaten || job.staff == Staff::Hesitate) {
@@ -120,7 +122,19 @@ void Game::updateCounter(float dt) {
             const int cash = job.takeCash(); money += std::min(cash, std::numeric_limits<int>::max() - std::max(0, money));
             if (audioOk) audio.playUI(Sfx::Cash); showToast("+$" + std::to_string(cash) + " from the till", 2.f);
         }
-        if (job.till && !job.baggedValuables && job.timeAtCounter >= 5.f) job.bag(l.type == LandmarkType::Store ? 60 : 180, sec.goods);
+        if (job.till && !job.baggedValuables && job.timeAtCounter >= 5.f) {
+            const bool tech=commercial(l);
+            const int loot=tech ? aiRng.irange(5000,12000) : aiRng.irange(400,1600);
+            if(job.bag(loot,fenceBag,watchCounter(l)?shop_loot::Kind::Jewelry:tech?shop_loot::Kind::Tech:shop_loot::Kind::Mixed) && training()) {
+                mission.stage=2;
+                showToast("Bag secured. Leave the store and lose the search.",3.f);
+            }
+        }
+        if (job.baggedValuables && commercial(l) && !job.desk && job.timeAtCounter>=11.f) {
+            const int safe=job.takeBackRoom(aiRng.irange(4000,14000));
+            money+=std::min(safe,std::numeric_limits<int>::max()-money);
+            showToast("Office safe opened +$"+std::to_string(safe),3.f);
+        }
     }
 }
 
@@ -134,7 +148,8 @@ void Game::drawCounter(float W, float H, float s) {
     else if (job.staff == Staff::Defuse) note("You backed off. Leave before the police get here", y, white, 20.f);
     else if (counter.fight) note("The clerk is fighting back", y, amber, 20.f);
     else if (!job.till) { note(given ? "Clerk is emptying the register" : "Nobody at the till: stay at the counter to empty it", y, white, 20.f); k = job.timeAtCounter / need; }
-    else if (!job.baggedValuables) { note(given ? "Keep aiming: they are bagging the goods too" : "Bagging the goods", y, white, 20.f); k = (job.timeAtCounter - need) / (5.f - need); }
+    else if (!job.baggedValuables) { note(given ? "Keep aiming for the goods bag" : "Bagging the goods", y, white, 20.f); k = (job.timeAtCounter - need) / (5.f - need); }
+    else if (!job.desk && commercial(world.data.landmarks[counter.lm])) note("Keep aiming for the office safe", y, amber, 20.f);
     else note("That is everything. Get out", y, green, 20.f);
     if (k >= 0) { const float w = 240 * s; ui::rect(W * 0.5f - w * 0.5f, y + 36 * s, w, 7 * s, vec4(0.02f, 0.03f, 0.06f, 0.66f)); ui::rect(W * 0.5f - w * 0.5f, y + 36 * s, w * saturate(k), 7 * s, green); }
     if (job.loud && job.remaining > 0) { char b[64]; if (gadgets.scanner) snprintf(b, sizeof b, "Police scanner: units sent in %d s", (int)std::ceil(job.remaining)); else snprintf(b, sizeof b, "The alarm has been raised"); note(b, H * 0.045f, job.remaining < 6.f && gadgets.scanner ? vec4(1, 0.35f, 0.25f, 1) : amber, 18.f); }

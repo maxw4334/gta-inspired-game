@@ -30,6 +30,7 @@ struct Settings {
     int viewDistance = -1;  // 0 near, 1 medium, 2 far, 3 max
     int streets = -1;       // 0 light, 1 full: how detailed the trees are and how many cars are parked
     int carCamera = 0;      // 0 close, 1 medium, 2 far
+    bool cineBars = true;   // black bars while the car drives itself
     int esc = 2;            // the player's stability control: 0 off, 1 sport, 2 on
     int aimAssist = 2;      // controller and touch: 0 off, 1 only brings the sights onto someone, 2 stays on them
     bool fuel = true;       // cars use petrol

@@ -256,7 +256,7 @@ void Game::updateCarCard(float dt) {
 void Game::drawCarCard(float W, float H, float s) {
     auto& c = carCard; Vehicle* const car = cardCar(); if (c.show < 0.03f || !car) return; const bool beside = !current;
     s = std::min(s, H / 610.f);
-    const bool touch = input->lastDevice == InputDevice::Touch; const float k = c.show, w = 460 * s, h = (beside ? 396 : 578) * s, x = lerpf(-w, touch ? W * 0.5f - w * 0.5f : 60 * s, k), y = H * 0.5f - h * 0.5f, pad = 22 * s;
+    const bool touch = input->lastDevice == InputDevice::Touch; const float k = c.show, w = 460 * s, h = (beside ? 402 : 584) * s, x = lerpf(-w, touch ? W * 0.5f - w * 0.5f : 60 * s, k), y = H * 0.5f - h * 0.5f, pad = 22 * s;
     const vec4 white(1, 1, 1, 0.96f * k), soft(0.70f, 0.75f, 0.85f, 0.95f * k), green(0.42f, 1.f, 0.58f, k), amber(1.f, 0.72f, 0.32f, k);
     c.all = vec4(x, y, w, h);
     ui::rect(x, y, w, h, vec4(0.025f, 0.035f, 0.065f, 0.86f * k)); ui::rect(x, y, w, 5 * s, vec4(1.f, 0.42f, 0.70f, k));
@@ -273,7 +273,7 @@ void Game::drawCarCard(float W, float H, float s) {
     const bool two = kind == "sports" || kind == "mid" || kind == "boxst" || kind == "dune" || form == "wedge" || form == "box" || kind == "pickup" || kind == "van", four = form == "coupe" || form == "pony" || form == "grand" || form == "micro" || kind == "muscle";
     const int seats_ = kind == "swat" ? 8 : form == "minivan" ? 7 : two ? 2 : four ? 4 : (kind == "suv" && roomy > 5.0f) ? 7 : 5;
     ui::text(x + pad, y + 24 * s, car->def.name.c_str(), 26 * s, white);
-    char buf[48]; std::snprintf(buf, sizeof(buf), "%d%% condition", (int)std::lround(car->condition() * 100.f)); ui::text(x + pad, y + 58 * s, buf, 14 * s, soft);
+    const int whole = (int)std::lround(car->condition() * 100.f);
     auto money_ = [&](int v) { if (v <= 0) return std::string("-"); return "$" + std::to_string(v); };
     const bool hot = card.tracker != "None";
     const auto& spec = car->def;
@@ -281,13 +281,13 @@ void Game::drawCarCard(float W, float H, float s) {
                                   spec.drive == "rwd" ? "RWD" : "FWD";
     const std::string power = spec.ev ? "Electric" : spec.hybrid ? "Hybrid" : "Gas";
     const std::string capacity = std::to_string(seats_) + " seats";
-    const std::pair<const char*, std::string> rows[] = {{"Access", fresh ? car->occupied ? "Somebody in it" : "Not yours" : card.access}, {"Security", card.security}, {"Tracker", card.tracker}, {"Sell value", hot && card.sellValue <= 0 ? "pull the tracker first" : money_(card.sellValue)}, {"Registration", money_(card.registrationCost)},
+    const std::pair<const char*, std::string> rows[] = {{"Body condition", std::to_string(whole) + "%"}, {"Access", fresh ? car->occupied ? "Somebody in it" : "Not yours" : card.access}, {"Security", card.security}, {"Tracker", card.tracker}, {"Sell value", hot && card.sellValue <= 0 ? "pull the tracker first" : money_(card.sellValue)}, {"Registration", money_(card.registrationCost)},
         {"Drivetrain", driveType + " / " + power}, {"Capacity", capacity},
         {spec.ev ? "Battery" : "Fuel", std::to_string((int)std::lround(car->fuel * 100)) + "%"},
         {beside ? "Doors" : "Ignition", beside && (car->doorOpen(0) > .05f || car->doorOpen(1) > .05f) ?
             "Open" : locked ? "Locked" : "Unlocked"}};
-    float ry = y + 92 * s;
-    for (int i = 0; i < 9; i++, ry += 32 * s) { ui::text(x + pad, ry, rows[i].first, 17 * s, soft); ui::text(x + w - pad, ry, rows[i].second.c_str(), 17 * s, i == 2 ? hot ? amber : green : i == 0 && card.access != "Personal" ? amber : white, 2); }
+    float ry = y + 66 * s;
+    for (int i = 0; i < 10; i++, ry += 32 * s) { ui::text(x + pad, ry, rows[i].first, 17 * s, soft); ui::text(x + w - pad, ry, rows[i].second.c_str(), 17 * s, i == 0 ? whole < 50 ? amber : white : i == 3 ? hot ? amber : green : i == 1 && card.access != "Personal" ? amber : white, 2); }
     if (beside) return;
     ui::rect(x + pad, ry + 2 * s, w - 2 * pad, 2 * s, vec4(1, 1, 1, 0.14f * k)); ry += 18 * s;
     ui::text(x + pad, ry, "Radio", 17 * s, soft); ui::text(x + w - pad, ry, g_settings.radioEnabled ? "On" : "Off", 17 * s, white, 2); ry += 40 * s;
@@ -296,81 +296,10 @@ void Game::drawCarCard(float W, float H, float s) {
     ui::rect(c.toggle.x, c.toggle.y, c.toggle.z, c.toggle.w, drive.active ? vec4(0.16f, 0.55f, 0.32f, 0.9f * k) : vec4(1, 1, 1, (ready ? 0.14f : 0.06f) * k));
     ui::text(x + pad + 14 * s, ry + 16 * s, drive.active ? "Auto Drive on" : ready ? "Enable Auto Drive" : "Auto Drive needs a waypoint", 19 * s, ready ? white : soft);
     const bool gp = input->lastDevice == InputDevice::Gamepad;
-    if (!touch) ui::text(x + w - pad - 14 * s, ry + 17 * s, gp ? "D-Pad Up" : "R", 16 * s, soft, 2);
+    if (!touch && ready) ui::text(x + w - pad - 14 * s, ry + 17 * s, gp ? "D-Pad Up" : "R", 16 * s, soft, 2);
     ry += 62 * s; const float bs = 44 * s;
     c.less = vec4(x + w - pad - bs * 4.2f, ry, bs, bs); c.more = vec4(x + w - pad - bs, ry, bs, bs);
     ui::text(x + pad, ry + 14 * s, "Speed", 17 * s, soft); if (!touch) ui::text(x + pad + 92 * s, ry + 15 * s, gp ? "LT / RT" : "1 2 3", 15 * s, soft);
     for (const vec4* b : {&c.less, &c.more}) { ui::rect(b->x, b->y, b->z, b->w, vec4(1, 1, 1, 0.12f * k)); ui::text(b->x + b->z * 0.5f, b->y + 11 * s, b == &c.less ? "-" : "+", 22 * s, white, 1); }
     for (int i = 0; i < 3; i++) ui::rect(c.less.x + bs * 1.22f + i * bs * 0.62f, ry + bs * 0.34f, bs * 0.5f, bs * 0.32f, i < drive.speed ? green : vec4(1, 1, 1, 0.16f * k));
-}
-
-// ---- the camera while the car drives itself: four places in turn, a black bar above and below
-
-void Game::updateCine(float dt) {
-    auto& c = cine; Actions& a = input->a; const bool driving = traffic.autoDrive.active && current && !garage.open && !showMap;
-    if (driving && !c.driving) { c = {}; c.driving = c.on = true; c.side = 1.f; }
-    if (!driving) c.driving = false;
-    if (driving) {
-        if (a.cameraPressed) { c.on = !c.on; a.cameraPressed = false; c.away = 0; }
-        if (glm::length(a.lookDelta) > 0.004f || glm::length(a.lookStick) > 0.15f || a.lookBehind) c.away = 4.f; else c.away -= dt; // looking around: the usual view for a while
-    }
-    const bool show = driving && c.on && c.away <= 0;
-    if (show && !c.showing) { c.shot = 3; c.left = 0; }
-    c.showing = show;
-    c.bars += ((show ? 1.f : 0.f) - c.bars) * expDecay(5.f, dt); if (c.bars < 0.004f) c.bars = 0;
-    c.left -= dt;
-}
-
-// Where the picture is taken from. False if the usual camera is to be used.
-bool Game::cineCamera(vec3& want, vec3& f, float& fov) {
-    auto& c = cine; if (!c.showing || !current) return false;
-    const mat4 m = current->bodyMatrix(alpha); const vec3 at = current->interpPosition(alpha), fwd = current->interpRotation(alpha) * vec3(0, 0, 1);
-    const float hw = current->def.size.x * 0.5f, hl = current->def.size.z * 0.5f, spd = current->speed();
-    auto world_ = [&](vec3 p) { return vec3(m * vec4(p, 1)); };
-    for (int tries = 0; tries < 5; tries++) {
-        const float gone = glm::length(at - c.spot);
-        if (c.left <= 0 || (c.shot == 3 && ((gone > 42.f && glm::dot(at - c.spot, fwd) > 0) || c.hidden > 0.6f))) {
-            c.shot = (c.shot + 1) & 3; c.hidden = 0; if (c.shot == 0) c.side = -c.side;
-            c.left = c.shot == 3 ? 14.f : 6.5f;
-            if (c.shot == 1 && current->condition() < 0.8f) { c.left = 0; continue; } // a crumpled bonnet stands in the way
-            if (c.shot == 3) { // beside the road ahead, on the pavement side
-                if (spd < 5.f) { c.left = 0; continue; }
-                const vec3 flat = glm::normalize(vec3(fwd.x, 0, fwd.z)), right(-flat.z, 0, flat.x);
-                c.spot = at + flat * (14.f + spd * 1.9f) + right * (hw + 3.4f);
-                const RayHit g = physics.castRay(c.spot + vec3(0, 4, 0), vec3(0, -1, 0), 12.f, true); c.spot.y = (g.hit ? g.point.y : at.y - 0.6f) + 0.75f;
-                const vec3 d = at + vec3(0, 0.4f, 0) - c.spot; const float l = glm::length(d);
-                if (physics.castRay(c.spot, d / l, l, true).hit) { c.left = 0; continue; }
-            }
-        }
-        break;
-    }
-    const float sx = c.side, floor_ = -current->def.size.y * 0.5f; vec3 look;
-    switch (c.shot) {
-    case 0: want = world_(vec3(sx * (hw + 1.10f), floor_ + 0.86f, -hl * 0.42f)); look = world_(vec3(sx * hw * 0.92f, floor_ + 0.72f, hl + 2.6f)); fov = 0.98f; break;         // past the front wheel
-    case 1: want = world_(current->def.eye + vec3(-current->def.eye.x * 0.45f, 0.16f, 1.75f)); look = world_(current->def.eye + vec3(-current->def.eye.x * 0.25f, -0.10f, 0)); fov = 0.86f; break; // through the windscreen, at the driver
-    case 2: want = world_(vec3(sx * (hw + 0.55f), floor_ + 1.05f, -hl - 3.0f)); look = world_(vec3(sx * 0.2f, floor_ + 0.95f, hl * 0.6f)); fov = 0.95f; break;                  // low behind a rear corner
-    default: want = c.spot; look = at + vec3(0, 0.2f, 0); fov = clampf(2.f * std::atan(3.6f / std::max(glm::length(at - want), 1.f)), 0.30f, 0.95f); break;       // goes by the kerb
-    }
-    const vec3 from = c.shot == 3 ? want : at + vec3(0, 0.6f, 0), d = (c.shot == 3 ? at + vec3(0, 0.6f, 0) : want) - from; const float l = glm::length(d);
-    const RayHit h = physics.castRay(from, d / l, l, true);
-    if (c.shot == 3) c.hidden = h.hit ? c.hidden + frameDt : 0; else if (h.hit && h.fraction * l < l - 0.05f) want = from + d * std::max(0.25f, h.fraction - 0.12f / l);
-    bool crowded = false;
-    for (auto& e : vehicles) if (e.v.get() != current) { // traffic in the lens: on to the next view
-        const vec3 q = glm::conjugate(e.v->rotation()) * (want - e.v->position()), s = e.v->def.size * 0.5f + vec3(0.6f);
-        if (std::fabs(q.x) < s.x && std::fabs(q.y) < s.y && std::fabs(q.z) < s.z) { c.left = 0; break; }
-        if (c.shot == 1) continue;
-        // and one that fills the picture: across the line to our car, or so near and so far into view that it is all there is
-        const vec3 o = e.v->position() - want, along = glm::normalize(at - want); const float r = glm::length(vec2(e.v->def.size.x, e.v->def.size.z)) * 0.5f, ahead = glm::dot(o, along), dist = glm::length(at - want);
-        const bool between = ahead > 0 && ahead < dist - hl * 0.5f && glm::length(o - along * ahead) < e.v->def.size.x * 0.5f + 0.5f;
-        const bool looms = c.shot != 3 && glm::dot(o, glm::normalize(look - want)) > 0 && glm::length(o) < r + 1.4f;
-        crowded |= between || looms;
-    }
-    c.crowd = crowded ? c.crowd + frameDt : 0; if (c.crowd > 0.35f && c.left < (c.shot == 3 ? 12.6f : 5.1f)) { c.left = 0; c.crowd = 0; }
-    const vec3 aim = glm::normalize(look - want);
-    f = aim; return true;
-}
-
-void Game::drawCineBars(float W, float H) {
-    if (cine.bars <= 0) return;
-    const float h = H * 0.105f * cine.bars; ui::rect(0, 0, W, h, vec4(0, 0, 0, 1)); ui::rect(0, H - h, W, h, vec4(0, 0, 0, 1));
 }

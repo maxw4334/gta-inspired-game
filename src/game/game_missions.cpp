@@ -30,6 +30,261 @@ std::string mmss(float t) {
 }
 }
 
+int carPrice(const std::string& id);
+// Derive street contacts from the finished road graph. No geometry or traffic edits.
+void Game::initBuyers() {
+    auto& w=world.data;
+    using D=District;
+    using T=LandmarkType;
+    struct Site { D district; const char* name; const char* lead; int job; };
+    const Site sites[]={
+        {D::Downtown,"Watch Repair","Vault crew",4},
+        {D::Midtown,"Pawn & Electronics","Night deposit",4},
+        {D::Beach,"Neon Lounge","After hours",1},
+        {D::Brava,"Brava Lounge","Island relay",1},
+        {D::Port,"Import Export","Container run",2},
+        {D::Industrial,"Harbor Export","Freight crew",2},
+        {D::Residential,"West Storage","Cash in transit",3},
+        {D::Glades,"Trailer Storage","Back roads",1},
+        {D::Keys,"Coral Lounge","Keys express",1},
+        {D::Meridian,"Meridian Pawn","Cross bay",1},
+        {D::Islet,"Island Storage","Island post",1},
+        {D::Rock,"Rock Storage","Cliff run",1}
+    };
+    for (auto site:sites) {
+        const std::string label=std::string("Fence - ")+site.name;
+        int index=-1;
+        for(int i=0;i<int(w.landmarks.size());++i) if(w.landmarks[i].name==label) index=i;
+        vec3 point(0),along(1,0,0);
+        bool found=false;
+        auto tryAt=[&](vec3 p,vec3 tangent) {
+            if(found || w.districtAt(p.x,p.z)!=site.district) return;
+            for(const auto& l:w.landmarks) if(glm::length(l.pos-p)<15.f) return;
+            for(const auto& b:w.parking) if(glm::length(b.pos-p)<4.f) return;
+            for(float step:{0.f,1.f,3.5f,7.f,8.f,11.f}) {
+                vec3 q=p+tangent*step;
+                if(w.districtAt(q.x,q.z)!=site.district) return;
+                if(std::fabs(w.heightAt(q.x,q.z)-q.y)>2.f) return;
+                auto g=physics.castRay(q+vec3(0,3,0),vec3(0,-1,0),6.f,true);
+                if(g.hit && std::fabs(g.point.y-p.y)>.65f) return;
+                if(step==0 && g.hit) p.y=g.point.y;
+            }
+            if(physics.castRay(p+vec3(0,1,0),tangent,11.f,true).hit) return;
+            point=p; along=tangent; found=true;
+        };
+        if(index<0) {
+            for(const auto& walk:w.sidewalks) {
+                if(found) break;
+                if(walk.district!=site.district || walk.sand || walk.mx.x-walk.mn.x<24.f) continue;
+                for(float z:{walk.mn.y,walk.mx.y}) tryAt(vec3((walk.mn.x+walk.mx.x)*.5f,walk.y,z),vec3(1,0,0));
+            }
+            for(const auto& e:w.edges) {
+                if(found) break;
+                if(e.bridge || e.tunnel || e.type==RoadType::Highway) continue;
+                const auto& a=w.nodes[e.a]; const auto& b=w.nodes[e.b];
+                if(glm::length(b.pos-a.pos)<48.f) continue;
+                vec2 f=glm::normalize(b.pos-a.pos);
+                for(float side:{1.f,-1.f}) {
+                    vec2 q=(a.pos+b.pos)*.5f+vec2(-f.y,f.x)*side*(e.width*.5f+1.6f);
+                    tryAt(vec3(q.x,(a.y+b.y)*.5f,q.y),vec3(f.x,0,f.y));
+                }
+            }
+            if(!found) { LOGI("No safe fence frontage in %s",districtName(site.district)); continue; }
+            Landmark l{}; l.type=T::Bar; l.name=label; l.color=vec3(.95f,.66f,.2f);
+            l.enterable=true; l.floorY=point.y; l.pos=l.counter=point; l.clerk=point+along;
+            l.inMn=l.inMx=vec2(point.x,point.z);
+            index=int(w.landmarks.size()); w.landmarks.push_back(l);
+        } else {point=w.landmarks[index].pos; along=w.landmarks[index].clerk-point;}
+        // A second street counter at the far end of the frontage. It buys
+        // nothing from the player and is separate from the illicit buyer.
+        if(site.district==D::Downtown || site.district==D::Midtown) {
+            const std::string name=site.district==D::Downtown ? "Calusa Watch & Jewelry" : "Meridian Pawn";
+            if(std::none_of(w.landmarks.begin(),w.landmarks.end(),[&](const Landmark& a){return a.name==name;})) {
+                Landmark a{}; a.name=name; a.type=T::Store; a.enterable=true; a.floorY=point.y;
+                a.color=vec3(.5f,.86f,.97f); a.pos=a.counter=point+along*7.f; a.clerk=a.counter+along;
+                a.inMn=a.inMx=vec2(a.pos.x,a.pos.z); w.landmarks.push_back(a);
+            }
+        }
+        Contact c; c.name=site.lead; c.pos=point+along*11.f; c.landmark=index;
+        c.bigDone=true; c.regional=site.job; c.offers={MissionType::Courier};
+        c.intro=std::string(site.lead)+" / "+districtName(site.district);
+        contacts.push_back(c);
+        LOGI("Fence %s %.1f %.1f",site.name,point.x,point.z);
+    }
+    // Separate opt-in tutorial contact. Never replace the original three.
+    if(!contacts.empty()) {
+        Contact c; c.name="Kit"; c.intro="Kit teaches hold-ups, fences and vehicle sales";
+        c.pos=contacts.front().pos+vec3(-6,0,0); c.landmark=contacts.front().landmark;
+        c.regional=-1; c.bigDone=true; c.offers={MissionType::Courier}; contacts.push_back(c);
+    }
+}
+
+void Game::startLesson(int ci) {
+    const auto& list=world.data.landmarks;
+    Mission m; m.type=MissionType::Courier; m.contact=ci; m.lesson=lessonsDone+1;
+    float best=1e9f;
+    for(int i=0;i<int(list.size());++i) {
+        const auto& l=list[i];
+        if(m.lesson==1 && (!counterTarget(l) || commercial(l) ||
+           (i<int(traffic.security.storeRestock.size()) && traffic.security.storeRestock[i]>gameTime))) continue;
+        if(m.lesson==2 && shop_loot::buyer(l.name)==shop_loot::Buyer::None) continue;
+        if(m.lesson==3 && (l.type!=LandmarkType::Garage || l.garage!=3)) continue;
+        float d=glm::length(playerTargetPos()-l.pos);
+        if(d<best) { best=d; m.place=i; }
+    }
+    if(m.place<0) { showToast("Kit: nothing ready yet. Come back later.",3.f); return; }
+    m.dest=m.place;
+    if(m.lesson==1) {
+        m.title="Stick-Up 101"; m.reward=500;
+        m.brief="Kit: Get to "+list[m.place].name+". Put on the bandana, aim at the clerk and wait for both cash and goods.";
+        if(!arsenal.owned[W_PISTOL] || !arsenal.total(W_PISTOL)) arsenal.give(W_PISTOL,12);
+    } else if(m.lesson==2) {
+        m.title="Clean Hands"; m.reward=750;
+        m.brief="Kit: Trade the merchandise and change the marked bills. Lounges pay 85% on marked cash.";
+        // Supply a sample only once. Replays after a bust require fresh loot.
+        if(!lessonSample) { if(marked<2147483147) marked+=500; lessonSample=true; }
+    } else {
+        m.title="Hot Wheels"; m.reward=1200;
+        m.brief="Kit: Inspect a locked everyday car on foot. Open it quietly or break the glass. Get it running and head to Low Tide.";
+    }
+    beginMission(m);
+}
+void Game::finishHotWheels(uint32_t id) {
+    if(mission.active && mission.lesson==3 && mission.stage==3 && mission.scanId==id)
+        mission.stage=4;
+}
+void Game::updateLesson(float dt) {
+    auto& m=mission;
+    const auto& l=world.data.landmarks[m.place];
+    const float d=glm::length(playerTargetPos()-l.pos);
+    if(m.lesson==1) {
+        if(m.stage<2) {
+            m.objective=d>18.f || current ? "Go on foot to "+l.name :
+                !player.outfit.mask ? "Use Enter beside the shop to put on the bandana" :
+                "Aim at the clerk at the counter until the goods are bagged";
+            if(traffic.security.shop.counterJob && traffic.security.shop.store==m.place && traffic.security.shop.till)
+                m.objective="Stay at the counter for the goods bag";
+            if(m.elapsed>5.f && m.place<int(traffic.security.storeRestock.size()) &&
+               traffic.security.storeRestock[m.place]>gameTime &&
+               (!traffic.security.shop.active() || traffic.security.shop.outside)) { endMission(false,"Left without the bag"); return; }
+        } else if(m.stage==2) {
+            m.objective="Leave the store with the bag";
+            if(d>12.f || interiorAt(player.position())!=m.place) {
+                m.stage=3; m.markerOn=false;
+                if(!wantedStars) forceWanted(1,l.pos);
+                if(traffic.security.shop.store==m.place) traffic.security.shop.dispatched=true;
+            }
+        } else {
+            m.objective="Leave the block and lose the search";
+            if(!wantedStars && d>20.f) endMission(true,"");
+        }
+    } else if(m.lesson==2) {
+        m.objective=!m.soldGoods && !goodsHeld() ? "Collect fresh goods at a store first" :
+            !m.washed && !marked ? "Collect marked bills from a payday safe" :
+            l.name+(!m.soldGoods ? " - sell the goods" : " - change the marked bills");
+        if(m.soldGoods && m.washed && shopOpen<0) endMission(true,"");
+    } else {
+        if(m.stage==4) { endMission(true,""); return; }
+        if(m.stage==3) {
+            auto* v=carById(m.scanId);
+            if(garage.open && current==v && v && garage.lm==m.place) m.saleBalance=money;
+            if(!garage.open && !v && m.saleBalance>=0 && money>m.saleBalance && d<40.f) { endMission(true,""); return; }
+            if(v && v->kept && d<45.f) { endMission(true,""); return; }
+            if(!v || v->wrecked) { m.saleBalance=-1; m.stage=0; m.scanId=0; }
+        }
+        m.markerOn=m.stage==3;
+        if(m.stage==1 && !carById(m.scanId)) m.stage=0;
+        if(m.stage<2 && !current && carCard.open && carCard.look) {
+            for(auto& e:vehicles) if(e.v.get()==carCard.look && e.slot>=0 && !e.ai && !e.stolen && !e.police && !e.mission && !e.v->kept &&
+                theft::level(e.slot,carPrice(e.v->def.id)>=14000)!=theft::Level::Open) {
+                m.scanId=e.v->bodyId().GetIndexAndSequenceNumber(); m.stage=1;
+            }
+        }
+        if(m.stage!=2) m.hold=0;
+        if(m.stage==2 && !current && transfer.remaining<=0 && !traffic.security.attempt.active && (m.hold+=dt)>2.f) m.stage=0;
+        if(m.stage==3 && current && current->bodyId().GetIndexAndSequenceNumber()!=m.scanId) { m.stage=0; m.saleBalance=-1; }
+        m.objective=m.stage==0 ? "On foot, hold Radio or tap the car card beside a locked car" :
+            m.stage==1 ? "Enter the scanned car - Slim Jim is quiet, smash is loud" :
+            m.stage==2 ? "Finish the ignition bypass" : "Low Tide - sell in the bay or register on foot at the counter";
+    }
+}
+
+void Game::updateScore(float dt) {
+    auto& m=mission;
+    const auto& place=world.data.landmarks[m.place];
+    const bool bank=m.score==4, van=m.score==3;
+    const vec3 pp=playerTargetPos();
+    if(m.stage==0) {
+        m.objective=bank ? "Approach the vault guards at "+place.name : van ? "Find the cash van" : "Reach the bonded freight yard";
+        if(glm::length(pp-m.marker)>105.f) return;
+        if(van) {
+            const VehicleDef* def=vehicleLib.get("van");
+            const ParkingSpot* bay=nullptr;
+            float nearest=145.f;
+            for(auto& b:world.data.parking) {
+                float dist=glm::length(b.pos-place.pos);
+                if(dist>=nearest) continue;
+                bool clear=true;
+                for(auto& e:vehicles) if(glm::length(e.v->position()-b.pos)<6.f) clear=false;
+                if(clear) { nearest=dist; bay=&b; }
+            }
+            if(!bay || !def) { endMission(false,"No cash van on this route"); return; }
+            m.car=spawnVehicle(*def,bay->pos+vec3(0,.15f,0),bay->yaw,vec3(.16f,.22f,.25f),-1);
+            if(!m.car) { endMission(false,"Cash van unavailable"); return; }
+            vehicles.back().mission=true; m.car->health=2500.f;
+            m.marker=m.car->position();
+        }
+        spawnCrew(bank?4:2,false);
+        m.stage=1; m.holdNeed=bank?4.f:2.f;
+    }
+    if(m.stage<=3) {
+        if(van) {
+            if(!missionCarAlive() || m.car->wrecked) { endMission(false,"Cash van lost"); return; }
+            m.marker=m.car->position()-m.car->forward()*2.8f;
+        }
+        updateCrew(dt,pp);
+        if(glm::length(m.marker-pp)>220.f) { endMission(false,"Abandoned the score"); return; }
+        const bool close=!current && glm::length(m.marker-pp)<3.5f;
+        if(m.stage==1) {
+            m.objective=bank ? "Stay at the panel to disable the alarm or clear the guards" : "Clear the guards or approach unseen";
+            if(close && (!m.alerted || (bank && !aimingNow()))) m.hold+=dt;
+            if(m.crewAlive && m.hold<m.holdNeed) return;
+            m.hold=0; m.stage=2;
+        }
+        if(!close || glm::length(player.velocity)>1.f) {
+            m.objective=bank ? "Stand at the vault marker" : "Stand beside the cargo"; return;
+        }
+        m.hold+=dt;
+        const float need=m.stage==2 ? (bank?10.f:5.f) : (bank?7.f:3.f);
+        m.objective=std::string(m.stage==2 ? (bank?"Breaching vault":"Opening cargo") : "Bagging haul")+" - "+std::to_string(int(need-m.hold)+1)+"s";
+        if(m.hold<need) return;
+        m.hold=0;
+        if(++m.stage==3) return;
+        m.markerOn=false;
+        forceWanted(bank?5:m.alerted?4:3,pp);
+        showToast("Haul $"+std::to_string(m.haul)+" - lose the police",4.f);
+        return;
+    }
+    if(m.stage==4) {
+        if(!m.enemies.empty() && glm::length(pp-place.pos)<100.f) updateCrew(dt,pp);
+        m.objective=bank ? "Escape SWAT with the marked bills" : "Lose the pursuit with the cargo";
+        if(wantedStars || glm::length(pp-place.pos)<60.f) return;
+        if(bank) {
+            if(marked>2147483647-m.haul) { endMission(false,"Marked cash limit"); return; }
+            marked+=m.haul;
+        } else if(!fenceBag.take(m.haul,shop_loot::Kind::Cargo)) { endMission(false,"Bag full"); return; }
+        if(!m.steps.empty() && !m.lastStep()) { endMission(true,""); return; }
+        m.stage=5; m.markerOn=true;
+        float best=1e9f;
+        for(const auto& l:world.data.landmarks) if(shop_loot::buyer(l.name)==(bank?shop_loot::Buyer::Club:shop_loot::Buyer::Port)) {
+            float d=glm::length(l.pos-pp); if(d<best) { best=d; m.marker=l.pos; }
+        }
+        if(best==1e9f) m.markerOn=false;
+    }
+    m.objective=bank ? "Launder the bills at a fence - lounges pay 85%" : "Fence the crates - Export pays a premium";
+    if((bank?m.washed:m.soldGoods) && shopOpen<0) endMission(true,"");
+}
+
 void Game::initMissions() {
     struct C { const char* name; const char* intro; LandmarkType at; std::vector<MissionType> offers; };
     C defs[] = {
@@ -49,6 +304,7 @@ void Game::initMissions() {
                 contacts.push_back(c);
                 break;
             }
+    initBuyers();
     if (getenv("BK_LOT_TRACE")) { // can a car parked at each place actually be driven out to a road?
         for (size_t i = 0; i < world.data.landmarks.size(); i++) {
             const Landmark& l = world.data.landmarks[i];
@@ -123,7 +379,12 @@ bool Game::rollMission(Mission& m, int fixPlace, int fixDest) {
         m.place = fixPlace >= 0 ? fixPlace : pickPlace({LT::Bank, LT::GasStation, LT::Diner, LT::Nightclub}, ct.landmark);
         m.title = "Hold-up: " + world.data.landmarks[m.place].name;
         m.holdNeed = world.data.landmarks[m.place].type == LT::Bank ? 20.f : 11.f;
-        m.reward = world.data.landmarks[m.place].type == LT::Bank ? 7000 : 1800;
+        m.reward = 1800;
+        if(world.data.landmarks[m.place].type==LT::Bank && fixPlace<0 && !opts.bot) {
+            m.score=4; m.haul=aiRng.irange(300,2200)*1000; m.reward=0;
+            m.brief="Disable the alarm, open the vault, escape and launder the marked cash.";
+            break;
+        }
         m.brief = ct.name + ": " + world.data.landmarks[m.place].name + " keeps the cash on site. Walk in with a gun out, hold the place until the bag is full, then lose the cops.";
         break;
     case MissionType::Courier: {
@@ -172,6 +433,45 @@ void Game::beginMission(Mission& m) {
 
 void Game::startMission(int ci, int forceType) {
     Contact& ct = contacts[ci];
+    if(forceType<0 && ct.regional==-1 && lessonsDone<3) { startLesson(ci); return; }
+    if(forceType<0 && ct.regional>0) {
+        Mission job; job.contact=ci; job.type=MissionType::Courier;
+        const auto& places=world.data.landmarks;
+        if(ct.regional==1) {
+            int dest=-1; float best=1e9f;
+            for(int i=0;i<int(places.size());++i) if(i!=ct.landmark && shop_loot::buyer(places[i].name)!=shop_loot::Buyer::None) {
+                float d=glm::length(places[i].pos-ct.pos);
+                if(d>250 && d<best) { best=d; dest=i; }
+            }
+            if(dest<0 || !rollMission(job,ct.landmark,dest)) return;
+            job.title=ct.name; job.reward=4500;
+        } else {
+            job.score=ct.regional; job.type=MissionType::Robbery;
+            job.reward=0; job.haul=job.score==4 ? aiRng.irange(300,2200)*1000 : aiRng.irange(40,150)*1000;
+            job.title=ct.name; job.brief=job.score==4 ? "Silence the alarm, breach the vault, bag the bills and escape. A lounge can clean the take." :
+                "Open the shipment, escape with the crates and find an export buyer.";
+            const auto district=world.data.districtAt(ct.pos.x,ct.pos.z);
+            float best=1e9f;
+            for(int i=0;i<int(places.size());++i) {
+                const auto& l=places[i];
+                if(shop_loot::buyer(l.name)!=shop_loot::Buyer::None || world.data.districtAt(l.pos.x,l.pos.z)!=district) continue;
+                if(l.type==LandmarkType::Police || l.type==LandmarkType::Garage || l.type==LandmarkType::Hospital || watchCounter(l)) continue;
+                if(job.score==4 && l.type!=LandmarkType::Bank && l.type!=LandmarkType::Payday) continue;
+                if(job.score==2 && l.type!=LandmarkType::Docks && l.type!=LandmarkType::Construction) continue;
+                float rank=glm::length(l.pos-ct.pos);
+                if(job.score==3) {
+                    bool nearby=false;
+                    for(const auto& bay:world.data.parking) if(glm::length(bay.pos-l.pos)<70.f) { nearby=true; break; }
+                    if(!nearby) continue;
+                }
+                if((job.score==4 && l.type==LandmarkType::Bank) || (job.score==2 && l.type==LandmarkType::Docks)) rank-=10000;
+                if(rank<best) { best=rank; job.place=i; }
+            }
+            if(job.place<0 && job.score==4) job.place=pickPlace({LandmarkType::Bank},ct.landmark);
+            if(job.place<0) job.place=ct.landmark;
+        }
+        beginMission(job); return;
+    }
     if (forceType < 0 && ct.bigReady()) { startBigJob(ci); return; }
     Mission m;
     m.contact = ci;
@@ -199,7 +499,7 @@ void Game::startBigJob(int ci) {
     if (ct.name == "Dutch") {
         m.bigTitle = "The Vault Job";
         st.push_back({MissionType::Steal, docks, bank, "Wheels", who + "this is the one. First, wheels: there's a fast car sitting at " + name(docks) + ". Take it and park it outside " + name(bank) + ".", 0, "muscle"});
-        st.push_back({MissionType::Robbery, bank, -1, "The vault", who + "in you go. Gun out, stay by the door until the bags are full. Every cop in town will be on the way.", 0});
+        st.push_back({MissionType::Robbery, bank, -1, "The vault", who + "handle the guards and alarm, breach the vault and escape. Launder the marked bills at a lounge.", 0});
         st.push_back({MissionType::Getaway, strip, strip, "The plane", who + "go, go! There's a plane waiting at " + name(strip) + ". Shake the cops first - it won't take off with sirens around.", 20000});
     } else if (ct.name == "Vee") {
         std::string boss = std::string(FIRST[aiRng.next() % std::size(FIRST)].first) + " " + LAST[aiRng.next() % std::size(LAST)];
@@ -213,6 +513,17 @@ void Game::startBigJob(int ci) {
         st.push_back({MissionType::Steal, mansion, garage, "First car", who + "two cars, one parcel, one night. The first is parked at " + name(mansion) + ". Run it to " + name(garage) + ".", 0, "sports"});
         st.push_back({MissionType::Steal, club >= 0 ? club : site, docks, "Second car", who + "nice driving. Number two is behind " + name(club >= 0 ? club : site) + ". It goes on the boat at " + name(docks) + ".", 0, "suv"});
         st.push_back({MissionType::Courier, docks, strip, "The parcel", who + "last one: the money for those cars. Pick it up at " + name(docks) + " and get it to " + name(strip) + " before the buyer backs out.", 12000});
+    }
+    if(!opts.bot && !st.empty() && (ct.name=="Marlon" || ct.name=="Vee")) {
+        // A final timed delivery takes each story out to an island contact.
+        const District end=ct.name=="Vee"?District::Beach:District::Keys;
+        for(int i=0;i<int(world.data.landmarks.size());++i) {
+            const auto& l=world.data.landmarks[i];
+            if(shop_loot::buyer(l.name)==shop_loot::Buyer::None || world.data.districtAt(l.pos.x,l.pos.z)!=end) continue;
+            st.push_back({MissionType::Courier,ct.name=="Vee"?gas:strip,i,"Last mile",
+                who+"bring the papers to "+l.name+" before the buyer leaves.",6000});
+            break;
+        }
     }
     m.steps = st;
     m.step = -1;
@@ -231,6 +542,9 @@ bool Game::nextStep() {
     m.type = s.type;
     if (!rollMission(m, s.place, s.dest)) return false;
     m.reward = s.reward;
+    if(!opts.bot && m.type==MissionType::Robbery && world.data.landmarks[m.place].type==LandmarkType::Bank) {
+        m.score=4; m.haul=aiRng.irange(300,2200)*1000; m.reward=0;
+    }
     if (s.carId) m.carId = s.carId;
     m.brief = s.brief;
     m.title = m.bigTitle + "  " + std::to_string(m.step + 1) + "/" + std::to_string(m.steps.size()) + ": " + s.title;
@@ -268,23 +582,33 @@ void Game::endMission(bool passed, const std::string& why) {
     Contact& ct = contacts[mission.contact];
     if (passed) {
         pay += mission.pot;
-        money += pay;
-        bannerSub = "+$" + std::to_string(pay);
+        money += std::min(pay,2147483647-std::max(0,money));
+        bannerSub = mission.score ? "Haul settled at the fence" : "+$" + std::to_string(pay);
         if (mission.type == MissionType::Steal && traffic.security.cleanJob) bannerSub += "  (includes $250 quiet entry)";
         bool wasReady = ct.bigReady();
         if (!mission.steps.empty()) ct.bigDone = true;
+        if(mission.lesson) lessonsDone=std::max(lessonsDone,mission.lesson);
+        if(mission.score) bannerTitle=mission.title+" - PAID";
         ct.done++;
         missionsPassed++;
         if (!wasReady && ct.bigReady()) showToast(ct.name + " has something big lined up for you", 6.f);
         if (audioOk) audio.playUI(Sfx::Cash);
     } else {
         bannerSub = why; missionsFailed++;
-        if (!opts.bot || getenv("BK_RETRY")) { retry.ready = true; retry.stage = mission.stage; if (mission.type == MissionType::Steal && mission.stage == 2) retry.car = mission.carId; }
+        if (mission.lesson) {
+            // A failed hold-up can leave an empty store. Choose a stocked
+            // counter on the next visit instead of retrying that snapshot.
+            retry.ready=false;
+            bannerSub+=" / Return to Kit at the diner";
+        } else if (!opts.bot || getenv("BK_RETRY")) { retry.ready = true; retry.stage = mission.stage; if (mission.type == MissionType::Steal && mission.stage == 2) retry.car = mission.carId; }
     }
     LOGI("mission %s: %s", passed ? "passed" : "failed", bannerSub.c_str());
+    const bool chain=passed && mission.lesson>0 && mission.lesson<3;
+    const int teacher=mission.contact;
     mission = Mission{};
     contactCooldown = 6.f;
     saveProgress();
+    if(chain) startLesson(teacher);
 }
 
 // Spawn the crew guarding a place (and the target for a hit). Posts come from the place's spots.
@@ -292,6 +616,7 @@ void Game::spawnCrew(int count, bool withTarget) {
     const Landmark& l = world.data.landmarks[mission.place];
     std::vector<vec3> posts = l.spots;
     vec3 c = placeCenter(mission.place);
+    if(mission.score==3) { c=mission.marker; posts={c+vec3(3,0,0),c-vec3(3,0,0)}; }
     if (posts.empty()) posts.push_back(c);
     std::shuffle(posts.begin(), posts.end(), std::mt19937(aiRng.next()));
     auto ground = [&](vec3 p) {
@@ -494,7 +819,7 @@ void Game::updateMissions(float dt) {
         opts.testMission = -1;
         int ci = 0;
         for (size_t i = 0; i < contacts.size(); i++)
-            if (std::find(contacts[i].offers.begin(), contacts[i].offers.end(), (MissionType)type) != contacts[i].offers.end()) ci = (int)i;
+            if (!contacts[i].regional && std::find(contacts[i].offers.begin(), contacts[i].offers.end(), (MissionType)type) != contacts[i].offers.end()) ci = (int)i;
         if (type >= 10) { ci = std::min(type - 10, (int)contacts.size() - 1); startBigJob(ci); } // 10-12: the contacts' big jobs
         else startMission(ci, type);
         if (mission.active) {
@@ -530,6 +855,8 @@ void Game::updateMissions(float dt) {
         mission.timer -= dt;
         if (mission.timer < 0) { endMission(false, "Out of time"); return; }
     }
+    if(mission.lesson) { updateLesson(dt); return; }
+    if(mission.score) { updateScore(dt); return; }
     static const bool trace = getenv("BK_MISSION_TRACE") != nullptr;
     if (trace && (int)gameTime != (int)(gameTime - dt)) {
         LOGI("  [%.0f] mission stage=%d alerted=%d crew=%d timer=%.0f hp=%.0f stars=%d: %s", gameTime, mission.stage, (int)mission.alerted, mission.crewAlive, mission.timer, playerHealth, wantedStars, mission.objective.c_str());
@@ -812,8 +1139,9 @@ void Game::drawMissionHud(float W, float H, float s) {
     if (bannerTimer > 0) {
         float k = saturate(bannerTimer / 0.6f) * saturate((5.f - bannerTimer) / 0.4f);
         vec4 col = bannerPassed ? vec4(1.f, 0.82f, 0.2f, k) : vec4(0.9f, 0.2f, 0.15f, k);
-        ui::text(W * 0.5f, H * 0.3f, bannerTitle.empty() ? (bannerPassed ? "MISSION PASSED" : "MISSION FAILED") : bannerTitle.c_str(), 64 * s, col, 1);
-        ui::text(W * 0.5f, H * 0.3f + 80 * s, bannerSub.c_str(), 30 * s, vec4(1, 1, 1, k), 1);
+        const float by = H * 0.105f; ui::rect(W * 0.5f - 420 * s, by - 16 * s, 840 * s, (bannerSub.empty() ? 84 : 122) * s, vec4(0, 0, 0, 0.42f * k)); // up out of the way of the sights
+        ui::text(W * 0.5f, by, bannerTitle.empty() ? (bannerPassed ? "MISSION PASSED" : "MISSION FAILED") : bannerTitle.c_str(), 52 * s, col, 1);
+        ui::text(W * 0.5f, by + 64 * s, bannerSub.c_str(), 30 * s, vec4(1, 1, 1, k), 1);
     }
     if (!mission.active) return;
     if (briefTimer > 0 && !inFight()) {

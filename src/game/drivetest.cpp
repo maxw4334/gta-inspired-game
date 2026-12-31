@@ -213,6 +213,18 @@ void runDriveTest(Physics& phys, const VehicleLibrary& lib, const std::string& w
             for (float t = 0; t < 2.5f; t += DT) { r.step({0.7f, 0, 0, false}); if (std::fabs(r.slipDeg()) > 8.f) rec = t; slip = std::max(slip, std::fabs(r.slipDeg())); }
             LOGI("DRIVE    handbrake 17 m/s: turned %.0f deg in 0.9s, slide %.0f deg, %.0f m/s left, straight again after %.1fs", glm::degrees(at), slip, spd1, rec);
         }
+        { // fast stop; and drifts: begun with the handbrake or the throttle, held on the power, let go of
+            Rig b(phys, d); float far_ = -1, took = 0; if (b.reach(44.7f, 60)) { far_ = 0; while (b.v->speed() > 8.94f && took < 9) { const vec3 p = b.v->position(); b.step({0, 1, 0, false}); far_ += glm::length(b.v->position() - p); took += DT; } }
+            LOGI("DRIVE    brakes 100 to 20 mph: %.0f m in %.1fs", far_, took);
+            for (int how = 0; how < 3; how++) {
+                Rig r(phys, d); r.reach(how == 2 ? 13.f : 18.f, 30); const float in = r.v->speed();
+                if (how < 2) for (float t = 0; t < 0.40f; t += DT) r.step({0.5f, 0, 0.8f, true});
+                float lo = 99, hi = 0, sum = 0; int n = 0; const float hands = how == 1 ? -0.35f : how == 2 ? 0.85f : 0.45f;
+                for (float t = 0; t < 4.f; t += DT) { r.step({1, 0, how == 2 && t > 1.2f ? 0.4f : hands, false}); if (t > 1.2f && t < 3.6f) { const float s = std::fabs(r.slipDeg()); lo = std::min(lo, s); hi = std::max(hi, s); sum += s; n++; } }
+                const float v1 = r.v->speed(); float out = 0; for (float t = 0; t < 2.f; t += DT) { r.step({0, 0, 0, false}); if (std::fabs(r.slipDeg()) > 5.f) out = t; }
+                LOGI("DRIVE    drift %-22s %.0f mph in: holds %.0f deg (%.0f to %.0f), %.0f mph, straight %.1fs after", how == 0 ? "handbrake, steered in" : how == 1 ? "handbrake, countersteer" : "power", in * 2.237f, sum / std::max(1, n), lo, hi, v1 * 2.237f, out);
+            }
+        }
         { // flat out in a turn from low speed: does the tail step out, and does it hold?
             Rig r(phys, d); r.reach(9.f, 20);
             float slip = 0, last = 0;

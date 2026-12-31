@@ -14,18 +14,21 @@ struct Ask {
 // May another car be sent at all?
 inline bool allowed(const Ask& a) {
     if (a.seen || !a.spotted) return true;
-    return a.stars <= 2 ? a.unseen < 1.5f : a.unseen < 0.35f * a.limit;
+    if (a.stars == 1) return a.unseen < 1.5f;
+    return a.unseen < 0.35f * a.limit;
 }
-// Nobody has seen him yet, but the call has only just come in and people point the way he went.
-inline bool onTheWay(const Ask& a) { return !a.spotted && !a.seen && a.unseen < 25.f; }
+// Contact must be renewed by an officer; a fresh report alone does not track the car.
+inline float searchSeconds(int stars, bool spotted) {
+    return spotted ? (stars == 2 ? 24.f : 8.f + 4.f * stars) : 50.f + 10.f * stars;
+}
 // Is (x, z) a fair place for it to appear?
 inline bool fits(const Ask& a, float x, float z) {
     const float dx = x - a.px, dz = z - a.pz, d = std::hypot(dx, dz), speed = std::hypot(a.vx, a.vz);
     const float ahead = speed > 5.f && d > 1.f ? (dx * a.vx + dz * a.vz) / (d * speed) : -1.f; // 1: dead ahead
     if (d < 65.f) return false;
     if (a.seen) return a.stars <= 2 ? ahead < 0.25f : ahead < 0.6f || d > 140.f; // called over the radio: from behind and the sides first
-    if (onTheWay(a)) return ahead < 0.5f; // the first response to a call: near him, from the side streets too
-    if (d < 110.f || ahead > 0.f) return false;
-    return std::hypot(x - a.lx, z - a.lz) < 240.f; // they drive to where he was, not to where he is
+    // After contact breaks, use the reported or last observed location only.
+    // Actual player distance is an anti-pop-in exclusion, never a target.
+    return std::hypot(x - a.lx, z - a.lz) < 240.f;
 }
 }

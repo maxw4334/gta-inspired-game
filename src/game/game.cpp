@@ -440,7 +440,7 @@ void Game::fixedStep(float dt) {
         trafficBodies.back().player = true; trafficBodies.back().parked = footStill > 6.f; // someone standing in the road: they go round in the end
     }
     traffic.newStep(dt); traffic.clock = world.clock;
-    for (auto& p : peds.peds) if (p.state != Ped::Dead) trafficBodies.push_back({p.pos, p.vel, 0.45f, &p});
+    for (auto& p : peds.peds) if (p.state != Ped::Dead) { trafficBodies.push_back({p.pos, p.vel, 0.45f, &p}); trafficBodies.back().kerb = p.state == Ped::Walk || (p.state == Ped::Cross && glm::length(vec2(p.vel.x, p.vel.z)) < 0.25f); }
     traffic.sirens.clear();
     if (wantedStars > 0)
         for (auto& u : units)
@@ -674,7 +674,13 @@ void Game::fixedStep(float dt) {
     }
     double tp = nowMs();
     hitLamps(dt);
+    if (recorder.active) {
+        recorder.beginTick();
+        for (auto& e : vehicles) e.v->traceBefore = e.v->velocity();
+    }
     physics.step(dt);
+    if (recorder.active) for (auto& e : vehicles)
+        e.v->traceImpulse = e.v->def.mass * glm::length(e.v->velocity()-e.v->traceBefore);
     world.updateLamps(physics, playerTargetPos());
     world.clock += dt;
     ragdolls.watcher = playerTargetPos();
@@ -713,6 +719,42 @@ void Game::fixedStep(float dt) {
     for (auto& e : vehicles) {
         Vehicle& v = *e.v;
         v.postPhysics();
+        if (recorder.active) {
+            const auto id = v.bodyId().GetIndexAndSequenceNumber();
+            const vec3 pos = v.position(), vel = v.velocity(), f = v.forward();
+            const auto& ctl = v.traceControls();
+            const auto* ai = e.ai.get();
+            const char* role = current == &v ? "player" : e.police ? "police" :
+                ai && ai->enabled ? "traffic" : v.occupied ? "occupied" : "parked";
+            const char* state = !ai || !ai->enabled ? "none" : ai->backing>0 ? "reverse" :
+                ai->yieldTime>0 ? "yield" : ai->pass>0 ? "pass" : ai->waiting ? "wait" :
+                ai->panic ? "panic" : ai->blocked>.1f ? "blocked" : "drive";
+            float impact = 0;
+            for (const auto& hit : touches) if (hit.a == v.bodyId() || hit.b == v.bodyId())
+                impact = std::max(impact,hit.speed);
+            recorder.mix(id);
+            for (float n : {pos.x,pos.y,pos.z,vel.x,vel.y,vel.z,f.x,f.y,f.z,ctl.throttle,ctl.brake,ctl.steer,impact})
+                recorder.sample(n);
+            recorder.mix(ctl.handbrake);
+            recorder.mix(current == &v);
+            recorder.mix(ai ? ai->edge+1 : 0);
+            recorder.mix(ai ? ai->to+1 : 0);
+            for (auto c=state; *c; ++c) recorder.mix(*c);
+            auto& log = recorder.csv;
+            log << recorder.ticks << ',' << recorder.frames << ',' << lastFrame.frame << ',' << id << ',' << role
+                << ',' << pos.x << ',' << pos.y << ',' << pos.z << ',' << f.x << ',' << f.z
+                << ',' << vel.x << ',' << vel.y << ',' << vel.z << ',' << v.speed()
+                << ',' << ctl.throttle << ',' << ctl.brake << ',' << ctl.steer << ',' << ctl.handbrake
+                << ',' << v.lastImpact << ',' << v.traceImpulse << ',' << impact << ',' << state
+                << ',' << (ai?ai->edge:-1) << ',' << (ai?ai->to:-1) << ',' << (ai?ai->lane:-1)
+                << ',' << (ai?ai->blocked:0.f) << ',' << (ai?ai->limit:0.f) << ',' << v.def.size.x << ',' << v.def.size.z;
+            for (int i=0;i<4;++i) {
+                const auto& w = v.wheel(i);
+                recorder.mix(w.contact); recorder.sample(w.slide); recorder.sample(v.traceCompression(i));
+                log << ',' << w.contact << ',' << w.slide << ',' << v.traceCompression(i);
+            }
+            log << '\n';
+        }
         // tyres dragged over the ground: marks on tarmac, smoke when it's hard, dirt thrown up off the road
         vec3 vp = v.position();
         if (v.speed() < 1.f && v.throttleAmount() < 0.5f) continue;
@@ -727,6 +769,7 @@ void Game::fixedStep(float dt) {
             if (w.contact && puff > 0.05f && aiRng.chance(dt * (5.f + 17.f * puff))) effects.tyreSmoke(w.point, v.velocity(), puff, v.offRoad);
         }
     }
+    if (recorder.active) recorder.endTick();
     if (race.stage == Race::Running || race.stage == Race::Over) stepRaceClock(dt);
 }
 
@@ -1102,6 +1145,7 @@ void Game::update(float dt) {
 
     // rumble on crashes
     rumbleCooldown -= dt;
+    if (current && current->absWork > 0.4f && rumbleCooldown <= 0) { input->rumble(0.10f, 0.22f * current->absWork, 90); rumbleCooldown = 0.08f; } // the pedal kicks back
     if (current && current->blow > 2.5f && rumbleCooldown <= 0) {
         float k = saturate((current->blow - 2.5f) / 10.f);
         shake = std::max(shake, saturate((current->blow - 6.f) / 60.f) * 1.3f);
@@ -1728,7 +1772,10 @@ void Game::drawHud(const Lighting& L) {
         if (!showMap && !garage.open) drawChoices(W, H, s);
         if (toastTimer > 0 && bustedTimer < 0 && wastedTimer < 0 && bannerTimer <= 0) {
             float toastY = touchHud ? H * 0.20f : briefTimer > 0 && mission.active && !inFight() ? H * 0.25f : H * 0.20f; // below the top-centre minimap on touch
-            ui::text(garage.open || shopOpen >= 0 ? W * 0.68f : W * 0.5f, toastY, toast.c_str(), 30 * s, vec4(1, 1, 1, saturate(toastTimer)), 1);
+            const float tx = garage.open || shopOpen >= 0 ? W * 0.68f : W * 0.5f, ta = saturate(toastTimer), tw = ui::textWidth(toast.c_str(), 30 * s) + 36 * s;
+            const bool alarm = toast.find("alarm") != std::string::npos;
+            ui::rect(tx - tw * 0.5f, toastY - 11 * s, tw, 46 * s, vec4(0.02f, 0.02f, 0.03f, 0.62f * ta)); if (alarm) ui::rect(tx - tw * 0.5f, toastY - 11 * s, 6 * s, 46 * s, vec4(1.f, 0.30f, 0.20f, ta));
+            ui::text(tx, toastY, toast.c_str(), 30 * s, alarm ? vec4(1.f, 0.80f, 0.72f, ta) : vec4(1, 1, 1, ta), 1);
         }
     }
     if (!showMap && !garage.open) { drawCombatHud(W, H, s); drawGrapple(W, H, s); }
@@ -2055,7 +2102,8 @@ std::string Game::pauseItemText(int i) const {
     case 10: { static const char* N[] = {"Off", "Light", "Lock on"}; return std::string("Aim assist (controller, touch): ") + N[std::clamp(g_settings.aimAssist, 0, 2)]; }
     case 11: return std::string("Fuel use: ") + (g_settings.fuel ? "On" : "Off");
     case 12: { static const char* N[] = {"Off", "Sport", "On"}; return std::string("Stability control: ") + N[std::clamp(g_settings.esc, 0, 2)]; }
-    case 13: return newGameConfirm ? "Erase saved progress? Press again" : "New game";
+    case 13: return std::string("Auto Drive film bars: ") + (g_settings.cineBars ? "On" : "Off");
+    case 14: return newGameConfirm ? "Erase saved progress? Press again" : "New game";
     default: return "Quit";
     }
 }
@@ -2164,7 +2212,8 @@ void Game::pauseActivate(int i, int dir) {
     case 10: g_settings.aimAssist = cycle(std::clamp(g_settings.aimAssist, 0, 2), 3, dir); break;
     case 11: g_settings.fuel = !g_settings.fuel; break;
     case 12: g_settings.esc = cycle(std::clamp(g_settings.esc, 0, 2), 3, dir); break;
-    case 13:
+    case 13: g_settings.cineBars = !g_settings.cineBars; break;
+    case 14:
         if (dir <= 0) { newGameConfirm = 0; return; }
         if (!newGameConfirm) { newGameConfirm = 1; return; }
         newGameConfirm = 0; newGame(); paused = false; return;
@@ -2285,7 +2334,7 @@ void Game::shutdown() {
     shutdownHumans(*renderer);
     vehicleLib.destroy(*renderer);
     for (auto* m : ownMeshes) renderer->destroyMesh(m); ownMeshes.clear();
-    renderer->destroyMesh(cube); renderer->destroyMesh(helmetMesh);
+    renderer->destroyMesh(cube); renderer->destroyMesh(helmetMesh); for (auto*& m : pumpMesh) { renderer->destroyMesh(m); m = nullptr; }
     world.destroy(*renderer);
     physics.shutdown();
 }

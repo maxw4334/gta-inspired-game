@@ -1,0 +1,56 @@
+<!doctype html><meta charset=utf-8><title>Breakaway · Drive replay</title>
+<style>
+body{margin:3vh auto;width:min(96%,1150px);background:#10171c;color:#def;font:16px system-ui}header,nav,main{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{justify-content:space-between}b{color:#62e5cd;letter-spacing:2px}main{margin:16px 0;align-items:start}canvas{width:70%;background:#15222c;border-radius:10px;cursor:crosshair}aside{flex:1}pre{line-height:1.7;font-size:14px}button,select,input{background:#253743;color:white;padding:8px;border:0;border-radius:5px;accent-color:#62e5cd}button{cursor:pointer}#bar{width:98%}small{color:#abc} @media(max-width:800px){canvas{width:100%}}
+</style>
+<header><b>BREAKAWAY / DRIVE REPLAY</b><label>Open trace CSV <input type=file accept=".csv" id=file></label></header>
+<main><canvas width=900 height=580 id=map></canvas><aside><b id=clock>Waiting for trace</b><p><small>Click a car to follow it. Grid spacing 10 m.</small></p>
+<select id=focusCar><option value="">Follow player</option></select> <select id=zoom><option value=6>Wide</option><option selected value=12>Street</option><option value=24>Close</option></select>
+<pre id=stats></pre></aside></main>
+<input type=range id=bar min=0 max=0 value=0>
+<nav><button id=rew>−15 s</button><button id=prev>−1 tick</button><button id=play>Play</button><button id=next>+1 tick</button><select id=rate><option value=.25>¼ speed</option><option value=.5>½ speed</option><option selected value=1>Real time</option></select><button id=hit>Next impact</button><button id=jam>Next jam</button></nav>
+<script>
+const el=id=>document.getElementById(id),cv=el('map'),ctx=cv.getContext('2d'),bar=el('bar'),sel=el('focusCar');
+let frames=[],index=0,run=false,last=0,carry=0,points=[];
+function pause(){run=false;el('play').textContent='Play'}
+function parse(s){
+ pause();frames=[];index=0;sel.length=1;
+ let ids=new Set(),tick=-1;
+ for(let line of s.trim().split(/\r?\n/).slice(1)){
+  let a=line.split(',');if(a.length!==41||!Number.isFinite(+a[0]))continue;
+  if(+a[0]!==tick){tick=+a[0];frames.push([])}
+  ids.add(a[3]);frames.at(-1).push(a.map((v,i)=>i===4||i===21?v:+v))
+ }
+ for(let id of ids)sel.add(new Option('Car '+id,id));
+ bar.max=Math.max(0,frames.length-1);draw(0)
+}
+el('file').onchange=async e=>parse(await e.target.files[0].text());
+function draw(i){
+ ctx.clearRect(0,0,900,580);points=[];
+ if(!frames.length){el('clock').textContent='No vehicle samples';el('stats').textContent='';return}
+ index=Math.max(0,Math.min(frames.length-1,i));bar.value=index;
+ let rows=frames[index],v=rows.find(r=>sel.value?r[3]==sel.value:r[4]==='player'),q=v||rows[0],z=+el('zoom').value;
+ let x=r=>450+(r[5]-q[5])*z,y=r=>290+(r[7]-q[7])*z;
+ ctx.fillStyle='#30424d';
+ for(let a=(450-q[5]*z)%(10*z);a<900;a+=10*z)ctx.fillRect(a,0,1,580);
+ for(let a=(290-q[7]*z)%(10*z);a<580;a+=10*z)ctx.fillRect(0,a,900,1);
+ ctx.fillStyle='#67cbbb';
+ for(let j=index;j>=Math.max(0,index-900);j-=5){let r=frames[j].find(a=>a[3]===q[3]);if(r)ctx.fillRect(x(r),y(r),3,3)}
+ for(let r of rows){
+  let a=x(r),b=y(r);points.push([a,b,r[3]]);
+  ctx.save();ctx.translate(a,b);ctx.rotate(Math.atan2(-r[8],r[9]));
+  ctx.fillStyle=r[20]>1?'#ff674a':r===q?'#62e5cd':r[4]==='police'?'#5caaff':r[25]>3?'#ffc560':r[4]==='parked'?'#435361':'#a2b6c7';
+  ctx.fillRect(-r[27]*z/2,-r[28]*z/2,r[27]*z,r[28]*z);ctx.fillStyle='#10171c';ctx.fillRect(-r[27]*z*.4,r[28]*z*.23,r[27]*z*.8,4);ctx.restore();
+  if(r[21]!=='none'){ctx.fillStyle='white';ctx.fillText(r[21],a+10,b-10)}
+ }
+ el('clock').textContent=(q[0]/60).toFixed(2)+' s · tick '+q[0];
+ let n=i=>q[i].toFixed(2);
+ el('stats').textContent=(!v?'Following first available car\n':'')+q[4]+' #'+q[3]+' · '+q[21]+'\nFrame '+q[1]+' · '+n(2)+' ms\nSpeed '+(q[13]*2.23694).toFixed(1)+' mph\nGas '+n(14)+'   Brake '+n(15)+'\nSteer '+n(16)+'   HB '+q[17]+'\nBlocked '+n(25)+' s\nEdge '+q[22]+' → node '+q[23]+'\nLane '+q[24]+' · cap '+n(26)+' m/s\nContact '+n(20)+' m/s\nNet impulse '+n(19)+' Ns\nImpact '+n(18)+' g\n\nTyre   Slide   Travel mm\n'+['FR','FL','RR','RL'].map((t,k)=>t+'     '+n(30+k*3)+'     '+Math.round(q[31+k*3]*1000)+(q[29+k*3]?'':' air')).join('\n')
+}
+cv.onclick=e=>{let d=cv.getBoundingClientRect(),p=points.find(([x,y])=>Math.hypot(x-e.offsetX*900/d.width,y-e.offsetY*580/d.height)<30);if(p){sel.value=p[2];draw(index)}};
+sel.onchange=el('zoom').onchange=()=>draw(index);
+bar.oninput=()=>{pause();draw(+bar.value)};
+for(let [id,delta] of [['prev',-1],['next',1],['rew',-900]])el(id).onclick=()=>{pause();draw(index+delta)};
+for(let [id,p] of [['hit',r=>r[20]>1.2],['jam',r=>r[25]>=3.5]])el(id).onclick=()=>{pause();for(let i=index+1;i<frames.length;i++){let r=frames[i].find(a=>p(a)&&!frames[i-1].some(b=>a[3]===b[3]&&p(b)));if(r){sel.value=r[3];draw(i);return}}};
+el('play').onclick=()=>{if(run)return pause();if(!frames.length)return;if(index===frames.length-1)draw(0);run=true;last=performance.now();carry=0;el('play').textContent='Pause'};
+function loop(t){if(run){carry+=(t-last)*.06*el('rate').value;last=t;if(carry>=1){draw(index+Math.floor(carry));carry%=1;if(index===frames.length-1)pause()}}requestAnimationFrame(loop)}requestAnimationFrame(loop)
+</script>

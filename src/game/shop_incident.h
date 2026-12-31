@@ -85,8 +85,8 @@ struct Incident {
     int takeBackRoom() { return takeBackRoom(config.backRoomLoot); }
     int takeCash(int amount) { return collect(amount,till); }
     int takeBackRoom(int amount) { return collect(amount,desk); }
-    bool bag(int retail, Goods& goods) {
-        if (!active() || outside || !config.hasValuables || baggedValuables || !goods.take(retail)) return false;
+    bool bag(int retail, Goods& goods, Kind k=Kind::Mixed) {
+        if (!active() || outside || !config.hasValuables || baggedValuables || !goods.take(retail,k)) return false;
         baggedValuables = retail;
         return true;
     }

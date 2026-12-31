@@ -29,6 +29,7 @@ struct DriverAI {
     float blocked = 0;        // seconds held up by something in the way
     float hold = 0;           // seconds to stand on the brakes whatever else
     float pass = 0;           // seconds left pulling out round a parked car
+    float pocket = 0; // out in the turning lane, metres to the left
     float skirt = 0, skirtTo = 0; // easing over round something that stands in the lane, metres to the left: now, and wanted
     float passBy = 3.3f;      // how far over, to the left
     int tries = 0;            // times they have had to back out in one go
@@ -55,7 +56,8 @@ struct DriverAI {
 
 // Something the AI must not drive into.
 // dir: which way it points (zero for people); halfW: half its width. parked: standing with nobody about to move it.
-struct TrafficBody { vec3 pos; vec3 vel; float radius; const void* id; vec2 dir{0}; float halfW = 0.4f; bool parked = false; int signal = 0; bool player = false; uint32_t serial = 0; bool queued = false; };
+struct TrafficBody { vec3 pos; vec3 vel; float radius; const void* id; vec2 dir{0}; float halfW = 0.4f; bool parked = false; int signal = 0; bool player = false; uint32_t serial = 0; bool queued = false;
+    bool kerb = false; }; // somebody on the pavement, not in the road. Last: the rest is filled in by position
 
 struct TrafficLane { vec2 a, b; float y0, y1; };
 

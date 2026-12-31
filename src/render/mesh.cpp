@@ -128,6 +128,7 @@ void MeshBuilder::addPrism(vec3 base, float hx, float hz, float y1, float thx, f
     addQuad(b2, b1, t1, t2, col, m);
     addQuad(b0, b3, t3, t0, col, m);
     addQuad(t3, t2, t1, t0, col, m);
+    addQuad(b0, b1, b2, b3, col * 0.72f, MatParams()); // the underside of the eaves, or one looks through them at the sky
 }
 
 void MeshBuilder::append(const MeshBuilder& o, const mat4& xf) {

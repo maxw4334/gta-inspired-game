@@ -206,6 +206,11 @@ int main(int argc, char** argv) {
 
     if (mobile) opt.start.lowQuality = true; // fewer pedestrians / traffic cars
     Game game;
+    if (!game.recorder.open(getenv("BK_RECORD"),getenv("BK_REPLAY"))) {
+        LOGE("Trace open failed. Use one prefix, a writable directory and a new name when recording.");
+        return fatal(window,"Cannot open driving trace. See log.");
+    }
+    if (game.recorder.active) opt.start.noSave = true;
     game.mobileDevice = mobile || opt.start.lowQuality;
     if (!game.init(&renderer, &input, window, opt.start)) { LOGE("Game init failed"); return fatal(window, "The game could not start."); }
 
@@ -264,6 +269,7 @@ int main(int argc, char** argv) {
         if (!opt.shotPath.empty() || opt.fast) { static const float fps = getenv("BK_FPS") ? (float)atof(getenv("BK_FPS")) : 60.f; dt = 1.f / fps; } // deterministic captures; BK_FPS tests other frame rates
         dt = std::min(dt, 0.1f);
         input.finalize(dt);
+        if (game.recorder.active && !game.recorder.frame(input.a,input.lastDevice,dt)) break;
         float realFrame = (float)((now - prevFrameStart) / (double)SDL_GetPerformanceFrequency() * 1000.0);
         prevFrameStart = now;
         const FrameProfile whole = g_prof; // the last frame, complete, before it is cleared: what the overlay shows
@@ -301,10 +307,17 @@ int main(int argc, char** argv) {
         stat("gpu", &FrameProfile::gpu); stat("g.shadow", &FrameProfile::gpuShadow); stat("g.world", &FrameProfile::gpuWorld); stat("g.post", &FrameProfile::gpuPost); stat("g.rich", &FrameProfile::gpuRich);
         stat("stream", &FrameProfile::stream); stat("events", &FrameProfile::events); stat("render", &FrameProfile::render); stat("wait", &FrameProfile::wait); stat("present", &FrameProfile::present);
     }
+    if (game.recorder.active) {
+        auto& rec = game.recorder;
+        rec.finish();
+        LOGI("Drive trace %llu frames, %llu physics ticks, first divergent tick %llu (0 = none observed)",
+            (unsigned long long)rec.frames,(unsigned long long)rec.ticks,(unsigned long long)rec.drift);
+        if (rec.failed) LOGE("Trace incomplete, corrupt, step count mismatch or write error");
+    }
     game.shutdown();
     renderer.shutdown();
     vk.shutdown();
     SDL_DestroyWindow(window);
     SDL_Quit();
-    return 0;
+    return game.recorder.failed ? 2 : game.recorder.drift ? 3 : 0;
 }

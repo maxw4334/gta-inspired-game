@@ -84,9 +84,9 @@ int nameSign(Gen& g, const std::string& along, const std::string& across) {
     });
 }
 
-// A green board across the road. at: the middle of the road; dir: which way the traffic that reads it is going.
-void gantry(Gen& g, vec2 at, float y, vec2 dir, float width, const std::string& big, const std::string& small) {
-    if (getenv("BK_SIGNS")) LOGI("gantry %s / %s %.1f %.1f %.1f %.2f %.2f", big.c_str(), small.c_str(), at.x, y, at.y, dir.x, dir.y);
+// A green board across the road, read from both sides: big and small for those setting out, home and local for those arriving. at: the middle of the road; dir: which way the traffic that reads it is going.
+void gantry(Gen& g, vec2 at, float y, vec2 dir, float width, const std::string& big_, const std::string& small_, const std::string& home, const std::string& local) {
+    if (getenv("BK_SIGNS")) LOGI("gantry %s / %s %.1f %.1f %.1f %.2f %.2f", big_.c_str(), small_.c_str(), at.x, y, at.y, dir.x, dir.y);
     ChunkData& ch = g.chunk(at);
     vec2 side(-dir.y, dir.x); float half = width * 0.5f + 1.3f, yaw = std::atan2(side.x, side.y);
     vec3 c(at.x, y, at.y), s3(side.x, 0, side.y), n(-dir.x, 0, -dir.y); MatParams paint(MAT_PAINT);
@@ -96,22 +96,33 @@ void gantry(Gen& g, vec2 at, float y, vec2 dir, float width, const std::string& 
         ch.boxes.push_back({vec3(f.x, y + 2.f, f.z), vec3(0.18f, 2.5f, 0.18f), glm::angleAxis(yaw, vec3(0, 1, 0))});
     }
     for (float h : {6.0f, 7.5f}) ch.main.addBox(c + vec3(0, h, 0), vec3(0.09f, 0.09f, half), SIGN_POST, paint, yaw);
-    float cap = 0.88f; int px = stb_easy_font_width(const_cast<char*>(big.c_str())); cap = std::min(cap, (width - 1.6f) * 7.f / std::max(px, 1));
-    float hu = std::max(px * cap / 14.f, stb_easy_font_width(const_cast<char*>(small.c_str())) * 0.52f / 14.f) + 0.75f;
-    vec3 u(side.x, 0, side.y); // to the right of someone driving along dir (x east, z south)
-    Wall w{c + n * 0.2f + vec3(0, 7.0f, 0), u, n, 0};
-    w.quad(ch.main, -hu, hu, -1.3f, 1.3f, 0.f, SIGN_WHITE, SIGN_LIT);
-    w.quad(ch.main, -hu + 0.07f, hu - 0.07f, -1.23f, 1.23f, 0.02f, SIGN_GREEN, SIGN_LIT);
-    w.sheet(ch.main, -hu, hu, -1.3f, 1.3f, -0.04f, rgb(0x6a6e72), MatParams());
-    letters(ch.main, w, big.c_str(), 0, 0.06f, 0.04f, cap, SIGN_WHITE, SIGN_LIT);
-    letters(ch.main, w, small.c_str(), -0.4f, -0.86f, 0.04f, 0.50f, SIGN_WHITE, SIGN_LIT);
-    float ax = stb_easy_font_width(const_cast<char*>(small.c_str())) * 0.50f / 14.f + 0.12f; // an arrow up: straight on
-    auto bar = [&](vec2 a, vec2 b) { vec2 d = glm::normalize(b - a), q = vec2(-d.y, d.x) * 0.06f;
-        ch.main.addQuad(w.at(a.x - q.x, a.y - q.y, 0.04f), w.at(b.x - q.x, b.y - q.y, 0.04f), w.at(b.x + q.x, b.y + q.y, 0.04f), w.at(a.x + q.x, a.y + q.y, 0.04f), SIGN_WHITE, SIGN_LIT); };
-    bar({ax, -0.88f}, {ax, -0.33f}); bar({ax - 0.21f, -0.57f}, {ax, -0.32f}); bar({ax, -0.32f}, {ax + 0.21f, -0.57f});
-    for (float s : {-0.5f, 0.5f}) w.box(ch.main, s * hu, -1.42f, 0.5f, 0.28f, 0.05f, 0.1f, rgb(0xfff2d8), MatParams(MAT_EMISSIVE, 2), true); // lamps along its foot
+    auto wide = [&](const std::string& b, const std::string& l) { const int px = stb_easy_font_width(const_cast<char*>(b.c_str())); return std::max(px * std::min(0.88f, (width - 1.6f) * 7.f / std::max(px, 1)) / 14.f, stb_easy_font_width(const_cast<char*>(l.c_str())) * 0.52f / 14.f) + 0.75f; };
+    const float hu = std::max(wide(big_, small_), wide(home, local)); // one board, two faces
+    for (bool back : {false, true}) {
+        const std::string &big = back ? home : big_, &small = back ? local : small_; const vec3 nn = back ? -n : n;
+        float cap = 0.88f; int px = stb_easy_font_width(const_cast<char*>(big.c_str())); cap = std::min(cap, (width - 1.6f) * 7.f / std::max(px, 1));
+        const vec3 u = vec3(side.x, 0, side.y) * (back ? -1.f : 1.f); // to the right of someone driving along dir (x east, z south)
+        Wall w{c + nn * 0.2f + vec3(0, 7.0f, 0), u, nn, 0};
+        w.quad(ch.main, -hu, hu, -1.3f, 1.3f, 0.f, SIGN_WHITE, SIGN_LIT);
+        w.quad(ch.main, -hu + 0.07f, hu - 0.07f, -1.23f, 1.23f, 0.02f, SIGN_GREEN, SIGN_LIT);
+        w.sheet(ch.main, -hu, hu, -1.3f, 1.3f, -0.04f, rgb(0x6a6e72), MatParams());
+        letters(ch.main, w, big.c_str(), 0, 0.06f, 0.04f, cap, SIGN_WHITE, SIGN_LIT);
+        letters(ch.main, w, small.c_str(), -0.4f, -0.86f, 0.04f, 0.50f, SIGN_WHITE, SIGN_LIT);
+        float ax = stb_easy_font_width(const_cast<char*>(small.c_str())) * 0.50f / 14.f + 0.12f; // an arrow up: straight on
+        auto bar = [&](vec2 a, vec2 b) { vec2 d = glm::normalize(b - a), q = vec2(-d.y, d.x) * 0.06f;
+            ch.main.addQuad(w.at(a.x - q.x, a.y - q.y, 0.04f), w.at(b.x - q.x, b.y - q.y, 0.04f), w.at(b.x + q.x, b.y + q.y, 0.04f), w.at(a.x + q.x, a.y + q.y, 0.04f), SIGN_WHITE, SIGN_LIT); };
+        bar({ax, -0.88f}, {ax, -0.33f}); bar({ax - 0.21f, -0.57f}, {ax, -0.32f}); bar({ax, -0.32f}, {ax + 0.21f, -0.57f});
+        for (float s : {-0.5f, 0.5f}) w.box(ch.main, s * hu, -1.42f, 0.5f, 0.28f, 0.05f, 0.1f, rgb(0xfff2d8), MatParams(MAT_EMISSIVE, 2), true); // lamps along its foot
+    }
 }
 
+const char* aheadOf(District d) { // what one drives into, coming off a bridge
+    switch (d) {
+    case District::Residential: return "CITY CENTER"; case District::Beach: return "OCEAN DRIVE"; case District::Midtown: case District::Downtown: return "CITY CENTER";
+    case District::Brava: return "HILL ROAD"; case District::Meridian: case District::Industrial: case District::Port: return "DOCKS"; case District::Keys: return "OVERSEAS HWY";
+    case District::Rock: return "LIGHTHOUSE"; case District::Islet: return "LOCAL TRAFFIC"; default: return "ALL ROUTES";
+    }
+}
 std::string upper(const char* s) { std::string t(s); for (char& c : t) c = (char)std::toupper((unsigned char)c); return t; }
 
 void buildSigns(Gen& g) {
@@ -121,9 +132,9 @@ void buildSigns(Gen& g) {
     auto other = [&](int e, int n) { return w.edges[e].a == n ? w.edges[e].b : w.edges[e].a; };
     auto away = [&](int e, int n) { return glm::normalize(w.nodes[other(e, n)].pos - w.nodes[n].pos); };
     auto town = [&](vec2 p) { District d = w.districtAt(p.x, p.y); return d != District::Glades && d != District::Keys && d != District::Rock && d != District::Ocean; };
-    auto mph = [&](const RoadEdge& e) { return e.type == RoadType::Highway ? 55 : e.type == RoadType::Avenue ? 40 : 30; };
+    auto mph = [&](const RoadEdge& e) { return e.tier == 1 ? 65 : e.tier == 2 ? 45 : e.tier == 3 ? 35 : 25; };
     auto clear = [&](vec2 p, const RoadEdge* self) {
-        if (onRoad(g, p, 0.25f, self)) return false;
+        if (onRoad(g, p, 0.25f, self) || g.built(p, 0.4f)) return false;
         for (auto& l : g.chunk(p).lamps) if (glm::length(vec2(l.pos.x, l.pos.z) - p) < 1.4f) return false;
         return true;
     };
@@ -220,7 +231,7 @@ void buildSigns(Gen& g) {
             for (vec2 sd = vec2(-dir.y, dir.x) * (e.width * 0.5f + 1.3f); s < 40.f; s += 2.f) // both posts clear of the roads that meet here
                 if (!onRoad(g, n.pos + dir * s + sd, 0.8f, &e) && !onRoad(g, n.pos + dir * s - sd, 0.8f, &e)) break;
             vec2 p = n.pos + dir * s; float y = lerpf(n.y, w.nodes[other(e0, (int)i)].y, s / std::max(el, s));
-            gantry(g, p, y, dir, e.width, upper(districtName(there)), far_); nOver++;
+            { const District here = w.districtAt(n.pos.x, n.pos.y); gantry(g, p, y, dir, e.width, upper(districtName(there)), far_, upper(districtName(here)), aheadOf(here)); } nOver++;
             // and a welcome for those coming off it
             vec2 back = -dir, right(-back.y, back.x), q = p + right * (e.width * 0.5f + 4.2f);
             if (town(n.pos) || w.districtAt(n.pos.x, n.pos.y) == District::Keys)

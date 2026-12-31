@@ -16,18 +16,23 @@ void planJunctions(Gen& g) {
         District d = w.districtAt(n.pos.x, n.pos.y);
         bool town = d != District::Glades && d != District::Keys && d != District::Rock && d != District::Ocean, coral = false, dirt = false;
         auto away = [&](const RoadEdge& e) { return glm::normalize(w.nodes[e.a == (int)i ? e.b : e.a].pos - n.pos); };
-        float widest = 0, narrowest = 1e9f; int wide = 0;
+        float widest = 0, narrowest = 1e9f; int wide = 0, best = 9, worst = 0;
         for (int ei : inc[i]) {
             const RoadEdge& e = w.edges[ei];
+            best = std::min<int>(best, e.tier); worst = std::max<int>(worst, e.tier);
             coral |= e.boulevard; dirt |= e.type == RoadType::Dirt; wide += e.width >= 16.f;
-            if (e.width > widest) { widest = e.width; n.main = away(e); }
+            if (e.width > widest || (e.width == widest && e.tier == best)) { widest = e.width; n.main = away(e); }
             narrowest = std::min(narrowest, e.width);
         }
         Rng q(hash2i((int)n.pos.x, (int)n.pos.y, 313));
         const bool centre = d == District::Downtown || d == District::Midtown;
-        if (town && !coral && !dirt && !n.through && wide && (narrowest >= 16.f || q.chance(centre ? 0.8f : 0.45f))) n.control = RoadNode::Lights;
+        bool plain = coral; // a boulevard and one street across it: two phases will do
+        if (coral) { vec2 o(0); for (int ei : inc[i]) if (!w.edges[ei].boulevard) { const vec2 u = away(w.edges[ei]); if (o != vec2(0) && std::fabs(glm::dot(o, u)) < 0.95f) plain = false; o = u; } else n.main = away(w.edges[ei]); int across = 9; for (int ei : inc[i]) if (!w.edges[ei].boulevard) across = std::min<int>(across, w.edges[ei].tier); plain = plain && across < 4; }
+        if (town && plain && !dirt) n.control = RoadNode::Lights;
+        else if (town && !coral && !dirt && !n.through && wide && (best == 2 || narrowest >= 16.f || q.chance(centre ? 0.8f : 0.45f))) n.control = RoadNode::Lights;
+        else if (static const bool stops = getenv("BK_STOPS") != nullptr; !stops && town && !coral && !dirt && !n.through && (centre || (best == 3 && worst == 3)) && inc[i].size() >= 4) n.control = RoadNode::Lights; // two busy streets: taking turns one by one holds everybody up
         else if (coral) n.control = RoadNode::Yield;
-        else n.control = widest > narrowest + 1.f ? RoadNode::Yield : RoadNode::AllWay;
+        else n.control = widest > narrowest + 1.f || best < worst ? RoadNode::Yield : RoadNode::AllWay;
         count[n.control]++;
         for (int ei : inc[i]) {
             RoadEdge& e = w.edges[ei]; vec2 u = away(e);
@@ -41,7 +46,7 @@ void planJunctions(Gen& g) {
             if (back <= 0) back = n.size * 0.5f;
             float len = glm::length(w.nodes[e.a == (int)i ? e.b : e.a].pos - n.pos);
             RoadEdge::End& end = e.a == (int)i ? e.endA : e.endB;
-            bool major = n.control == RoadNode::Yield && (coral ? e.boulevard : e.width >= widest - 1.f);
+            bool major = n.control == RoadNode::Yield && (coral ? e.boulevard : (widest > narrowest + 1.f ? e.width >= widest - 1.f : e.tier == best));
             end.halt = !major;
             end.crossing = town && !e.bridge && !e.rural && !e.boulevard && !coral && n.control != RoadNode::Yield && back + 6.f < len * 0.45f;
             end.back = back;

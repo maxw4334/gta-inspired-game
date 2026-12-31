@@ -10,7 +10,7 @@ Outfit clerkOutfit(const Landmark& l);
 
 namespace {
 struct Rules {
-    int tray[2] = {320, 460}, drawer[2] = {80, 120}, safe[2] = {7200, 8900}, goods[2] = {260, 420}; float rate = 0.6f, restock = 1500;
+    int tray[2] = {2000, 6000}, drawer[2] = {800, 1200}, safe[2] = {5000, 22000}, goods[2] = {2000, 3000}; float rate = 0.6f, restock = 1500;
     float pick = 5, panel = 3.5f, plant = 2.4f, fuse = 4.5f, crack = 10, call = 6, draw = 1.7f, blast = 22, blastOff = 45;
 };
 const Rules& rules() {
@@ -72,7 +72,7 @@ void Game::payReport(const char* how, float within) {
 }
 void Game::payEarn(int amount, int kind) { // 0 clean cash, 1 merchandise, 2 marked bills
     if (amount <= 0) return; auto& P = payday;
-    if (kind == 1) { if (!traffic.security.goods.take(amount)) return; } else if (kind == 2) marked += amount; else take += amount;
+    if (kind == 1) { if (!fenceBag.take(amount,shop_loot::Kind::Jewelry)) return; } else if (kind == 2) marked += amount; else take += amount;
     if (payRecord()) { auto& job = traffic.security.shop; (kind == 1 ? job.baggedValuables : job.cashTake) += amount; }
     P.touched = P.robbed = true; P.gains.insert(P.gains.begin(), {amount, kind, 3.f}); if (P.gains.size() > 5) P.gains.pop_back();
     if (audioOk) audio.playUI(Sfx::Cash); input->rumble(0.1f, 0.25f, 70);
@@ -101,6 +101,11 @@ int Game::paydayChoice(vec3& at) const {
 
 void Game::paydayInput(float dt) {
     auto& a = input->a; auto& P = payday;
+    if(training() && mission.stage<2 && !current && !paused && !showMap && shopOpen<0 &&
+       glm::length(player.position()-world.data.landmarks[mission.place].pos)<18.f) {
+        if(!player.outfit.mask && a.enterExitPressed) { player.outfit.mask=true; a.enterExitPressed=false; showToast("Bandana on",1.5f); }
+        return;
+    }
     if (P.lm < 0) { // off with it, once out of sight: nobody is looking for a bare face
         if (player.outfit.mask && !current && !paused && !showMap && shopOpen < 0 && wantedStars == 0 && a.enterExitPressed && !nearestEnterable(3.4f) && counterNear(player.position()) < 0) { player.outfit.mask = false; traffic.security.shop.removeDisguise(); a.enterExitPressed = false; showToast("Bandana off", 1.5f); }
         return; }
@@ -125,7 +130,7 @@ void Game::paydayInput(float dt) {
     case Alarm: P.panelOff = true; if (P.booked) { auto& job = traffic.security.shop; job.securityDisarmed = true; if (P.reported && job.active() && job.remaining > 0 && !P.calledIn) job.remaining += 20.f; } if (audioOk) audio.playUI(Sfx::Chime); showToast("Security system off", 2.f); break;
     case Drawer0: case Drawer1: { int& c = P.drawer[done - Drawer0]; payEarn(c, 0); c = 0; if (P.drawer[0] <= 0 && P.drawer[1] <= 0 && !P.asked) { P.asked = true; say("You", "Anything else?", p, 2.f); P.answer = 1.8f; } break; }
     case PlantIt: P.fuse = R.fuse; showToast("Get back", 2.f); if (audioOk) audio.play(Sfx::Click, S(LM::PSteel), 1.f, 1.6f); break;
-    case Crack: P.cracked = true; if (audioOk) audio.play(Sfx::Rack, S(LM::PSafe), 0.8f); showToast("Marked bills. A fence will change them", 3.f); break;
+    case Crack: P.cracked = true; if (audioOk) audio.play(Sfx::Rack, S(LM::PSafe), 0.8f); showToast("Marked bills. A neighborhood fence will change them", 3.f); break;
     case SafeCash: { const int n = P.safe < 1500 ? P.safe : std::min(P.safe, P.safe / 2 + 200); P.safe -= n; payEarn(n, 2); if (P.safe > 0) act = {SafeCash, 0, 1.25f, S(LM::PSafe) + vec3(0, 0.60f, 0.1f)}; break; }
     case Loot0: case Loot1: payEarn(P.goods[done - Loot0], 1); P.goods[done - Loot0] = 0; break;
     case KnockOut: if (Ped* g = peds.find(P.guard)) { const vec3 d = glm::normalize(vec3(g->pos.x - p.x, 0, g->pos.z - p.z) + vec3(1e-3f, 0, 0)); g->health = std::min(g->health, 45.f); g->pose.handsUp = 0; peds.topple(*g, d * 2.2f); g->stayDown = 12.f; g->out = true; P.guardOut = true; P.shots++; if (audioOk) audio.play(Sfx::Punch, g->pos + vec3(0, 1.4f, 0), 1.f); input->rumble(0.6f, 0.4f, 120); shake = std::max(shake, 0.15f); } break;
@@ -333,6 +338,6 @@ void Game::paydayBot(float dt) {
     case 24: if (to(S(LM::PLoot0) + vec3(0, 0, -0.95f), 0.3f)) { press(); if (P.goods[0] <= 0) step++; } break; case 25: if (to(S(LM::PLoot1) + vec3(0, 0, -0.95f), 0.3f)) { press(); if (P.goods[1] <= 0) step++; } break;
     case 26: if (to(S(LM::PBackIn), 0.35f)) { press(); if (P.open[2] && P.swing[2] > 0.7f) step++; } break; case 27: if (to(S(LM::PAlley), 0.5f)) step++; break; case 28: if (to(S(LM::PAlley) + vec3(-4, 0, -14), 1.f)) step++; break;
     case 29: { static bool gone = false; if (!gone) { gone = true; player.teleport(l.clerk + vec3(80, 1, -80), 0); saveProgress(3); LOGI("paybot: done, take %d marked %d goods %d", take, marked, goodsHeld());
-            for (size_t i = 0; i < world.data.landmarks.size(); i++) if (world.data.landmarks[i].type == LandmarkType::Bar) { shopOpen = (int)i; buildShopItems(); for (int k = 0; k < (int)shopItems.size(); k++) if (shopItems[k].label.rfind("Change $", 0) == 0) { const int had = money; LOGI("paybot: fence offers: %s", shopItems[k].label.c_str()); shopBuy(k); LOGI("paybot: money %d -> %d, marked %d", had, money, marked); break; } shopOpen = -1; break; } } break; }
+            for (size_t i = 0; i < world.data.landmarks.size(); i++) if (shop_loot::buyer(world.data.landmarks[i].name)!=shop_loot::Buyer::None) { shopOpen = (int)i; buildShopItems(); for (int k = 0; k < (int)shopItems.size(); k++) if (shopItems[k].label.rfind("Change $", 0) == 0) { const int had = money; LOGI("paybot: fence offers: %s", shopItems[k].label.c_str()); shopBuy(k); LOGI("paybot: money %d -> %d, marked %d", had, money, marked); break; } shopOpen = -1; break; } } break; }
     } if (P.act.what) a.move = vec2(0);
 }

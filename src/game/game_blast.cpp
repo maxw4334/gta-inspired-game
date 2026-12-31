@@ -46,10 +46,41 @@ void Game::updateBlasts(float dt) {
     if (static float say = 0; boom && (say += dt) > 1.f) { say = 0; for (auto& e : vehicles) if (float d = glm::length(e.v->position() - pp); d < 45.f && (e.v->flats || e.v->health < Vehicle::HEALTH)) LOGI("boom %.1f: %s %.0f m, health %.0f, flat %d, wrecked %d, speed %.1f", gameTime, e.v->def.id.c_str(), d, e.v->health, e.v->flats, e.v->wrecked, e.v->speed()); }
 }
 
+// A pump, whole or burnt out. The middle of the whole one is the origin: 1.6 m tall, its long sides to +x and -x.
+static void pumpShape(MeshBuilder& m, bool burnt) {
+    const MatParams P(MAT_PAINT), M; const float g = -0.8f;
+    auto tilted = [&](vec3 c, vec3 h, vec3 col, MatParams mp, vec3 turn) { m.addOrientedBox(c, h, glm::mat3_cast(glm::quat(turn)), col, mp); };
+    if (!burnt) {
+        const vec3 red = rgb(0xc42c22), white = rgb(0xe9e6dc), dark = rgb(0x1c2024);
+        m.addBox({0, g + 0.06f, 0}, {0.40f, 0.06f, 0.30f}, rgb(0x8a8c8c), M); m.addBox({0, g + 0.47f, 0}, {0.34f, 0.35f, 0.26f}, red, P); m.addBox({0, g + 1.05f, 0}, {0.36f, 0.24f, 0.28f}, white, P);
+        m.addBox({0, g + 1.46f, 0}, {0.40f, 0.13f, 0.31f}, red, P); m.addBox({0, g + 1.31f, 0}, {0.30f, 0.03f, 0.20f}, rgb(0x707478), P);
+        for (float s : {-1.f, 1.f}) {
+            m.addBox({s * 0.365f, g + 1.10f, 0}, {0.008f, 0.13f, 0.20f}, dark, P); m.addBox({s * 0.374f, g + 1.14f, 0}, {0.004f, 0.045f, 0.15f}, rgb(0x9ad8c0), MatParams(MAT_EMISSIVE, 1)); // price and gallons
+            for (float k : {-0.10f, 0.f, 0.10f}) m.addBox({s * 0.374f, g + 1.02f, k}, {0.006f, 0.022f, 0.035f}, k == 0 ? rgb(0xe0b030) : white, M);
+            m.addBox({s * 0.402f, g + 1.46f, 0}, {0.004f, 0.06f, 0.24f}, white, MatParams(MAT_EMISSIVE, 2));
+            m.addBox({s * 0.36f, g + 0.80f, 0.20f}, {0.05f, 0.07f, 0.035f}, dark, M); m.addTube({s * 0.40f, g + 0.84f, 0.20f}, {s * 0.41f, g + 0.66f, 0.12f}, 0.014f, 0.010f, 6, rgb(0xa8acb0), P); // nozzle in its holster
+            vec3 a(s * 0.39f, g + 0.78f, 0.22f); for (int i = 1; i <= 7; i++) { const float t = i / 7.f; const vec3 b(s * (0.39f + 0.05f * std::sin(t * PI)), g + lerpf(0.78f, 1.30f, t) - 0.52f * std::sin(t * PI), lerpf(0.22f, -0.22f, t)); m.addTube(a, b, 0.016f, 0.016f, 5, dark, M); a = b; }
+        }
+        return;
+    }
+    // what is left: the foot, one side of the case torn open and folded over, pipes, and the top lying beside it
+    const vec3 soot = rgb(0x17150f) * 0.8f, char_ = rgb(0x2a2520), rust = rgb(0x5a3620), bare = rgb(0x6a625a), paint = rgb(0x6a2018); const float y = g;
+    m.addBox({0, y + 0.06f, 0}, {0.40f, 0.06f, 0.30f}, char_, M);
+    tilted({-0.31f, y + 0.36f, 0.02f}, {0.018f, 0.27f, 0.24f}, soot, M, {0.05f, 0.10f, 0.16f}); tilted({-0.42f, y + 0.66f, 0.04f}, {0.016f, 0.13f, 0.20f}, rust, M, {0.18f, 0.2f, 0.95f});
+    tilted({0.30f, y + 0.27f, -0.05f}, {0.018f, 0.18f, 0.20f}, char_, M, {-0.08f, -0.15f, -0.30f}); tilted({0.02f, y + 0.30f, -0.25f}, {0.28f, 0.20f, 0.016f}, soot, M, {-0.28f, 0.06f, 0.10f}); tilted({0.06f, y + 0.23f, 0.25f}, {0.22f, 0.12f, 0.016f}, rust, M, {0.42f, -0.12f, -0.16f});
+    tilted({-0.02f, y + 0.24f, 0}, {0.15f, 0.13f, 0.11f}, soot, M, {0.12f, 0.5f, 0.10f}); // the motor
+    m.addTube({0.08f, y + 0.12f, 0.06f}, {0.13f, y + 0.72f, 0.10f}, 0.026f, 0.024f, 7, bare, P); m.addTube({0.13f, y + 0.72f, 0.10f}, {0.27f, y + 0.83f, 0.16f}, 0.024f, 0.020f, 7, bare, P); m.addTube({-0.10f, y + 0.12f, -0.08f}, {-0.16f, y + 0.54f, -0.15f}, 0.020f, 0.016f, 6, rust, M);
+    for (float s : {-1.f, 1.f}) tilted({s * 0.30f, y + 0.40f, -s * 0.22f}, {0.014f, 0.36f + 0.06f * s, 0.014f}, bare * 0.6f, M, {0.10f * s, 0, -0.12f * s}); // uprights
+    tilted({0.78f, y - 0.10f, 0.30f}, {0.34f, 0.035f, 0.24f}, paint, M, {0.10f, 0.7f, 0.12f}); tilted({0.70f, y - 0.05f, -0.42f}, {0.16f, 0.02f, 0.20f}, soot, M, {-0.2f, 1.9f, 0.16f}); tilted({-0.76f, y - 0.12f, -0.26f}, {0.20f, 0.015f, 0.12f}, char_, M, {0.05f, 0.4f, -0.2f});
+    vec3 a(0.36f, y + 0.10f, 0.10f); for (int i = 1; i <= 9; i++) { const float t = i / 9.f; const vec3 b(0.36f + 0.9f * t, y - 0.17f + 0.27f * (1 - t) * (1 - t), 0.10f + 0.30f * std::sin(t * 5.f)); m.addTube(a, b, 0.018f, 0.018f, 5, soot, M); a = b; } // the hose, melted to the ground
+}
+
 void Game::renderBlasts() {
-    for (auto& g : gasPumps) if (g.blown && glm::length(g.at - vec3(cam.pos)) < 260.f) { // the burnt shell over what stood there
-        InstanceData i = makeInstance(glm::translate(mat4(1.f), g.at) * glm::scale(mat4(1.f), vec3(0.88f, 1.68f, 0.68f)), cam.pos);
-        i.color = vec4(0.012f, 0.011f, 0.010f, 1); renderer->draw(cube, i);
+    if (!pumpMesh[0]) for (int k = 0; k < 2; k++) { MeshBuilder m; pumpShape(m, k); pumpMesh[k] = renderer->createMesh(m); }
+    for (auto& g : gasPumps) if (const float d = glm::length(g.at - vec3(cam.pos)); d < 240.f) {
+        const float turn = !g.blown ? 0.f : ((int)std::floor(g.at.x + g.at.z * 3.f) & 1) ? PI + 0.1f : -0.08f; // either way round, so that a row of them isn't one thing four times
+        InstanceData i = makeInstance(glm::translate(mat4(1.f), g.at) * glm::rotate(mat4(1.f), turn, vec3(0, 1, 0)), cam.pos);
+        renderer->draw(pumpMesh[g.blown], i);
     }
 }
 

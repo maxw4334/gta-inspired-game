@@ -773,6 +773,7 @@ void shutdownHumans(Renderer& r) {
 }
 
 GpuMesh* poolMesh() { return L.pool; }
+void weaponShape(int w, MeshBuilder& m) { buildWeapon(w, m); } // the same thing on a shop wall
 
 void drawHumanPosed(Renderer& r, const mat4& root, const BonePose& bp, const HumanPose& pose, const Outfit& o, dvec3 cam) {
     if (!L.ready) return;

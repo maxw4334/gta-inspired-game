@@ -21,7 +21,7 @@
 namespace {
 const float STAR_HEAT[6] = {0, 1, 120, 300, 600, 1000};
 float searchLimit(int stars, bool spotted) {
-    return spotted ? 8.f + 4.f * stars : 50.f + 10.f * stars;
+    return police_spawn::searchSeconds(stars, spotted);
 }
 }
 
@@ -361,7 +361,20 @@ void Game::reportCrime(float heat, int minStars, vec3 at, bool copMustSee) {
             if (u.car && u.inCar > 0 && glm::length(u.car->position() - at) < dispatch::cruiser && lineOfSight(u.car->position() + vec3(0, 1.2f, 0), at + vec3(0, 1.2f, 0))) { witnessed = true; break; }
     auto& reports = traffic.reports;
     if (!wantedStars && !witnessed) {
-        if (copMustSee || reports.pending.stars) return;
+        if (copMustSee) return;
+        if (reports.pending.stars) {
+            // A further loud event in the same reported scene can upgrade the
+            // call, provided someone actually sees it. Keep the original delay.
+            if (minStars>reports.pending.stars && glm::length(at-reports.scene)<dispatch::witness)
+                for (auto& p : peds.peds) {
+                    if (p.cop || p.gang || p.hostile || p.actor || !p.alive() || p.state==Ped::Down ||
+                        glm::length(p.pos-at)>=dispatch::witness ||
+                        !lineOfSight(p.pos+vec3(0,1.6f,0),at+vec3(0,1.2f,0))) continue;
+                    reports.pending.add(minStars,heat);
+                    break;
+                }
+            return;
+        }
         // Nominate one real civilian. Street update starts the phone pose
         // after the firing code has applied this frame's panic reactions.
         if (!reports.caller) {
@@ -457,16 +470,23 @@ police_spawn::Ask Game::policeAsk(vec3 pp) const {
 bool Game::spawnPoliceUnit(vec3 pp, bool swat, bool patrol) {
     vec3 pos; float yaw; DriverAI dummy;
     vec3 goal = pp;
-    if (patrol) {
-        if (!traffic.pickSpawn(pp, vec3(cam.pos), cam.forward, 70.f, 160.f, aiRng, pos, yaw, dummy, false) &&
-            !traffic.pickSpawn(pp, vec3(cam.pos), cam.forward, 60.f, 240.f, aiRng, pos, yaw, dummy, false)) return false;
-    } else {
-        const police_spawn::Ask ask = policeAsk(pp); bool found = false;
-        const bool near_ = ask.seen || police_spawn::onTheWay(ask);
-        if (!near_) goal = lastSeenPos;
-        for (int i = 0; i < 24 && !found; i++)
-            found = traffic.pickSpawn(goal, vec3(cam.pos), cam.forward, near_ ? 70.f : 20.f, i < 12 ? 170.f : 240.f, aiRng, pos, yaw, dummy, false) && police_spawn::fits(ask, pos.x, pos.z);
-        if (!found) return false;
+    auto freeSpot = [&] {
+        for (const auto& e : vehicles)
+            if (glm::length(e.v->position()-pos)<10.f) return false;
+        return true;
+    };
+    const police_spawn::Ask ask=policeAsk(pp);
+    if (!patrol && !ask.seen) goal=lastSeenPos;
+    bool found=false;
+    for (int i=0; i<20 && !found; ++i) {
+        const float minDist=patrol || ask.seen ? 70.f : 20.f;
+        const float maxDist=i<10 ? 170.f : 240.f;
+        found=traffic.pickSpawn(goal,vec3(cam.pos),cam.forward,minDist,maxDist,aiRng,pos,yaw,dummy,false) &&
+            (patrol || police_spawn::fits(ask,pos.x,pos.z)) && freeSpot();
+    }
+    if (!found) {
+        if (!patrol && getenv("BK_POLICE_TRACE")) LOGI("dispatch: no clear spawn near known position %.0f,%.0f stars %d seen %d",goal.x,goal.z,wantedStars,ask.seen);
+        return false;
     }
     // face the way that leads to the player (the lane direction may point away; a cop car doesn't care)
     {
@@ -498,6 +518,7 @@ bool Game::spawnPoliceUnit(vec3 pp, bool swat, bool patrol) {
         u.cruise = area == district_life::Area::Core ? 13.f : area == district_life::Area::Marsh ? 8.f : 11.f;
     }
     if (swat) LOGI("SWAT van sent from %.0f,%.0f", pos.x, pos.z);
+    if (!patrol && getenv("BK_POLICE_TRACE")) LOGI("dispatch: stars %d cruiser %.0f,%.0f known %.0f,%.0f seen %d",wantedStars,pos.x,pos.z,goal.x,goal.z,ask.seen);
     units.push_back(std::move(u));
     return true;
 }
@@ -996,11 +1017,12 @@ void Game::updatePolice(float dt) {
             traffic.reports.pending.delay = std::max(traffic.reports.pending.delay, incident.remaining);
         }
         if (incident.tick(dt) && wastedTimer < 0 && bustedTimer < 0) {
-            if (mission.active && dispatch::hold(mission, mission.place == incident.store)) {
+            if (mission.active && !mission.lesson && dispatch::hold(mission, mission.place == incident.store)) {
                 traffic.reports.record(place.pos, 1, 25.f);
             } else {
                 const bool lender = place.type == LandmarkType::Payday && !place.pay.empty() && !wantedStars;
-                const int response = 1; // updatePayday handles casualties and explosives
+                const int response = training() ? 1 : place.type==LandmarkType::Payday || commercial(place) ?
+                    (incident.desk ? 3 : 2) : incident.cashTake>2500 ? 2 : 1;
                 if (lender) traffic.reportedLender = incident.store;
                 forceWanted(localCall ? std::max(response, traffic.reports.pending.stars) : response,
                             lender ? place.pay[Landmark::PFrontOut] : place.pos);
@@ -1094,21 +1116,34 @@ void Game::updatePolice(float dt) {
     }
 
     // ---- send units
-    int active = 0;
-    int swats = 0;
+    int active=0, assigned=0, swats=0;
+    const vec3 known=copsSeePlayer ? pp : lastSeenPos;
     for (auto& u : units) {
-        if (u.mode != PoliceUnit::Leave && !u.block && !u.foot) active++;
         if (u.swat) swats++;
+        if (u.block || u.foot) continue;
+        bool crewNearby=false, crewAlive=false;
+        for (auto id : u.cops) if (id) if (Ped* c=peds.find(id); c && c->alive()) {
+            crewAlive=true;
+            crewNearby |= glm::length(c->pos-known)<110.f;
+        }
+        const bool staffed=u.car && !u.car->wrecked && u.car!=current && u.inCar>0;
+        const bool ready=u.mode!=PoliceUnit::Leave || (staffed && u.inCar==u.seats);
+        if (!ready || (!staffed && !crewAlive)) continue;
+        assigned++;
+        if ((staffed && glm::length(u.car->position()-known)<210.f && u.wedged<6.f) || crewNearby) active++;
     }
     int want = std::min(wantedStars, traffic.maxCars >= 24 ? 5 : 3);
     if (wantedStars == 1 && traffic.reportedLender >= 0 && incident.loud && !wantedSpotted) want = 2;
     unitSpawnTimer -= dt;
     const bool send = police_spawn::allowed(policeAsk(pp));
     peds.beatHeld = wantedStars > 0 && !copsSeePlayer; // nor does a beat cop stroll into the street he is hiding in
-    if (wantedStars > 0 && active < want && unitSpawnTimer <= 0 && send) {
+    // Permit one relief unit if existing crews are too distant or stalled.
+    // Keep the hard cap bounded, including units still making their way here.
+    if (wantedStars > 0 && active < want &&
+        assigned < want + (wantedStars>=2 ? 1 : 0) && unitSpawnTimer <= 0 && send) {
         bool swat = wantedStars >= 5 && swats < (traffic.maxCars >= 24 ? 2 : 1); // 5 stars: armoured vans first
         const auto area = district_life::area(world.data.districtAt(lastSeenPos.x,lastSeenPos.z),lastSeenPos.x,lastSeenPos.z);
-        unitSpawnTimer = spawnPoliceUnit(pp, swat) ? pace::UNIT_GAP * district_life::at(area,hour).dispatch : 0.3f;
+        unitSpawnTimer = spawnPoliceUnit(pp, swat) ? pace::UNIT_GAP * district_life::at(area,hour).dispatch : 0.8f;
     }
     updateBeat(dt);
     // roadblocks from 3 stars when the player is making a run for it in a car
@@ -1356,7 +1391,7 @@ void Game::updatePolice(float dt) {
         if (opts.god || grapple.grace > 0) bustTimer = 0;
         if (bustTimer > bustLimit()) {
             if (current) exitVehicle();
-            traffic.security.goods = {};
+            fenceBag = {};
             traffic.security.shop = {};
             bustedTimer = 4.f; bustTackled = false;
             bustTimer = 0;
