@@ -104,7 +104,7 @@ struct WorldData {
     static constexpr int MAP_RES = 2048; // 2 m to a dot
 #endif
     // The road under the bay: open cut down from each mouth, then a tube along the seabed.
-    struct Air { vec3 radar{0}, beacon{0}, sock{0}; vec2 mn{0}, mx{0}; } air; // what moves at the airfield: game_air.cpp
+    struct Air { vec3 radar{0}, beacon{0}, sock{0}; vec2 mn{0}, mx{0}; struct Stand { int kind; vec3 at; float yaw; vec3 paint, trim; }; std::vector<Stand> stands; /* planes to fly */ } air; // what moves at the airfield: game_air.cpp
     struct Tunnel {
         vec2 a{0}, b{0}; float ya = 0, yb = 0, len = 0, half = 0, cut = 0; // half width inside; cut: how far in the roof starts
         // how far along p is, or -1 if it is off to the side by more than pad

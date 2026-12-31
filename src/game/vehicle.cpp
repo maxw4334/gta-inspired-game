@@ -16,6 +16,8 @@
 
 using namespace JPH;
 
+RefConst<Shape> planeShape(int kind); // plane.cpp
+
 static vec3 parseHex(const std::string& s) {
     unsigned v = 0;
     sscanf(s.c_str() + (s[0] == '#' ? 1 : 0), "%x", &v);
@@ -267,6 +269,7 @@ Vehicle::Vehicle(Physics& p, const VehicleDef& d, vec3 pos, float yaw, vec3 col)
     // Centre of mass at its own height above the road: this is what makes the body lean in corners, dive under
     // braking and squat under power. Lower than a real car's, so it takes a kerb or a crash to tip one over.
     RefConst<Shape> shape = OffsetCenterOfMassShapeSettings(Vec3(0, -bodyHalfH - d.clearance + d.comHeight, d.comForward), base).Create().Get();
+    if (d.plane >= 0) shape = planeShape(d.plane);
     quat q = glm::angleAxis(yaw, vec3(0, 1, 0));
     vec3 start = pos + vec3(0, d.clearance + bodyHalfH + 0.05f, 0);
     BodyCreationSettings bcs(shape, toJR(start), toJ(q), EMotionType::Dynamic, Layers::MOVING);
@@ -274,7 +277,7 @@ Vehicle::Vehicle(Physics& p, const VehicleDef& d, vec3 pos, float yaw, vec3 col)
     bcs.mMassPropertiesOverride.mMass = d.mass;
     bcs.mFriction = 0.5f;
     bcs.mLinearDamping = 0.f; // air drag and rolling resistance are applied in prePhysics
-    bcs.mAngularDamping = 0.15f;
+    bcs.mAngularDamping = 0.15f; if (d.plane >= 0) { bcs.mMotionQuality = EMotionQuality::LinearCast; bcs.mFriction = 0.35f; }
     body = phys.bodies().CreateAndAddBody(bcs, EActivation::DontActivate);
 
     buildDrive();
@@ -326,6 +329,7 @@ void Vehicle::buildDrive() {
     float sag = 9.81f / std::pow(2.f * PI * d.suspFreq, 2.f);             // how far the car's weight squeezes the springs
     float fz = d.wheelbase * 0.5f, hx = d.track * 0.5f;
     vec3 wp[4] = {{hx, attachY, fz}, {-hx, attachY, fz}, {hx, attachY, -fz}, {-hx, attachY, -fz}};
+    if (d.plane >= 0) wp[0].x = 0.22f, wp[1].x = -0.22f; // the nose wheel: a pair close together
     for (int i = 0; i < 4; i++) {
         WheelSettingsWV* w = new WheelSettingsWV;
         bool front = i < 2;
@@ -612,6 +616,7 @@ void Vehicle::applyImpulse(vec3 impulse, vec3 at) {
 }
 
 void Vehicle::prePhysics(float dt) {
+    if (def.plane >= 0) { flyStep(dt); return; }
     auto& bi = phys.bodies();
     if (wrecked) { input = {}; input.handbrake = true; steerSmoothed = 0; }
     if (held > 0) { held -= dt; if (held > 0) { braking = input.brake > 0.05f; appliedThrottle = 0; appliedReverse = handbrakeOn = false; pedal = 0; static_cast<WheeledVehicleController*>(constraint->GetController())->SetDriverInput(0, 0, 0, 0); return; } }
@@ -734,7 +739,7 @@ void Vehicle::prePhysics(float dt) {
             const float free = clampf(((angle_ - slide) * 7.5f + pathRate - w) * 9.f, -14.f, 14.f); // nose turns left: the slide grows
             acc = lerpf(acc, free, saturate(drift * 1.6f)); hold = 0.75f;
         }
-        steady(w, want, slide, hold, grounded);
+        steady(w, want, slide, hold, grounded); tailHeld = help && playerDriving && !input.handbrake && driftHold <= 0 ? saturate((std::fabs(slide) - hold) / 0.20f) : 0.f;
         float over = std::max(0.f, std::fabs(slide) - hold) * (slide > 0 ? 1.f : -1.f);
         acc += clampf(-over * (playerDriving && !input.handbrake && drift < 0.1f ? 9.f : 16.f), -7.f, 7.f);             // nose is left of the travel direction (slide > 0): turn it right
         bi.AddTorque(body, toJ(vec3(0, Iyaw * clampf(acc, -14.f, 14.f), 0)));
@@ -810,6 +815,13 @@ void Vehicle::prePhysics(float dt) {
         w.z -= w.z * 1.2f * dt;
         bi.SetAngularVelocity(body, toJ(curRot * w));
     }
+    if (playerDriving) { // the read-outs: how far it slides however it got there, and all the electronics do about it
+        const bool rolling = grounded >= 2 && spd > 4.f; const float over = std::fabs(input.handbrake || fwdSpeed > 0 ? slide : 0.f);
+        showDrift.feed(rolling ? saturate((over - 0.07f) / 0.45f) : 0.f, dt); showEsc.feed(rolling ? std::max(escWork, tailHeld) : 0.f, dt);
+        const float limit = 0.80f * clampf(gripScale * 0.25f * (wheelGrip[0] + wheelGrip[1] + wheelGrip[2] + wheelGrip[3]), 0.35f, 1.f); // on a slippery road it cuts in sooner
+        showAbs.feed(rolling && !input.handbrake && fwdSpeed > 3.f && brakeIn > limit ? std::max(absWork, saturate((brakeIn - limit) / std::max(1.f - limit, 0.05f))) : 0.f, dt);
+    }
+    tailHeld = 0;
     flying = !grounded;
     if (!grounded && spd > 3.f && bi.IsActive(body)) bi.AddForce(body, toJ(vec3(0, -4.5f * def.mass, 0))); // no floating over crests
     // upside-down recovery, for the player's car only (and R / D-pad up any time); others stay on their roof
@@ -832,7 +844,7 @@ void Vehicle::postPhysics() {
         const vec3 up = curRot * vec3(0, 1, 0);
         climb += (clampf(v.y, -4.f, 9.f) - climb) * expDecay(9.f, 1.f / 60.f);
         const float gain = v.y - lastVel.y;
-        if (tumble <= 0 && !wrecked && up.y > 0.7f && lastShove < 25.f && gain > 0.30f && lastVel.y > -2.2f) kerbed = 0.30f;
+        if (def.plane < 0 && tumble <= 0 && !wrecked && up.y > 0.7f && lastShove < 25.f && gain > 0.30f && lastVel.y > -2.2f) kerbed = 0.30f;
         if (kerbed > 0) {
             kerbed -= 1.f / 60.f;
             const float most = std::max(climb, lastVel.y) + 0.10f - 0.05f * axle::flex(def.wheelWidth, def.tyreProfile); // low walls pass more of it on
@@ -843,7 +855,7 @@ void Vehicle::postPhysics() {
     }
     { // the body rocks on its springs: nose down under the brakes and back again at the stop, leaning out of corners
         vec3 acc = glm::conjugate(curRot) * ((v - lastVel) * 60.f);
-        float soft = clampf(std::pow(1.35f / def.suspFreq, 2.f), 0.4f, 1.25f) * (wrecked ? 0.f : 1.f);
+        float soft = clampf(std::pow(1.35f / def.suspFreq, 2.f), 0.4f, 1.25f) * (wrecked || def.plane >= 0 ? 0.f : 1.f);
         vec2 want = vec2(-clampf(acc.z, -17.f, 11.f) * (acc.z < 0 ? 0.0046f : 0.0034f), clampf(acc.x, -19.f, 19.f) * 0.0030f) * soft; // pitch (+ nose down), roll
         const float w = 2.f * PI * 1.25f, z = 0.30f, h = 1.f / 60.f;
         swayPrev = sway;
@@ -914,7 +926,7 @@ void Vehicle::glide(vec3 vel, float turn) {
     for (int i = 0; i < 4; i++) static_cast<WheelWV*>(constraint->GetWheel(i))->SetAngularVelocity(glm::dot(vel, forward()) / def.wheelRadius);
 }
 
-vec3 Vehicle::doorPosition(int side) const { return curPos + curRot * vec3((side ? -1.f : 1.f) * (def.size.x * 0.5f + 0.9f), -bodyHalfH, 0.2f); }
+vec3 Vehicle::doorPosition(int side) const { if (def.plane >= 0) return planeDoor(side); return curPos + curRot * vec3((side ? -1.f : 1.f) * (def.size.x * 0.5f + 0.9f), -bodyHalfH, 0.2f); }
 
 InstanceData makeInstance(const mat4& m, dvec3 cam) {
     InstanceData d;

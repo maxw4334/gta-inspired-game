@@ -181,7 +181,7 @@ void Game::updateRoad(float dt) {
     road.heat = std::max(0.f, road.heat - dt / 75.f);
     // ---- which way is the player going, and what does the next junction say?
     road.timer -= dt;
-    if (!current) { road.node = -1; road.still = road.fast = 0; road.signal = 0; }
+    if (!current || flight.active) { road.node = -1; road.still = road.fast = 0; road.signal = 0; }
     else {
         vec3 p3 = current->position(), f3 = current->forward(); vec2 p(p3.x, p3.z), f(f3.x, f3.z); float v = current->forwardSpeed();
         if (enforcement().burst(v * 2.23694f, dt, road.fast)) {

@@ -153,7 +153,7 @@ private:
     LoopState ls[LOOPS];
     Echo echo;
     Rng rng{991};
-    Place planeNow, planeTo; float planeFade = 0, planeDoppler = 1, planePower = 0.3f, planeLp = 0; double planeA = 0, planeB = 0; int planeKey = 0; uint32_t planeSeed = 7;
+    Place planeNow, planeTo; float planeFade = 0, planeDoppler = 1, planePower = 0.3f, planeLp = 0; double planeA = 0, planeB = 0, jetA = 0; float jetLp = 0; int planeKey = 0; uint32_t planeSeed = 7;
     Place heliNow, heliTo; float heliFade = 0, heliDoppler = 1;
     float enclosure = 0, room = 40, duck = 0, duckTo = 0, muffle = 0, airSm = 0, windSm = 0, gust = 0.5f, gustTo = 0.5f, limit = 1;
     float air1 = 0, air2 = 0, w1L = 0, w1R = 0, w2L = 0, w2R = 0, howl1 = 0, howl2 = 0, bedL = 0, bedR = 0, dcL = 0, dcR = 0, pcL = 0, pcR = 0;
@@ -323,7 +323,9 @@ private:
             if (planeFade > 0.003f) { // a propeller: the beat of its blades, rich in overtones, over the engine's lower note and a wash of air
                 step(planeNow, planeTo); const double f = (34.0 + 58.0 * planePower) * planeDoppler / 48000.0; planeA += f; planeA -= std::floor(planeA); planeB += f * 0.503; planeB -= std::floor(planeB);
                 planeSeed = planeSeed * 1664525u + 1013904223u; const float hiss = ((planeSeed >> 9) / 4194304.f - 1.f), p1 = (float)planeA, p2 = (float)planeB; const float blade = std::exp(-p1 * 7.f) * 1.6f - 0.23f, saw = p2 * 2.f - 1.f;
-                planeLp += ((blade * 0.8f + saw * 0.34f + hiss * 0.20f * (0.4f + planePower) * (0.5f + 0.5f * (1.f - p1))) - planeLp) * 0.16f; const float x = planeLp * planeFade * (0.22f + 0.42f * planePower) * fx;
+                planeLp += ((blade * 0.8f + saw * 0.34f + hiss * 0.20f * (0.4f + planePower) * (0.5f + 0.5f * (1.f - p1))) - planeLp) * 0.16f; float x = planeLp * planeFade * (0.22f + 0.42f * planePower) * fx;
+                if (sc.planeJet) { // no blades to hear: a rush of air, and the turbine singing over it
+                    jetA += (900.0 + 2300.0 * planePower) * planeDoppler / 48000.0; jetA -= std::floor(jetA); jetLp += (hiss - jetLp) * (0.05f + 0.12f * planePower); x = (jetLp * (0.7f + 1.5f * planePower) + std::sin((float)jetA * 6.2831853f) * 0.05f * (1.2f - planePower)) * planeFade * (0.25f + 0.45f * planePower) * fx; }
                 l += x * planeNow.gl; r += x * planeNow.gr; send += x * (planeNow.gl + planeNow.gr) * 0.12f;
             }
             if (heliFade > 0.003f) {

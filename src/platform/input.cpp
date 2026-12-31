@@ -30,6 +30,13 @@ void Input::init() {
         {"MAP",    {-0.15f, 0.10f}, 0.05f},  {"PAUSE",  {0.05f, 0.08f}, 0.045f},
         {"OPT1",   {-0.50f, 0.48f}, 0.07f},  {"OPT2",   {-0.50f, 0.68f}, 0.07f},
     };
+    planeButtons = {
+        {"POWER",  {-0.08f, 0.78f}, 0.10f},  {"SLOW",   {-0.23f, 0.84f}, 0.08f},
+        {"YAW L",  {-0.24f, 0.60f}, 0.06f},  {"YAW R",  {-0.11f, 0.54f}, 0.06f},
+        {"GEAR",   {-0.19f, 0.38f}, 0.055f}, {"EXIT",   {-0.06f, 0.30f}, 0.055f},
+        {"REAR",   {-0.35f, 0.46f}, 0.05f},
+        {"CAM",    {-0.06f, 0.10f}, 0.05f},  {"MAP",    {-0.15f, 0.10f}, 0.05f},  {"PAUSE",  {0.05f, 0.08f}, 0.045f},
+    };
 #ifdef SDL_PLATFORM_ANDROID
     touchEnabled = true;
     lastDevice = InputDevice::Touch;
@@ -60,7 +67,7 @@ TouchButton* Input::findButton(const char* label) {
 void Input::clearTouch() {
     stickActive = lookActive = touchAim = tapped = false;
     touchLookDelta = vec2(0);
-    for (auto* list : {&footButtons, &carButtons})
+    for (auto* list : {&footButtons, &carButtons, &planeButtons})
         for (auto& b : *list) b.held = b.pressed = false;
 }
 
@@ -76,7 +83,7 @@ void Input::beginFrame() {
     mouseDelta = vec2(0);
     touchLookDelta = vec2(0);
     mouseClicked = false; tapped = false; wheel = 0;
-    for (auto* list : {&footButtons, &carButtons}) for (auto& b : *list) b.pressed = false;
+    for (auto* list : {&footButtons, &carButtons, &planeButtons}) for (auto& b : *list) b.pressed = false;
 }
 
 void Input::handleEvent(const SDL_Event& e, int sw, int sh) {
@@ -225,7 +232,7 @@ void Input::handleEvent(const SDL_Event& e, int sw, int sh) {
     case SDL_EVENT_FINGER_CANCELED:
         if (stickActive && e.tfinger.fingerID == stickFinger) stickActive = false;
         if (lookActive && e.tfinger.fingerID == lookFinger) lookActive = false;
-        for (auto* list : {&footButtons, &carButtons}) for (auto& b : *list) if (b.held && b.finger == e.tfinger.fingerID) b.held = false;
+        for (auto* list : {&footButtons, &carButtons, &planeButtons}) for (auto& b : *list) if (b.held && b.finger == e.tfinger.fingerID) b.held = false;
         break;
     default: break;
     }
@@ -343,6 +350,7 @@ void Input::finalize(float dt) {
             n.aim |= touchAim;
             n.weaponNext |= pr("GUN");
         } else if (touchCtx == TouchContext::Vehicle) {
+            if (flying) { if (held("POWER")) n.throttle = 1; if (held("SLOW")) n.brake = 1; n.rudder += (held("YAW R") ? 1.f : 0.f) - (held("YAW L") ? 1.f : 0.f); n.gearPressed |= pr("GEAR"); if (stickActive) { n.flyPitch = -n.move.y; n.flyRoll = n.move.x; } }
             if (held("GAS")) n.throttle = 1;
             if (held("BRAKE")) n.brake = 1;
             n.handbrake |= held("HBRAKE");
@@ -354,6 +362,16 @@ void Input::finalize(float dt) {
         n.cameraPressed |= pr("CAM");
         n.mapPressed |= pr("MAP");
         n.pausePressed |= pr("PAUSE");
+    }
+
+    if (flying && touchCtx == TouchContext::Vehicle) { // the same keys and buttons, another meaning
+        const bool typing = consoleOpen; auto k = [&](SDL_Scancode c) { return !typing && keys[c] ? 1.f : 0.f; };
+        n.flyPitch += k(SDL_SCANCODE_DOWN) - k(SDL_SCANCODE_UP) + k(SDL_SCANCODE_KP_5) - k(SDL_SCANCODE_KP_8); n.flyRoll += k(SDL_SCANCODE_D) - k(SDL_SCANCODE_A) + k(SDL_SCANCODE_RIGHT) - k(SDL_SCANCODE_LEFT) + k(SDL_SCANCODE_KP_6) - k(SDL_SCANCODE_KP_4); n.rudder += k(SDL_SCANCODE_E) - k(SDL_SCANCODE_Q);
+        if (lastDevice == InputDevice::KeyboardMouse) { n.throttle = k(SDL_SCANCODE_W); n.brake = k(SDL_SCANCODE_S); n.enterExitPressed = pressedKey(SDL_SCANCODE_F) || pressedKey(SDL_SCANCODE_RETURN); }
+        n.gearPressed |= pressedKey(SDL_SCANCODE_G);
+        if (pad) { const vec2 st = radialDeadzone(vec2(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX), SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY)) / 32767.f); n.flyRoll += st.x; n.flyPitch += st.y; n.rudder += (padBtn[SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER] ? 1.f : 0.f) - (padBtn[SDL_GAMEPAD_BUTTON_LEFT_SHOULDER] ? 1.f : 0.f); n.gearPressed |= pressedPad(SDL_GAMEPAD_BUTTON_LEFT_STICK); }
+        n.flyPitch = clampf(n.flyPitch, -1.f, 1.f); n.flyRoll = clampf(n.flyRoll, -1.f, 1.f); n.rudder = clampf(n.rudder, -1.f, 1.f);
+        n.leanOut = n.leanFire = n.leanFirePressed = n.horn = n.handbrake = n.signalLeft = n.signalRight = n.resetVehiclePressed = n.fire = n.aim = n.choiceA = n.choiceB = n.cineNext = false;
     }
 
     // menu navigation
@@ -396,7 +414,7 @@ void Input::drawTouchOverlay(float w, float h) {
         ui::circle(stickOrigin.x, stickOrigin.y, stickR, vec4(0, 0, 0, 0.25f));
         ui::ring(stickOrigin.x, stickOrigin.y, stickR, vec4(1, 1, 1, 0.35f));
         vec2 d = stickPos - stickOrigin;
-        if (touchCtx == TouchContext::Vehicle) d = vec2(clampf(d.x, -stickR, stickR), 0);
+        if (touchCtx == TouchContext::Vehicle && !flying) d = vec2(clampf(d.x, -stickR, stickR), 0);
         else if (glm::length(d) > stickR) d = glm::normalize(d) * stickR;
         ui::circle(stickOrigin.x + d.x, stickOrigin.y + d.y, stickR * 0.42f, vec4(1, 1, 1, 0.45f));
     } else {

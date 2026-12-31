@@ -101,7 +101,7 @@ void Game::explodeVehicle(Vehicle* v) {
     if (violence > 0 && arsenal.current != W_FIST) reportCrime(35.f, 2, playerTargetPos()); // the player has just been shooting or throwing: their doing
     v->health = 0;
     v->burnTimer = -1;
-    { std::vector<DamageEvent> ev; v->damage().blast(ev); crashEvents(*v, ev); }
+    if (v->def.plane < 0) { std::vector<DamageEvent> ev; v->damage().blast(ev); crashEvents(*v, ev); }
     v->paint = v->paint * 0.1f + vec3(0.03f);
     v->occupied = false;
     for (auto& e : vehicles) if (e.v.get() == v && e.ai) e.ai->enabled = false;

@@ -27,6 +27,7 @@ struct Actions {
     bool coverPressed = false;
     bool firePressed = false, weaponNext = false, weaponPrev = false, reloadPressed = false;
     bool choiceA = false, choiceB = false; // the two things Game::offer has put up
+    float flyPitch = 0, flyRoll = 0, rudder = 0; bool gearPressed = false; // in a plane: + = nose up, right wing down, nose right
     int weaponSlot = -1; // number keys 1..6 -> 0..5
 };
 
@@ -59,6 +60,7 @@ public:
     InputDevice lastDevice = InputDevice::KeyboardMouse;
     bool touchEnabled = false;
     bool handsOff = false;   // the World Builder has the mouse
+    bool flying = false;     // set by the game: at the controls of a plane
     bool mapOpen = false;    // set by the game: the big map has the pad's A button
     bool rearHeld = false; // the look back, until the stick is clicked again
     bool southTaken = false; // ...and keeps it until it is let go, so that picking a place never brakes
@@ -87,8 +89,8 @@ private:
     SDL_FingerID stickFinger = 0; bool stickActive = false; vec2 stickOrigin{0}, stickPos{0};
     SDL_FingerID lookFinger = 0; bool lookActive = false; vec2 lookLast{0};
     vec2 touchLookDelta{0};
-    std::vector<TouchButton> footButtons, carButtons;
-    std::vector<TouchButton>& buttons() { return touchCtx == TouchContext::Vehicle ? carButtons : footButtons; }
+    std::vector<TouchButton> footButtons, carButtons, planeButtons;
+    std::vector<TouchButton>& buttons() { return touchCtx == TouchContext::Vehicle ? flying ? planeButtons : carButtons : footButtons; }
     vec2 buttonPos(const TouchButton& b, float w, float h) const;
     bool pressedKey(SDL_Scancode s) const { return keyEdges[s]; }
     bool pressedPad(SDL_GamepadButton b) const { return padEdges[b]; }

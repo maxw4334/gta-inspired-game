@@ -82,7 +82,7 @@ void Editor::twin() { if (Object* o = chosen()) { Object c = *o; const prefabs::
 void Editor::drop() { // onto whatever is under it, but not onto itself
     Object* o = chosen(); if (!o) return; Layer without = layer; std::erase_if(without.objects, [&](auto& a) { return a.id == o->id; }); game.world.setPlaced(*renderer, game.physics, builder::placedOf(without)); const RayHit h = game.physics.castRay(v3(o->position) + vec3(0, 40, 0), vec3(0, -1, 0), 200, true); remember(); o = chosen(); if (h.hit) o->position[1] = h.point.y; changed(); }
 
-bool Editor::cityDiffers(const Layer& a, const Layer& b) const { if (a.roads.size() != b.roads.size() || a.gone.size() != b.gone.size()) return true; for (size_t i = 0; i < a.roads.size(); i++) if (!builder::same(a.roads[i], b.roads[i])) return true; for (size_t i = 0; i < a.gone.size(); i++) if (!builder::same(a.gone[i], b.gone[i])) return true; return false; }
+bool Editor::cityDiffers(const Layer& a, const Layer& b) const { if (a.roads.size() != b.roads.size() || a.gone.size() != b.gone.size()) return true; for (size_t i = 0; i < a.roads.size(); i++) if (!builder::same(a.roads[i], b.roads[i])) return true; for (size_t i = 0; i < a.gone.size(); i++) if (!builder::same(a.gone[i], b.gone[i])) return true; if (a.ground.size() != b.ground.size()) return true; for (size_t i = 0; i < a.ground.size(); i++) if (!builder::same(a.ground[i], b.ground[i])) return true; return false; }
 void Editor::rebuild() { // starts one if the city that stands is not the one asked for, and none is on its way
     if (building.valid() || !cityDiffers(layer, standing)) return; inWork = layer; workFrom = nowMs(); building = std::async(std::launch::async, [e = builder::editsOf(layer)] { return World::build(1337, e); });
 }
@@ -189,7 +189,7 @@ void Editor::frame(float dt) {
     if (speed != tried) { tried = speed != 0; game.audio.pause(!tried); }
     camera(dt); ImGuizmo::SetOrthographic(false); ImGuizmo::SetRect(0, 0, ImGui::GetIO().DisplaySize.x, ImGui::GetIO().DisplaySize.y); ImGuizmo::SetDrawlist(ImGui::GetBackgroundDrawList());
     settle(); windows(); shortcuts(); if (playing) { ImGui::Render(); game.render(); return; } overlay();
-    auto& io = ImGui::GetIO(); const vec2 m(io.MousePos.x, io.MousePos.y); const bool over = !io.WantCaptureMouse && !ImGuizmo::IsOver() && !ImGuizmo::IsUsing(); static vec2 down(0); if (mode == Mode::Bulldoze && holding.empty() && !noting) bulldozer(); else if (mode == Mode::Roads && holding.empty() && !noting) roadTool(); else if (over && ImGui::IsMouseClicked(0)) down = m; if (mode == Mode::Select || !holding.empty() || noting) if (over && ImGui::IsMouseReleased(0) && glm::length(m - down) < 6 * ui) click(m);
+    auto& io = ImGui::GetIO(); const vec2 m(io.MousePos.x, io.MousePos.y); const bool over = !io.WantCaptureMouse && !ImGuizmo::IsOver() && !ImGuizmo::IsUsing(); static vec2 down(0); if (mode == Mode::Bulldoze && holding.empty() && !noting) bulldozer(); else if (mode == Mode::Roads && holding.empty() && !noting) roadTool(); else if (mode == Mode::Ground && holding.empty() && !noting) groundTool(); else if (over && ImGui::IsMouseClicked(0)) down = m; if (mode == Mode::Select || !holding.empty() || noting) if (over && ImGui::IsMouseReleased(0) && glm::length(m - down) < 6 * ui) click(m);
     if(over && !ImGui::IsAnyMouseDown() && !ImGui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopup)){
         const Ray cursor=ray(m);
         auto label=traffic_debug::hover(game.vehicles,[&](const Vehicle& car){

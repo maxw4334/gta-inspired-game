@@ -132,7 +132,7 @@ void Game::updateAudio(float dt) {
         next = 0.5f;
         LOGI("engine %s: %s %.0f rpm, gear %d, %.0f mph", current->def.id.c_str(), ENGINE_NAMES[current->def.engine], engineSpeed(*current), current->gear(), current->speed() * 2.237f);
     }
-    if (current && !current->wrecked) { fill(s.cars[0], *current); s.cars[0].engineOn = engineDelay <= 0 || a.throttle > 0.2f; }
+    if (current && !current->wrecked && !flight.active) { fill(s.cars[0], *current); s.cars[0].engineOn = engineDelay <= 0 || a.throttle > 0.2f; }
     std::vector<std::pair<float, Vehicle*>> nearby;
     for (auto& e : vehicles) {
         if (e.v.get() == current || e.v->wrecked) continue;
@@ -174,6 +174,8 @@ void Game::updateAudio(float dt) {
     else if (event.kind == StreetEvent::Chase || (event.kind == StreetEvent::Stop && event.stage == 1)) // after somebody else
         for (auto& u : units) if (u.car && u.car == event.other && !u.car->wrecked) s.sirens[0] = {(uint64_t)(uintptr_t)u.car, u.car->position(), u.car->velocity(), glm::length(u.car->position() - ear) < 45.f};
     { float best = 900.f; for (size_t i = 0; i < air.planes.size(); i++) { auto& p = air.planes[i]; if (const float d = glm::length(p.pos - ear); d < best && p.power > 0.05f) { best = d; s.planePos = p.pos; s.planeVel = p.rot * vec3(0, 0, p.speed); s.plane = p.power; s.planeKey = (int)i + 1; } } }
+    for (size_t i = 0; i < air.fleet.size(); i++) { const Vehicle& v = *air.fleet[i].v; if (v.air.power < .02f && &v != current) continue; const float d = glm::length(v.position() - ear); if (&v != current && (d > 900.f || (s.plane > 0 && d > glm::length(s.planePos - ear)))) continue;
+        s.planePos = v.position() + v.rotation() * vec3(0, 0, v.def.plane == 3 ? -3.f : 3.f); s.planeVel = v.velocity(); s.plane = std::max(.14f, v.air.power) * (&v == current && firstPerson ? .8f : 1.f); s.planeKey = 100 + (int)i; s.planeJet = v.def.plane == 3; if (&v == current) break; }
     s.heli = heli.active; s.heliPos = heli.pos;
     audio.setScene(s);
 

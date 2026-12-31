@@ -1,4 +1,5 @@
 #pragma once
+#include "game/flight.h"
 #include "game/axle.h"
 #include "game/physics.h"
 #include "render/renderer.h"
@@ -38,6 +39,7 @@ struct VehicleDef {
     float wetGrip = 1.f, dirtGrip = 1.f; // how these tyres do in the rain and off the road, against ordinary ones
     std::vector<vec3> colors;
     int weight = 1;
+    int plane = -1;           // aircraft::Kind: flies (plane.cpp)
     // GPU meshes (shared by all vehicles of this type)
     GpuMesh* paintMesh = nullptr;
     GpuMesh* trimMesh = nullptr;
@@ -101,6 +103,8 @@ struct CarInterior {
                    insert = std::min<uint8_t>(insert, COLOURS - 1); stitch = std::min<uint8_t>(stitch, STITCHES - 1); trim = std::min<uint8_t>(trim, TRIMS - 1); }
 };
 
+const VehicleDef& planeDef(int kind); vec3 planeOrigin(int kind);
+
 struct CarLook { vec3 paint{0.8f}; uint32_t livery = 0; int8_t wheel = -1; CarMods mods; CarInterior cabin; }; // everything a workshop can change
 
 struct VehicleInput { float throttle = 0, brake = 0, steer = 0; bool handbrake = false; };
@@ -114,6 +118,12 @@ public:
     void postPhysics();          // snapshot transforms for interpolation
     void render(Renderer& r, const VehicleLibrary& lib, dvec3 camPos, float alpha, bool headlights, float time, bool inside = false) const;
 
+    // ---- a plane (plane.cpp)
+    flight::Stick stick; flight::State air; vec3 gust{0};
+    bool gearDown = true, grounded = true; float wheelsDownBy = 1, afloat = 0, heightUnder = 0, turnProp = 0;
+    vec3 planeDoor(int side) const;
+    // what the instruments show: the hardest of the last fifth of a second, then dying away
+    struct Readout { float now = 0, peak = 0, keep = 0; void feed(float v, float dt) { now = v; if (v >= peak) { peak = v; keep = 0.2f; } else if ((keep -= dt) <= 0) peak = std::max(v, peak - dt * 5.f); } } showDrift, showEsc, showAbs;
     void glide(vec3 vel, float turn); // moved by hand: into a workshop, on its turntable
     vec3 position() const { return curPos; }
     quat rotation() const { return curRot; }
@@ -232,6 +242,9 @@ public:
     static int bendBudget;               // dents that may still be worked into meshes this frame
 
 private:
+    void flyStep(float dt); float sinking = 0, wave = 0, backing = 0;
+    static float f_drag(float along, float plan, bool floats) { return along * (floats ? lerpf(0.30f, 0.045f, plan) : 0.9f) + (floats ? 0.f : along * std::fabs(along) * 0.05f); }
+    float tailHeld = 0;
     bool flying = false;
     float doorAt[2]{}, doorWant[2]{}, flung[2]{};
     struct DoorViews { GpuMesh m[4][5], bare, bareFar; };

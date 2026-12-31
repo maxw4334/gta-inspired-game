@@ -1,6 +1,7 @@
 // The World Builder's tools for the city itself: the bulldozer and the roads. What they change goes into builder::Layer; the
 // generator builds the city round it (world/edits.inl).
 #include "editor/editor.h"
+#include "world/terrain_edit.h"
 #include <SDL3/SDL.h>
 #include <imgui.h>
 #include <algorithm>
@@ -17,8 +18,31 @@ bool pressed(const char* s, bool on, ImVec2 size = {0, 0}) { if (on) ImGui::Push
 void soft(const char* s) { ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.66f, 0.72f, 0.80f, 1)); ImGui::TextWrapped("%s", s); ImGui::PopStyleColor(); }
 }
 
-void Editor::setMode(Mode m) { mode = m; holding.clear(); noting = false; bends.clear(); boxing = false; aimed.clear(); if (m != Mode::Select) pick = Pick::None; }
+void Editor::setMode(Mode m) { mode = m; holding.clear(); noting = false; bends.clear(); stroke.clear(); coming.clear(); boxing = false; aimed.clear(); if (m != Mode::Select) pick = Pick::None; }
 float Editor::groundAt(vec2 p) { const RayHit h = game.physics.castRay(vec3(p.x, 90, p.y), vec3(0, -1, 0), 140, true); return std::max(h.hit ? h.point.y : 0.f, WATER_LEVEL); }
+
+// ------------------------------------------------------------------ the ground
+void Editor::groundTool() { // hold and drag; what the land will be is drawn as a net over it, and the city is rebuilt when he lets go
+    ImGuiIO& io = ImGui::GetIO(); const vec2 m(io.MousePos.x, io.MousePos.y); const bool over = !io.WantCaptureMouse; const auto& D = game.world.data; const Hit g = over ? ground(ray(m)) : Hit{}; const char* id = terrain::KINDS[brush].id; auto high = [&](vec2 p) { return D.heightAt(p.x, p.y); };
+    if (over && ImGui::IsKeyPressed(ImGuiKey_LeftBracket)) brushSize = std::max(8.f, brushSize * 0.87f); if (over && ImGui::IsKeyPressed(ImGuiKey_RightBracket)) brushSize = std::min(150.f, brushSize * 1.15f);
+    if (g.on) for (float r : {brushSize, brushSize * 0.6f}) { vec3 last(0); for (int i = 0; i <= 48; i++) { const float a = i * PI / 24; const vec2 p(g.at.x + std::cos(a) * r, g.at.z + std::sin(a) * r); const vec3 q(p.x, std::max(high(p), WATER_LEVEL) + 0.4f, p.y); if (i) line(last, q, r == brushSize ? TEAL : IM_COL32(92, 240, 218, 110), r == brushSize ? 2.5f : 1.2f); last = q; } }
+    bool moved = false; if (g.on && ImGui::IsMouseClicked(0)) { stroke = {g.at}; moved = true; }
+    if (!stroke.empty() && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) { stroke.clear(); coming.clear(); return; }
+    if (!stroke.empty() && ImGui::IsMouseDown(0) && g.on) { if (brush == 4) { if (stroke.size() < 2) stroke.push_back(g.at); if (glm::length(vec2(stroke[1].x - g.at.x, stroke[1].z - g.at.z)) > 1) { stroke[1] = g.at; moved = true; } } else if (glm::length(vec2(stroke.back().x - g.at.x, stroke.back().z - g.at.z)) > std::max(3.f, brushSize * 0.2f)) { stroke.push_back(g.at); moved = true; } }
+    if (stroke.empty()) { if (over) ImGui::SetTooltip("%s\nGround at %.1f m", terrain::KINDS[brush].name, g.on ? high({g.at.x, g.at.z}) : 0.f); return; }
+    terrain::Stroke s; s.kind = id; s.radius = brushSize; const float from = high({stroke[0].x, stroke[0].z}); s.value = brush == 2 || brush == 4 ? from : brushForce; for (auto& p : stroke) s.path.push_back({p.x, p.z});
+    if (moved) { coming = D.height; terrain::apply(coming, s, [&](vec2 p) { float f = 1; for (auto& b : D.sidewalks) if (p.x > b.mn.x - 20 && p.x < b.mx.x + 20 && p.y > b.mn.y - 20 && p.y < b.mx.y + 20) f = std::min(f, terrain::keepOff(p, b.mn - vec2(2), b.mx + vec2(2))); return f; }); }
+    vec2 a(1e9f), z(-1e9f); for (auto& p : s.path) { a = glm::min(a, p); z = glm::max(z, p); } a -= vec2(brushSize * 1.7f + 10); z += vec2(brushSize * 1.7f + 10); auto cell = [](float v) { return std::clamp((int)((v - HM_ORIGIN) / HM_STEP), 1, HM_N - 2); }; const int step = std::max(1, (int)((z.x - a.x + z.y - a.y) / HM_STEP / 90)); int drawn = 0;
+    for (int j = cell(a.y); j < cell(z.y); j += step) for (int i = cell(a.x); i < cell(z.x) && drawn < 9000; i += step) { auto pt = [&](int x, int y) { return vec3(HM_ORIGIN + x * HM_STEP, coming[(size_t)y * HM_N + x] + 0.15f, HM_ORIGIN + y * HM_STEP); }; auto was = [&](int x, int y) { return D.height[(size_t)y * HM_N + x]; }; const int i2 = std::min(i + step, HM_N - 1), j2 = std::min(j + step, HM_N - 1); const vec3 p = pt(i, j), q = pt(i2, j), r = pt(i, j2); const float d = p.y - 0.15f - was(i, j);
+        if (std::fabs(d) < 0.03f && std::fabs(q.y - 0.15f - was(i2, j)) < 0.03f && std::fabs(r.y - 0.15f - was(i, j2)) < 0.03f) continue; const uint32_t col = p.y < WATER_LEVEL ? IM_COL32(90, 170, 255, 170) : d >= 0 ? IM_COL32(130, 255, 160, 170) : IM_COL32(255, 180, 90, 170); line(p, q, col, 1.2f); line(p, r, col, 1.2f); drawn++; }
+    if (ImGui::IsMouseReleased(0)) { if (drawn) { remember(); builder::GroundRow r; r.id = newId("h"); r.kind = id; r.radius = s.radius; r.value = s.value; for (auto& p : stroke) r.path.push_back({p.x, 0, p.z}); layer.ground.push_back(r); changed(); say(std::string(terrain::KINDS[brush].name) + ": done. Ctrl+Z takes it back"); } else say("Nothing to change here: the ground under buildings stays"); stroke.clear(); coming.clear(); }
+}
+void Editor::groundPanel() {
+    if (mode != Mode::Ground) return; const ImVec2 at = ImGui::GetMainViewport()->Pos; ImGui::SetNextWindowPos({at.x + ImGui::GetIO().DisplaySize.x * 0.19f + 14 * ui, at.y + 62 * ui}, ImGuiCond_FirstUseEver); ImGui::SetNextWindowSize({268 * ui, 0}); ImGui::Begin("Ground", nullptr, ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize);
+    for (int i = 0; i < terrain::COUNT; i++) { if (pressed(terrain::KINDS[i].name, brush == i, {244 * ui, 0})) brush = i; if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", terrain::KINDS[i].say); }
+    ImGui::Separator(); ImGui::SliderFloat("Brush", &brushSize, 8, 150, "%.0f m"); if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("The keys [ and ] do it too"); if (brush < 2 || brush == 3 || brush == 6) ImGui::SliderFloat(brush == 3 ? "How much" : brush == 6 ? "Depth" : "Height", &brushForce, 0.25f, 12, "%.1f");
+    soft(terrain::KINDS[brush].say); soft("Hold and drag. The net shows the land to come. Roads level it round themselves, and under buildings it stays."); if (!layer.ground.empty()) { ImGui::Separator(); soft((std::to_string(layer.ground.size()) + (layer.ground.size() == 1 ? " stroke" : " strokes") + " so far").c_str()); if (ImGui::Button("Take back the last stroke")) { remember(); layer.ground.pop_back(); changed(); } } ImGui::End();
+}
 
 // ------------------------------------------------------------------ the bulldozer
 static bool already(const builder::Layer& l, const char* what, vec2 at) { for (auto& g : l.gone) if (g.what == what && glm::length(vec2(g.at[0], g.at[2]) - at) < (g.what == "prop" ? 0.4f : 1.f)) return true; return false; }
@@ -55,7 +79,7 @@ void Editor::outline(const Target& t, uint32_t col) const {
 void Editor::raze(const std::vector<Target>& t) {
     const auto& D = game.world.data; int n = 0; std::string no; const builder::Layer was = layer;
     for (auto& q : t) {
-        if (q.what <= 1) { auto& l = D.lots[q.index]; if (l.fixed) { float d = 60; for (auto& a : D.landmarks) if (float k = glm::length(vec2(a.pos.x - l.center.x, a.pos.z - l.center.z)); k < d) { d = k; no = a.name + " stays: the game needs it"; } continue; } layer.gone.push_back({newId("g"), "building", {l.key.x, l.center.y, l.key.y}}); n++; }
+        if (q.what <= 1) { auto& l = D.lots[q.index]; if (l.fixed) { float d = 60; for (auto& a : D.landmarks) if (float k = glm::length(vec2(a.pos.x - l.center.x, a.pos.z - l.center.z)); k < d) { d = k; no = a.name + " stays: the game needs it"; } continue; } layer.gone.push_back({newId("g"), "building", {l.key.x, l.center.y, l.key.y}, leave}); n++; }
         else if (q.what == 2 && q.index >= 0) { auto& s = D.streets[q.index]; if (s.fixed) { no = "The tunnel and the big bridges stay for now"; continue; } layer.gone.push_back({newId("g"), "road", {(s.a.x + s.b.x) * 0.5f, s.y, (s.a.y + s.b.y) * 0.5f}}); n++; }
         else if (q.what == 2) n += (int)std::erase_if(layer.roads, [&](auto& a) { return a.id == q.id; });
         else if (q.what == 3) { layer.gone.push_back({newId("g"), "prop", {q.at.x, q.at.y, q.at.z}}); n++; }
@@ -76,7 +100,7 @@ void Editor::bulldozer() {
 vec3 Editor::snapRoad_(vec3 p, std::string& say_) const { // takes hold of what is there, as the generator will
     const auto& D = game.world.data; const vec2 q(p.x, p.z); float best = 1e9f; vec2 at = q; const float y = std::max(D.heightAt(q.x, q.y), 0.f) + p.y;
     for (auto& n : D.nodes) if (n.degree > 0) { const float d = glm::length(n.pos - q); if (d < std::max(9.f, n.size * 0.5f + 5.f) && d < best && std::fabs(n.y - y) < 6.f) { best = d; at = n.pos; say_ = n.degree == 1 ? "Carries on this road" : "Joins the junction"; } }
-    for (auto& r : layer.roads) for (const V3* e : {&r.points.front(), &r.points.back()}) if (const float d = glm::length(vec2((*e)[0], (*e)[2]) - q); r.radius <= 0 && d < 10 && d < best) { best = d; at = {(*e)[0], (*e)[2]}; say_ = "Carries on this road"; }
+    for (auto& r : layer.roads) if (groundKind(r.kind) < 0) for (const V3* e : {&r.points.front(), &r.points.back()}) if (const float d = glm::length(vec2((*e)[0], (*e)[2]) - q); r.radius <= 0 && d < 10 && d < best) { best = d; at = {(*e)[0], (*e)[2]}; say_ = "Carries on this road"; }
     if (best > 1e8f) for (auto& e : D.edges) { if (e.tunnel || e.hung || e.ring) continue; const vec2 a = D.nodes[e.a].pos, d = D.nodes[e.b].pos - a; const float t = saturate(glm::dot(q - a, d) / std::max(glm::dot(d, d), 0.01f)), l = glm::length(a + d * t - q); if (l < e.width * 0.5f + 5.f && l < best && std::fabs(lerpf(D.nodes[e.a].y, D.nodes[e.b].y, t) - y) < 6.f) { best = l; at = a + d * t; say_ = "New junction"; for (int k : {e.a, e.b}) if (glm::length(D.nodes[k].pos - at) < (D.nodes[k].degree > 2 ? 24.f : 14.f)) { at = D.nodes[k].pos; say_ = "Joins the junction"; } } }
     if (best < 1e8f) return {at.x, p.y, at.y};
     if (!bends.empty()) { // straight on, square or at half a right angle to where it comes from
@@ -109,6 +133,16 @@ void Editor::roadTool() {
     ImGuiIO& io = ImGui::GetIO(); const vec2 m(io.MousePos.x, io.MousePos.y); const bool over = !io.WantCaptureMouse; const auto& D = game.world.data; auto* d = ImGui::GetBackgroundDrawList(); static vec2 right(0); if (ImGui::IsMouseClicked(1)) right = m; if (over && ImGui::IsMouseReleased(1) && glm::length(m - right) < 5 * ui) bends.clear();
     if (over) { if (ImGui::IsKeyPressed(ImGuiKey_PageUp)) lift = std::min(30.f, lift + 2); if (ImGui::IsKeyPressed(ImGuiKey_PageDown)) lift = std::max(0.f, lift - 2); }
     const Hit g = over ? ground(ray(m)) : Hit{}; auto dot = [&](vec3 p, uint32_t col, float r) { vec2 q; if (onScreen(p, q)) { d->AddCircleFilled({q.x, q.y}, r * ui, IM_COL32(10, 14, 20, 200)); d->AddCircleFilled({q.x, q.y}, (r - 2) * ui, col); } }; auto height = [&](vec3 p) { const float land = D.heightAt(p.x, p.z); return land < 0.5f ? std::max(p.y, 5.f) : std::max(land, 1.1f) + p.y; };
+    if (shape == 4) { // ground laid out, between two corners
+        if (!g.on) return; const vec3 p(std::round(g.at.x), 0, std::round(g.at.z)); if (bends.empty()) { ImGui::SetTooltip("Click one corner"); dot({p.x, height(p) + 0.4f, p.z}, WHITE, 7); if (ImGui::IsMouseClicked(0)) bends.push_back(p); return; }
+        const vec2 a(std::min(p.x, bends[0].x), std::min(p.z, bends[0].z)), z(std::max(p.x, bends[0].x), std::max(p.z, bends[0].z)), c = (a + z) * 0.5f, h = (z - a) * 0.5f; std::string why; std::vector<int> lost; if (std::min(h.x, h.y) < 6) why = "At least 12 m each way"; else if (std::max(h.x, h.y) > 90) why = "At most 180 m each way"; else if (std::max(std::fabs(c.x), std::fabs(c.y)) > 1950) why = "Off the map";
+        for (auto& e : D.edges) { if (e.tunnel || e.hung || !why.empty()) continue; const vec2 A = D.nodes[e.a].pos, w = D.nodes[e.b].pos - A; const float l = glm::length(w); for (float s = 0; s <= l; s += 2) { const vec2 q = glm::max(glm::abs(A + w * (s / std::max(l, 0.01f)) - c) - h, vec2(0)); if (glm::length(q) < e.width * 0.5f + 0.5f) { why = "A road runs through it"; break; } } }
+        for (int i = 0; i <= 6 && why.empty(); i++) for (int k = 0; k <= 6; k++) if (D.heightAt(lerpf(a.x, z.x, i / 6.f), lerpf(a.y, z.y, k / 6.f)) < -1.f) why = "The water is too deep here";
+        for (size_t i = 0; i < D.lots.size() && why.empty(); i++) { auto& l = D.lots[i]; if (l.gone || std::fabs(l.center.x - c.x) > l.half.x + h.x - 0.5f || std::fabs(l.center.z - c.y) > l.half.z + h.y - 0.5f) continue; if (l.fixed) why = "Something the game needs is in the way"; else lost.push_back((int)i); }
+        const vec3 k[4] = {{a.x, 0, a.y}, {z.x, 0, a.y}, {z.x, 0, z.y}, {a.x, 0, z.y}}; for (int i = 0; i < 4; i++) { const vec3 u = k[i], v = k[(i + 1) % 4]; line({u.x, height(u) + 0.5f, u.z}, {v.x, height(v) + 0.5f, v.z}, why.empty() ? TEAL : RED, 3); } for (int i : lost) outline({0, i, "", vec3(0)}, AMBER);
+        const std::string n = GROUND_KINDS[std::max(0, groundKind(groundIn))].name; ImGui::SetTooltip("%s, %.0f x %.0f m%s", why.empty() ? n.c_str() : why.c_str(), h.x * 2, h.y * 2, lost.empty() ? "" : ("\n" + std::to_string(lost.size()) + " lots make room").c_str());
+        if (ImGui::IsMouseClicked(0)) { if (!why.empty()) { say(why); return; } remember(); layer.roads.push_back({newId("r"), groundIn, {{a.x, 0, a.y}, {z.x, 0, z.y}}, 0}); bends.clear(); changed(); say(n + " laid out"); } return;
+    }
     if (shape == 3) { // a roundabout
         if (!g.on) return; vec2 c(g.at.x, g.at.z); float bd = 30; std::string s = "Roundabout"; for (auto& n : D.nodes) if (n.degree > 2 && glm::length(n.pos - c) < bd && !n.ring) { bd = glm::length(n.pos - c); c = n.pos; s = "Takes the place of this junction"; }
         std::vector<vec3> p; for (int i = 0; i <= 24; i++) p.push_back({c.x + std::cos(i * PI / 12) * ringSize, 0, c.y + std::sin(i * PI / 12) * ringSize}); std::vector<int> lost; std::string why; const bool ok = vet(p, 12, lost, why); float y = D.heightAt(c.x, c.y); for (auto& n : D.nodes) if (n.degree > 0 && glm::length(n.pos - c) < 1) y = n.y; y = std::max(y, 0.f) + 0.5f;
@@ -127,10 +161,12 @@ void Editor::roadTool() {
     if (end) { commitRoad(); return; } if (over && have && ImGui::IsMouseReleased(0) && glm::length(m - down) < 6 * ui) { if (bends.empty() || glm::length(vec2(p.x - bends.back().x, p.z - bends.back().z)) > 3) bends.push_back(p); if ((shape == 0 && bends.size() == 2) || (shape == 1 && bends.size() == 3)) commitRoad(); }
 }
 void Editor::roadPanel() {
-    if (mode == Mode::Select) return; const ImVec2 at = ImGui::GetMainViewport()->Pos; ImGui::SetNextWindowPos({at.x + ImGui::GetIO().DisplaySize.x * 0.19f + 14 * ui, at.y + 62 * ui}, ImGuiCond_FirstUseEver); ImGui::SetNextWindowSize({268 * ui, 0}); ImGui::Begin(mode == Mode::Roads ? "Roads" : "Bulldozer", nullptr, ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize);
-    if (mode == Mode::Bulldoze) { for (int i = 0; i < 5; i++) { bool on = targets >> i & 1; if (ImGui::Checkbox(WHAT[i], &on)) targets ^= 1u << i; } if (ImGui::Button("Everything")) targets = 31; ImGui::SameLine(); if (ImGui::Button("Only yards")) targets = 2; soft("Click one thing, or drag a box over many. What the box holds is outlined first."); ImGui::End(); return; }
-    static const char* S[] = {"Straight", "Curve", "Freeform", "Roundabout"}; for (int i = 0; i < 4; i++) { if (i % 2) ImGui::SameLine(); if (pressed(S[i], shape == i, {118 * ui, 0})) { shape = i; bends.clear(); } }
-    if (shape == 3) { ImGui::SliderFloat("Radius", &ringSize, 14, 40, "%.0f m"); soft("Click a junction to turn it into a roundabout, or open ground to start one."); }
+    if (mode == Mode::Select || mode == Mode::Ground) return; const ImVec2 at = ImGui::GetMainViewport()->Pos; ImGui::SetNextWindowPos({at.x + ImGui::GetIO().DisplaySize.x * 0.19f + 14 * ui, at.y + 62 * ui}, ImGuiCond_FirstUseEver); ImGui::SetNextWindowSize({268 * ui, 0}); ImGui::Begin(mode == Mode::Roads ? "Roads" : "Bulldozer", nullptr, ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize);
+    if (mode == Mode::Bulldoze) { for (int i = 0; i < 5; i++) { bool on = targets >> i & 1; if (ImGui::Checkbox(WHAT[i], &on)) targets ^= 1u << i; } if (ImGui::Button("Everything")) targets = 31; ImGui::SameLine(); if (ImGui::Button("Only yards")) targets = 2; ImGui::Separator(); soft("Cleared lots become:"); for (int i = -1; i < 4; i++) { const std::string id = i < 0 ? "" : GROUND_KINDS[i].id; if (i >= 0 && i % 2 == 0) {} else if (i > 0) ImGui::SameLine(); if (pressed(i < 0 ? "Empty ground" : GROUND_KINDS[i].name, leave == id, {i < 0 ? 244 * ui : 118 * ui, 0})) leave = id; if (i >= 0 && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", GROUND_KINDS[i].say); }
+        ImGui::Separator(); soft("Click one thing, or drag a box over many. What the box holds is outlined first."); ImGui::End(); return; }
+    static const char* S[] = {"Straight", "Curve", "Freeform", "Roundabout", "Ground: parking, park, plaza"}; for (int i = 0; i < 5; i++) { if (i % 2) ImGui::SameLine(); if (pressed(S[i], shape == i, {i == 4 ? 244 * ui : 118 * ui, 0})) { shape = i; bends.clear(); } }
+    if (shape == 4) { ImGui::Separator(); for (auto& k : GROUND_KINDS) { if (pressed(k.name, groundIn == k.id, {244 * ui, 0})) groundIn = k.id; if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", k.say); } soft("Click one corner, then the opposite one. The ground is leveled, and buildings in the way go."); }
+    else if (shape == 3) { ImGui::SliderFloat("Radius", &ringSize, 14, 40, "%.0f m"); soft("Click a junction to turn it into a roundabout, or open ground to start one."); }
     else { ImGui::Separator(); for (auto& k : ROAD_KINDS) { if (pressed(k.name, kind == k.id, {244 * ui, 0})) kind = k.id; if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s\n%.0f m wide", k.say, k.width); } ImGui::Separator(); ImGui::SliderFloat("Height", &lift, 0, 30, "%.0f m"); if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Page Up, Page Down. For bridges and overpasses: 5 m clears a street"); soft(shape == 0 ? "Click where it begins and where it ends. It goes on from there; right-click stops." : shape == 1 ? "Click the beginning, the bend, the end." : "Click as many points as you like. Enter or a double click finishes."); }
     ImGui::End();
 }
