@@ -1,4 +1,4 @@
-#include "builder/document.h"
+#include "builder/map_edit.h"
 #include <nlohmann/json.hpp>
 #include <fstream>
 #include <set>
@@ -16,7 +16,19 @@
 namespace builder {
 using J=nlohmann::json;
 namespace fs=std::filesystem;
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Node,id,position,control)
+void to_json(J& j,const Node& n){
+    j=J{{"id",n.id},{"position",n.position},{"control",n.control}};
+    if(!n.junction.empty()){j["junction"]=n.junction;j["radius"]=n.radius;}
+}
+void from_json(const J& j,Node& n){
+    j.at("id").get_to(n.id);
+    j.at("position").get_to(n.position);
+    j.at("control").get_to(n.control);
+    n.junction=j.value("junction",std::string{});
+    n.radius=j.value("radius",16.f);
+}
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Transform,position,rotation)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Overlay,deleted,transforms)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Road,id,a,b,c1,c2,tier,surface,width,bridge,tunnel)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(DistrictRow,id,name,index)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Parcel,id,bounds,frontYard,backYard)
@@ -65,6 +77,10 @@ void validate(const Document& d,const Catalog& c){
         add(r.id);point(r.c1);point(r.c2);
         require(nodes.count(r.a)&&nodes.count(r.b)&&r.a!=r.b&&r.tier>=1&&r.tier<=4&&r.surface>=0&&r.surface<=3&&r.width>0&&r.width<200,"Invalid road "+r.id);
     }
+    for(auto& n:d.nodes){
+        require(n.junction.empty()||n.junction=="Roundabout","Unknown junction");
+        if(!n.junction.empty())ring(d,n);
+    }
     std::array<bool,256> seen{};
     for(auto& a:d.districts){add(a.id);require(a.index>=0 && a.index<256 && !seen[a.index],"Invalid district");seen[a.index]=true;}
     for(size_t i=3;i<d.rgba.size();i+=4) if(!seen[d.rgba[i]]) throw std::runtime_error("Unknown district in splatmap");
@@ -74,10 +90,17 @@ void validate(const Document& d,const Catalog& c){
         for(auto r:{b,a.frontYard,a.backYard}) for(int i=0;i<2;i++)
             require(b[i]<=r[i]&&r[i]<=r[i+2]&&r[i+2]<=b[i+2],"Invalid yard "+a.id);
     }
+    std::set<Id> baked;
     for(auto& o:d.objects){
+        if(o.baked)baked.insert(o.id);
         add(o.id);point(o.position);point(o.rotation);point(o.scale);
         require(c.count(o.prefab)&&(o.baked||c.at(o.prefab).placeable),"Unknown or unavailable prefab "+o.prefab);
         for(float s:o.scale) require(s>0 && (o.baked||s<=100),"Invalid scale");
+    }
+    for(auto& id:d.overlay.deleted)require(baked.count(id),"Missing deleted object "+id);
+    for(auto& [id,t]:d.overlay.transforms){
+        require(baked.count(id)&&!d.overlay.deleted.count(id),"Invalid override "+id);
+        point(t.position);point(t.rotation);
     }
     for(auto& p:d.pois){add(p.id);point(p.position);require(!p.kind.empty()&&!p.name.empty(),"Invalid POI "+p.id);}
 }
@@ -90,7 +113,13 @@ Document load(const Path& p,const Catalog& c){
     auto roads=read(p/"roads.json");
     roads.at("nodes").get_to(d.nodes);roads.at("edges").get_to(d.roads);
     read(p/"districts.json").get_to(d.districts);
-    read(p/"objects.json").get_to(d.objects);
+    auto objects=read(p/"objects.json");
+    if(objects.is_array())objects.get_to(d.objects);
+    else {
+        objects.at("objects").get_to(d.objects);
+        objects.at("deleted_procedural_ids").get_to(d.overlay.deleted);
+        objects.at("procedural_overrides").get_to(d.overlay.transforms);
+    }
     read(p/"pois.json").get_to(d.pois);
     read(p/"parcels.json").get_to(d.parcels);
     size_t n=size_t(d.side)*d.side;
@@ -132,7 +161,15 @@ void save(const Path& root,const Document& d,const Catalog& c){
             }
         }
         auto file=[&](const char* name,const auto& v){auto f=output(p/name);rows(f,v);f.close();};
-        file("districts.json",d.districts);file("parcels.json",d.parcels);file("objects.json",d.objects);file("pois.json",d.pois);
+        file("districts.json",d.districts);file("parcels.json",d.parcels);
+        if(d.overlay.deleted.empty()&&d.overlay.transforms.empty())file("objects.json",d.objects);
+        else {
+            auto f=output(p/"objects.json");
+            f<<J{{"objects",d.objects},{"deleted_procedural_ids",d.overlay.deleted},
+                 {"procedural_overrides",d.overlay.transforms}}.dump();
+            f.close();
+        }
+        file("pois.json",d.pois);
         auto r=output(p/"roads.json");r<<"{\"nodes\":";rows(r,d.nodes);r<<",\"edges\":";rows(r,d.roads);r<<"}\n";r.close();
         auto raw=output(p/"terrain.r16");
         for(auto h:d.height){raw.put(char(h&255));raw.put(char(h>>8));}raw.close();
@@ -161,6 +198,13 @@ bool History::run(const Change& c){
     unsigned dirty=Visual|Gameplay;
     bool ok=std::visit([&](auto& item){
         using T=std::decay_t<decltype(item)>;
+        if constexpr(std::is_same_v<T,Overlay>){
+            if(!c.before||!c.after||!std::holds_alternative<Overlay>(*c.before)
+               ||J(doc.overlay)!=J(std::get<Overlay>(*c.before)))return false;
+            next.overlay=item;
+            dirty|=Collision|Parking|Navigation|Traffic;
+            return true;
+        }else{
         auto& v=list(next,item);
         auto it=std::find_if(v.begin(),v.end(),[&](auto& a){return a.id==item.id;});
         if(c.before && (it==v.end()||!std::holds_alternative<T>(*c.before)||J(*it)!=J(std::get<T>(*c.before))))return false;
@@ -169,6 +213,7 @@ bool History::run(const Change& c){
         if(c.after){if(it==v.end())v.insert(v.begin()+std::min(c.index,v.size()),item);else *it=item;}
         else v.erase(it);
         return true;
+        }
     },c.after?*c.after:*c.before);
     if(!ok)return false;
     validate(next,assets);
@@ -177,11 +222,51 @@ bool History::run(const Change& c){
 }
 bool History::edit(Change c){
     if(c.before&&!c.after)std::visit([&](auto& item){
+        if constexpr(!std::is_same_v<std::decay_t<decltype(item)>,Overlay>){
         auto& v=list(doc,item);
         c.index=std::find_if(v.begin(),v.end(),[&](auto& a){return a.id==item.id;})-v.begin();
+        }
     },*c.before);
     if(!run(c))return false;
     commands.resize(cursor);commands.push_back(std::move(c));++cursor;return true;
+}
+bool History::DeleteObject(const Id& id){
+    for(auto& o:doc.objects)if(o.id==id){
+        if(!o.baked)return edit({Record{o},{}});
+        Overlay next=doc.overlay;
+        if(!next.deleted.insert(id).second)return false;
+        next.transforms.erase(id);
+        return edit({Record{doc.overlay},Record{next}});
+    }
+    return false;
+}
+bool History::MoveObject(const Id& id,V3 position,V3 rotation){
+    for(auto& o:doc.objects)if(o.id==id){
+        if(!o.baked){
+            Object moved=o;
+            moved.position=position;moved.rotation=rotation;
+            return edit({Record{o},Record{moved}});
+        }
+        if(doc.overlay.deleted.count(id))return false;
+        Overlay next=doc.overlay;
+        next.transforms[id]={position,rotation};
+        return edit({Record{doc.overlay},Record{next}});
+    }
+    return false;
+}
+bool History::BulldozeRegion(Rect b,unsigned mask){
+    Overlay next=doc.overlay;
+    for(auto& original:doc.objects){
+        if(!original.baked||!(category(original)&mask))continue;
+        auto o=resolved(doc,original);
+        if(!o)continue;
+        auto p=o->position;
+        if(p[0]>=b[0]&&p[0]<=b[2]&&p[2]>=b[1]&&p[2]<=b[3]){
+            next.deleted.insert(o->id);
+            next.transforms.erase(o->id);
+        }
+    }
+    return next.deleted.size()!=doc.overlay.deleted.size()&&edit({Record{doc.overlay},Record{next}});
 }
 bool History::undo(){
     if(!cursor)return false;
