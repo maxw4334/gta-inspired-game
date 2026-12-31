@@ -1,4 +1,5 @@
 #include "builder/port.h"
+#include "builder/district.h"
 #include "world/worldgen.h"
 #include "world/prefabs.h"
 #include <algorithm>
@@ -34,7 +35,11 @@ static void lot(Document& d,const ChunkData::Lawn& lawn,const CollisionBox& b){
 }
 Document snapshot(const WorldData& w,uint32_t seed){
     Document d;d.seed=seed;d.side=HM_N;
-    for(int i=0;i<=int(District::Rock);++i)d.districts.push_back({id("d",i),districtName(District(i)),i});
+    for(int i=0;i<=int(District::Rock);++i){
+        auto row=districtRules(i);
+        row.id=id("d",i);row.index=i;row.name=districtName(District(i));
+        d.districts.push_back(std::move(row));
+    }
     for(size_t i=0;i<w.nodes.size();++i){
         auto& n=w.nodes[i];d.nodes.push_back({id("n",i),{n.pos.x,n.y,n.pos.y},n.control});
     }
@@ -47,6 +52,7 @@ Document snapshot(const WorldData& w,uint32_t seed){
         auto k=kind(l);
         d.pois.push_back({id("poi",d.pois.size()),k,l.name,xyz(l.pos),l.garage,
             k=="bank"||!l.shop.empty()||!l.pay.empty()||(k!="fence"&&(l.type==LandmarkType::Store||l.type==LandmarkType::Sneakers||l.type==LandmarkType::Electronics)),{}});
+        if(l.enterable)d.pois.back().features.interior_type="walkable_hero";
     }
     for(auto& row:w.chunks)for(auto& chunk:row){
         for(auto& b:chunk.boxes){

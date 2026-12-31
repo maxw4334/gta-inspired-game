@@ -1,0 +1,90 @@
+--- a/src/world/worldgen.cpp
++++ b/src/world/worldgen.cpp
+@@ -1,3 +1,4 @@
+ #include "world/worldgen.h"
++#include "builder/district.h"
+ #include "world/terrain_edit.h"
+ #include "world/edits.h"
+@@ -1418,6 +1419,7 @@
+     default: break;
+     }
++    const auto& rules=builder::districtRules(int(blk.d));
+     // whole-block parks now and then
+-    if (landmark < 0 && !blk.crossed && blk.d != District::Industrial && blk.d != District::Port && r.chance(blk.d == District::Downtown ? 0.06f : 0.08f)) { unit(g, imn, imx, y, "Park", false, [&] { buildPark(b, imn, imx); }); return; }
++    if (!rules.exclude.count("park") && landmark < 0 && !blk.crossed && blk.d != District::Industrial && blk.d != District::Port && r.chance(blk.d == District::Downtown ? 0.06f : 0.08f)) { unit(g, imn, imx, y, "Park", false, [&] { buildPark(b, imn, imx); }); return; }
+     std::vector<std::pair<vec2, vec2>> lots;
+     subdivide(r, imn, imx, target, lots);
+@@ -1470,4 +1472,45 @@
+         }
+         const char* what = "Building"; auto fill = [&](BuildCtx& b, vec2 a, vec2 z) {
++        if (!rules.prefab_weights.empty()) {
++            // Use the original lot for the draw even when a new road clips it.
++            const vec2 mid=(lmn+lmx)*.5f, size=z-a;
++            const float roll=hash2f(int(mid.x*10),int(mid.y*10),0x1ab5);
++            auto fits=[&](const std::string& id){
++                if(id=="quay"){
++                    if(std::min(size.x,size.y)<18.f)return false;
++                    for(vec2 dir : {vec2(1,0),vec2(-1,0),vec2(0,1),vec2(0,-1)}){
++                        vec2 q=mid+dir*60.f;
++                        if(g.w.heightAt(q.x,q.y)<=WATER_LEVEL)return true;
++                    }
++                    return false;
++                }
++                if(id=="terminal")return size.x>=20 && size.y>=24;
++                if(id=="duplex")return size.x>=12 && size.y>=10;
++                if(id=="resort")return size.x>=12 && size.y>=12;
++                return id=="house" || id=="garden_block" || id=="promenade" ||
++                       id=="warehouse" || id=="containers" || id=="parking" || id=="tower";
++            };
++            const auto style=builder::chooseFill(rules,roll,fits);
++            if(style=="resort"){what="Hotel";buildHotel(b,a,z,b.r.range(12,30),mid.x>1200);}
++            else if(style=="promenade"){what="Promenade";buildMidrise(b,a,z,b.r.range(7,16),true);}
++            else if(style=="garden_block"){what="Garden block";buildMidrise(b,a,z,b.r.range(8,15),true);}
++            else if(style=="duplex"){what="Low-rise block";buildMidrise(b,a,z,7.f,true);}
++            else if(style=="house"){what="House";buildHouse(b,a,z);}
++            else if(style=="tower"){what="Tower";buildTower(b,a,z,b.r.range(48,80));}
++            else if(style=="containers"){what="Container yard";buildContainerYard(b,a,z);}
++            else if(style=="warehouse"){what="Warehouse";buildWarehouse(b,a,z);}
++            else if(style=="parking"){what="Parking lot";buildParkingLot(b,a,z);}
++            else if(style=="terminal" || style=="quay"){
++                // Keep an open paved working apron in front of the loading doors.
++                what=style=="quay"?"Quayside lot":"Freight terminal";
++                const float cut=a.y+size.y*(style=="quay"?.62f:.36f);
++                const vec3 center((a.x+z.x)*.5f,b.y+.16f,(a.y+cut)*.5f);
++                const vec3 half(size.x*.5f,.015f,(cut-a.y)*.5f);
++                b.c.main.addBox(center,half,rgb(0x93918a),MatParams());
++                b.c.farMesh.addBox(center,half,rgb(0x93918a),MatParams());
++                buildWarehouse(b,{a.x,cut},z);
++            } else what="Vacant";
++            return;
++        }
+         switch (blk.d) {
+         case District::Downtown: {
+--- a/src/builder/layer.cpp
++++ b/src/builder/layer.cpp
+@@ -1,3 +1,4 @@
+ #include "builder/layer.h"
++#include "builder/district_json.h"
+ #include "core/common.h"
+ #include "world/prefabs.h"
+@@ -11,5 +12,5 @@
+ using J=nlohmann::json;
+ static J neat(const V3& v){J j=J::array();for(float f:v)j.push_back(std::round(double(f)*1000)/1000);return j;}
+-static J row(const Object& o){J j{{"id",o.id},{"model",o.prefab},{"position",neat(o.position)},{"rotation",neat(o.rotation)},{"scale",neat(o.scale)}};if(!o.tag.empty())j["tag"]=o.tag;return j;}
++static J row(const Object& o){J j{{"id",o.id},{"model",o.prefab},{"position",neat(o.position)},{"rotation",neat(o.rotation)},{"scale",neat(o.scale)}};if(!o.tag.empty())j["tag"]=o.tag;writeFeatures(j,o.features);return j;}
+ static J row(const Note& n){J j{{"id",n.id},{"position",neat(n.position)},{"text",n.text}};if(n.done)j["done"]=true;return j;}
+ static J row(const RoadRow& r){J p=J::array();for(auto& a:r.points)p.push_back(neat(a));J j{{"id",r.id},{"kind",r.kind},{"points",p}};if(r.radius>0)j["radius"]=r.radius;return j;}
+@@ -19,5 +20,5 @@
+ static void get(const J& j,RoadRow& r){j.at("id").get_to(r.id);j.at("kind").get_to(r.kind);j.at("points").get_to(r.points);r.radius=j.value("radius",0.f);}
+ static void get(const J& j,GoneRow& g){j.at("id").get_to(g.id);j.at("what").get_to(g.what);j.at("at").get_to(g.at);g.fill=j.value("fill",std::string());if(g.what!="junction"&&groundKind(g.fill)<0)g.fill.clear();}
+-static void get(const J& j,Object& o){j.at("id").get_to(o.id);j.at("model").get_to(o.prefab);j.at("position").get_to(o.position);o.rotation=j.value("rotation",V3{});o.scale=j.value("scale",V3{1,1,1});o.tag=j.value("tag",std::string());}
++static void get(const J& j,Object& o){j.at("id").get_to(o.id);j.at("model").get_to(o.prefab);j.at("position").get_to(o.position);o.rotation=j.value("rotation",V3{});o.scale=j.value("scale",V3{1,1,1});o.tag=j.value("tag",std::string());o.features=readFeatures(j);}
+ static void get(const J& j,Note& n){j.at("id").get_to(n.id);j.at("position").get_to(n.position);j.at("text").get_to(n.text);n.done=j.value("done",false);}
+ static bool sound(const V3& v){for(float f:v)if(!std::isfinite(f)||std::fabs(f)>100000)return false;return true;}
+@@ -27,5 +28,5 @@
+ static bool good(const GroundRow& r){for(auto& p:r.path)if(!sound(p)||std::fabs(p[0])>2040||std::fabs(p[2])>2040)return false;return !r.id.empty()&&!r.path.empty()&&r.path.size()<2000&&terrain::kindOf(r.kind)>=0&&r.radius>=4&&r.radius<=160&&std::isfinite(r.value)&&std::fabs(r.value)<=60;}
+ static bool good(const Note& n){return !n.id.empty()&&sound(n.position);}
+-bool same(const Object& a,const Object& b){return a.id==b.id&&a.prefab==b.prefab&&a.position==b.position&&a.rotation==b.rotation&&a.scale==b.scale&&a.tag==b.tag;}
++bool same(const Object& a,const Object& b){return a.id==b.id&&a.prefab==b.prefab&&a.position==b.position&&a.rotation==b.rotation&&a.scale==b.scale&&a.tag==b.tag&&a.features==b.features;}
+ bool same(const Note& a,const Note& b){return a.id==b.id&&a.position==b.position&&a.text==b.text&&a.done==b.done;}
+ bool same(const RoadRow& a,const RoadRow& b){return a.id==b.id&&a.kind==b.kind&&a.points==b.points&&a.radius==b.radius;}
