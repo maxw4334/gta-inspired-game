@@ -40,7 +40,14 @@ Ragdolls::Doll* Ragdolls::find(int h) const {
 
 int Ragdolls::active() const { int n = 0; for (auto& d : dolls) n += !d->frozen; return n; }
 
+static bool sound(vec3 v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z) && std::fabs(v.x) < 1e5f && std::fabs(v.y) < 1e5f && std::fabs(v.z) < 1e5f; }
+static bool sound(quat q) { const float l = glm::dot(q, q); return std::isfinite(l) && l > 0.5f && l < 2.f; }
+
 int Ragdolls::spawn(const BonePose& bp, vec3 pos, quat rq, float s, bool female, vec3 vel, vec3 kick, bool alive, bool out) {
+    // One number that is none, and the joint solver never comes back: the game stands still for good.
+    if (!sound(vel)) { LOGE("ragdoll: bad velocity"); vel = vec3(0); } if (!sound(kick)) { LOGE("ragdoll: bad kick"); kick = vec3(0); }
+    if (!sound(pos) || !sound(rq)) { LOGE("ragdoll: bad place %f %f %f, %f %f %f %f", pos.x, pos.y, pos.z, rq.w, rq.x, rq.y, rq.z); return 0; }
+    for (int i = 0; i < BONE_COUNT; i++) if (!sound(bp.b[i].p) || !sound(bp.b[i].q)) { LOGE("ragdoll: bad bone %d: %f %f %f, %f %f %f %f", i, bp.b[i].p.x, bp.b[i].p.y, bp.b[i].p.z, bp.b[i].q.w, bp.b[i].q.x, bp.b[i].q.y, bp.b[i].q.z); return 0; }
     if (active() >= MAX_ACTIVE) { // settle the longest-lying one for good
         Doll* oldest = nullptr;
         for (auto& d : dolls) if (!d->frozen && (!oldest || d->age > oldest->age)) oldest = d.get();
@@ -293,6 +300,8 @@ void Ragdolls::postStep(float dt) {
         Doll& d = *up;
         d.age += dt;
         if (d.frozen) continue;
+        { bool ok = true; for (auto& b : d.body) { RVec3 p; Quat q; bi.GetPositionAndRotation(b, p, q); ok = ok && sound(fromJ(Vec3(p))) && sound(fromJ(q)) && sound(fromJ(bi.GetLinearVelocity(b))) && sound(fromJ(bi.GetAngularVelocity(b))); }
+          if (!ok) { LOGE("ragdoll %d came apart after %.2f s", d.id, d.age); freeze(d); continue; } } // stays as it was last seen
         d.prev = d.cur;
         if (d.age < 0.45f) for (auto& b : d.body) if (const Vec3 v = bi.GetLinearVelocity(b); v.GetY() > d.lift) bi.SetLinearVelocity(b, Vec3(v.GetX(), d.lift, v.GetZ())); // squeezed out of a car door: sideways, not over the roof
         if (d.slump > 0) {

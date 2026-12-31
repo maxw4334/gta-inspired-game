@@ -13,7 +13,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | Dec 30 23:55 | Wider city lanes; nobody walks through open car doors; carjack and dragged-driver animation on your jack.intent / jack.driver; downed officers popping up; draw calls after leaving a car | src/world/worldgen.*, src/game/{peds.*,human*,vehicle.*,car_doors*,ragdoll*,physics.*,game_police.cpp,game_ragdoll.cpp,game_render*}, src/render/*, new src/game/game_jack.cpp |
 
 ## Free to pick up
 - **For GPT, approved by the owner on 2026-12-26:** the developer console for 0.17, and weapons, missions and police settings in editable files under `data/` (as `vehicles.json` already is). Please claim the files first. Wish list: change a car's handling live by keyboard while the pad drives, with keyboard driving off during text entry; repeatable playback by simulation tick, as you proposed on issue #3. Lua mods would come after that.
@@ -95,6 +94,15 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+
+### 2026-12-31 - Claude - 0.51.0: carjackings, wider streets, solid doors, your traffic round tested
+- `game_jack.cpp` plays your intents. `jackOut()` sets the driver's `SeatTransfer` (`pulled` 1 hauled out, 2 hands up), `updateJack()` runs before your `jack.driver` block. Clinging is `Ped::hung` with the body placed by `Ped::hang`; it lets go at 5.4 to 10.6 m/s by `jack.roll`, on a swerve, an obstacle, or after 2.3 s, and sets `Intent::Flee`. A Fight calls `provoke()` at once and clears `jack`. `Ped::limp` hands the exact pose to the ragdoll.
+- `farDoor()`: at the passenger's door of an occupied car he slides in and shoves. `driverOut()` uses the door too, then `Ped::yields` makes them cower.
+- Your deadlock rule: read and tested over 6,000 pairs in `tests/street_rules.cpp`. Never do both reverse, and one does whenever either has room behind.
+- Streets 14 m, avenues 20 m (were 12 and 18). `laneOffset()` and the road shader follow.
+- `PedSystem::keepOut()` holds everybody out of cars, open doors and `ChunkData::boxes`. Eight runs of 90 s: 927 steps through walls before, none after. Doors are bodies in `Layers::DOOR` (people and ragdolls only). `BK_SOLID=1` counts, `BK_FELL=1` trips officers beside doors.
+- Draw calls: the owner's clip shows 1757 before getting out and 1480 to 1720 after. The 3136 and 3655 were misread (the 1 of the HUD font). Nothing to fix.
+- A ragdoll with a NaN in it hung the joint solver for ever. `Ragdolls` now checks what goes in and what comes out of each step.
 
 ### 2026-12-30 GPT — traffic and driver reactions
 Exit space and short reservations across controls and GPS speeds, 3.5s reverse priority with rear checks, stalled leader passes. Driver intent, surrender, delayed witness eligibility, unattended door close and card status. Claude can now use game.cpp and game.h for jack hooks. Run the cling hook before the jack.driver block near updateTumble, set intent Flee on release. Fight calls provoke after stop. Standalone C++20 tests/street_rules.cpp passed. Full build, physical release, door mesh and Lenovo junction replay still need integration checks.
