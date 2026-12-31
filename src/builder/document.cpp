@@ -33,9 +33,23 @@ Catalog catalog(const Path& root){
     for(auto& entry:fs::directory_iterator(root)) if(entry.path().extension()==".json"){
         auto list=read(entry.path()).get<std::vector<Prefab>>();
         for(auto& p:list){
-            require(!p.id.empty() && c.emplace(p.id,p).second,"Duplicate prefab "+p.id);
+            require(!p.id.empty() && !c.count(p.id),"Duplicate prefab "+p.id);
             require(p.mesh.empty()!=p.recipe.empty(),"Expected recipe or mesh");
-            if(!p.mesh.empty()) require(!Path(p.mesh).has_root_path() && p.mesh.find("..")==std::string::npos,"Invalid mesh path");
+            require(p.collision=="existing"||p.collision=="box"||p.collision=="none","Invalid collision");
+            if(!p.mesh.empty()){
+                Path file(p.mesh);
+                require(file==file.filename()&&file.extension()==".bmesh"&&!fs::is_symlink(root/file),"Invalid mesh path");
+                auto mesh=read(root/file);
+                mesh.at("vertices").get_to(p.vertices);
+                mesh.at("faces").get_to(p.faces);
+                require(!p.faces.empty() && p.faces.size()<=100000,"Bad triangle count");
+                for(auto& v:p.vertices)for(int i=0;i<3;i++)require(v[i]>=p.min[i]&&v[i]<=p.max[i],"Mesh outside declared bounds");
+                for(auto& f:p.faces){
+                    for(int i=0;i<3;i++)require(f[i]<p.vertices.size(),"Invalid vertex index");
+                    require(f[3]<=0xffffff,"Invalid triangle color");
+                }
+            }
+            c.emplace(p.id,p);
             for(int i=0;i<3;++i) require(p.min[i]<p.max[i],"Invalid bounds "+p.id);
         }
     }
@@ -152,7 +166,7 @@ bool History::run(const Change& c){
         if(c.before && (it==v.end()||!std::holds_alternative<T>(*c.before)||J(*it)!=J(std::get<T>(*c.before))))return false;
         if(!c.before && it!=v.end())return false;
         if constexpr(!std::is_same_v<T,Poi>)dirty|=Collision|Parking|Navigation|Traffic;
-        if(c.after){if(it==v.end())v.push_back(item);else *it=item;}
+        if(c.after){if(it==v.end())v.insert(v.begin()+std::min(c.index,v.size()),item);else *it=item;}
         else v.erase(it);
         return true;
     },c.after?*c.after:*c.before);
@@ -162,12 +176,16 @@ bool History::run(const Change& c){
     doc=std::move(next);return true;
 }
 bool History::edit(Change c){
+    if(c.before&&!c.after)std::visit([&](auto& item){
+        auto& v=list(doc,item);
+        c.index=std::find_if(v.begin(),v.end(),[&](auto& a){return a.id==item.id;})-v.begin();
+    },*c.before);
     if(!run(c))return false;
     commands.resize(cursor);commands.push_back(std::move(c));++cursor;return true;
 }
 bool History::undo(){
     if(!cursor)return false;
-    auto& c=commands[cursor-1];if(!run({c.after,c.before}))return false;
+    auto& c=commands[cursor-1];if(!run({c.after,c.before,c.index}))return false;
     --cursor;return true;
 }
 bool History::redo(){if(cursor==commands.size()||!run(commands[cursor]))return false;++cursor;return true;}

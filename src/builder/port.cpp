@@ -45,7 +45,7 @@ Document snapshot(const WorldData& w,uint32_t seed){
     for(auto& l:w.landmarks){
         auto k=kind(l);
         d.pois.push_back({id("poi",d.pois.size()),k,l.name,xyz(l.pos),l.garage,
-            k=="bank"||!l.shop.empty()||!l.pay.empty()||(isShop(l.type)&&k!="fence"),{}});
+            k=="bank"||!l.shop.empty()||!l.pay.empty()||(k!="fence"&&(l.type==LandmarkType::Store||l.type==LandmarkType::Sneakers||l.type==LandmarkType::Electronics)),{}});
     }
     for(auto& row:w.chunks)for(auto& chunk:row){
         for(auto& b:chunk.boxes){
@@ -77,7 +77,16 @@ static void place(WorldData& w,const Object& o,const Prefab& p){
         chunk.main.addOrientedBox(center+q*offset,h,glm::mat3_cast(q),color,MatParams());
     };
     bool shop=p.recipe=="workshop";
-    box(vec3(0),half,shop?vec3(.74,.69,.57):vec3(.58,.37,.2));
+    if(!p.mesh.empty()){
+        for(auto& f:p.faces){
+            auto at=[&](int i){return pos+q*(scale*v(p.vertices[f[i]]));};
+            auto a=at(0),b=at(1),c=at(2),normal=glm::cross(b-a,c-a);
+            if(glm::length(normal)<1e-7f)continue;
+            auto first=uint32_t(chunk.main.verts.size());
+            for(auto point:{a,b,c})chunk.main.vertex(point,glm::normalize(normal),rgb(f[3]),vec2(0),MatParams());
+            chunk.main.tri(first,first+1,first+2);
+        }
+    } else box(vec3(0),half,shop?vec3(.74,.69,.57):vec3(.58,.37,.2));
     if(shop){
         box(vec3(0,half.y,0),half*vec3(1.04,.055,1.04),vec3(.26,.32,.38));
         box(vec3(0,-.2f*half.y,half.z),half*vec3(.44,.8,.01),vec3(.31,.37,.41));
@@ -92,7 +101,7 @@ static void place(WorldData& w,const Object& o,const Prefab& p){
 }
 void applyLayout(WorldData& w,const Document& d,const Catalog& c,bool beforeUpload){
     validate(d,c);
-    if(d.side!=HM_N||d.nodes.size()!=w.nodes.size()||d.roads.size()!=w.edges.size()||d.pois.size()!=w.landmarks.size())
+    if(d.side!=HM_N||d.nodes.size()!=w.nodes.size()||d.roads.size()!=w.edges.size()||d.pois.size()<w.landmarks.size())
         throw std::runtime_error("Layout differs from generator. Export to a new folder.");
     for(size_t i=0;i<w.nodes.size();i++){
         auto& n=w.nodes[i];auto& a=d.nodes[i];
@@ -104,19 +113,32 @@ void applyLayout(WorldData& w,const Document& d,const Catalog& c,bool beforeUplo
         if(r.a!=id("n",e.a)||r.b!=id("n",e.b)||r.width!=e.width||r.bridge!=e.bridge||r.tunnel!=e.tunnel)
             throw std::runtime_error("Road mismatch at "+r.id);
     }
-    for(size_t i=0;i<d.pois.size();++i){
+    for(size_t i=0;i<w.landmarks.size();++i){
         auto& p=d.pois[i];auto& l=w.landmarks[i];
         if(p.id!=id("poi",i)||p.kind!=kind(l)||glm::distance(v(p.position),l.pos)>.1f)
             throw std::runtime_error("Incompatible landmark "+p.id);
     }
+    for(size_t i=w.landmarks.size();i<d.pois.size();++i){
+        auto& p=d.pois[i];
+        if(p.kind!="fence" || p.name.rfind("Fence - ",0)!=0)
+            throw std::runtime_error("Expected a named street fence: "+p.id);
+    }
+    for(size_t i=3;i<d.rgba.size();i+=4)if(d.rgba[i]>int(District::Rock))throw std::runtime_error("Unsupported district index");
     for(auto& o:d.objects)if(!o.baked){
         auto& p=c.at(o.prefab);
-        if(!beforeUpload || (p.recipe!="crate"&&p.recipe!="workshop"))
+        if(!beforeUpload || (p.mesh.empty()&&p.recipe!="crate"&&p.recipe!="workshop"))
             throw std::runtime_error("Placement needs pre-upload recipe support for "+o.prefab);
     }
     for(size_t i=0;i<d.nodes.size();++i)w.nodes[i].control=uint8_t(d.nodes[i].control);
     for(size_t i=0;i<d.roads.size();++i)w.edges[i].tier=uint8_t(d.roads[i].tier);
-    for(size_t i=0;i<d.pois.size();++i)w.landmarks[i].name=d.pois[i].name;
+    for(size_t i=0;i<w.landmarks.size();++i)w.landmarks[i].name=d.pois[i].name;
+    for(size_t i=w.landmarks.size();i<d.pois.size();++i){
+        auto& p=d.pois[i];
+        Landmark l{};l.type=LandmarkType::Bar;l.enterable=true;l.name=p.name;
+        l.pos=l.counter=v(p.position);l.floorY=l.pos.y;l.clerk=l.pos+vec3(1,0,0);
+        l.inMn=l.inMx=vec2(l.pos.x,l.pos.z);l.color=vec3(.95f,.66f,.2f);
+        w.landmarks.push_back(l);
+    }
     for(size_t i=0;i<w.district.size();++i)w.district[i]=d.rgba[4*i+3];
     for(auto& o:d.objects)if(!o.baked)place(w,o,c.at(o.prefab));
 }

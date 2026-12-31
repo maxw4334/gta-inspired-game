@@ -1,0 +1,15 @@
+[
+  {"id":"d0","index":0,"name":"Open Water"},
+  {"id":"d1","index":1,"name":"Downtown Port Solace"},
+  {"id":"d2","index":2,"name":"Midtown"},
+  {"id":"d3","index":3,"name":"Palmetto Heights"},
+  {"id":"d4","index":4,"name":"Harbor District"},
+  {"id":"d5","index":5,"name":"Sawgrass Glades"},
+  {"id":"d6","index":6,"name":"Neon Beach"},
+  {"id":"d7","index":7,"name":"Coral Keys"},
+  {"id":"d8","index":8,"name":"Palm Isle"},
+  {"id":"d9","index":9,"name":"Isla Brava"},
+  {"id":"d10","index":10,"name":"Meridian Key"},
+  {"id":"d11","index":11,"name":"Gantry Point"},
+  {"id":"d12","index":12,"name":"Beacon Rock"}
+]

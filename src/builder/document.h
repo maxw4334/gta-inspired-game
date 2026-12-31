@@ -40,6 +40,8 @@ struct Prefab {
     Id id,category,recipe,mesh,collision;
     V3 min,max;
     bool placeable=true;
+    std::vector<V3> vertices;
+    std::vector<std::array<uint32_t,4>> faces; // ABC and 0xRRGGBB
 };
 struct Document {
     std::string name="port_solace";
@@ -62,7 +64,7 @@ Document load(const Path&,const Catalog&);
 void save(const Path&,const Document&,const Catalog&);
 
 using Record=std::variant<Node,Road,DistrictRow,Parcel,Object,Poi>;
-struct Change { std::optional<Record> before,after; };
+struct Change { std::optional<Record> before,after; size_t index=size_t(-1); };
 enum Dirty : unsigned { Visual=1, Collision=2, Parking=4, Navigation=8, Traffic=16, Gameplay=32 };
 struct Rebuild { unsigned dirty; Change change; };
 // Callback runs at a simulation safe point. On rejection leave the running scene intact.
