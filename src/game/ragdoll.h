@@ -43,6 +43,7 @@ private:
         float settle = 0;                        // then the legs slide out
         float life = 0; bool alive = false;      // muscle left: hands go out to break the fall, thrown bodies curl up, the hurt hold themselves
         vec3 surface{0}; bool near_ = false;     // what they are about to hit, felt for a few times a second
+        float lift = 0;                          // the most any part may go up at first: what threw them, no more
         float landed = 0;                        // seconds since they came down
         float woundedAt = 0;
         int wound = -1;                          // the part a hand holds

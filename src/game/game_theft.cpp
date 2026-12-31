@@ -284,7 +284,8 @@ void Game::drawCarCard(float W, float H, float s) {
     const std::pair<const char*, std::string> rows[] = {{"Access", fresh ? car->occupied ? "Somebody in it" : "Not yours" : card.access}, {"Security", card.security}, {"Tracker", card.tracker}, {"Sell value", hot && card.sellValue <= 0 ? "pull the tracker first" : money_(card.sellValue)}, {"Registration", money_(card.registrationCost)},
         {"Drivetrain", driveType + " / " + power}, {"Capacity", capacity},
         {spec.ev ? "Battery" : "Fuel", std::to_string((int)std::lround(car->fuel * 100)) + "%"},
-        {beside ? "Doors" : "Ignition", locked ? "Locked" : "Unlocked"}};
+        {beside ? "Doors" : "Ignition", beside && (car->doorOpen(0) > .05f || car->doorOpen(1) > .05f) ?
+            "Open" : locked ? "Locked" : "Unlocked"}};
     float ry = y + 92 * s;
     for (int i = 0; i < 9; i++, ry += 32 * s) { ui::text(x + pad, ry, rows[i].first, 17 * s, soft); ui::text(x + w - pad, ry, rows[i].second.c_str(), 17 * s, i == 2 ? hot ? amber : green : i == 0 && card.access != "Personal" ? amber : white, 2); }
     if (beside) return;

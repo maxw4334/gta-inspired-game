@@ -24,6 +24,8 @@ struct DriverAI {
     int bay = -1;
     float bayScan = 4.f, bayTime = 0;
     float behind = 0; // seconds held up by somebody slower in this lane
+    float knot = 0, yieldTime = 0, stalledFor = 0;
+    const void* stalled = nullptr;
     float blocked = 0;        // seconds held up by something in the way
     float hold = 0;           // seconds to stand on the brakes whatever else
     float pass = 0;           // seconds left pulling out round a parked car
@@ -53,7 +55,7 @@ struct DriverAI {
 
 // Something the AI must not drive into.
 // dir: which way it points (zero for people); halfW: half its width. parked: standing with nobody about to move it.
-struct TrafficBody { vec3 pos; vec3 vel; float radius; const void* id; vec2 dir{0}; float halfW = 0.4f; bool parked = false; int signal = 0; bool player = false; };
+struct TrafficBody { vec3 pos; vec3 vel; float radius; const void* id; vec2 dir{0}; float halfW = 0.4f; bool parked = false; int signal = 0; bool player = false; uint32_t serial = 0; bool queued = false; };
 
 struct TrafficLane { vec2 a, b; float y0, y1; };
 
@@ -84,7 +86,12 @@ public:
     int maxCars = 20;
     // police cars running with sirens this frame (traffic pulls over for them)
     std::vector<TrafficBody> sirens;
-    void newStep(float dt) { clock += dt; for (auto& t : turns) t.left -= dt; turns.erase(std::remove_if(turns.begin(), turns.end(), [](const Turn& t) { return t.left <= 0; }), turns.end()); }
+    struct ExitClaim { int node, edge, lane; const void* car; float ttl; };
+    std::vector<ExitClaim> exits;
+    void newStep(float dt) {
+        for (auto& x : exits) x.ttl -= dt;
+        exits.erase(std::remove_if(exits.begin(), exits.end(), [](const ExitClaim& x) { return x.ttl <= 0; }), exits.end());
+        clock += dt; for (auto& t : turns) t.left -= dt; turns.erase(std::remove_if(turns.begin(), turns.end(), [](const Turn& t) { return t.left <= 0; }), turns.end()); }
     float clock = 0;                                 // as World::clock: the lights go by it
     static void character(DriverAI& ai, Rng& rng, District district = District::Ocean, float hour = 12.f, float x = 0, float z = 0);   // makes up a driver
     float roadSpeed(const RoadEdge& e) const;        // what people do on it

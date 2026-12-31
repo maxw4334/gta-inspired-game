@@ -312,9 +312,9 @@ void main() {
             float edge = STRIPE(abs(ax - (halfW - 0.6)), 0.08);
             if (style != 4u) line = max(line, edge);
             if (style >= 1u && style != 4u) {
-                bool parking = halfW == 9.0; // avenues: two lanes and a strip along the kerb
+                bool parking = halfW == 10.0; // avenues: two lanes and a strip along the kerb
                 if (parking) line = max(line, STRIPE(abs(ax - 6.5), 0.06));
-                float lane = STRIPE(abs(ax - (parking ? 3.55 : halfW * 0.5)), 0.07) * step(fract(vUV.y / 9.0), 0.4);
+                float lane = STRIPE(abs(ax - (parking ? 3.85 : halfW * 0.5)), 0.07) * step(fract(vUV.y / 9.0), 0.4);
                 line = max(line, lane);
             }
         }

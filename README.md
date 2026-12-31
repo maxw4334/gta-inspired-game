@@ -9,9 +9,10 @@ This is a personal test project and is not distributed.
 | ![Aerial](docs/aerial.jpg) | ![Night](docs/night.jpg) |
 | ![Coral Keys](docs/keys.jpg) | ![Touch controls](docs/touchcar.jpg) |
 
-## Status: version 0.50.0
+## Status: version 0.51.0
 
 Latest changes:
+- **0.51:** carjackings you can see (yanked out, shoved out of the far door, hands up, or hanging on to the moving car), wider city streets, solid car doors and buildings for everybody on foot, junctions that stay clear, traffic that untangles itself.
 - **0.50:** direction arrows on the road, quicker Auto Drive, painted parking spaces that traffic uses, plastic trim that tears off, a details card for any car you stand beside, police who get past traffic and run when they are stuck, the console on F5.
 - **0.49:** payday lenders to rob at three places (a guard to talk down, face down or knock out, tellers behind armoured glass, a staff door to pick, a steel door to blow, a safe of marked bills that only a fence will change), a bandana, and men who stand, walk and run differently: knees nearly straight at rest, level hips, arms driven back, broader shoulders.
 - **0.48.1:** car doors that line up with their window pillars on every model, rear door edges that follow the wheel arch, and front doors that open as one piece: panel, window frame, glass and mirror.

@@ -91,7 +91,10 @@ struct Ped {
     // bare hands (game_melee.cpp): facing somebody (aimYaw) while walking any way, carried along by a blow, dazed, arms up, blows still to come in this go
     bool squared = false; vec3 drive{0}; float stun = 0, guardFor = 0, circle = 1; int combo = 0; bool out = false; // out: knocked cold
     bool faced = false;           // has already thought better of it, or not
+    bool hung = false; mat4 hang{1.f}; float hangT = 0; std::shared_ptr<BonePose> limp; // limp: the pose to fall from, at hang // holding on to a moving car: game_jack.cpp puts them there
+    bool yields = false, told = false; // hands up once out of the car
     bool witness = false;         // will ring the police once clear
+    std::vector<CollisionBox> solids; vec2 solidsAt{1e9f, 0}; // what stands about where they are
     float calling = -1;           // seconds into that call
     bool alive() const { return state != Dead; }
 };
@@ -123,6 +126,7 @@ public:
     void stagger(Ped& p, vec3 v);
     bool blow(Ped& p, int kind, float side, vec3 dir, float dmg, bool fells); // a fist or a foot; true if it puts them on the ground
     void topple(Ped& p, vec3 v);
+    void keepOut(Ped& p, vec3 from, bool world_);  // out of cars, open doors and whatever stands in the street
     void damage(int idx, float amount, vec3 impulse, const body_hit::Hit* shot = nullptr); // shot: a bullet, and where it went in; amount is the weapon's, before the part it met
     void shootAt(int idx, int part, int side, vec3 from, float amount, float push); // debug: straight at one part of somebody
     // Blast damage falling off with distance.
