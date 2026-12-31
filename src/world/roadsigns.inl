@@ -123,7 +123,7 @@ void buildSigns(Gen& g) {
     auto town = [&](vec2 p) { District d = w.districtAt(p.x, p.y); return d != District::Glades && d != District::Keys && d != District::Rock && d != District::Ocean; };
     auto mph = [&](const RoadEdge& e) { return e.type == RoadType::Highway ? 55 : e.type == RoadType::Avenue ? 40 : 30; };
     auto clear = [&](vec2 p, const RoadEdge* self) {
-        if (onRoad(g, p, 0.25f, self)) return false;
+        if (onRoad(g, p, 0.25f, self) || g.built(p, 0.4f)) return false;
         for (auto& l : g.chunk(p).lamps) if (glm::length(vec2(l.pos.x, l.pos.z) - p) < 1.4f) return false;
         return true;
     };

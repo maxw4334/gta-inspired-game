@@ -520,8 +520,8 @@ void Game::drawShop(float W, float H, float s) {
         bool afford = it.price <= money;
         if (sel) ui::rect(x0 - 10 * s, y - 10 * s, w + 20 * s, 60 * s, vec4(l.color * 0.6f, 0.45f));
         vec4 col = afford ? vec4(1, 1, 1, sel ? 1.f : 0.85f) : vec4(0.6f, 0.6f, 0.62f, 0.8f);
-        ui::text(x0 + 6 * s, y, it.label.c_str(), 26 * s, col);
-        if (!it.note.empty()) ui::text(x0 + 6 * s, y + 30 * s, it.note.c_str(), 15 * s, vec4(0.7f, 0.72f, 0.8f, 0.85f));
+        ui::text(x0 + 6 * s, it.note.empty() ? y + 6 * s : y - 5 * s, it.label.c_str(), 24 * s, col);
+        if (!it.note.empty()) ui::text(x0 + 6 * s, y + 29 * s, it.note.c_str(), 15 * s, vec4(0.7f, 0.72f, 0.8f, 0.85f));
         if (it.kind != K_LEAVE && it.price > 0) {
             snprintf(buf, sizeof(buf), "$%d", it.price);
             ui::text(x0 + w - 6 * s, y + 4 * s, buf, 24 * s, afford ? vec4(0.45f, 1, 0.5f, 1) : vec4(1, 0.4f, 0.4f, 0.9f), 2);

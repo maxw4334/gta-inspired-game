@@ -400,7 +400,7 @@ void Vehicle::buildDrive() {
     constraint->SetCombineFriction([](uint, float&, float&, const Body&, const SubShapeID&) {}); // tyre figures are the grip on the road
     static_cast<WheeledVehicleController*>(constraint->GetController())->SetTireMaxImpulseCallback(
         [this](uint i, float& outLong, float& outLat, float suspImpulse, float longFriction, float latFriction, float longSlip, float, float) {
-            if (braking && !(handbrakeOn && i >= 2)) longFriction = def.grip * def.brakes * pedal * consoleBrakeScale * raceBrakes; // anti-lock: stopping force follows the pedal, whatever the wheel is doing
+            if (braking && !(handbrakeOn && i >= 2)) longFriction = def.grip * def.brakes * pedal * consoleBrakeScale * raceBrakes * (i < 2 ? 1.10f : 0.74f) * brakeFeel; // the front axle does most of it; anti-lock: stopping force follows the pedal, whatever the wheel is doing
             if (held > 0) { outLong = outLat = 0; return; } // moved by hand: the tyres only carry it
             float wheelK = gripScale * wheelGrip[i];
             outLong = longFriction * suspImpulse * (braking ? lerpf(1.f, wheelK, 0.6f) : wheelK); // the pedal still works in the rain
@@ -412,7 +412,8 @@ void Vehicle::buildDrive() {
             if (i >= 2 && tuck > 0 && !braking && !handbrakeOn) keep = 0.80f;
             const bool loose = treadSpin > 0.8f && drives(i) && playerDriving; // the power breaks the tail away, and stability control has to catch it
             if (i >= 2 && !handbrakeOn && !braking && longSlip < 0.12f && !loose) keep = std::max(keep, 0.85f); // tail only goes once the wheels spin up
-            outLat = latFriction * suspImpulse * wheelK * bite * std::max(left, keep) * (i >= 2 && tuck > 0 && !braking ? 1.f - 0.13f * tuck : 1.f);
+            if (i >= 2 && driftHold > 0 && !handbrakeOn) keep = std::max(keep, 0.90f); // a tail that slides by the book below, not by chance
+            outLat = latFriction * suspImpulse * wheelK * bite * std::max(left, keep) * (i >= 2 ? tailLoose : 1.f) * (i >= 2 && tuck > 0 && !braking ? 1.f - 0.13f * tuck : 1.f);
         });
 }
 
@@ -515,7 +516,7 @@ void Vehicle::drive(float pedal) {
 // it can do depends on the weight that is on that wheel.
 void Vehicle::steady(float w, float want, float slide, float hold, int grounded) {
     escWork = std::max(0.f, escWork - 1.f / 60.f * 3.f); escCut = std::max(0.f, escCut - 1.f / 60.f * 2.5f);
-    if (!playerDriving || !def.esc || esc == 0 || handbrakeOn || grounded < 3 || drift > 0.3f) return;
+    if (!playerDriving || !def.esc || esc == 0 || handbrakeOn || grounded < 3 || drift > 0.3f || driftHold > 0) return;
     const bool sport = esc == 1; int wheel = -1; float work = 0;
     if (w * (w - want) > 0) { work = axle::intervention(w - want, slide, hold); if (sport) work = std::max(0.f, work * 1.6f - 0.6f); wheel = w > 0 ? 1 : 0; } // + = turning left: its outside is the right
     else if (std::fabs(want) - std::fabs(w) > 0.22f && speed() > 9.f) { pushing += 1.f / 60.f; if (pushing > 0.25f) { work = saturate((std::fabs(want) - std::fabs(w) - 0.22f) / 0.5f) * (sport ? 0.25f : 0.6f); wheel = want > 0 ? 2 : 3; } }
@@ -636,7 +637,18 @@ void Vehicle::prePhysics(float dt) {
     float side = glm::dot(v, rightDir);
     float slide = spd > 3.f && fwdSpeed > -0.5f * spd ? std::atan2(side, fwdSpeed) : 0.f;
     // hold on to "this is a deliberate slide" for a moment after the handbrake, or while the power keeps the tail out
-    if (input.handbrake && spd > 4.f) drift = 1.f;
+    const bool tailPower = def.drive == "rwd" || (def.drive == "awd" && def.frontShare < 0.5f);
+    {
+        const float was = std::atan2(lastVel.x, lastVel.z), now = std::atan2(v.x, v.z); pathRate += ((spd > 4.f && glm::length(lastVel) > 4.f ? clampf(wrapAngle(now - was) * 60.f, -3.f, 3.f) : 0.f) - pathRate) * expDecay(9.f, dt);
+        // Begun by the handbrake with the wheel turned, or by a boot of power with the wheel over in a car that drives its back wheels.
+        const bool steered = std::fabs(steerSmoothed) > 0.25f || std::fabs(slide) > 0.12f;
+        if (playerDriving && !gentle && grounded >= 3 && spd > 6.5f && ((input.handbrake && steered) || (tailPower && forwardIn > 0.7f && std::fabs(steerSmoothed) > 0.72f && spd < 27.f && brakeIn <= 0))) driftHold = input.handbrake || tailPower ? 1.5f : 0.7f;
+        else if (driftHold > 0 && tailPower && forwardIn > 0.45f && std::fabs(slide) > 0.14f && spd > 5.f) driftHold = std::max(driftHold, 0.6f); // kept alive by the throttle
+        else driftHold = std::max(0.f, driftHold - dt * (forwardIn < 0.15f && !input.handbrake ? 5.f : 1.f));
+        if (brakeIn > 0.4f || spd < 4.f) driftHold = 0;
+    }
+    if (driftHold > 0 && !input.handbrake) drift = std::min(1.f, drift + dt * 3.2f);
+    else if (input.handbrake && spd > 4.f) drift = 1.f;
     else if (drift > 0 && input.throttle > 0.4f && std::fabs(slide) > 0.12f) drift = std::max(0.f, drift - dt * 0.35f);
     else drift = std::max(0.f, drift - dt * 1.6f);
 
@@ -647,7 +659,7 @@ void Vehicle::prePhysics(float dt) {
     // In a slide the wheels turn toward where the car is going, as hands on a wheel would let them. Steering into it adds to that.
     if (std::fabs(slide) > 0.05f && grounded >= 2) {
         float over = slide - 0.05f * (slide > 0 ? 1.f : -1.f);
-        angle += over * (input.handbrake ? 0.15f : playerDriving ? 0.60f : 0.75f);
+        angle += over * (input.handbrake ? 0.15f : driftHold > 0 ? 0.85f : playerDriving ? 0.60f : 0.75f); // more of it while he drifts: the wheels hold the slide, the stick shapes it
     }
     if (dry && forwardIn > 0) forwardIn *= 0.35f * saturate(1.f - (spd - 5.f) / 3.f);
     if (dmg) { angle += dmg->steerPull * saturate(spd / 6.f); 
@@ -675,6 +687,11 @@ void Vehicle::prePhysics(float dt) {
     }
     // Jolt: positive "right" input steers to the right
     pedal = brakeIn;
+    { // At the limit the anti-lock lets go and grabs again a dozen times a second. From speed the air helps, and presses the car down.
+        const bool chatter = playerDriving && brakeIn > 0.80f && fwdSpeed > 5.f && !input.handbrake; absPhase += dt; absWork += ((chatter ? 1.f : 0.f) - absWork) * expDecay(12.f, dt);
+        brakeFeel = (1.f + 0.07f * absWork * std::sin(absPhase * 2.f * PI * 12.f)) * (1.f + 0.14f * saturate((spd - 24.f) / 26.f));
+        tailLoose = driftHold > 0 && !input.handbrake ? 1.f - 0.20f * drift * smoothstepf(0.17f, 0.42f, std::fabs(slide)) : 1.f; // lets go gradually past ten degrees
+    }
     if (eased && grounded >= 2) {
         float power = topPower(def);
         float pull = std::min({3.4f, def.grip * gripScale * 3.4f, 0.8f * power / (def.mass * std::max(spd, 3.f))});
@@ -698,15 +715,21 @@ void Vehicle::prePhysics(float dt) {
         // none. The help is for bringing it back, once it turns more than it was asked to.
         static const float into = getenv("BK_TURNIN") ? (float)atof(getenv("BK_TURNIN")) : 0.30f;
         if (playerDriving && !input.handbrake && want * w >= 0 && std::fabs(want) > std::fabs(w)) acc *= into;
-        if (input.handbrake) acc = (-steerSmoothed * 2.1f * saturate((spd - 3.f) / 7.f) - w) * 2.2f; // swings round at a steady rate
+        if (input.handbrake) acc = (-steerSmoothed * 2.1f * saturate((spd - 3.f) / 7.f) * (std::fabs(steerSmoothed) > 0.92f ? 1.f : 0.72f) - w) * 2.2f; // swings round at a steady rate; all the way over for a U-turn
         const int help = !playerDriving ? 2 : def.esc ? esc : 0;
         float hold = input.handbrake ? 1.35f : lerpf(help == 2 ? def.escThreshold : help == 1 ? def.escThreshold * 1.8f : 0.42f, 0.7f, drift); // slide angle allowed before the tail is held
         if (help == 0 && !input.handbrake && w * (w - want) > 0) acc *= 0.6f; // on his own, but for what a pair of hands would do anyway
         else if (help && playerDriving && !input.handbrake && w * (w - want) > 0) acc *= 0.75f; // the brakes do the rest
+        if (driftHold > 0 && !input.handbrake) { // ---- a drift: the angle goes by the wheel and the throttle, and the car holds it
+            const float dir = std::fabs(slide) > 0.09f ? (slide > 0 ? 1.f : -1.f) : (steerSmoothed > 0 ? -1.f : 1.f), inward = clampf(-steerSmoothed * dir, -1.f, 1.f), gas = saturate((forwardIn - 0.15f) / 0.6f);
+            const float angle_ = dir * (tailPower ? lerpf(0.05f, 0.46f + 0.19f * inward, gas) : 0.16f * gas) * saturate((spd - 4.f) / 5.f); // 15 degrees with the wheel against it, 34 with the wheel into it
+            const float free = clampf(((angle_ - slide) * 7.5f + pathRate - w) * 9.f, -14.f, 14.f); // nose turns left: the slide grows
+            acc = lerpf(acc, free, saturate(drift * 1.6f)); hold = 0.75f;
+        }
         steady(w, want, slide, hold, grounded);
         float over = std::max(0.f, std::fabs(slide) - hold) * (slide > 0 ? 1.f : -1.f);
         acc += clampf(-over * (playerDriving && !input.handbrake && drift < 0.1f ? 9.f : 16.f), -7.f, 7.f);             // nose is left of the travel direction (slide > 0): turn it right
-        bi.AddTorque(body, toJ(vec3(0, Iyaw * clampf(acc, -10.f, 10.f), 0)));
+        bi.AddTorque(body, toJ(vec3(0, Iyaw * clampf(acc, -14.f, 14.f), 0)));
     }
 
     // Anti-tip: resist body roll while any wheel touches the ground (the moment a car starts to go over is
@@ -813,11 +836,11 @@ void Vehicle::postPhysics() {
     { // the body rocks on its springs: nose down under the brakes and back again at the stop, leaning out of corners
         vec3 acc = glm::conjugate(curRot) * ((v - lastVel) * 60.f);
         float soft = clampf(std::pow(1.35f / def.suspFreq, 2.f), 0.4f, 1.25f) * (wrecked ? 0.f : 1.f);
-        vec2 want = vec2(-clampf(acc.z, -13.f, 11.f) * 0.0034f, clampf(acc.x, -19.f, 19.f) * 0.0030f) * soft; // pitch (+ nose down), roll
+        vec2 want = vec2(-clampf(acc.z, -17.f, 11.f) * (acc.z < 0 ? 0.0046f : 0.0034f), clampf(acc.x, -19.f, 19.f) * 0.0030f) * soft; // pitch (+ nose down), roll
         const float w = 2.f * PI * 1.25f, z = 0.30f, h = 1.f / 60.f;
         swayPrev = sway;
         swayRate += ((want - sway) * w * w - swayRate * 2.f * z * w) * h;
-        sway = glm::clamp(sway + swayRate * h, vec2(-0.062f, -0.048f), vec2(0.062f, 0.048f));
+        sway = glm::clamp(sway + swayRate * h, vec2(-0.062f, -0.048f), vec2(0.082f, 0.048f));
     }
     lastVel = v;
     mat4 bodyInv = glm::inverse(glm::translate(mat4(1.f), curPos) * glm::mat4_cast(curRot));
@@ -832,7 +855,7 @@ void Vehicle::postPhysics() {
         wheelLocal[i] = bodyInv * m;
         auto* w = static_cast<WheelWV*>(constraint->GetWheel(i));
         if (pedal > 0 && !(handbrakeOn && i >= 2) && w->HasContact()) // the library stops a braked wheel dead; anti-lock brakes keep it turning, a little behind the road
-            w->SetAngularVelocity(forwardSpeed() / def.wheelRadius * (1.f - 0.19f * pedal * pedal));
+            w->SetAngularVelocity(forwardSpeed() / def.wheelRadius * (1.f - 0.15f * pedal * pedal));
         else if (direct && drives(i)) w->SetAngularVelocity((forwardSpeed() + (appliedReverse ? -treadSpin : treadSpin)) / def.wheelRadius);
         WheelState& ws = wheels[i];
         ws.contact = w->HasContact();

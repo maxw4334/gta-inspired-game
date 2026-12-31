@@ -1145,6 +1145,7 @@ void Game::update(float dt) {
 
     // rumble on crashes
     rumbleCooldown -= dt;
+    if (current && current->absWork > 0.4f && rumbleCooldown <= 0) { input->rumble(0.10f, 0.22f * current->absWork, 90); rumbleCooldown = 0.08f; } // the pedal kicks back
     if (current && current->blow > 2.5f && rumbleCooldown <= 0) {
         float k = saturate((current->blow - 2.5f) / 10.f);
         shake = std::max(shake, saturate((current->blow - 6.f) / 60.f) * 1.3f);

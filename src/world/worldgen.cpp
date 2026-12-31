@@ -137,6 +137,9 @@ struct Gen {
     std::map<std::pair<int, int>, int> nodeLookup;
     struct Footprint { vec2 c, half; vec3 col; };
     std::vector<Footprint> footprints;
+    struct Yard { vec2 pool, half, house, hh; int front; }; // a pool and the house it belongs to
+    std::vector<Yard> yards;
+    bool built(vec2 q, float pad) const { for (auto& f : footprints) if (std::fabs(q.x - f.c.x) < f.half.x + pad && std::fabs(q.y - f.c.y) < f.half.y + pad) return true; return false; }
     struct Block { vec2 mn, mx; float y; District d; bool used = false; bool crossed = false; };
     std::vector<Block> blocks;
     std::map<std::string, int> signIds;
@@ -328,8 +331,13 @@ void buildHouse(BuildCtx& b, vec2 mn, vec2 mx) {
     b.c.main.addQuad(vec3(lo.x, b.y + 0.17f, hi.y), vec3(hi.x, b.y + 0.17f, hi.y), vec3(hi.x, b.y + 0.17f, lo.y), vec3(lo.x, b.y + 0.17f, lo.y),
                      rgb(0x5d7a3a), MatParams(MAT_TERRAIN));
     b.c.lawns.push_back({lo, hi, b.y + 0.17f});
+    // Two halves to a lot: the front yard with the path and the drive, and the back yard behind the house, where the pool and the
+    // patio are. The house stands toward the street, so that there is a back yard to speak of.
+    const bool alongX = front >= 2; const float deepLot = alongX ? sz.x : sz.y, toward = front % 2 == 0 ? 1.f : -1.f;
     vec2 hs(std::min(sz.x * 0.36f, 8.f), std::min(sz.y * 0.36f, 7.f));
     vec2 hc = c + vec2(b.r.range(-1, 1), b.r.range(-1, 1));
+    { float& half = alongX ? hs.x : hs.y; float& at = alongX ? hc.x : hc.y; const float street = alongX ? (toward > 0 ? mx.x : mn.x) : (toward > 0 ? mx.y : mn.y);
+      half = std::min(half, std::max(3.4f, deepLot * 0.27f)); const float setback = clampf(deepLot * 0.22f, 3.2f, 5.6f); at = street - toward * (setback + half); }
     Rng q(hash2i((int)std::lround(mn.x * 3), (int)std::lround(mn.y * 3), 3307));
     vec3 col = pick(b.r, PAL_PASTEL); col = q.chance(0.25f) ? glm::mix(col, rgb(0xb8b0a0), 0.35f) : pick(q, hood::WALLS);
     float floors = b.r.chance(0.35f) && q.chance(0.3f) ? 2.f : 1.f;
@@ -346,17 +354,35 @@ void buildHouse(BuildCtx& b, vec2 mn, vec2 mx) {
     b.c.main.addPrism(vec3(hc.x, y0 + hgt, hc.y), hs.x + over, hs.y + over, rise, wide ? hs.x * q.range(0.35f, 0.6f) : 0.15f, wide ? 0.15f : hs.y * q.range(0.35f, 0.6f), 0, roofCol, MatParams(MAT_ROOF));
     addCollisionBox(b.c, vec3(hc.x, y0 + hgt * 0.5f + 0.5f, hc.y), vec3(hs.x, hgt * 0.5f + 0.5f, hs.y));
     b.g.footprints.push_back({hc, hs, col});
+    vec2 palm(1e9f);
     if (b.r.chance(0.7f)) {
         vec2 pp = vec2(b.r.chance(0.5f) ? mn.x + 2.f : mx.x - 2.f, b.r.chance(0.5f) ? mn.y + 2.f : mx.y - 2.f);
+        if (std::fabs(pp.x - hc.x) < hs.x + 1.1f && std::fabs(pp.y - hc.y) < hs.y + 1.1f) { // the house stands there now: beside it, or in the far corner of the back yard
+            if (alongX) pp.x = toward > 0 ? mn.x + 1.6f : mx.x - 1.6f; else pp.y = toward > 0 ? mn.y + 1.6f : mx.y - 1.6f; }
+        palm = pp;
         addPalm(b.c, vec3(pp.x, y0, pp.y), b.r.range(6, 10), b.r);
         addCollisionBox(b.c, vec3(pp.x, y0 + 2, pp.y), vec3(0.3f, 2, 0.3f));
     }
-    if (b.r.chance(0.3f)) { // pool
-        vec2 pc = hc + vec2(0, (hc.y < c.y ? 1 : -1) * (hs.y + 3.f));
-        if (pc.y > mn.y + 2 && pc.y < mx.y - 2) {
-            b.g.w.pools.push_back({pc.x,pc.y,3.f,1.8f,y0+0.02f});
-            b.c.main.addQuad(vec3(pc.x - 3, y0 + 0.02f, pc.y + 1.8f), vec3(pc.x + 3, y0 + 0.02f, pc.y + 1.8f), vec3(pc.x + 3, y0 + 0.02f, pc.y - 1.8f),
-                             vec3(pc.x - 3, y0 + 0.02f, pc.y - 1.8f), rgb(0x30c0e0), MatParams(MAT_GLASS));
+    const bool wants = b.r.chance(0.3f); (void)wants;
+    // ---- the back yard: from the back wall of the house to the end of the lot
+    const Wall back = wallOf(hc - hs, hc + hs, y0, front ^ 1), end = wallOf(mn, mx, y0, front ^ 1); // both look away from the street
+    const float depth = glm::dot(end.o0 - back.o0, back.n), width = end.len, from = glm::dot(back.o0 - end.o0, end.u); // the wall begins `from` along the lot
+    auto place = [&](float u, float out) { const vec3 p = end.o0 + end.u * u - end.n * (depth - out); return vec2(p.x, p.z); };
+    auto rect = [&](float u, float out, float hu, float ho, float y, vec3 col, MatParams m) {
+        const vec2 p = place(u, out), h = alongX ? vec2(ho, hu) : vec2(hu, ho);
+        b.c.main.addQuad(vec3(p.x - h.x, y, p.y + h.y), vec3(p.x + h.x, y, p.y + h.y), vec3(p.x + h.x, y, p.y - h.y), vec3(p.x - h.x, y, p.y - h.y), col, m); };
+    if (depth > 3.f && q.chance(0.55f)) { // a patio against the wall
+        const float hw = std::min(back.len * 0.32f, 3.2f), d = std::min(depth * 0.36f, 1.7f); rect(from + back.len * 0.5f, d, hw, d, y0 + 0.014f, rgb(0xa79f90), MatParams(MAT_SIDEWALK));
+        if (q.chance(0.6f)) { const vec2 p = place(from + back.len * 0.5f, d); for (float a : {0.4f, 2.5f, 4.6f}) hood::chair(b.c.trim, vec3(p.x + std::sin(a) * 0.9f, y0 + 0.02f, p.y + std::cos(a) * 0.9f), a + PI, rgb(0xe9e6de)); }
+    }
+    const float hu = 3.f, ho = 1.8f, clear = 2.5f; // the water: 6 by 3.6 m, and room to walk round it
+    if (depth > 2 * ho + clear && width > 2 * hu + clear && q.chance(0.38f)) {
+        const float out = depth - (depth - 2 * ho) * 0.42f - ho, side = std::max(0.f, width * 0.5f - hu - clear * 0.5f), u = width * 0.5f + q.range(-1.f, 1.f) * std::min(side, 3.f);
+        const vec2 pc = place(u, out), h = alongX ? vec2(ho, hu) : vec2(hu, ho), off = glm::abs(palm - pc) - h;
+        if (std::max(off.x, off.y) > 0.8f) {
+            rect(u, out, hu + 0.75f, ho + 0.75f, y0 + 0.018f, rgb(0xc9c2b2), MatParams(MAT_SIDEWALK)); // the paving round it
+            b.g.w.pools.push_back({pc.x, pc.y, h.x, h.y, y0 + 0.03f}); b.g.yards.push_back({pc, h, hc, hs, front});
+            rect(u, out, hu, ho, y0 + 0.03f, rgb(0x30c0e0), MatParams(MAT_GLASS));
         }
     }
 }
@@ -1289,7 +1315,7 @@ void buildClippedSlab(Gen& g, ChunkData& ch, vec2 mn, vec2 mx, float y) {
     {
         vec2 dir = glm::normalize(co.b - co.a);
         float t0 = std::ceil(glm::dot(mn - co.a, dir) / 16.f) * 16.f - 64.f;
-        for (float t = t0; t < t0 + 400.f; t += 16.f)
+        for (float t = std::max(t0, 16.f); t < std::min(t0 + 400.f, glm::length(co.b - co.a) - 8.f); t += 16.f) // no further than the street itself
             for (float sg : {-1.f, 1.f}) {
                 vec2 p = co.a + dir * t + co.n * (sg * (co.roadHw + 1.6f));
                 if (p.x < mn.x + 1.5f || p.x > mx.x - 1.5f || p.y < mn.y + 1.5f || p.y > mx.y - 1.5f) continue;
@@ -1669,7 +1695,7 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
             float sideSign = (idx & 1) ? 1.f : -1.f;
             float off = hw + (hasSidewalk ? 1.0f : 1.5f);
             vec2 lp = p + side * (sideSign * off);
-            if (onRoad(g, lp, 0.3f, &e)) continue;
+            if (onRoad(g, lp, 0.3f, &e) || g.built(lp, 0.45f)) continue;
             float y = lerpf(ya, yb, s / segLen) + (hasSidewalk ? 0.15f : 0.f);
             ChunkData& ch = g.chunk(lp);
             ch.lamps.push_back({vec3(lp.x, y, lp.y), -side * sideSign});
@@ -1687,7 +1713,7 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
                 for (float sg : {-1.f, 1.f}) {
                     float at = s + r.range(-1.5f, 1.5f), h = r.range(7.2f, 9.6f); bool here = r.chance(fill);
                     vec2 q = pa + dir * at + side * (sg * (hw + 1.05f));
-                    if (!here || onRoad(g, q, 1.f, &e)) continue;
+                    if (!here || onRoad(g, q, 1.f, &e) || g.built(q, 0.7f)) continue;
                     ChunkData& ch = g.chunk(q);
                     bool clear = true;
                     for (auto& p : ch.plants) clear &= glm::length(vec2(p.pos.x, p.pos.z) - q) > 5.f;
@@ -2472,6 +2498,10 @@ void generateWorld(WorldData& w, uint32_t seed) {
         Rng r(seed + 9);
         vec2 bp = glm::mix(K2a, K2b, 0.5f) + vec2(-20, 40); // the bar's lot stays clear
         vec2 keySegs[3][2] = {{K1a, K1b}, {K2a, K2b}, {K3a, K3b}};
+        // Houses first, each with a lot of its own: back from the road and its lamps, off the beach, clear of the next one.
+        // Then the palms, in what is left.
+        std::vector<vec2> homes; std::vector<vec2> trees;
+        auto clear = [&](vec2 p, float from) { for (auto& h : homes) if (std::max(std::fabs(p.x - h.x), std::fabs(p.y - h.y)) < from) return false; return true; };
         for (int k = 0; k < 3; k++) {
             vec2 a = keySegs[k][0], b = keySegs[k][1];
             vec2 d = glm::normalize(b - a), s(-d.y, d.x);
@@ -2479,20 +2509,22 @@ void generateWorld(WorldData& w, uint32_t seed) {
             for (float t = 20; t < len - 10; t += 9) {
                 for (float sd : {-1.f, 1.f}) {
                     vec2 p = a + d * t + s * (sd * r.range(14, 60));
+                    const bool home = r.chance(0.16f), tree = r.chance(0.6f);
                     float y = w.heightAt(p.x, p.y);
                     if (y < 0.5f) continue;
                     if (std::fabs(p.x - bp.x) < 24.f && std::fabs(p.y - bp.y) < 22.f) continue;
-                    if (onRoad(g, p, 9.f)) continue;
-                    ChunkData& ch = w.chunkAt(p.x, p.y);
-                    if (r.chance(0.12f) && y > 1.0f) {
-                        BuildCtx bc{g, ch, y - 0.15f, District::Keys, r};
-                        buildHouse(bc, p - vec2(9), p + vec2(9));
-                    } else if (r.chance(0.6f)) {
-                        addPalm(ch, vec3(p.x, y, p.y), r.range(6, 11), r);
-                        ch.boxes.push_back({vec3(p.x, y + 2, p.y), vec3(0.3f, 2, 0.3f)});
+                    if (home) {
+                        const vec2 q = a + d * t + s * (sd * std::max(24.f, std::fabs(glm::dot(p - a, s)))); bool dry = true; float lo = 1e9f, hi = -1e9f;
+                        for (vec2 o : {vec2(-10, -10), vec2(10, -10), vec2(-10, 10), vec2(10, 10)}) { const float hh = w.heightAt(q.x + o.x, q.y + o.y); lo = std::min(lo, hh); hi = std::max(hi, hh); dry = dry && hh > 0.9f; }
+                        if (dry && hi - lo < 1.2f && !onRoad(g, q, 15.f) && clear(q, 21.f) && (std::fabs(q.x - bp.x) > 32.f || std::fabs(q.y - bp.y) > 28.f)) { homes.push_back(q); BuildCtx bc{g, w.chunkAt(q.x, q.y), hi - 0.15f, District::Keys, r}; buildHouse(bc, q - vec2(9), q + vec2(9)); continue; }
                     }
+                    if (tree && !onRoad(g, p, 4.f)) trees.push_back(p);
                 }
             }
+        }
+        for (vec2 p : trees) if (clear(p, 11.f)) {
+            const float y = w.heightAt(p.x, p.y); ChunkData& ch = w.chunkAt(p.x, p.y);
+            addPalm(ch, vec3(p.x, y, p.y), r.range(6, 11), r); ch.boxes.push_back({vec3(p.x, y + 2, p.y), vec3(0.3f, 2, 0.3f)});
         }
         // The bar on K2
         float by = w.heightAt(bp.x, bp.y);
@@ -2667,6 +2699,33 @@ void generateWorld(WorldData& w, uint32_t seed) {
                 if (l.areaMx.x > l.areaMn.x && p.x > l.areaMn.x && p.x < l.areaMx.x && p.z > l.areaMn.y && p.z < l.areaMx.y)
                     LOGI("parking %zu at %.1f,%.1f inside %s area %.0f,%.0f..%.0f,%.0f", i, p.x, p.z, l.name.c_str(), l.areaMn.x, l.areaMn.y, l.areaMx.x, l.areaMx.y);
             }
+    if (getenv("BK_LOTS")) { // debug: every pool behind its house and clear of everything
+        int bad = 0;
+        for (auto& p : g.yards) {
+            const bool x = p.front >= 2; const float toward = p.front % 2 == 0 ? 1.f : -1.f; std::string why;
+            const float gap = x ? toward * (p.house.x - p.pool.x) - p.hh.x - p.half.x : toward * (p.house.y - p.pool.y) - p.hh.y - p.half.y; // from the back wall to the water
+            if (gap < 0.9f) why += " not behind the house";
+            for (auto& e : w.edges) { const vec2 A = w.nodes[e.a].pos, d = w.nodes[e.b].pos - A; const float t = saturate(glm::dot(p.pool - A, d) / std::max(1e-3f, glm::dot(d, d))); if (glm::length(A + d * t - p.pool) < e.width * 0.5f + std::max(p.half.x, p.half.y) + 3.f) { why += " by the road"; break; } }
+            for (int cz = 0; cz < CHUNKS; cz++) for (int cx = 0; cx < CHUNKS; cx++) for (auto& b : w.chunks[cz][cx].boxes) if (b.half.y > 0.2f) { const vec3 l = glm::abs(glm::conjugate(b.rot) * (vec3(p.pool.x, b.center.y, p.pool.y) - b.center)); if (l.x < b.half.x + p.half.x + 0.3f && l.z < b.half.z + p.half.y + 0.3f) { why += " into something"; cz = cx = CHUNKS; break; } }
+            if (!why.empty()) { bad++; LOGI("pool at %.0f,%.0f, front %d:%s", p.pool.x, p.pool.y, p.front, why.c_str()); }
+        }
+        { // and every building clear of lamps, signs, poles, trees and roads
+            int lamps_ = 0, trees_ = 0, roads_ = 0, pairs = 0, told = 0; auto in = [](const Gen::Footprint& f, vec2 q, float pad) { return std::fabs(q.x - f.c.x) < f.half.x + pad && std::fabs(q.y - f.c.y) < f.half.y + pad; };
+            auto say = [&](const char* what, vec2 q, const Gen::Footprint& f) { if (!(f.half.x == 8.f && f.half.y == 4.5f) && !(f.half.x == 6.5f && f.half.y == 7.f) && told++ < 200) LOGI("building %.0f,%.0f (%.1f x %.1f): %s at %.1f,%.1f", f.c.x, f.c.y, f.half.x * 2, f.half.y * 2, what, q.x, q.y); };
+            for (auto& row : w.chunks) for (auto& c : row) for (auto& f : g.footprints) {
+                for (auto& l : c.lamps) if (const vec2 q(l.pos.x, l.pos.z); in(f, q, 0.25f)) { lamps_++; say("lamp or sign", q, f); }
+                for (auto& t : c.plants) if (const vec2 q(t.pos.x, t.pos.z); (t.kind == PlantKind::Street || t.kind == PlantKind::Flame || t.kind == PlantKind::Palm) && in(f, q, 0.2f)) { trees_++; static const char* KIND[] = {"palm", "tree", "cypress", "street tree", "banana", "flame"}; say(KIND[(int)t.kind], q, f); }
+                for (auto& b : c.boxes) if (b.half.y > 1.2f && std::max(b.half.x, b.half.z) < 0.45f && in(f, vec2(b.center.x, b.center.z), 0.1f) && b.center.y < w.heightAt(f.c.x, f.c.y) + 4.f) { trees_++; say("pole or trunk", vec2(b.center.x, b.center.z), f); }
+            }
+            for (size_t i = 0; i < g.footprints.size(); i++) { auto& f = g.footprints[i];
+                for (auto& e : w.edges) { const vec2 A = w.nodes[e.a].pos, d = w.nodes[e.b].pos - A; bool hit = false; if (e.bridge && std::min(w.nodes[e.a].y, w.nodes[e.b].y) > 6.f) continue;
+                    for (float t = 0; t <= 1.f && !hit; t += 1.f / std::max(1.f, glm::length(d) / 2.f)) { const vec2 q = A + d * t, n = glm::clamp(q, f.c - f.half, f.c + f.half); hit = glm::length(q - n) < e.width * 0.5f + 0.3f; if (hit) say("road", q, f); } roads_ += hit; }
+                for (size_t k = i + 1; k < g.footprints.size(); k++) { auto& o = g.footprints[k]; const vec2 gap = glm::abs(f.c - o.c) - f.half - o.half; if (gap.x < -0.4f && gap.y < -0.4f && glm::length(f.c - o.c) > 1.f) { // the storeys of a tower have the same middle
+                    pairs++; say("another building", o.c, f); } } }
+            LOGI("buildings: %zu; %d with a lamp or sign in them, %d with a trunk or pole, %d on a road, %d in each other", g.footprints.size(), lamps_, trees_, roads_, pairs);
+        }
+        LOGI("lots: %zu house pools, %d bad", g.yards.size(), bad); if (!g.yards.empty()) for (int i = 0; i < 3; i++) { auto& p = g.yards[g.yards.size() * i / 3]; LOGI("pool %d at %.0f,%.0f house %.0f,%.0f front %d", i, p.pool.x, p.pool.y, p.house.x, p.house.y, p.front); }
+    }
     for (auto& l : w.landmarks)
         LOGI("  %-26s door %.0f,%.0f%s counter %.1f,%.1f", l.name.c_str(), l.pos.x, l.pos.z, l.enterable ? " (walk-in)" : "", l.counter.x, l.counter.z);
 }

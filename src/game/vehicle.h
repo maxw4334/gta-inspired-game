@@ -161,6 +161,8 @@ public:
     JPH::BodyID bodyId() const { return body; }
     float consoleBrakeScale = 1.f; // per instance, never saved
     int esc = 2;                   // stability control: 2 on, 1 sport (lets it slide some), 0 off. Only the player can turn it down
+    float absWork = 0;             // 0..1 the anti-lock brakes chattering, for the pad
+    float drifting() const { return driftHold > 0 ? drift : 0.f; }
     float escWork = 0;             // 0..1 what it is doing right now, for the lamp
     float tuck = 0;                // front-drive car just let off the pedal in a bend: the tail helps it round
     float centreLock = 0;          // 0..1 how far the clutch between the axles is closed
@@ -242,6 +244,9 @@ private:
     bool appliedReverse = false;
     float slip = 0;
     float drift = 0;           // 1 = sliding on purpose (handbrake), fades out
+    float driftHold = 0;       // seconds a slide begun with the handbrake or the power is left to the driver before the electronics may have it back
+    float pathRate = 0;        // how fast the direction of travel turns, rad/s, + = left
+    float absPhase = 0, brakeFeel = 1, tailLoose = 1;
     bool handbrakeOn = false;
     void buildDrive();         // wheels, springs, engine and tyres from def
     void dropDrive();
