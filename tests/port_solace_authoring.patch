@@ -1,0 +1,83 @@
+--- a/src/editor/editor.h
++++ b/src/editor/editor.h
+@@ -2,4 +2,7 @@
+ #include "builder/layer.h"
+ #include "game/game.h"
++#include <imgui.h>
++#include <imgui_stdlib.h>
++#include "game/map_authoring_ui.h"
+ #include "world/prefabs.h"
+ #include <string>
+@@ -30,4 +33,5 @@
+     enum class Pick { None, Placed, Note, Building, Road, Mark, Drawn };
+     enum class Mode { Select, Bulldoze, Roads };
++    map_authoring::Panel author;
+     Game game; Renderer* renderer = nullptr; Input* input = nullptr; SDL_Window* window = nullptr;
+     builder::Layer layer, saved; std::vector<builder::Layer> past, ahead;
+--- a/src/editor/editor.cpp
++++ b/src/editor/editor.cpp
+@@ -145,4 +145,12 @@
+ void Editor::click(vec2 at) {
+     const Ray r = ray(at); const Hit g = ground(r);
++    if (author.open && author.picking) {
++        if (!g.on || building.valid()) { say("Wait for the city, then click the map"); return; }
++        if (author.picking==2 && (g.at.y<=WATER_LEVEL+.02f || g.normal.y<.8f)) { say("Pick dry, level ground"); return; }
++        bool junction=author.picking==1;
++        author.pick(game.world.data,map_authoring::point(g.at));
++        if(junction && !author.selected)say("No eligible junction nearby");
++        return;
++    }
+     if (noting) { if (g.on) { remember(); Note n; n.id = newId("n"); n.position = a3(g.at); layer.notes.push_back(n); pick = Pick::Note; picked = n.id; noting = false; typing = true; } return; }
+     if (!holding.empty()) { if (g.on) put(g.at); return; }
+--- a/src/editor/panels.cpp
++++ b/src/editor/panels.cpp
+@@ -56,4 +56,16 @@
+     ImGui::DockSpace(id, {0, 0}, ImGuiDockNodeFlags_PassthruCentralNode); ImGui::End();
+     shelf(); inspector(); notes(); look(); help(); roadPanel();
++    author.draw(game.world.data,building.valid() || dragging,[&]{
++        inWork=layer; workFrom=nowMs();
++        building=std::async(std::launch::async,[e=builder::editsOf(layer)]{return World::build(1337,e);});
++        say("Saved signals and missions");
++    },[&](const char* message){say(message);},[&](map_authoring::Point p,const char* name){
++        vec2 at;
++        if(!onScreen(vec3(p.x,p.y+1,p.z),at))return;
++        auto* draw=ImGui::GetBackgroundDrawList();
++        draw->AddCircleFilled({at.x,at.y},6*ui,IM_COL32(255,185,40,255));
++        draw->AddText({at.x+9*ui,at.y-8*ui},IM_COL32(255,255,255,255),name);
++    });
++    if(author.open && author.picking){setMode(Mode::Select);noting=false;}
+     // along the bottom: where the pointer is, what this costs
+     ImGui::SetNextWindowPos({vp->Pos.x, vp->Pos.y + vp->Size.y - foot}); ImGui::SetNextWindowSize({vp->Size.x, foot}); ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12 * ui, 5 * ui)); ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.f); ImGui::Begin("##foot", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings); ImGui::PopStyleVar(2);
+@@ -66,4 +78,5 @@
+     auto gap = [&] { ImGui::SameLine(0, 22 * ui); }; const bool d = dirty(); if (lit(d ? "Save *" : "Save", d)) save(); tip("Ctrl+S"); ImGui::SameLine(); ImGui::BeginDisabled(past.empty()); if (ImGui::Button("Undo")) undo(); ImGui::EndDisabled(); tip("Ctrl+Z"); ImGui::SameLine(); ImGui::BeginDisabled(ahead.empty()); if (ImGui::Button("Redo")) redo(); ImGui::EndDisabled(); tip("Ctrl+Y");
+     gap(); if (lit("Select", mode == Mode::Select)) setMode(Mode::Select); tip("V. Click things to look at, move or note them"); ImGui::SameLine(); if (lit("Bulldoze", mode == Mode::Bulldoze)) setMode(mode == Mode::Bulldoze ? Mode::Select : Mode::Bulldoze); tip("B. Take away buildings, roads, trees, anything; drag a box for many"); ImGui::SameLine(); if (lit("Roads", mode == Mode::Roads)) setMode(mode == Mode::Roads ? Mode::Select : Mode::Roads); tip("T. Draw streets, bridges and roundabouts");
++    ImGui::SameLine(); if(lit("Signals / Missions",author.open))author.open=!author.open;
+     gap(); const char* T[] = {"Move", "Turn", "Size"}; for (int i = 0; i < 3; i++) { if (i) ImGui::SameLine(); if (lit(T[i], tool == i)) tool = i; tip(i == 0 ? "1" : i == 1 ? "2" : "3"); }
+     gap(); if (lit("Face the road", snapRoad)) snapRoad = !snapRoad; tip("New things turn to the nearest street and line up behind the sidewalk"); ImGui::SameLine(); if (lit("1 m grid", snapGrid)) snapGrid = !snapGrid; tip("Move in steps of 1 m and turn in steps of 15 degrees");
+--- a/src/world/worldgen.cpp
++++ b/src/world/worldgen.cpp
+@@ -2,4 +2,5 @@
+ #include "world/edits.h"
+ #include "builder/coupling.h"
++#include "game/map_authoring.h"
+ #include <memory>
+ #include <functional>
+--- a/src/world/junctions.inl
++++ b/src/world/junctions.inl
+@@ -10,4 +10,6 @@
+     std::vector<std::vector<int>> inc(w.nodes.size());
+     for (size_t i = 0; i < w.edges.size(); i++) { inc[w.edges[i].a].push_back((int)i); inc[w.edges[i].b].push_back((int)i); }
++    map_authoring::Plan authored;
++    map_authoring::read(authored);
+     int count[4] = {};
+     for (size_t i = 0; i < w.nodes.size(); i++) {
+@@ -36,4 +38,9 @@
+         else if (coral) n.control = RoadNode::Yield;
+         else n.control = widest > narrowest + 1.f || best < worst ? RoadNode::Yield : RoadNode::AllWay;
++        if (!n.ring) {
++            const int mode=authored.modeAt({n.pos.x,n.y,n.pos.y});
++            if(mode==1)n.control=RoadNode::Lights;
++            if(mode==2)n.control=RoadNode::AllWay;
++        }
+         count[n.control]++;
+         for (int ei : inc[i]) {

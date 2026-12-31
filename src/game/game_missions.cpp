@@ -3,6 +3,7 @@
 // chosen so the same place and type don't come round twice in a row. Enemies are armed crews that use the same
 // cover-and-peek combat as the police; hold-ups bring the police down on you afterwards.
 #include "game/game.h"
+#include "game/map_authoring.h"
 #include "world/prefabs.h"
 #include "game/injury_ai.h"
 #include <map>
@@ -138,7 +139,7 @@ void Game::placedMarks() {
 }
 void Game::setWorld(World::Next& next) { // the World Builder: the city itself has changed
     if(current) { const vec3 at=current->position(); current->occupied=false; current=nullptr; player.teleport(at+vec3(0,1,0),player.yaw); }
-    clearWanted(nullptr); while(!vehicles.empty()) eraseVehicle(vehicles.back().v.get()); starter=nullptr; exitCar=nullptr; camCar=nullptr; dev.made.clear(); peds.peds.clear(); gasPumps.clear(); mission={}; event={}; nav.path.clear(); nav.turns.clear(); nav.picked=false; traffic.nearEdges.clear(); traffic.nearFrom=vec2(1e9f);
+    clearWanted(nullptr); while(!vehicles.empty()) eraseVehicle(vehicles.back().v.get()); starter=nullptr; exitCar=nullptr; camCar=nullptr; dev.made.clear(); peds.peds.clear(); gasPumps.clear(); mission={}; event={}; nav.path.clear(); nav.turns.clear(); nav.picked=false; traffic.exits.clear(); traffic.nearEdges.clear(); traffic.nearFrom=vec2(1e9f);
     world.replace(*renderer,physics,next); slots.assign(world.data.parking.size(),{}); placedMarks(); initMissions(); initRaces(); placedMarks();
 }
 void Game::setLayout(const std::vector<Placed>& all) { // the World Builder: at once, in the running game
@@ -333,6 +334,25 @@ void Game::initMissions() {
             }
     initBuyers();
     initWestern();
+    map_authoring::Plan plan;
+    if (!map_authoring::read(plan)) LOGI("Invalid authoring.v1, keeping stock missions");
+    const auto& sites=world.data.landmarks;
+    for(const auto& j:plan.jobs) {
+        const int a=map_authoring::resolve(sites,j.source);
+        const int b=j.delivery() ? map_authoring::resolve(sites,j.dest) : -1;
+        if(a<0 || !map_authoring::eligible(j.type,sites[a].type) ||
+           (j.delivery() && (b<0 || b==a || !map_authoring::eligible(j.type,sites[b].type,true)))) {
+            LOGI("Unresolved World Builder job: %s",j.title.c_str());
+            continue;
+        }
+        Contact c;
+        c.pos=vec3(j.start.x,j.start.y,j.start.z);
+        c.name=j.contact; c.intro=j.title; c.landmark=a; c.bigDone=true; c.regional=-2;
+        c.authoredPlace=a; c.authoredDest=b; c.authoredPay=j.pay;
+        c.authoredTitle=j.title; c.authoredBrief=j.brief;
+        c.offers={static_cast<MissionType>(j.type)};
+        contacts.push_back(c);
+    }
     if (getenv("BK_LOT_TRACE")) { // can a car parked at each place actually be driven out to a road?
         for (size_t i = 0; i < world.data.landmarks.size(); i++) {
             const Landmark& l = world.data.landmarks[i];
@@ -461,6 +481,15 @@ void Game::beginMission(Mission& m) {
 
 void Game::startMission(int ci, int forceType) {
     Contact& ct = contacts[ci];
+    if(forceType<0 && ct.authoredPlace>=0) {
+        Mission job; job.contact=ci; job.type=ct.offers.front();
+        if(!rollMission(job,ct.authoredPlace,ct.authoredDest)) return;
+        job.title=ct.authoredTitle; job.reward=ct.authoredPay;
+        if(!ct.authoredBrief.empty()) job.brief=ct.authoredBrief;
+        lastMissionType=job.type;
+        beginMission(job);
+        return;
+    }
     if(forceType<0 && ct.regional==-1 && lessonsDone<3) { startLesson(ci); return; }
     if(forceType<0 && ct.regional>=10) {
         Mission job; job.contact=ci;
@@ -869,7 +898,7 @@ void Game::updateMissions(float dt) {
         opts.testMission = -1;
         int ci = 0;
         for (size_t i = 0; i < contacts.size(); i++)
-            if (!contacts[i].regional && std::find(contacts[i].offers.begin(), contacts[i].offers.end(), (MissionType)type) != contacts[i].offers.end()) ci = (int)i;
+            if (contacts[i].authoredPlace<0 && !contacts[i].regional && std::find(contacts[i].offers.begin(), contacts[i].offers.end(), (MissionType)type) != contacts[i].offers.end()) ci = (int)i;
         if (type >= 10) { ci = std::min(type - 10, (int)contacts.size() - 1); startBigJob(ci); } // 10-12: the contacts' big jobs
         else startMission(ci, type);
         if (mission.active) {
@@ -1333,3 +1362,4 @@ void Game::updateWestern(float dt) {
     if(wantedStars) {m.objective="Lose the police"; m.markerOn=false; m.hold=0;return;}
     if(stop(loading(m.dest),"Stop to unload the shipment",10,2,current->speed()<1)) endMission(true,"");
 }
+
