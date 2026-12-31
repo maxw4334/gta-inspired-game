@@ -117,7 +117,7 @@ void couple(Gen& g) {
             left++; LOGI("Junction %.0f,%.0f as before: %s", n.pos.x, n.pos.y, e.what()); }
     }
     for (size_t k = 0; k < w.edges.size(); k++) { const RoadEdge& e = w.edges[k]; const auto *a = g.seam(e.a, e), *z = g.seam(e.b, e); if (a && z && a->back + z->back > glm::length(w.nodes[e.a].pos - w.nodes[e.b].pos) - 2.f) { LOGI("Junctions %.0f,%.0f and %.0f,%.0f too near each other", w.nodes[e.a].pos.x, w.nodes[e.a].pos.y, w.nodes[e.b].pos.x, w.nodes[e.b].pos.y); g.coupled.erase(a->back > z->back ? e.a : e.b); left++; made--; } }
-    for (auto& [i, p] : g.coupled) { float most = 0; for (auto& e : p.ends) most = std::max(most, e.back); w.nodes[i].size = std::max(2.f, 2 * most - 2.f); } if (made + left) LOGI("Coupled %d junctions, %d left as before", made, left);
+    for (auto& [i, p] : g.coupled) { float most = 0; for (auto& e : p.ends) most = std::max(most, e.back); (void)most; w.nodes[i].coupled = true; for (auto& e : p.ends) (w.edges[e.arm.edge].a == i ? w.edges[e.arm.edge].endA : w.edges[e.arm.edge].endB).back = e.back; } if (made + left) LOGI("Coupled %d junctions, %d left as before", made, left);
 }
 bool onApron(const Gen& g, vec2 p) { for (auto& [i, c] : g.coupled) { if (glm::length(g.w.nodes[i].pos - p) > 45.f) continue; bool in = false; for (size_t k = 0, j = c.apron.size() - 1; k < c.apron.size(); j = k++) { const vec2 a = c.apron[k], b = c.apron[j]; if ((a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) in = !in; } if (in) return true; } return false; }
 void aprons(Gen& g) {

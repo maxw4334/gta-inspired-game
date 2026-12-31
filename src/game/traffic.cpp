@@ -14,6 +14,7 @@ static float laneOffset(const RoadEdge& e, int k) {
 }
 
 static float nodeTrim(const RoadNode& n) {
+    if (n.coupled) return n.degree > 2 ? 1.f : 0.f; // see lane(): by approach
     if (n.bridge || n.degree < 3) return 0.f;
     return n.size * 0.5f + 1.f;
 }
@@ -28,7 +29,7 @@ TrafficLane TrafficSystem::lane(int ei, int from, int k) const {
     d /= len;
     vec2 right(-d.y, d.x);
     float off = laneOffset(e, k);
-    float ta = std::min(nodeTrim(A), len * 0.4f), tb = std::min(nodeTrim(B), len * 0.4f);
+    float ta = std::min(A.coupled ? e.end(from).back + (A.degree > 2 ? 0.6f : 0.f) : nodeTrim(A), len * 0.45f), tb = std::min(B.coupled ? e.end(to).back + (B.degree > 2 ? 0.6f : 0.f) : nodeTrim(B), len * 0.45f);
     TrafficLane l;
     l.a = A.pos + d * ta + right * off;
     l.b = B.pos - d * tb + right * off;
