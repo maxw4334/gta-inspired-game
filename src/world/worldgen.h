@@ -20,10 +20,12 @@ enum class RoadType : uint8_t { Street, Avenue, Highway, Dirt };
 
 struct RoadNode { vec2 pos; float y; float size = 0; int degree = 0; bool bridge = false; bool through = false;
     enum Control : uint8_t { None, Lights, Yield, AllWay }; // who goes first (junctions.inl); Yield: the smaller road stops
-    uint8_t control = None; vec2 main{1, 0}; }; // through: a boulevard runs straight across (no square)
+    uint8_t control = None; vec2 main{1, 0}; bool ring = false; /* on a roundabout: whoever is on it goes first */ }; // through: a boulevard runs straight across (no square)
 struct RoadEdge { int a, b; float width; RoadType type; bool bridge; bool boulevard = false; bool tunnel = false; bool rural = false; bool hung = false; uint8_t tier = 0; // 1 highway, 2 arterial, 3 collector, 4 local (road_tiers.inl)
     // each end: how far from the node the roads across begin, where to stop, whether to, and whether people cross there
     struct End { float back = 0, stop = 0; bool halt = false, crossing = false; } endA, endB;
+    // for roads somebody drew (edits.h). oneWay: from a to b only; ring: part of a roundabout; run: metres from where the road began
+    bool oneWay = false, drawn = false, median = false, walk = false, ring = false; uint8_t lanes = 0; float run = 0;
     const End& end(int node) const { return node == a ? endA : endB; } };
 struct Signal { enum Light : uint8_t { Red, Amber, Green } light = Red; bool walk = false, hurry = false; float left = 0, since = 0; }; // hurry: finish crossing, do not start // rural: no pavement beside it; hung: carried by cables, no piers
 
@@ -78,6 +80,8 @@ struct ChunkData {
 struct Placed { std::string id, model; vec3 pos{0}; quat rot{1, 0, 0, 0}; vec3 scale{1}; std::string tag; };
 
 struct WorldData {
+    // Everything of the city's that stands on a lot of its own: what the bulldozer can have. fixed: the game needs it.
+    struct Lot { vec3 center, half; const char* what = ""; bool fixed = false, gone = false; }; std::vector<Lot> lots;
     std::vector<Placed> placed;
     std::vector<swimming::Pool> pools;
     std::vector<float> height;       // HM_N*HM_N, final (roads flattened)
@@ -120,4 +124,5 @@ struct WorldData {
 };
 
 void buildStreetLamp(MeshBuilder& mb); // foot at the origin, hanging out toward +x
-void generateWorld(WorldData& w, uint32_t seed);
+struct MapEdits;
+void generateWorld(WorldData& w, uint32_t seed, const MapEdits* edits = nullptr);

@@ -108,14 +108,14 @@ void Physics::takeContacts(std::vector<Touch>& out) { out.clear(); out.swap(impl
 
 void Physics::step(float dt) { sys->Update(dt, 1, tempAlloc.get(), jobs.get()); }
 
-void Physics::addHeightfield(const std::vector<float>& h, int n, float origin, float step) {
+BodyID Physics::addHeightfield(const std::vector<float>& h, int n, float origin, float step) {
     HeightFieldShapeSettings s(h.data(), Vec3(origin, 0, origin), Vec3(step, 1, step), (uint32)n);
     s.mBlockSize = 4;
     auto res = s.Create();
-    if (res.HasError()) { LOGE("Heightfield: %s", res.GetError().c_str()); return; }
+    if (res.HasError()) { LOGE("Heightfield: %s", res.GetError().c_str()); return {}; }
     BodyCreationSettings b(res.Get(), RVec3::sZero(), Quat::sIdentity(), EMotionType::Static, Layers::NON_MOVING);
     b.mFriction = 0.9f;
-    bodies().CreateAndAddBody(b, EActivation::DontActivate);
+    return bodies().CreateAndAddBody(b, EActivation::DontActivate);
 }
 
 BodyID Physics::addStaticBoxes(const std::vector<CollisionBox>& boxes) {

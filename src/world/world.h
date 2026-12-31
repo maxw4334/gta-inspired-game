@@ -3,7 +3,9 @@
 #include "render/renderer.h"
 #include "world/voxels.h"
 #include "game/physics.h"
+#include "world/edits.h"
 #include <climits>
+#include <memory>
 #include <map>
 
 // Runtime side of the world: GPU meshes per chunk, physics, and per-frame chunk submission.
@@ -19,6 +21,11 @@ public:
     void setPlaced(Renderer& r, Physics& p, const std::vector<Placed>& all);
     void movePlaced(size_t i, const Placed& to) { if (i < data.placed.size()) data.placed[i] = to; } // only the picture, while it is being dragged
     GpuMesh* shapeOf(Renderer& r, const std::string& model); // for the one still in the hand
+    // The whole city again after an edit: made on any thread, put in place on the main one.
+    struct ChunkSum { uint64_t mesh[7]{}, boxes = 0; };
+    struct Next { std::unique_ptr<WorldData> data; std::vector<uint32_t> night; std::vector<ChunkSum> sums; };
+    static std::unique_ptr<Next> build(uint32_t seed, const MapEdits& edits);
+    void replace(Renderer& r, Physics& p, Next& n);
     bool editable = false; // keeps what setPlaced() needs to begin again (the World Builder)
     // Street lamps stand on their own so that a car can knock them down. They are back up once the player has gone far away.
     static constexpr float LAMP_H = 7.5f, SIGN_H = 2.8f; // road signs give way in the same manner
@@ -33,6 +40,7 @@ public:
     void updateLamps(Physics& p, vec3 player);   // once per physics step
 
 private:
+    static void weigh(const WorldData& d, std::vector<ChunkSum>& out); std::vector<ChunkSum> sums; JPH::BodyID ground;
     struct Shape { GpuMesh *whole = nullptr, *plain = nullptr; float radius = 1; }; std::map<std::string, Shape> shapes; // of the placed things, by model
     std::vector<JPH::BodyID> placedBodies; struct Solid { JPH::BodyID body; size_t parts = 0; }; std::vector<Solid> solid; // of each chunk
     struct Before { std::vector<CollisionBox> boxes; std::vector<Plant> plants; }; std::vector<Before> before; std::vector<ParkingSpot> parkingBefore; // as generated

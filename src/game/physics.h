@@ -40,7 +40,7 @@ public:
     void step(float dt);
     void takeContacts(std::vector<Touch>& out); // since the last call
 
-    void addHeightfield(const std::vector<float>& h, int n, float origin, float step);
+    JPH::BodyID addHeightfield(const std::vector<float>& h, int n, float origin, float step);
     JPH::BodyID addStaticBoxes(const std::vector<CollisionBox>& boxes); // all of them one body
     JPH::BodyID addPost(vec3 center, vec3 half);             // a street lamp standing
     JPH::BodyID addFallingPost(vec3 foot, float height, vec3 vel, vec3 spin, bool light = false); // and one knocked down

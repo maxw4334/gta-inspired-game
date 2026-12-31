@@ -28,7 +28,8 @@ void planJunctions(Gen& g) {
         const bool centre = d == District::Downtown || d == District::Midtown;
         bool plain = coral; // a boulevard and one street across it: two phases will do
         if (coral) { vec2 o(0); for (int ei : inc[i]) if (!w.edges[ei].boulevard) { const vec2 u = away(w.edges[ei]); if (o != vec2(0) && std::fabs(glm::dot(o, u)) < 0.95f) plain = false; o = u; } else n.main = away(w.edges[ei]); int across = 9; for (int ei : inc[i]) if (!w.edges[ei].boulevard) across = std::min<int>(across, w.edges[ei].tier); plain = plain && across < 4; }
-        if (town && plain && !dirt) n.control = RoadNode::Lights;
+        if (n.ring) { n.control = RoadNode::Yield; for (int ei : inc[i]) if (w.edges[ei].ring) n.main = away(w.edges[ei]); }
+        else if (town && plain && !dirt) n.control = RoadNode::Lights;
         else if (town && !coral && !dirt && !n.through && wide && (best == 2 || narrowest >= 16.f || q.chance(centre ? 0.8f : 0.45f))) n.control = RoadNode::Lights;
         else if (static const bool stops = getenv("BK_STOPS") != nullptr; !stops && town && !coral && !dirt && !n.through && (centre || (best == 3 && worst == 3)) && inc[i].size() >= 4) n.control = RoadNode::Lights; // two busy streets: taking turns one by one holds everybody up
         else if (coral) n.control = RoadNode::Yield;
@@ -46,7 +47,7 @@ void planJunctions(Gen& g) {
             if (back <= 0) back = n.size * 0.5f;
             float len = glm::length(w.nodes[e.a == (int)i ? e.b : e.a].pos - n.pos);
             RoadEdge::End& end = e.a == (int)i ? e.endA : e.endB;
-            bool major = n.control == RoadNode::Yield && (coral ? e.boulevard : (widest > narrowest + 1.f ? e.width >= widest - 1.f : e.tier == best));
+            bool major = n.ring ? e.ring : n.control == RoadNode::Yield && (coral ? e.boulevard : (widest > narrowest + 1.f ? e.width >= widest - 1.f : e.tier == best));
             end.halt = !major;
             end.crossing = town && !e.bridge && !e.rural && !e.boulevard && !coral && n.control != RoadNode::Yield && back + 6.f < len * 0.45f;
             end.back = back;

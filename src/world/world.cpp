@@ -19,9 +19,35 @@ static uint16_t toHalf(float f) {
     return (uint16_t)(sign | (e << 10) | (m >> 13));
 }
 
+static uint64_t sum(const void* d, size_t n, uint64_t h) { const uint64_t* p = (const uint64_t*)d; for (size_t i = 0; i < n / 8; i++) { h ^= p[i]; h *= 0x9E3779B97F4A7C15ull; h ^= h >> 29; } return h; }
+static uint64_t sum(const MeshBuilder& m) { return m.idx.empty() ? 0 : sum(m.idx.data(), m.idx.size() * 4 & ~size_t(7), sum(m.verts.data(), m.verts.size() * sizeof(Vertex), m.verts.size() * 31 + m.idx.size())); }
+void World::weigh(const WorldData& d, std::vector<ChunkSum>& out) {
+    out.clear(); for (auto& row : d.chunks) for (auto& c : row) { ChunkSum k; int i = 0; for (auto* m : {&c.terrain[0], &c.terrain[1], &c.main, &c.farMesh, &c.detail, &c.front, &c.trim}) k.mesh[i++] = sum(*m); k.boxes = c.boxes.size(); for (auto& b : c.boxes) k.boxes = sum(&b.center, 40, k.boxes * 3 + b.post); out.push_back(k); }
+}
+std::unique_ptr<World::Next> World::build(uint32_t seed, const MapEdits& edits) { // any thread; touches nothing of the running world
+    auto n = std::make_unique<Next>(); n->data = std::make_unique<WorldData>(); generateWorld(*n->data, seed, &edits); n->night = bakeNightLight(*n->data); weigh(*n->data, n->sums); return n;
+}
+// The city as it is now, put in place of the one that stands: only the blocks that differ are sent to the graphics card.
+void World::replace(Renderer& r, Physics& p, Next& n) {
+    const double t = nowMs(); const std::vector<Placed> keep = data.placed; for (auto id : placedBodies) p.removeBody(id); placedBodies.clear();
+    for (auto& f : fallen) p.removeBody(f.body); fallen.clear(); for (auto& l : lamps) if (!l.gone && l.fallen < 0) p.removeBody(l.body); lamps.clear(); lampCells.assign(CHUNKS * CHUNKS, {}); for (auto* m : signMesh) r.destroyMesh(m); signMesh.clear();
+    data = std::move(*n.data); for (auto& s : data.signs) signMesh.push_back(r.createMesh(s)); r.setNightLight(n.night, NIGHT_N); mapCover(); int changed = 0; std::vector<int> stale;
+    for (int z = 0; z < CHUNKS; z++) for (int x = 0; x < CHUNKS; x++) { const int i = z * CHUNKS + x; ChunkData& c = data.chunks[z][x]; ChunkGpu& g = gpu[z][x]; GpuMesh** to[7] = {&g.terrain[0], &g.terrain[1], &g.main, &g.farMesh, &g.detail, &g.front, &g.trim}; MeshBuilder* from[7] = {&c.terrain[0], &c.terrain[1], &c.main, &c.farMesh, &c.detail, &c.front, &c.trim}; bool any = false;
+        for (int k = 0; k < 7; k++) if (n.sums[i].mesh[k] != sums[i].mesh[k]) { r.destroyMesh(*to[k]); *to[k] = r.createMesh(*from[k]); any = true; } if (any) { changed++; stale.push_back(i); }
+        if (n.sums[i].boxes != sums[i].boxes || solid[i].parts != c.boxes.size()) { p.removeBody(solid[i].body); solid[i] = {p.addStaticBoxes(c.boxes), c.boxes.size()}; }
+        for (auto& l : c.lamps) { lampCells[i].push_back((int)lamps.size()); lamps.push_back({l.pos, l.arm, {}, -1, l.sign, l.node}); lamps.back().body = standPost(p, lamps.back()); } }
+#ifndef __ANDROID__
+    if (r.quality.fineSky && !stale.empty()) { std::atomic<size_t> next{0}; std::vector<std::thread> pool; auto work = [&] { for (size_t i; (i = next++) < stale.size();) voxels.add(stale[i], data.chunks[stale[i] / CHUNKS][stale[i] % CHUNKS]); }; for (int i = 1; i < std::clamp((int)std::thread::hardware_concurrency(), 1, 12); i++) pool.emplace_back(work); work(); for (auto& th : pool) th.join(); voxels.ground(data); }
+#endif
+    for (auto& row : data.chunks) for (auto& c : row) { c.terrain[0] = {}; c.terrain[1] = {}; c.main = {}; c.farMesh = {}; c.detail = {}; c.front = {}; c.trim = {}; }
+    p.removeBody(ground); ground = p.addHeightfield(data.height, HM_N, HM_ORIGIN, HM_STEP); std::vector<uint16_t> half(data.height.size()); for (size_t i = 0; i < half.size(); i++) half[i] = toHalf(data.height[i]); r.setHeightmap(half, HM_N, HM_ORIGIN, HM_N * HM_STEP, WATER_LEVEL);
+    r.setMapImage(data.mapImage, WorldData::MAP_RES, WorldData::MAP_RES); buildRoadCells(); for (auto& g : grassCells) g.x = INT_MIN; sums = std::move(n.sums); before.clear(); parkingBefore.clear(); setPlaced(r, p, keep); LOGI("World replaced in %.0f ms, %d blocks changed", nowMs() - t, changed);
+}
+
 bool World::init(Renderer& r, Physics& p, uint32_t seed) {
     Uint64 t0 = SDL_GetTicks();
-    generateWorld(data, seed);
+    { const MapEdits edits = builder::editsOf(builder::current()); generateWorld(data, seed, &edits); }
+    if (editable) weigh(data, sums);
     builder::prepare(data, seed);
     Uint64 t1 = SDL_GetTicks();
     size_t tris = 0;
@@ -63,7 +89,7 @@ bool World::init(Renderer& r, Physics& p, uint32_t seed) {
             for (auto& l : c.lamps) { lampCells[z * CHUNKS + x].push_back((int)lamps.size()); lamps.push_back({l.pos, l.arm, {}, -1, l.sign, l.node}); lamps.back().body = standPost(p, lamps.back()); }
             c.boxes.shrink_to_fit(); // kept: cover and foot pathfinding use them
         }
-    p.addHeightfield(data.height, HM_N, HM_ORIGIN, HM_STEP);
+    ground = p.addHeightfield(data.height, HM_N, HM_ORIGIN, HM_STEP);
     setPlaced(r, p, builder::placedOf(builder::current()));
     std::vector<uint16_t> half(data.height.size());
     for (size_t i = 0; i < half.size(); i++) half[i] = toHalf(data.height[i]);
@@ -380,7 +406,7 @@ bool World::paved(vec2 p) const {
 vec3 World::nearestRoadPoint(vec3 p) const {
     float best = 1e9f; vec3 out = data.spawnPos;
     for (auto& n : data.nodes) {
-        if (n.bridge) continue;
+        if (n.bridge || n.degree <= 0) continue;
         float d = glm::length(n.pos - vec2(p.x, p.z));
         if (d < best) { best = d; out = vec3(n.pos.x, n.y + 0.2f, n.pos.y); }
     }
