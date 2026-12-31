@@ -402,7 +402,7 @@ void Vehicle::buildDrive() {
         [this](uint i, float& outLong, float& outLat, float suspImpulse, float longFriction, float latFriction, float longSlip, float, float) {
             if (braking && !(handbrakeOn && i >= 2)) longFriction = def.grip * def.brakes * pedal * consoleBrakeScale * raceBrakes * (i < 2 ? 1.10f : 0.74f) * brakeFeel; // the front axle does most of it; anti-lock: stopping force follows the pedal, whatever the wheel is doing
             if (held > 0) { outLong = outLat = 0; return; } // moved by hand: the tyres only carry it
-            float wheelK = gripScale * wheelGrip[i];
+            float wheelK = gripScale * wheelGrip[i] * devGrip;
             outLong = longFriction * suspImpulse * (braking ? lerpf(1.f, wheelK, 0.6f) : wheelK); // the pedal still works in the rain
             if (direct && !braking && drives(i)) outLong = 0; // drive() has pushed already
             float used = outLong > 0 ? std::fabs(constraint->GetWheel(i)->GetLongitudinalLambda()) / std::max(outLong, 1e-3f) : 0.f;
@@ -411,9 +411,10 @@ void Vehicle::buildDrive() {
             float keep = i < 2 ? (braking ? brakeTurn : playerDriving && drives(i) ? 0.70f : 0.88f) /* front wheels that pull have less left to steer with */ : (handbrakeOn ? 0.30f : braking ? 0.82f : def.tailGrip);
             if (i >= 2 && tuck > 0 && !braking && !handbrakeOn) keep = 0.80f;
             const bool loose = treadSpin > 0.8f && drives(i) && playerDriving; // the power breaks the tail away, and stability control has to catch it
+            if (i >= 2 && loose && tailFree > 0 && !handbrakeOn && !braking && driftHold <= 0) keep = std::min(keep, lerpf(def.tailGrip, 0.60f, tailFree)); // spinning rear tires have little left to hold the tail with
             if (i >= 2 && !handbrakeOn && !braking && longSlip < 0.12f && !loose) keep = std::max(keep, 0.85f); // tail only goes once the wheels spin up
             if (i >= 2 && driftHold > 0 && !handbrakeOn) keep = std::max(keep, 0.90f); // a tail that slides by the book below, not by chance
-            outLat = latFriction * suspImpulse * wheelK * bite * std::max(left, keep) * (i >= 2 ? tailLoose : 1.f) * (i >= 2 && tuck > 0 && !braking ? 1.f - 0.13f * tuck : 1.f);
+            outLat = latFriction * suspImpulse * wheelK * bite * std::max(left, keep) * (i >= 2 ? tailLoose * devRear : 1.f) * (i >= 2 && tuck > 0 && !braking ? 1.f - 0.13f * tuck : 1.f);
         });
 }
 
@@ -483,10 +484,12 @@ void Vehicle::drive(float pedal) {
     for (int i = 0; i < 4; i++) {
         driveUse[i] = 0;
         if (!drives(i) || !constraint->GetWheel(i)->HasContact()) continue;
-        all += grip[i] = std::max(0.f, constraint->GetWheel(i)->GetSuspensionLambda()) * 60.f * def.grip * gripScale * wheelGrip[i];
+        all += grip[i] = std::max(0.f, constraint->GetWheel(i)->GetSuspensionLambda()) * 60.f * def.grip * gripScale * wheelGrip[i] * devGrip;
     }
     // More than they can hold: the tame ones chirp and are reined in, the muscle car lights its rear tyres up and they push less
-    const float want = enginePull * std::fabs(pedal) * (1.f - escCut), over = all > 1.f ? want / all : 2.f, wild = saturate((0.80f - def.tailGrip) / 0.2f);
+    const float want = enginePull * devPower * std::fabs(pedal) * (1.f - escCut), over = all > 1.f ? want / all : 2.f, free_ = !playerDriving || def.drive == "fwd" || (def.drive == "awd" && def.frontShare >= 0.5f) ? 0.f : saturate((topPower(def) / def.mass - 70.f) / 90.f), // a lot of power at the back
+                wild = std::max(saturate((0.80f - def.tailGrip) / 0.2f), free_ * std::max(!def.esc || esc == 0 ? 0.85f : esc == 1 ? 0.45f : 0.f, 0.5f * saturate((0.9f - gripScale) / 0.2f))); // spins its wheels in the wet, and in the dry with nobody minding it
+    tailFree = free_ * (!def.esc || esc == 0 ? 1.f : esc == 1 ? 0.55f : 0.35f * saturate((0.9f - gripScale) / 0.2f));
     const float spin = over > 1.f ? std::min(over - 1.f, 1.2f) * lerpf(1.2f, 9.f, wild) : 0.f;
     treadSpin += (spin - treadSpin) * expDecay(spin > treadSpin ? 7.f : 9.f, 1.f / 60.f);
     if (all <= 1.f || pedal == 0) return;
@@ -640,11 +643,16 @@ void Vehicle::prePhysics(float dt) {
     const bool tailPower = def.drive == "rwd" || (def.drive == "awd" && def.frontShare < 0.5f);
     {
         const float was = std::atan2(lastVel.x, lastVel.z), now = std::atan2(v.x, v.z); pathRate += ((spd > 4.f && glm::length(lastVel) > 4.f ? clampf(wrapAngle(now - was) * 60.f, -3.f, 3.f) : 0.f) - pathRate) * expDecay(9.f, dt);
-        // Begun by the handbrake with the wheel turned, or by a boot of power with the wheel over in a car that drives its back wheels.
+        // Begun by the handbrake with the wheel turned, and by nothing else: what the power does to the tail is up to the tires.
+        const bool eager = def.style == "sports" || def.style == "muscle" || def.tailGrip < 0.76f || (def.esc && esc < 2); // holds a slide on the throttle once it is in one
         const bool steered = std::fabs(steerSmoothed) > 0.25f || std::fabs(slide) > 0.12f;
-        if (playerDriving && !gentle && grounded >= 3 && spd > 6.5f && ((input.handbrake && steered) || (tailPower && forwardIn > 0.7f && std::fabs(steerSmoothed) > 0.72f && spd < 27.f && brakeIn <= 0))) driftHold = input.handbrake || tailPower ? 1.5f : 0.7f;
-        else if (driftHold > 0 && tailPower && forwardIn > 0.45f && std::fabs(slide) > 0.14f && spd > 5.f) driftHold = std::max(driftHold, 0.6f); // kept alive by the throttle
+        if (playerDriving && !gentle && grounded >= 3 && spd > 6.5f && input.handbrake && steered) driftHold = tailPower && eager ? 1.5f : 0.7f;
+        else if (driftHold > 0 && tailPower && eager && forwardIn > 0.45f && std::fabs(slide) > 0.14f && spd > 5.f) driftHold = std::max(driftHold, 0.6f); // kept alive by the throttle
         else driftHold = std::max(0.f, driftHold - dt * (forwardIn < 0.15f && !input.handbrake ? 5.f : 1.f));
+        // The wheel is the driver's. Held against the slide he wants out of it: the electronics' hold on the angle ends there and then.
+        const float against = std::fabs(slide) > 0.08f ? steerSmoothed * (slide > 0 ? 1.f : -1.f) : 0.f; // the nose is to the left of the way it goes when slide > 0; + = steering back to the right
+        driftOut = against > 0.55f && !input.handbrake ? driftOut + dt : 0.f;
+        if (driftOut > 0.10f) { driftHold = 0; drift = std::max(0.f, drift - dt * 6.f); }
         if (brakeIn > 0.4f || spd < 4.f) driftHold = 0;
     }
     if (driftHold > 0 && !input.handbrake) drift = std::min(1.f, drift + dt * 3.2f);

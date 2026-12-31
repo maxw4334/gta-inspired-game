@@ -1,4 +1,5 @@
 #include "world/worldgen.h"
+#include "world/aircraft.h"
 #include <functional>
 #include <algorithm>
 #include <map>
@@ -1768,6 +1769,7 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
 #include "world/beach.inl"
 #include "world/roadsigns.inl"
 #include "world/junctions.inl"
+#include "world/airfield.inl"
 
 void buildIntersection(Gen& g, const RoadNode& n) {
     if (n.bridge || n.through || n.degree < 3) return;
@@ -2547,103 +2549,7 @@ void generateWorld(WorldData& w, uint32_t seed) {
         BuildCtx bc{g, ch, by - 0.15f, District::Keys, r};
         { vec2 la, lz; buildLandmark(bc, bp - vec2(12, 9), bp + vec2(12, 9), LandmarkType::Bar, la, lz); }
     }
-    // ---- glades airstrip: a flattened strip of land west of the dirt road, runway, hangar, tower, light aircraft ----
-    const vec2 AS_C(-1480, -760), AS_H(14, 260);     // runway centre / half extents (runs north-south)
-    const vec2 AS_MN(-1500, -1030), AS_MX(-1405, -490); // whole site incl. apron and hangar
-    {
-        Rng r(seed + 21);
-        const float Y = 1.3f;
-        auto flatten = [&](vec2 mn, vec2 mx, float blend) {
-            for (int j = 0; j < HM_N; j++) {
-                float z = HM_ORIGIN + j * HM_STEP;
-                if (z < mn.y - blend || z > mx.y + blend) continue;
-                for (int i = 0; i < HM_N; i++) {
-                    float x = HM_ORIGIN + i * HM_STEP;
-                    if (x < mn.x - blend || x > mx.x + blend) continue;
-                    float dx = std::max({mn.x - x, x - mx.x, 0.f}), dz = std::max({mn.y - z, z - mx.y, 0.f});
-                    float k = 1.f - saturate(std::sqrt(dx * dx + dz * dz) / blend);
-                    g.H(i, j) = lerpf(g.H(i, j), Y, smoothstepf(0.f, 1.f, k));
-                }
-            }
-        };
-        flatten(AS_MN, AS_MX, 14.f);
-        flatten(vec2(AS_MX.x - 4, -690), vec2(-1318, -650), 10.f); // taxi road to the dirt road
-        auto chunkOf = [&](vec2 p) -> ChunkData& { return w.chunkAt(p.x, p.y); };
-        float y0 = Y + 0.02f;
-        // runway and taxiway surfaces in 40 m pieces (one chunk each)
-        for (float z = AS_C.y - AS_H.y; z < AS_C.y + AS_H.y; z += 40.f) {
-            float z1 = std::min(z + 40.f, AS_C.y + AS_H.y);
-            ChunkData& ch = chunkOf(vec2(AS_C.x, (z + z1) * 0.5f));
-            ch.main.addQuad(vec3(AS_C.x - AS_H.x, y0, z1), vec3(AS_C.x + AS_H.x, y0, z1), vec3(AS_C.x + AS_H.x, y0, z), vec3(AS_C.x - AS_H.x, y0, z), rgb(0x404044), MatParams(MAT_ROAD, 0, 3, 0));
-            for (float d = z + 4.f; d < z1 - 4.f; d += 20.f)
-                ch.main.addBox(vec3(AS_C.x, y0 + 0.01f, d + 5.f), vec3(0.4f, 0.01f, 5.f), rgb(0xe8e8e8), MatParams(MAT_PAINT));
-            for (float sx : {-1.f, 1.f}) {
-                ch.main.addBox(vec3(AS_C.x + sx * (AS_H.x - 0.6f), y0 + 0.01f, (z + z1) * 0.5f), vec3(0.25f, 0.01f, (z1 - z) * 0.5f), rgb(0xe8e8e8), MatParams(MAT_PAINT));
-                for (float d = z; d < z1; d += 30.f)
-                    ch.detail.addBox(vec3(AS_C.x + sx * (AS_H.x + 1.f), y0 + 0.2f, d), vec3(0.15f, 0.2f, 0.15f), rgb(0xffe080), MatParams(MAT_EMISSIVE, 2));
-            }
-        }
-        for (float zEnd : {AS_C.y - AS_H.y + 12.f, AS_C.y + AS_H.y - 12.f}) {
-            ChunkData& ch = chunkOf(vec2(AS_C.x, zEnd));
-            for (float x = -10.f; x <= 10.f; x += 2.5f) ch.main.addBox(vec3(AS_C.x + x, y0 + 0.01f, zEnd), vec3(0.6f, 0.01f, 6.f), rgb(0xe8e8e8), MatParams(MAT_PAINT));
-        }
-        // apron east of the runway
-        vec2 apMn(AS_C.x + AS_H.x, -800), apMx(-1410, -620);
-        for (float z = apMn.y; z < apMx.y; z += 40.f) {
-            float z1 = std::min(z + 40.f, apMx.y);
-            chunkOf(vec2((apMn.x + apMx.x) * 0.5f, (z + z1) * 0.5f)).main.addQuad(vec3(apMn.x, y0, z1), vec3(apMx.x, y0, z1), vec3(apMx.x, y0, z), vec3(apMn.x, y0, z), rgb(0x55555a), MatParams(MAT_ROAD, 0, 3, 0));
-        }
-        {
-            ChunkData& ch = chunkOf(vec2(-1370, -670));
-            ch.main.addQuad(vec3(apMx.x, y0, -650), vec3(-1318, y0, -650), vec3(-1318, y0, -690), vec3(apMx.x, y0, -690), rgb(0x55555a), MatParams(MAT_ROAD, 0, 3, 0));
-        }
-        Landmark lm{LandmarkType::Airstrip, LANDMARK_NAMES[(int)LandmarkType::Airstrip], vec3(-1420, Y + 0.05f, -670), rgb(0xc0c0c0)};
-        lm.areaMn = AS_MN; lm.areaMx = AS_MX;
-        // hangar: big shed with its doors facing the runway
-        {
-            vec2 hc(-1428, -760);
-            ChunkData& ch = chunkOf(hc);
-            BuildCtx bc{g, ch, Y - 0.15f, District::Glades, r};
-            facadeBox(bc, hc - vec2(10, 14), hc + vec2(10, 14), y0, 11.f, rgb(0xb8bcc0), 2, (uint8_t)r.next(), 0, 0x8a8e92);
-            ch.detail.addBox(vec3(hc.x - 10.06f, y0 + 4.2f, hc.y), vec3(0.06f, 4.f, 10.f), rgb(0x5a6068), MatParams(MAT_PAINT));
-            ch.detail.addBox(vec3(hc.x - 10.1f, y0 + 9.5f, hc.y), vec3(0.08f, 0.7f, 6.f), rgb(0x2a8aff), MatParams(MAT_NEON, 0, 0, 4));
-            lm.spots.push_back(vec3(hc.x - 13.f, y0, hc.y - 8.f));
-            lm.spots.push_back(vec3(hc.x - 13.f, y0, hc.y + 8.f));
-            // control tower
-            vec3 tp(-1424, y0, -705);
-            chunkOf(vec2(tp.x, tp.z)).main.addCylinder(tp, 1.6f, 14.f, 10, rgb(0xd8d4cc), MatParams());
-            chunkOf(vec2(tp.x, tp.z)).boxes.push_back({tp + vec3(0, 7.f, 0), vec3(1.6f, 7.f, 1.6f)});
-            chunkOf(vec2(tp.x, tp.z)).main.addBox(tp + vec3(0, 15.4f, 0), vec3(3.f, 1.4f, 3.f), rgb(0x30485a), MatParams(MAT_GLASS));
-            chunkOf(vec2(tp.x, tp.z)).main.addBox(tp + vec3(0, 17.f, 0), vec3(3.4f, 0.2f, 3.4f), rgb(0xd8d4cc), MatParams());
-            chunkOf(vec2(tp.x, tp.z)).detail.addBox(tp + vec3(0, 18.f, 0), vec3(0.25f), rgb(0xff3030), MatParams(MAT_EMISSIVE, 2));
-            lm.spots.push_back(tp + vec3(-3.f, 0, 3.f));
-        }
-        // parked light aircraft (fuselage, wing, tail) and fuel tanks: cover on an open apron
-        for (int i = 0; i < 3; i++) {
-            vec3 p(-1446.f + i * 2.f, y0, -655.f - i * 26.f);
-            if (i == 1) p = vec3(-1452, y0, -790);
-            ChunkData& ch = chunkOf(vec2(p.x, p.z));
-            vec3 col = i == 0 ? rgb(0xf0f0f0) : (i == 1 ? rgb(0xd8402a) : rgb(0x2a6ad8));
-            float yaw = PI * 0.5f;
-            ch.main.addBox(p + vec3(0, 1.2f, 0), vec3(0.6f, 0.7f, 3.8f), col, MatParams(MAT_PAINT), yaw);
-            ch.main.addBox(p + vec3(0, 1.75f, 0.4f), vec3(5.2f, 0.08f, 0.85f), col, MatParams(MAT_PAINT), yaw);
-            ch.main.addBox(p + vec3(-3.4f, 1.6f, 0), vec3(0.06f, 0.8f, 0.5f), col, MatParams(MAT_PAINT), 0);
-            ch.main.addBox(p + vec3(3.9f, 1.2f, 0), vec3(0.1f, 0.9f, 0.08f), rgb(0x202020), MatParams(), 0);
-            ch.main.addBox(p + vec3(0, 0.35f, 0), vec3(1.6f, 0.35f, 0.12f), rgb(0x303030), MatParams(), 0);
-            ch.boxes.push_back({p + vec3(0, 1.2f, 0), vec3(3.8f, 0.7f, 0.6f)});
-            lm.spots.push_back(p + vec3(0, 0, 2.5f));
-        }
-        for (int i = 0; i < 2; i++) {
-            vec3 p(-1414.f, y0, -640.f - i * 6.f);
-            ChunkData& ch = chunkOf(vec2(p.x, p.z));
-            ch.main.addCylinder(p, 2.f, 4.5f, 12, rgb(0xe0e0d8), MatParams(MAT_PAINT));
-            ch.boxes.push_back({p + vec3(0, 2.25f, 0), vec3(1.8f, 2.25f, 1.8f)});
-            lm.spots.push_back(p + vec3(-3.f, 0, 0));
-        }
-        w.parking.push_back({vec3(-1418, Y, -735), 0.f, District::Glades});
-        w.parking.push_back({vec3(-1418, Y, -790), 0.f, District::Glades});
-        w.landmarks.push_back(lm);
-    }
+    airfield::level(g); airfield::build(g, seed);
     glades_homes::lots(g,seed);
 
     // ---- glades: shacks and swamp trees ----
@@ -2653,8 +2559,7 @@ void generateWorld(WorldData& w, uint32_t seed) {
             vec2 p(r.range(-1880, -880), r.range(-1880, 380));
             float y = w.heightAt(p.x, p.y);
             if (y < 0.4f) continue;
-            if (p.x > AS_MN.x - 25 && p.x < AS_MX.x + 25 && p.y > AS_MN.y - 25 && p.y < AS_MX.y + 25) continue;
-            if (p.x > AS_MX.x - 10 && p.x < -1310 && p.y > -700 && p.y < -640) continue;
+            if (airfield::reserved(p, 34.f)) continue; // nothing tall by the runway
             if (glades_homes::reserved(p)) continue;
             bool shack = r.chance(0.08f);
             if (onRoad(g, p, shack ? 6.f : 1.5f)) continue;

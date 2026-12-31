@@ -18,6 +18,7 @@ int Game::doorSide(const Vehicle& v) {
 }
 
 void Game::bailOut(int side) {
+    if(dev.belt) { showToast("Unfasten seatbelt before bailing out"); return; }
     vec3 at = current->doorPosition(side);
     transfer = SeatTransfer::make(*current, side, at, player.yaw, false, 0.55f);
     if (side == 1) transfer.slideOver(current->rotation() * vec3(current->def.seat.x * 2.f, 0, 0), 0.25f);

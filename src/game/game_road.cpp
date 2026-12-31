@@ -152,6 +152,10 @@ void Game::roadStats(float dt) {
             const TrafficBody* o = nullptr; float bd = 1e9f; for (auto& b : trafficBodies) if (float d = glm::length(b.pos - v.position()); b.id != &v && d < bd) { bd = d; o = &b; }
             LOGI("stats: bump %.1f at %.0f,%.0f edge %d-%d next %d lane %d temper %d yaw %.0f speed %.1f; nearest %.1f m, vel %.1f,%.1f dir %.1f,%.1f parked %d, pass %.1f swerve %.1f", v.lastImpact, v.position().x, v.position().z, ai.from, ai.to, ai.nextTo, ai.lane, ai.temper, std::atan2(v.forward().x, v.forward().z) * 57.3f, v.speed(), bd, o ? o->vel.x : 0.f, o ? o->vel.z : 0.f, o ? o->dir.x : 0.f, o ? o->dir.y : 0.f, o && o->parked, ai.pass, ai.swerve); }
         l.second -= dt;
+        { // off its road altogether: the wrong side of a parapet, out on the grass
+            const RoadEdge& R = world.data.edges[ai.edge]; const vec2 A = world.data.nodes[ai.from].pos, D = world.data.nodes[ai.to].pos - A, q(v.position().x - A.x, v.position().z - A.y); const float L = glm::length(D), along = glm::dot(q, D / L), off = std::fabs(q.x * D.y - q.y * D.x) / L; static std::unordered_map<const Vehicle*, float> out; float& o = out[&v];
+            if (along > 6.f && off > R.width * 0.5f + 0.4f) { const float was = o; o += dt; if (was < 1.5f && o >= 1.5f) LOGI("stats: OFF THE ROAD at %.0f,%.0f: %.1f m from the middle of %.0f, %.0f m along, bridge %d, speed %.1f", v.position().x, v.position().z, off, R.width, along, R.bridge, v.speed()); } else o = 0;
+        }
         const RoadNode& n = world.data.nodes[ai.to]; const RoadEdge& E = world.data.edges[ai.edge];
         vec2 dir = glm::normalize(n.pos - world.data.nodes[ai.from].pos); float rem = glm::dot(n.pos - vec2(v.position().x, v.position().z), dir) - E.end(ai.to).stop - v.def.size.z * 0.5f;
         if (rem > 0 && ai.blocked < 20.f) l.first = ai.to; else if (l.first == ai.to) { // over the line

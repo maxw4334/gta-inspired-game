@@ -151,10 +151,10 @@ BodyID Physics::addFallingPost(vec3 foot, float height, vec3 vel, vec3 spin, boo
     return id;
 }
 
-void Physics::setDoor(BodyID& id, const CollisionBox* b) {
+void Physics::setDoor(BodyID& id, const CollisionBox* b, bool heavy) { // heavy: stands in the way of cars as well
     if (!b) { removeBody(id); id = BodyID(); return; }
     if (id.IsInvalid()) {
-        BodyCreationSettings bs(new BoxShape(toJ(b->half), 0.02f), toJR(b->center), toJ(b->rot), EMotionType::Kinematic, Layers::DOOR);
+        BodyCreationSettings bs(new BoxShape(toJ(b->half), 0.02f), toJR(b->center), toJ(b->rot), EMotionType::Kinematic, heavy ? Layers::MOVING : Layers::DOOR);
         bs.mFriction = 0.4f; id = bodies().CreateAndAddBody(bs, EActivation::DontActivate);
     } else bodies().SetPositionAndRotationWhenChanged(id, toJR(b->center), toJ(b->rot), EActivation::DontActivate);
 }

@@ -103,6 +103,7 @@ void Input::handleEvent(const SDL_Event& e, int sw, int sh) {
                 memset(keyEdges, 0, sizeof(keyEdges));
                 break;
             }
+            if (down && !e.key.repeat && k == SDL_SCANCODE_F6 && !consoleOpen) { devPressed = true; break; }
             // Small ASCII command set. Keep pad events flowing and ignore repeats after closing.
             if (consoleOpen && down) {
                 if (k == SDL_SCANCODE_BACKSPACE) {
@@ -251,7 +252,7 @@ void Input::finalize(float dt) {
     n.radioPressed = driving && pressedKey(SDL_SCANCODE_J); n.radioHeld = keys[SDL_SCANCODE_J]; // on foot: the card of the car beside him
     n.lookBehind = driving && keys[SDL_SCANCODE_C];
     n.signalLeft = driving && pressedKey(SDL_SCANCODE_Z); n.signalRight = driving && pressedKey(SDL_SCANCODE_X);
-    n.fire = mouseL || mouseClicked; n.aim = mouseR;
+    n.fire = mouseL || mouseClicked; n.aim = mouseR; if (driving) { n.leanOut = mouseR; n.leanFire = mouseL || mouseClicked; n.leanFirePressed = mouseClicked; }
     n.jumpPressed = pressedKey(SDL_SCANCODE_SPACE);
     n.enterExitPressed = pressedKey(SDL_SCANCODE_F) || pressedKey(SDL_SCANCODE_E) || pressedKey(SDL_SCANCODE_RETURN);
     n.cameraPressed = pressedKey(SDL_SCANCODE_V); n.cineNext = driving && pressedKey(SDL_SCANCODE_C);
@@ -287,11 +288,11 @@ void Input::finalize(float dt) {
         n.fire = n.fire || rt > 0.4f;
         n.sprint = n.sprint || padBtn[SDL_GAMEPAD_BUTTON_WEST] || padBtn[SDL_GAMEPAD_BUTTON_LEFT_STICK];
         if (mapOpen) southTaken = true; else if (!padBtn[SDL_GAMEPAD_BUTTON_SOUTH]) southTaken = false; // on the map this button picks a place, and stays off the brake until let go
-        n.handbrake = n.handbrake || (padBtn[SDL_GAMEPAD_BUTTON_SOUTH] && !southTaken) || padBtn[SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER];
+        n.handbrake = n.handbrake || (padBtn[SDL_GAMEPAD_BUTTON_SOUTH] && !southTaken) || (padBtn[SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER] && !(driving && padBtn[SDL_GAMEPAD_BUTTON_LEFT_SHOULDER])); // with a gun out of the window that one is its trigger
         n.horn = n.horn || padBtn[SDL_GAMEPAD_BUTTON_LEFT_STICK];
         n.jumpPressed = n.jumpPressed || pressedPad(SDL_GAMEPAD_BUTTON_SOUTH);
         n.enterExitPressed = n.enterExitPressed || pressedPad(SDL_GAMEPAD_BUTTON_NORTH);
-        n.cameraPressed = n.cameraPressed || pressedPad(SDL_GAMEPAD_BUTTON_BACK) || pressedPad(SDL_GAMEPAD_BUTTON_RIGHT_STICK); n.cineNext |= driving && pressedPad(SDL_GAMEPAD_BUTTON_RIGHT_STICK);
+        n.cameraPressed = n.cameraPressed || pressedPad(SDL_GAMEPAD_BUTTON_BACK); if (!driving) rearHeld = false; else if (pressedPad(SDL_GAMEPAD_BUTTON_RIGHT_STICK)) rearHeld = !rearHeld; n.cineNext |= driving && pressedPad(SDL_GAMEPAD_BUTTON_RIGHT_STICK);
         n.pausePressed = n.pausePressed || pressedPad(SDL_GAMEPAD_BUTTON_START);
         n.mapPressed = n.mapPressed || pressedPad(SDL_GAMEPAD_BUTTON_DPAD_DOWN) || pressedPad(SDL_GAMEPAD_BUTTON_TOUCHPAD);
         if (offered) { n.choiceA |= !choices[0].empty() && pressedPad(SDL_GAMEPAD_BUTTON_DPAD_RIGHT); n.choiceB |= !choices[1].empty() && pressedPad(SDL_GAMEPAD_BUTTON_DPAD_LEFT); }
@@ -300,7 +301,7 @@ void Input::finalize(float dt) {
         n.resetVehiclePressed = n.resetVehiclePressed || pressedPad(SDL_GAMEPAD_BUTTON_DPAD_UP);
         n.fpsTogglePressed = n.fpsTogglePressed || (!driving && !offered && pressedPad(SDL_GAMEPAD_BUTTON_DPAD_LEFT));
         n.coverPressed |= !driving && pressedPad(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
-        if (driving) n.lookBehind |= padBtn[SDL_GAMEPAD_BUTTON_LEFT_SHOULDER];
+        if (driving) { n.lookBehind |= rearHeld; n.leanOut |= padBtn[SDL_GAMEPAD_BUTTON_LEFT_SHOULDER]; if (n.leanOut) { n.leanFire |= padBtn[SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER]; n.leanFirePressed |= pressedPad(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER); } }
         else n.weaponPrev |= pressedPad(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
         n.radioHeld |= !mapOpen && padBtn[SDL_GAMEPAD_BUTTON_EAST];
         if (driving) n.radioPressed |= !mapOpen && pressedPad(SDL_GAMEPAD_BUTTON_EAST); // on the map this button goes back
@@ -355,6 +356,7 @@ void Input::finalize(float dt) {
     }
 
     // menu navigation
+    n.tabPrev = pressedKey(SDL_SCANCODE_Q) || pressedPad(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER); n.tabNext = pressedKey(SDL_SCANCODE_E) || pressedPad(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
     n.menuUp = pressedKey(SDL_SCANCODE_UP) || pressedKey(SDL_SCANCODE_W) || pressedPad(SDL_GAMEPAD_BUTTON_DPAD_UP);
     n.menuDown = pressedKey(SDL_SCANCODE_DOWN) || pressedKey(SDL_SCANCODE_S) || pressedPad(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
     n.menuLeft = pressedKey(SDL_SCANCODE_LEFT) || pressedKey(SDL_SCANCODE_A) || pressedPad(SDL_GAMEPAD_BUTTON_DPAD_LEFT);

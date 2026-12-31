@@ -338,7 +338,7 @@ bool World::paved(vec2 p) const {
         float t = saturate(glm::dot(p - a, ab) / std::max(glm::dot(ab, ab), 1e-3f));
         if (glm::length(a + ab * t - p) < e.width * 0.5f + 4.f) return true;
     }
-    for (auto& l : data.landmarks) if (l.type == LandmarkType::Airstrip && p.x > l.areaMn.x && p.x < l.areaMx.x && p.y > l.areaMn.y && p.y < l.areaMx.y) return true;
+    if (p.x > data.air.mn.x && p.x < data.air.mx.x && p.y > data.air.mn.y && p.y < data.air.mx.y) return true; // the airfield
     District d = data.districtAt(p.x, p.y);
     return d == District::Downtown || d == District::Midtown || d == District::Industrial || d == District::Meridian || d == District::Port;
 }

@@ -253,8 +253,10 @@ using LT = LandmarkType;
 struct Sort { const char* name; std::vector<LT> types; int workshops; }; // workshops: a bit for each kind of garage it takes in
 const Sort SORTS[] = {
     {"Everything", {}, 0},
-    {"Garages", {LT::Garage}, 15},
-    {"Cars", {LT::CarDealer, LT::Garage}, 10},
+    {"Garages", {LT::Safehouse}, 0}, // somewhere to keep a car (Game::garageGroup)
+    {"Mod shops", {LT::Garage}, 7},
+    {"Chop shops", {LT::Garage}, 8},
+    {"Car dealers", {LT::CarDealer}, 0},
     {"Guns", {LT::GunShop}, 0},
     {"Health", {LT::Hospital, LT::Pharmacy}, 0},
     {"Gas", {LT::GasStation}, 0},
@@ -277,6 +279,7 @@ bool matchesSort(int index, const Landmark& l) {
     const Sort& c = SORTS[index];
     if (!index) return true;
     if (index == OWNED - 1) return l.name.rfind("Fence - ", 0) == 0; // the fences have places of their own
+    if (index >= 1 && index <= 3) return (l.type == LT::Safehouse || (l.type == LT::Garage && l.garage == 4) ? 1 : l.type != LT::Garage ? 0 : l.garage == 3 ? 3 : 2) == index; // as Game::garageGroup
     return std::find(c.types.begin(), c.types.end(), l.type) != c.types.end() && (l.type != LT::Garage || (c.workshops >> l.garage & 1));
 }
 }

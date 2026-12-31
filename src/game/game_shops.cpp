@@ -4,7 +4,7 @@
 #include <algorithm>
 
 namespace {
-enum ShopKind { K_WEAPON, K_AMMO, K_ARMOR, K_HEAL, K_DRINK, K_OUTFIT, K_CAR, K_HAIR, K_BEARD, K_DYE, K_SHOES, K_HAT, K_GLASSES, K_INK, K_FETCH, K_CLONER, K_CIRCUIT, K_SCANNER, K_LASER, K_RADIO, K_TAG, K_JAMMER, K_MARKED, K_FENCE, K_PAPERS, K_LEAVE };
+enum ShopKind { K_WEAPON, K_AMMO, K_ARMOR, K_HEAL, K_DRINK, K_OUTFIT, K_CAR, K_HAIR, K_BEARD, K_DYE, K_SHOES, K_HAT, K_GLASSES, K_INK, K_FETCH, K_CLONER, K_CIRCUIT, K_SCANNER, K_LASER, K_RADIO, K_TAG, K_JAMMER, K_MARKED, K_FENCE, K_PAPERS, K_HOME, K_LEAVE };
 
 struct OutfitDef { const char* name; int price; uint32_t shirt, pants, shoes, shirt2; uint8_t top, bottom, shoe; uint8_t pattern = PAT_NONE; float loose = 0; };
 const OutfitDef OUTFITS[] = {
@@ -90,6 +90,7 @@ int Game::interiorAt(vec3 p) const {
 int Game::counterNear(vec3 p) const {
     const auto& L = world.data.landmarks;
     for (size_t i = 0; i < L.size(); i++) {
+        if(L[i].type==LandmarkType::Safehouse && glm::length(p-L[i].pos)<2.8f) return int(i);
         if (!L[i].enterable || !L[i].pay.empty()) continue;
         if (!L[i].shop.empty() && (p.z < L[i].counter.z - 0.6f || ((int)i == heist.lm && (heist.mode != Heist::Calm || heist.act.what)))) continue; // a gas station: from the front, while somebody is serving
         vec3 d = p - L[i].counter;
@@ -101,7 +102,7 @@ int Game::counterNear(vec3 p) const {
 void Game::openShop(int lm) {
     const auto& job = traffic.security.shop;
     if (job.counterJob && job.store == lm && !job.outside && job.active()) return;
-    if (!clerkServes(lm)) return;
+    if (world.data.landmarks[lm].type!=LandmarkType::Safehouse && !clerkServes(lm)) return;
     shopOpen = lm;
     shopSel = 0;
     buildShopItems();
@@ -114,6 +115,21 @@ void Game::buildShopItems() {
     shopItems.clear();
     if (shopOpen < 0) return;
     const Landmark& l = world.data.landmarks[shopOpen];
+    if(l.type==LandmarkType::Safehouse) {
+        shopItems.push_back({"Save game","Autosave slot",0,K_HOME,0});
+        shopItems.push_back({"Sleep","Advance six hours",0,K_HOME,1});
+        shopItems.push_back({"Bandana",player.outfit.mask?"Remove":"Wear",0,K_HOME,2});
+        shopItems.push_back({"Stash $1000","Stored $"+std::to_string(home.stash),0,K_HOME,3});
+        shopItems.push_back({"Withdraw","Up to $1000",0,K_HOME,4});
+        for(int b=1;b<=2;++b) {
+            std::string info="Store nearest personal car";
+            for(auto& a:home.bay) if(a.second==b && myCar(a.first)) info="Retrieve "+myCar(a.first)->model;
+            shopItems.push_back({"Garage bay "+std::to_string(b),info,0,K_HOME,4+b});
+        }
+        for(auto& a:home.bought) if(a.second && a.first>=0 && a.first<int(sizeof(OUTFITS)/sizeof(OUTFITS[0])))
+            shopItems.push_back({OUTFITS[a.first].name,"Wardrobe",0,K_OUTFIT,a.first});
+        shopItems.push_back({"Leave","",0,K_LEAVE,0}); return;
+    }
     if (l.type == electronicsCounter()) {
         if (!storeScanner)
             shopItems.push_back({"Store Scanner", "Shows empty tills on the map", 175, K_SCANNER, 0});
@@ -222,6 +238,51 @@ void Game::buildShopItems() {
 void Game::shopBuy(int i) {
     if (shopOpen<0 || shopOpen>=int(world.data.landmarks.size()) || i < 0 || i >= (int)shopItems.size()) return;
     const ShopItem it = shopItems[i];
+    if(it.kind==K_HOME) {
+        auto why=whySaveNot(); if(!why.empty()){showToast(why,2.f);return;}
+        if(it.arg==1) hour=std::fmod(hour+6.f,24.f);
+        if(it.arg==2) player.outfit.mask=!player.outfit.mask;
+        if(it.arg==3) {
+            if(money<1000 || home.stash>1999999000){showToast("Cannot deposit",2.f);return;}
+            money-=1000; home.stash+=1000;
+        }
+        if(it.arg==4) {
+            int amount=std::min(1000,std::min(home.stash,std::max(0,2000000000-money)));
+            money+=amount; home.stash-=amount;
+        }
+        if(it.arg>=5) {
+            int b=it.arg-4;
+            const auto& l=world.data.landmarks[shopOpen];
+            MyCar* saved=nullptr;
+            for(auto& a:home.bay) if(a.second==b && myCar(a.first)) saved=myCar(a.first);
+            if(saved) {
+                vec3 at=l.pos; float yaw=0;
+                if(l.spots.size()>=2) at=l.spots[b-1];
+                else {
+                    float best=100;
+                    for(auto& p:world.data.parking) {
+                        float d=glm::length(l.pos-p.pos);
+                        if(d<best && d>3){at=p.pos; yaw=p.yaw;best=d;}
+                    }
+                    if(best==100){showToast("No nearby parking",2.f);return;}
+                }
+                for(auto& v:vehicles) if(v.v->kept!=saved->id && glm::length(v.v->position()-at)<3.f) {
+                    showToast("Bay blocked",2.f);return;
+                }
+                if(!liveCar(saved->id) && !saved->wrecked && !bringCar(*saved,at,yaw)) return;
+                home.bay.erase(saved->id);
+            } else {
+                Vehicle* close=nullptr; float best=35;
+                for(auto& v:vehicles) if(v.v->kept && !v.v->wrecked && !v.mission && v.v->speed()<.5f) {
+                    float d=glm::length(v.v->position()-l.pos);
+                    if(d<best){best=d;close=v.v.get();}
+                }
+                if(!close){showToast("Park your personal car nearby",2.f);return;}
+                noteCar(*close); home.bay[close->kept]=b; eraseVehicle(close);
+            }
+        }
+        bool ok=saveProgress(); buildShopItems(); showToast(ok?"Saved":"Save failed",2.f);return;
+    }
     if (it.kind == K_LEAVE) { shopOpen = -1; return; }
     const auto buyer=shop_loot::buyer(world.data.landmarks[shopOpen].name);
     if ((it.kind==K_FENCE || it.kind==K_MARKED) && wantedStars > (buyer==shop_loot::Buyer::Storage ? 1 : 0)) {
@@ -283,6 +344,7 @@ void Game::shopBuy(int i) {
     case K_HEAL: playerHealth = 100; showToast("Patched up", 1.5f); break;
     case K_DRINK: playerHealth = std::min(100.f, playerHealth + it.arg); showToast("Refreshing", 1.2f); break;
     case K_OUTFIT: {
+        home.bought[it.arg]=true;
         const OutfitDef& o = OUTFITS[it.arg];
         player.outfit.shirt = rgb(o.shirt); player.outfit.pants = rgb(o.pants); player.outfit.shoes = rgb(o.shoes);
         player.outfit.shirt2 = rgb(o.shirt2); player.outfit.top = o.top; player.outfit.bottom = o.bottom; player.outfit.shoe = o.shoe;
@@ -456,7 +518,7 @@ void Game::drawShopPrompt(float W, float H, float s) {
     int i = counterNear(player.position());
     const auto& job = traffic.security.shop;
     if (job.counterJob && job.store == i && !job.outside && job.active()) return;
-    if (i < 0 || !clerkServes(i)) return;
+    if (i < 0 || (world.data.landmarks[i].type!=LandmarkType::Safehouse && !clerkServes(i))) return;
     const Landmark& l = world.data.landmarks[i];
     const char* verb = shop_loot::buyer(l.name)!=shop_loot::Buyer::None ? "meet the fence" : l.type == LandmarkType::Hospital ? "get treated" : l.type == LandmarkType::Garage ? "fetch a car" : (l.type == LandmarkType::Bar || l.type == LandmarkType::Burger ? "order" : l.type == LandmarkType::Barber ? "get a cut" : l.type == LandmarkType::Tattoo ? "get inked" : "shop");
     std::string msg = std::string("Press ") + buttonName("enter") + " to " + verb;

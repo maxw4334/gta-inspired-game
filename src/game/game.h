@@ -55,7 +55,7 @@ struct GameStartOptions {
     int testWeapon = -1;                        // --weapon n: give everything, hold weapon n, aim and fire after 2 s (testing)                     // --crowd: spawn pedestrians close by (testing)
 };
 
-constexpr int PAUSE_ITEMS = 16, SAVE_SLOTS = 4, GRAPHICS_ITEMS = 14;
+constexpr int PAUSE_ITEMS = 17, SAVE_SLOTS = 4, GRAPHICS_ITEMS = 14;
 // Quality settings from the saved graphics options (mobile picks lighter defaults for "auto").
 QualitySettings qualityFromSettings(bool mobile);
 extern bool rayTracingReady;
@@ -154,8 +154,37 @@ private:
     void fireWeapon();
     vec3 muzzlePos() const;
     void explode(vec3 pos, float power, Vehicle* source);
+    // game_driveby.cpp: a gun out of the car window
+    struct DriveBy { bool on = false; float blend = 0, rise = 0, side = 1, calm = 0; Vehicle* broke = nullptr; int brokeSide = 0; } lean;
+    void updateDriveBy(float dt); vec3 windowMuzzle() const; void leanPose(HumanPose& pose, vec3& seat) const; void leanGun(HumanPose& pose, BonePose& bp, const mat4& root) const;
+    // game_dev.cpp: the developer menu, F6
+    struct Dev { float rear=1, density=100; bool belt=false,freezeWanted=false; int fixedStars=0; bool open = false, freeze = false, drive = true, god = false, ammo = false, quiet = false, clock = false, fly = false, flying = false, byKey = false, tested = false, boxes = false, roads = false, parking = false, splines = false, telemetry = false;
+        int tab = 0, at = 0, scroll = 0, drag = -1; float power = 1, grip = 1, pace = 1, flySpeed = 24, held = -1; vec3 eye{0}; vec2 last{0}; std::vector<Vehicle*> made; } dev;
+    bool updateDev(float& dt); void drawDev(float W, float H); void drawDevWorld(float W, float H); void devSpawn(const VehicleDef& d, bool drive); void devGo(vec3 to);
+    void devPage(int tab, void* rows);
+    struct DevRow { std::string group,label,command; };
+    int garageCount(int group) const {
+        int n=0;
+        if(group>=1 && group<=3) for(auto& l:world.data.landmarks) n+=garageGroup(l)==group;
+        return n;
+    }
+    float devGet(const std::string& key) const;
+    std::vector<DevRow> devRows() const;
+    std::string devCommand(std::string command);
+    static int garageGroup(const Landmark& l) {
+        if(l.type==LandmarkType::Safehouse) return 1;
+        if(l.type!=LandmarkType::Garage) return 0;
+        return l.garage==4 ? 1 : l.garage==3 ? 3 : l.garage<3 ? 2 : 0;
+    }
+    struct Residence { int stash=0; std::map<int,bool> bought; std::map<uint32_t,int> bay; } home;
+    void initWestern();
+    void updateWestern(float dt);
     // game_blast.cpp: petrol pumps that go up, tyres that go down
     struct GasPump { vec3 at; float hurt = 0, fuse = -1, since = 0; bool blown = false; };
+    // game_air.cpp: planes that fly from the airfield, its radar and wind sock
+    struct Plane { int kind = 0; float s = 0, speed = 0, wait = 0, yaw = 0, pitch = 0, bank = 0, power = 0, turn = 0, gear = 1; vec3 pos{0}, prev{0}; quat rot{1, 0, 0, 0}, prevRot{1, 0, 0, 0}; bool fresh = true; JPH::BodyID body; };
+    struct Air { std::vector<Plane> planes; float clock = 0, struck = 0; GpuMesh *sockMesh = nullptr, *radarMesh = nullptr, *body[2][2] = {}, *prop[2][2] = {}; } air;
+    void updateAir(float dt); void renderAir(); void shutdownAir();
     std::vector<GasPump> gasPumps; Vehicle* shootAt = nullptr; // (the second for tests only)
     GasPump* pumpNear(vec3 at, float within);
     void updateBlasts(float dt);
@@ -463,7 +492,7 @@ private:
     // one part of a multi-stage job
     struct JobStep { MissionType type; int place = -1, dest = -1; std::string title, brief; int reward = 0; const char* carId = nullptr; };
     struct Mission {
-        int lesson=0, score=0, haul=0;
+        int western=0; int lesson=0, score=0, haul=0;
         uint32_t scanId=0;
         bool soldGoods=false, washed=false;
         int saleBalance=-1;
@@ -623,8 +652,8 @@ private:
     void drawPerfOverlay(float x, float y);
     int menuIndex = 0, menuPage = 0; // page 0: main, 1: graphics, 2: save, 3: load, 4: audio, 5: a job gone wrong
     bool isSetting(int i) const { return menuPage == 4 ? i < 4 : menuPage == 6 ? i < 8 : menuPage == 1 ? i < GRAPHICS_ITEMS - 2 && (i > 0 || mobileDevice) : (menuPage == 0 && i >= 5 && i <= 13); } // has values to step through
-    float menuStep() const { return menuPage == 6 ? 72.f : menuPage == 1 ? 51.f : menuPage == 0 ? 47.f : menuPage == 4 ? 92.f : 64.f; } // between rows, at 1080 lines
-    float menuTop() const { return menuPage == 1 ? 0.215f : menuPage == 6 ? 0.235f : menuPage >= 2 ? 0.3f : 0.235f; }
+    float menuStep() const { return menuPage == 6 ? 72.f : menuPage == 1 ? 51.f : menuPage == 0 ? 42.f : menuPage == 4 ? 92.f : 64.f; } // between rows, at 1080 lines
+    float menuTop() const { return menuPage == 1 ? 0.215f : menuPage == 6 ? 0.235f : menuPage >= 2 ? 0.3f : 0.205f; }
     int pageItems() const { return menuPage == 5 ? 3 : menuPage == 6 ? 9 : menuPage == 4 ? 5 : menuPage == 1 ? GRAPHICS_ITEMS : menuPage == 2 ? SAVE_SLOTS : menuPage == 3 ? SAVE_SLOTS + 1 : PAUSE_ITEMS; }
     void openMenuPage(int page); // 0 goes back to the row it was opened from
     int money = 2500;

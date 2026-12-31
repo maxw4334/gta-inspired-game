@@ -9,9 +9,10 @@ This is a personal test project and is not distributed.
 | ![Aerial](docs/aerial.jpg) | ![Night](docs/night.jpg) |
 | ![Coral Keys](docs/keys.jpg) | ![Touch controls](docs/touchcar.jpg) |
 
-## Status: version 0.52.0
+## Status: version 0.53.0
 
 Latest changes:
+- **0.53:** the Glades airfield rebuilt (runway 18/36 with its markings and lights, taxiway, apron, three open hangars, terminal, glazed tower with radar and beacon, fuel farm, fence and gate), four aircraft models, two planes that take off, fly a circuit and land, shooting out of car windows, and a developer menu on F6.
 - **0.52:** a street plan with ranks (avenues with a turning lane, collectors with marked parking and bus bays, back streets that end in small squares before the avenues), signals where downtown needs them, house lots with proper front and back yards, drifts you can hold, brakes with bite, a film crew for Auto Drive, fences in every neighborhood with places of their own, bigger takes, guided lessons, signs on both faces, gas pumps with wreckage.
 - **0.51:** carjackings you can see (yanked out, shoved out of the far door, hands up, or hanging on to the moving car), wider city streets, solid car doors and buildings for everybody on foot, junctions that stay clear, traffic that untangles itself.
 - **0.50:** direction arrows on the road, quicker Auto Drive, painted parking spaces that traffic uses, plastic trim that tears off, a details card for any car you stand beside, police who get past traffic and run when they are stuck, the console on F5.
@@ -39,7 +40,7 @@ Latest changes:
 - **0.31:** saves where you are, cover, bailing out of moving cars, locks, alarms and trackers on parked cars.
 - **0.30:** Fresh Coat Auto workshop: performance parts, paint, wheels, tint, owned cars.
 
-Next: a raised highway round the city with ramps, working docks and boats, better water, then an airstrip and planes.
+Next: the west of the map (a belt of warehouses and motels, a winding Glades Parkway, Sawgrass Landing, a smuggling cove), then a raised highway, docks and boats, better water and planes to fly.
 
 Working now:
 - **World:** a procedural 4×4 km map (seed 1337).
@@ -123,7 +124,9 @@ Working now:
 | Brake / reverse | S | LT | L2 | BRAKE |
 | Handbrake | Space | A or RB | Cross or R1 | HBRAKE |
 | Horn | H | L3 | L3 | HORN |
-| Look behind while driving (hold) | C | LB | L1 | REAR |
+| Look behind while driving | C (hold) | Right stick click (on / off) | R3 (on / off) | REAR (hold) |
+| Gun out of the car window (hold) | Right mouse button | LB | L1 | - |
+| Fire from the window | Left mouse button | RB | R1 | - |
 | Camera (1st/3rd person) | V | View / R3 | Create / R3 | CAM |
 | Map | M or Tab | D-pad down | D-pad down | MAP |
 | Pause | Esc or P | Start | Options | PAUSE |

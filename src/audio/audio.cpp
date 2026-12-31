@@ -153,6 +153,7 @@ private:
     LoopState ls[LOOPS];
     Echo echo;
     Rng rng{991};
+    Place planeNow, planeTo; float planeFade = 0, planeDoppler = 1, planePower = 0.3f, planeLp = 0; double planeA = 0, planeB = 0; int planeKey = 0; uint32_t planeSeed = 7;
     Place heliNow, heliTo; float heliFade = 0, heliDoppler = 1;
     float enclosure = 0, room = 40, duck = 0, duckTo = 0, muffle = 0, airSm = 0, windSm = 0, gust = 0.5f, gustTo = 0.5f, limit = 1;
     float air1 = 0, air2 = 0, w1L = 0, w1R = 0, w2L = 0, w2R = 0, howl1 = 0, howl2 = 0, bedL = 0, bedR = 0, dcL = 0, dcR = 0, pcL = 0, pcR = 0;
@@ -261,6 +262,7 @@ private:
             s.fade += ((live ? 1.f : 0.f) - s.fade) * (1.f - std::exp(-bt * 5.f));
             if (s.fade < 0.002f && !live) s.fade = 0;
         }
+        { const bool same = sc.plane > 0 && (planeKey == sc.planeKey || planeFade < 0.02f); if (same) { planeKey = sc.planeKey; planeTo = place(sc.planePos, 26.f); planeDoppler = dopplerFor(sc.planePos, sc.planeVel); planePower += (sc.plane - planePower) * (1.f - std::exp(-bt * 2.f)); } planeFade += ((same ? 1.f : 0.f) - planeFade) * (1.f - std::exp(-bt * 2.5f)); }
         if (sc.heli) { heliTo = place(sc.heliPos, 32.f); }
         heliFade += ((sc.heli ? 1.f : 0.f) - heliFade) * (1.f - std::exp(-bt * 2.f));
         duckTo *= std::exp(-bt * 3.5f);
@@ -317,6 +319,12 @@ private:
                 s.lpL += (y - s.lpL) * s.now.cut;
                 l += s.lpL * s.now.gl; r += s.lpL * s.now.gr;
                 send += s.lpL * (s.now.gl + s.now.gr) * 0.35f;
+            }
+            if (planeFade > 0.003f) { // a propeller: the beat of its blades, rich in overtones, over the engine's lower note and a wash of air
+                step(planeNow, planeTo); const double f = (34.0 + 58.0 * planePower) * planeDoppler / 48000.0; planeA += f; planeA -= std::floor(planeA); planeB += f * 0.503; planeB -= std::floor(planeB);
+                planeSeed = planeSeed * 1664525u + 1013904223u; const float hiss = ((planeSeed >> 9) / 4194304.f - 1.f), p1 = (float)planeA, p2 = (float)planeB; const float blade = std::exp(-p1 * 7.f) * 1.6f - 0.23f, saw = p2 * 2.f - 1.f;
+                planeLp += ((blade * 0.8f + saw * 0.34f + hiss * 0.20f * (0.4f + planePower) * (0.5f + 0.5f * (1.f - p1))) - planeLp) * 0.16f; const float x = planeLp * planeFade * (0.22f + 0.42f * planePower) * fx;
+                l += x * planeNow.gl; r += x * planeNow.gr; send += x * (planeNow.gl + planeNow.gr) * 0.12f;
             }
             if (heliFade > 0.003f) {
                 step(heliNow, heliTo);

@@ -305,6 +305,7 @@ void Game::initMissions() {
                 break;
             }
     initBuyers();
+    initWestern();
     if (getenv("BK_LOT_TRACE")) { // can a car parked at each place actually be driven out to a road?
         for (size_t i = 0; i < world.data.landmarks.size(); i++) {
             const Landmark& l = world.data.landmarks[i];
@@ -434,6 +435,28 @@ void Game::beginMission(Mission& m) {
 void Game::startMission(int ci, int forceType) {
     Contact& ct = contacts[ci];
     if(forceType<0 && ct.regional==-1 && lessonsDone<3) { startLesson(ci); return; }
+    if(forceType<0 && ct.regional>=10) {
+        Mission job; job.contact=ci;
+        const auto& sites=world.data.landmarks;
+        int air=-1;
+        for(int i=0;i<int(sites.size());++i) if(sites[i].type==LandmarkType::Airstrip) air=i;
+        if(air<0) return;
+        if(ct.regional>=20) {
+            job.type=ct.regional==20?MissionType::Steal:MissionType::Takedown;
+            if(!rollMission(job,ct.landmark,air)) return;
+            job.title=ct.regional==20?"County Repo":"Dust Trail";
+            job.reward=ct.regional==20?19000:28000;
+        } else {
+            job.type=MissionType::Courier; job.western=ct.regional;
+            const bool raid=ct.regional==13, inbound=!raid && ct.done%2;
+            job.place=inbound?ct.landmark:air; job.dest=inbound?air:ct.landmark;
+            job.title=raid?"Manifest Error":"Off the Books";
+            job.brief=raid?"Cut the gate lock, breach Bayou Air Cargo and haul the shipment out by truck.":
+                "Bring a pickup or SUV to "+sites[job.place].name+". Move the load to "+sites[job.dest].name+".";
+            job.reward=raid?375000:45000+15000*(ct.regional-10);
+        }
+        beginMission(job); return;
+    }
     if(forceType<0 && ct.regional>0) {
         Mission job; job.contact=ci; job.type=MissionType::Courier;
         const auto& places=world.data.landmarks;
@@ -855,6 +878,7 @@ void Game::updateMissions(float dt) {
         mission.timer -= dt;
         if (mission.timer < 0) { endMission(false, "Out of time"); return; }
     }
+    if(mission.western) { updateWestern(dt); return; }
     if(mission.lesson) { updateLesson(dt); return; }
     if(mission.score) { updateScore(dt); return; }
     static const bool trace = getenv("BK_MISSION_TRACE") != nullptr;
@@ -1217,4 +1241,68 @@ void Game::retryJob(bool fromCheckpoint) {
     enterVehicle(v); transfer.remaining = 0;
     if (gotCar) { vehicles.back().mission = true; mission.car = v; mission.stage = 2; mission.alerted = true; }
     LOGI("retry: %s at %.0f %.0f in %s, stage %d", mission.title.c_str(), at.x, at.z, d->id.c_str(), mission.stage);
+}
+
+void Game::initWestern() {
+    auto& sites=world.data.landmarks;
+    int air=-1,port=-1,isle=-1,landing=-1,belt=-1,oval=-1;
+    for(int i=0;i<int(sites.size());i++) {
+        const auto& l=sites[i];
+        auto d=world.data.districtAt(l.pos.x,l.pos.z);
+        if(l.type==LandmarkType::Airstrip) {air=i;continue;}
+        if(l.type==LandmarkType::Docks && (port<0 || d==District::Port)) port=i;
+        if(d==District::Keys && (isle<0 || l.type==LandmarkType::GasStation)) isle=i;
+        if(l.name.find("Sawgrass")!=std::string::npos) landing=i;
+        if(d==District::Residential && (belt<0 || l.pos.x<sites[belt].pos.x)) belt=i;
+        if(d==District::Glades && (oval<0 || l.name.find("Oval")!=std::string::npos || l.name.find("Cove")!=std::string::npos)) oval=i;
+    }
+    if(air<0) return;
+    auto add=[&](int site,int code,const char* name,const char* pitch) {
+        if(site<0 || site==air) return;
+        Contact c; c.regional=code; c.name=name; c.intro=pitch; c.landmark=site;
+        c.pos=sites[site].pos+vec3(code==13 || code==21?-4.f:4.f,0,0);
+        c.bigDone=true; c.offers={code==20?MissionType::Steal:code==21?MissionType::Takedown:MissionType::Courier};
+        contacts.push_back(c);
+    };
+    add(landing,10,"Reed","Sawgrass freight. A truck and a clean plate.");
+    add(port,11,"Oren","Night freight between the docks and Pelican.");
+    add(isle,12,"Maris","Island deliveries. No paperwork.");
+    add(port,13,"Vale","One hangar. One truck. A very big cut.");
+    add(belt,20,"Dez","Recover a car on the western fringe.");
+    add(oval,21,"Pike","Stop a runner in the Glades.");
+}
+
+void Game::updateWestern(float dt) {
+    auto& m=mission;
+    const bool raid=m.western==13;
+    auto stop=[&](vec3 at,const char* task,float radius,float seconds,bool ready) {
+        m.marker=at; m.markerOn=true; m.markerR=radius; m.objective=task;
+        m.hold=ready && glm::length(playerTargetPos()-at)<radius ? m.hold+dt : 0.f;
+        if(m.hold<seconds) return false;
+        ++m.stage; m.hold=0; return true;
+    };
+    if(raid && m.stage<2) {
+        bool gate=m.stage==0;
+        if(stop(gate?vec3(-1342,1.32f,-670):vec3(-1401,1.32f,-846),
+                gate?"Stay at the gate on foot to cut the lock":"Breach Bayou Air Cargo on foot",4,gate?3:5,!current))
+            forceWanted(gate?2:4,player.position());
+        return;
+    }
+    auto loading=[&](int index) {
+        const auto& l=world.data.landmarks[index];
+        return l.type==LandmarkType::Airstrip ? vec3(-1410,1.32f,-846) : world.nearestRoadPoint(l.pos);
+    };
+    if(m.stage==(raid?2:0)) {
+        bool truck=current && (current->def.style=="pickup" || current->def.style=="truck" ||
+            current->def.style=="suv" || current->def.body=="pickup" || current->def.id=="suv");
+        if(stop(loading(m.place),"Stop a pickup or SUV at the loading point",9,2,truck && current->speed()<1)) {
+            m.car=current; m.timer=raid?420.f:540.f;
+            forceWanted(raid?5:2,playerTargetPos());
+        }
+        return;
+    }
+    if(!missionCarAlive() || m.car->wrecked) {endMission(false,"Shipment lost");return;}
+    if(current!=m.car) {m.markerOn=true; m.objective="Return to the shipment"; m.marker=m.car->position(); m.hold=0;return;}
+    if(wantedStars) {m.objective="Lose the police"; m.markerOn=false; m.hold=0;return;}
+    if(stop(loading(m.dest),"Stop to unload the shipment",10,2,current->speed()<1)) endMission(true,"");
 }

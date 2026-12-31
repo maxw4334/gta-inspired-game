@@ -225,6 +225,13 @@ void runDriveTest(Physics& phys, const VehicleLibrary& lib, const std::string& w
                 LOGI("DRIVE    drift %-22s %.0f mph in: holds %.0f deg (%.0f to %.0f), %.0f mph, straight %.1fs after", how == 0 ? "handbrake, steered in" : how == 1 ? "handbrake, countersteer" : "power", in * 2.237f, sum / std::max(1, n), lo, hi, v1 * 2.237f, out);
             }
         }
+        for (float wet : {1.f, 0.7f}) { // does it do as it is told: floored round a corner, then floored with the wheel hard over the other way, then straight on
+            Rig r(phys, d); r.v->gripScale = wet; r.reach(7.f, 20); auto yaw = [&] { return std::atan2(r.v->forward().x, r.v->forward().z); };
+            for (float t = 0; t < 1.4f; t += DT) { r.v->gripScale = wet; r.step({1, 0, 0.9f, false}); }
+            const float v0 = r.v->speed(); float answer = -1, y = yaw(), turned = 0, slid = 0; for (float t = 0; t < 2.5f; t += DT) { r.v->gripScale = wet; r.step({1, 0, -1.f, false}); const float w = r.v->yawRate(); if (answer < 0 && w > 0.15f) answer = t; const float n = yaw(); turned += wrapAngle(n - y); y = n; if (t < 1.f) slid = std::max(slid, std::fabs(r.slipDeg())); }
+            const float v1 = r.v->speed(); for (float t = 0; t < 3.f; t += DT) { r.v->gripScale = wet; r.step({1, 0, 0, false}); }
+            LOGI("DRIVE    obeys %s: other way after %.2fs, %.0f deg in 2.5s, slide %.0f, %.0f -> %.0f -> %.0f mph%s", wet < 1 ? "wet" : "dry", answer, glm::degrees(turned), slid, v0 * 2.237f, v1 * 2.237f, r.v->speed() * 2.237f, answer < 0 || answer > 0.8f || turned < 0.5f ? "  DOES NOT OBEY" : "");
+        }
         { // flat out in a turn from low speed: does the tail step out, and does it hold?
             Rig r(phys, d); r.reach(9.f, 20);
             float slip = 0, last = 0;

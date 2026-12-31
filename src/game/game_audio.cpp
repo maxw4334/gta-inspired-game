@@ -173,6 +173,7 @@ void Game::updateAudio(float dt) {
         s.sirens[0] = {(uint64_t)(uintptr_t)stop.car, stop.car->position(), stop.car->velocity(), true};
     else if (event.kind == StreetEvent::Chase || (event.kind == StreetEvent::Stop && event.stage == 1)) // after somebody else
         for (auto& u : units) if (u.car && u.car == event.other && !u.car->wrecked) s.sirens[0] = {(uint64_t)(uintptr_t)u.car, u.car->position(), u.car->velocity(), glm::length(u.car->position() - ear) < 45.f};
+    { float best = 900.f; for (size_t i = 0; i < air.planes.size(); i++) { auto& p = air.planes[i]; if (const float d = glm::length(p.pos - ear); d < best && p.power > 0.05f) { best = d; s.planePos = p.pos; s.planeVel = p.rot * vec3(0, 0, p.speed); s.plane = p.power; s.planeKey = (int)i + 1; } } }
     s.heli = heli.active; s.heliPos = heli.pos;
     audio.setScene(s);
 
