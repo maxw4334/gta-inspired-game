@@ -94,6 +94,9 @@ bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& o
     if (opt.seed) { aiRng = Rng(opt.seed * 7919); peds.seed(opt.seed * 104729); }
     traffic.init(&world.data, opt.lowQuality); if (const char* n = getenv("BK_CARS")) traffic.maxCars = atoi(n); // debug
 
+    for(const auto& lm:world.data.landmarks) if(lm.type==LandmarkType::Safehouse) {
+        world.data.spawnPos=lm.pos; break;
+    }
     vec3 spawn = world.data.spawnPos;
     float yaw = world.data.spawnYaw;
     if (opt.hasPos) { spawn = vec3(opt.x, world.data.heightAt(opt.x, opt.z) + 0.3f, opt.z); yaw = opt.yaw; }
@@ -291,7 +294,7 @@ void Game::spawnTraffic(vec3 pp) {
     int n = 0;
     for (auto& e : vehicles) if (e.ai && e.ai->enabled) n++;
     const auto here = district_life::area(world.data.districtAt(pp.x,pp.z),pp.x,pp.z);
-    const int localCap = int(traffic.maxCars*district_life::at(here,hour).traffic+.5f);
+    const int localCap = int(traffic.maxCars*(dev.density*.01f)*district_life::at(here,hour).traffic+.5f);
     if (static const bool tell = getenv("BK_DENSITY") != nullptr; tell) if (static double next = 0; gameTime > next) { next = gameTime + 2.0; int c80 = 0, parked = 0; for (auto& e : vehicles) { const bool on = e.ai && e.ai->enabled; c80 += on && glm::length(e.v->position() - pp) < 90.f; parked += !on; } LOGI("density %.0f: %d moving of %d, %d within 90 m, %d standing", gameTime, n, localCap, c80, parked); }
     if (n >= (racing() ? (traffic.maxCars < 24 ? 8 : 15) : localCap)) return;
     vec3 pos; float yaw; DriverAI ai;
@@ -809,6 +812,10 @@ void Game::update(float dt) {
         vec3 at = current ? current->position() : player.position(); nav.pointer = vec2(at.x + WORLD_HALF, at.z + WORLD_HALF) / (2 * WORLD_HALF); nav.pointing = false;
     } else if (showMap && !paused) updateMapPointer(dt);
     input->mapOpen = showMap;
+    if (!paused && !input->consoleCommand.empty() && input->consoleCommand!="traffic") {
+        showToast(devCommand(input->consoleCommand),3.f);
+        input->consoleCommand.clear();
+    }
     if (!paused) updateNav(dt);
     input->setRelativeMouse(window, !paused && !showMap && !dev.open);
     if (audioOk) audio.pause(paused);

@@ -17,7 +17,7 @@ struct DriverAI {
     int nextEdge = -1, nextTo = -1;
     bool cautiousStop = false;
     float cruise = 12.f;      // personal speed preference multiplier applied to the road limit
-    float stuck = 0, wait = 0;
+    float wallTime = 0, stuck = 0, wait = 0;
     bool panic = false;       // floor it (after being shot at / crashed into)
     float panicTimer = 0;
     bool enabled = true;
