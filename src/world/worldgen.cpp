@@ -1,4 +1,5 @@
 #include "world/worldgen.h"
+#include "builder/district.h"
 #include "world/terrain_edit.h"
 #include "world/edits.h"
 #include "builder/coupling.h"
@@ -1417,8 +1418,9 @@ void buildBlock(Gen& g, Gen::Block& blk, int landmark) {
     case District::Port: target = 42; break;
     default: break;
     }
+    const auto& rules=builder::districtRules(int(blk.d));
     // whole-block parks now and then
-    if (landmark < 0 && !blk.crossed && blk.d != District::Industrial && blk.d != District::Port && r.chance(blk.d == District::Downtown ? 0.06f : 0.08f)) { unit(g, imn, imx, y, "Park", false, [&] { buildPark(b, imn, imx); }); return; }
+    if (!rules.exclude.count("park") && landmark < 0 && !blk.crossed && blk.d != District::Industrial && blk.d != District::Port && r.chance(blk.d == District::Downtown ? 0.06f : 0.08f)) { unit(g, imn, imx, y, "Park", false, [&] { buildPark(b, imn, imx); }); return; }
     std::vector<std::pair<vec2, vec2>> lots;
     subdivide(r, imn, imx, target, lots);
     float dtDist = glm::length(c - DT_CENTER);
@@ -1469,6 +1471,47 @@ void buildBlock(Gen& g, Gen::Block& blk, int landmark) {
             a = na; z = nz;
         }
         const char* what = "Building"; auto fill = [&](BuildCtx& b, vec2 a, vec2 z) {
+        if (!rules.prefab_weights.empty()) {
+            // Use the original lot for the draw even when a new road clips it.
+            const vec2 mid=(lmn+lmx)*.5f, size=z-a;
+            const float roll=hash2f(int(mid.x*10),int(mid.y*10),0x1ab5);
+            auto fits=[&](const std::string& id){
+                if(id=="quay"){
+                    if(std::min(size.x,size.y)<18.f)return false;
+                    for(vec2 dir : {vec2(1,0),vec2(-1,0),vec2(0,1),vec2(0,-1)}){
+                        vec2 q=mid+dir*60.f;
+                        if(g.w.heightAt(q.x,q.y)<=WATER_LEVEL)return true;
+                    }
+                    return false;
+                }
+                if(id=="terminal")return size.x>=20 && size.y>=24;
+                if(id=="duplex")return size.x>=12 && size.y>=10;
+                if(id=="resort")return size.x>=12 && size.y>=12;
+                return id=="house" || id=="garden_block" || id=="promenade" ||
+                       id=="warehouse" || id=="containers" || id=="parking" || id=="tower";
+            };
+            const auto style=builder::chooseFill(rules,roll,fits);
+            if(style=="resort"){what="Hotel";buildHotel(b,a,z,b.r.range(12,30),mid.x>1200);}
+            else if(style=="promenade"){what="Promenade";buildMidrise(b,a,z,b.r.range(7,16),true);}
+            else if(style=="garden_block"){what="Garden block";buildMidrise(b,a,z,b.r.range(8,15),true);}
+            else if(style=="duplex"){what="Low-rise block";buildMidrise(b,a,z,7.f,true);}
+            else if(style=="house"){what="House";buildHouse(b,a,z);}
+            else if(style=="tower"){what="Tower";buildTower(b,a,z,b.r.range(48,80));}
+            else if(style=="containers"){what="Container yard";buildContainerYard(b,a,z);}
+            else if(style=="warehouse"){what="Warehouse";buildWarehouse(b,a,z);}
+            else if(style=="parking"){what="Parking lot";buildParkingLot(b,a,z);}
+            else if(style=="terminal" || style=="quay"){
+                // Keep an open paved working apron in front of the loading doors.
+                what=style=="quay"?"Quayside lot":"Freight terminal";
+                const float cut=a.y+size.y*(style=="quay"?.62f:.36f);
+                const vec3 center((a.x+z.x)*.5f,b.y+.16f,(a.y+cut)*.5f);
+                const vec3 half(size.x*.5f,.015f,(cut-a.y)*.5f);
+                b.c.main.addBox(center,half,rgb(0x93918a),MatParams());
+                b.c.farMesh.addBox(center,half,rgb(0x93918a),MatParams());
+                buildWarehouse(b,{a.x,cut},z);
+            } else what="Vacant";
+            return;
+        }
         switch (blk.d) {
         case District::Downtown: {
             float hmax = lerpf(190.f, 45.f, saturate(dtDist / 430.f));

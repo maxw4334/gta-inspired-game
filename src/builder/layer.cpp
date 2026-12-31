@@ -1,4 +1,5 @@
 #include "builder/layer.h"
+#include "builder/district_json.h"
 #include "core/common.h"
 #include "world/prefabs.h"
 #include "world/terrain_edit.h"
@@ -10,7 +11,7 @@
 namespace builder {
 using J=nlohmann::json;
 static J neat(const V3& v){J j=J::array();for(float f:v)j.push_back(std::round(double(f)*1000)/1000);return j;}
-static J row(const Object& o){J j{{"id",o.id},{"model",o.prefab},{"position",neat(o.position)},{"rotation",neat(o.rotation)},{"scale",neat(o.scale)}};if(!o.tag.empty())j["tag"]=o.tag;return j;}
+static J row(const Object& o){J j{{"id",o.id},{"model",o.prefab},{"position",neat(o.position)},{"rotation",neat(o.rotation)},{"scale",neat(o.scale)}};if(!o.tag.empty())j["tag"]=o.tag;writeFeatures(j,o.features);return j;}
 static J row(const Note& n){J j{{"id",n.id},{"position",neat(n.position)},{"text",n.text}};if(n.done)j["done"]=true;return j;}
 static J row(const RoadRow& r){J p=J::array();for(auto& a:r.points)p.push_back(neat(a));J j{{"id",r.id},{"kind",r.kind},{"points",p}};if(r.radius>0)j["radius"]=r.radius;return j;}
 static J row(const GoneRow& g){J j{{"id",g.id},{"what",g.what},{"at",neat(g.at)}};if(!g.fill.empty())j["fill"]=g.fill;return j;}
@@ -18,7 +19,7 @@ static J row(const GroundRow& r){J p=J::array();for(auto& a:r.path)p.push_back(n
 static void get(const J& j,GroundRow& r){j.at("id").get_to(r.id);j.at("kind").get_to(r.kind);j.at("path").get_to(r.path);j.at("radius").get_to(r.radius);j.at("value").get_to(r.value);}
 static void get(const J& j,RoadRow& r){j.at("id").get_to(r.id);j.at("kind").get_to(r.kind);j.at("points").get_to(r.points);r.radius=j.value("radius",0.f);}
 static void get(const J& j,GoneRow& g){j.at("id").get_to(g.id);j.at("what").get_to(g.what);j.at("at").get_to(g.at);g.fill=j.value("fill",std::string());if(g.what!="junction"&&groundKind(g.fill)<0)g.fill.clear();}
-static void get(const J& j,Object& o){j.at("id").get_to(o.id);j.at("model").get_to(o.prefab);j.at("position").get_to(o.position);o.rotation=j.value("rotation",V3{});o.scale=j.value("scale",V3{1,1,1});o.tag=j.value("tag",std::string());}
+static void get(const J& j,Object& o){j.at("id").get_to(o.id);j.at("model").get_to(o.prefab);j.at("position").get_to(o.position);o.rotation=j.value("rotation",V3{});o.scale=j.value("scale",V3{1,1,1});o.tag=j.value("tag",std::string());o.features=readFeatures(j);}
 static void get(const J& j,Note& n){j.at("id").get_to(n.id);j.at("position").get_to(n.position);j.at("text").get_to(n.text);n.done=j.value("done",false);}
 static bool sound(const V3& v){for(float f:v)if(!std::isfinite(f)||std::fabs(f)>100000)return false;return true;}
 static bool good(const Object& o){return !o.id.empty()&&models().count(o.prefab)&&sound(o.position)&&sound(o.rotation)&&sound(o.scale)&&o.scale[0]>0&&o.scale[1]>0&&o.scale[2]>0;}
@@ -26,7 +27,7 @@ static bool good(const RoadRow& r){for(auto& p:r.points)if(!sound(p)||std::fabs(
 static bool good(const GoneRow& g){return !g.id.empty()&&sound(g.at)&&(g.what=="building"||g.what=="road"||g.what=="prop"||(g.what=="height"&&g.at[1]>0&&g.at[1]<60)||(g.what=="junction"&&ruleKind(g.fill)));}
 static bool good(const GroundRow& r){for(auto& p:r.path)if(!sound(p)||std::fabs(p[0])>2040||std::fabs(p[2])>2040)return false;return !r.id.empty()&&!r.path.empty()&&r.path.size()<2000&&terrain::kindOf(r.kind)>=0&&r.radius>=4&&r.radius<=160&&std::isfinite(r.value)&&std::fabs(r.value)<=60;}
 static bool good(const Note& n){return !n.id.empty()&&sound(n.position);}
-bool same(const Object& a,const Object& b){return a.id==b.id&&a.prefab==b.prefab&&a.position==b.position&&a.rotation==b.rotation&&a.scale==b.scale&&a.tag==b.tag;}
+bool same(const Object& a,const Object& b){return a.id==b.id&&a.prefab==b.prefab&&a.position==b.position&&a.rotation==b.rotation&&a.scale==b.scale&&a.tag==b.tag&&a.features==b.features;}
 bool same(const Note& a,const Note& b){return a.id==b.id&&a.position==b.position&&a.text==b.text&&a.done==b.done;}
 bool same(const RoadRow& a,const RoadRow& b){return a.id==b.id&&a.kind==b.kind&&a.points==b.points&&a.radius==b.radius;}
 bool same(const GoneRow& a,const GoneRow& b){return a.id==b.id&&a.what==b.what&&a.at==b.at&&a.fill==b.fill;}
