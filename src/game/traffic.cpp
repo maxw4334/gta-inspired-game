@@ -382,6 +382,14 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
     const float cruiseLimit = path ? guidance::cruise(roadSpeed(E), autoDrive.speed, E.type == RoadType::Highway || E.bridge || E.tunnel)
                                    : roadSpeed(E) * ai.cruise * .82f;
     float limit = cruiseLimit;
+    traffic_debug::Reason reason;
+    auto capWithReason = [&](float cap,traffic_debug::Reason why){
+        if(cap<limit){limit=cap;reason=why;}
+    };
+    auto behind = [](const TrafficBody& body){
+        if(body.dir==vec2(0))return traffic_debug::Reason{"Pedestrian"};
+        return traffic_debug::Reason{body.parked?"Parked car":"Yielding to Car",body.serial};
+    };
     if (ai.caution > 0) { ai.caution -= dt; limit *= 0.62f; }
     ai.blockedByPlayer = false;
     float toEnd = len - s;
@@ -428,7 +436,7 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
                 const float lateral = std::fabs(rel.x*dir.y-rel.y*dir.x);
                 if (!walking && lateral < b.halfW + v.def.size.x*.5f + .2f) {
                     const float other = std::max(0.f,glm::dot(vec2(b.vel.x,b.vel.z),dir));
-                    limit = std::min(limit,guidance::approach(ahead-halfLen-b.radius-5.f,other,3.8f));
+                    capWithReason(guidance::approach(ahead-halfLen-b.radius-5.f,other,3.8f), behind(b));
                 }
                 continue;
             }
@@ -460,19 +468,19 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
                 (gap > 0.7f || lat > 0.95f + across))) continue; // on the way round it
             bool sameWay = b.dir != vec2(0) && glm::dot(b.dir, dn) > 0.7f;
             // two cars waiting on each other in a junction: after a few seconds one of them noses through
-            if (ai.blocked > patience && b.dir != vec2(0) && !sameWay && !b.parked) { if (gap < 0.6f) limit = std::min(limit, 0.f); else limit = std::min(limit, 2.5f); continue; }
+            if (ai.blocked > patience && b.dir != vec2(0) && !sameWay && !b.parked) { if (gap < 0.6f) capWithReason(0.f, behind(b)); else capWithReason(2.5f, behind(b)); continue; }
             if (b.player && gap < 9.f && gap > 0 && glm::length(vec2(b.vel.x, b.vel.z)) < 1.5f) ai.blockedByPlayer = true;
             if (b.parked && ai.pass > 0) { if (gap > 0.8f || lat > 1.0f + across) { limit = std::min(limit, 3.5f); continue; } }
             if (b.parked && gap < 9.f) { // parked in the lane: stop a little short, then go round if the other side is clear
                 parkedAhead = true;
                 { float off = rel.x * dn.y - rel.y * dn.x; ai.passBy = off > 0.9f ? -1.4f : 3.3f; } // off to the left: squeeze by on the right
-                limit = std::min(limit, std::max(0.f, (gap - 5.f) * 0.7f));
+                capWithReason(std::max(0.f, (gap - 5.f) * 0.7f), behind(b));
                 continue;
             }
             float theirs = std::max(0.f, glm::dot(vec2(b.vel.x, b.vel.z), dir));
             if ((gap - 3.f) * 0.7f + theirs * 0.8f < limit) ai.heldAt = vec2(b.pos.x, b.pos.z);
-            limit = std::min(limit, std::max(0.f, (gap - 3.f) * 0.7f + theirs * 0.8f));
-            if (gap < 3.f) limit = 0;
+            capWithReason(std::max(0.f, (gap - 3.f) * 0.7f + theirs * 0.8f), behind(b));
+            if (gap < 3.f) capWithReason(0.f,behind(b));
         }
     }
     // Pass queues even from a complete stop on a two-lane road. Look for a
@@ -529,10 +537,13 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
     ai.waiting = false;
     if (nodeTo.control != RoadNode::None && rem < (path ? 165.f : 60.f) && rem > -2.5f && !(ai.go && rem < 0.5f && nodeTo.control != RoadNode::Lights)) {
         bool stop = false;
+        traffic_debug::Reason junctionReason{"Stop sign"};
+        uint32_t blocker=traffic_debug::none;
         if (rem < 1.8f && spd < 0.8f) ai.lineTime += dt;
         const float canStop = spd * spd / (2.f * 3.4f);
         if (nodeTo.control == RoadNode::Lights) {
             Signal sg = world->signalAt(ai.to, dn, clock);
+            junctionReason={sg.light==Signal::Red?"Red light":sg.light==Signal::Amber?"Amber light":"Signal reaction"};
             if (sg.light == Signal::Red) {
                 stop = rem > -1.2f && !(ai.go && rem < 1.f);
                 if (sg.since < 0.6f && canStop > rem + 2.f && !ai.go) { stop = false; } // already too late to stop: clear the junction
@@ -544,7 +555,7 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
             } else {
                 if (rem < 6.f && ai.lineTime > 0.3f && sg.since < ai.react) stop = true; // it takes a moment to notice
                 // turning left: oncoming traffic goes first
-                if (turn > 0 && rem < 7.f && !ai.go) { if (crossingClear(v, ai.to, dn, turn, bodies, ai.temper == DriverAI::Hurried ? 2.6f : 3.8f, true)) { if (rem < 1.5f) ai.go = true; } else stop = true; }
+                if (turn > 0 && rem < 7.f && !ai.go) { if (crossingClear(v, ai.to, dn, turn, bodies, ai.temper == DriverAI::Hurried ? 2.6f : 3.8f, true, &blocker)) { if (rem < 1.5f) ai.go = true; } else stop = true; }
             }
         } else if (end.halt && !ai.go) {
             stop = true;
@@ -556,24 +567,25 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
                     for (auto& t : turns) if (t.node == ai.to) { if (t.who == &v) { listed = true; t.left = std::max(t.left, 1.f); break; } mine = false; }
                     if (!listed) turns.push_back({ai.to, &v, 1.f});
                 }
-                if (mine && crossingClear(v, ai.to, dn, turn, bodies, all ? 1.6f : ai.wait > 9.f ? 2.6f : 4.2f, false)) {
+                if (mine && crossingClear(v, ai.to, dn, turn, bodies, all ? 1.6f : ai.wait > 9.f ? 2.6f : 4.2f, false, &blocker)) {
                     ai.go = true; stop = false;
                     for (auto& t : turns) if (t.who == &v) t.left = 3.2f; // long enough to be across
                 }
                 ai.wait += dt;
             }
         } else if (turn > 0 && !E.ring && rem < 7.f && !ai.go) { // off the main road across the oncoming lane
-            if (crossingClear(v, ai.to, dn, turn, bodies, 3.8f, true)) ai.go = true; else stop = true;
+            if (crossingClear(v, ai.to, dn, turn, bodies, 3.8f, true, &blocker)) ai.go = true; else stop = true;
         }
         // a siren coming to the same junction: let it through whatever the lights say
         for (auto& sb : sirens) {
             vec2 r = nodeTo.pos - vec2(sb.pos.x, sb.pos.z), sv(sb.vel.x, sb.vel.z); float sd = glm::length(r);
-            if (sb.id != &v && std::fabs(sb.pos.y - p.y) < 3.f && sd < 60.f && sd > 4.f && glm::dot(sv, r / sd) > 4.f && rem > -0.5f && rem > canStop - 3.f) { stop = true; ai.go = false; break; }
+            if (sb.id != &v && std::fabs(sb.pos.y - p.y) < 3.f && sd < 60.f && sd > 4.f && glm::dot(sv, r / sd) > 4.f && rem > -0.5f && rem > canStop - 3.f) { junctionReason={"Emergency vehicle"}; blocker=traffic_debug::none; stop = true; ai.go = false; break; }
         }
         // The quickest setting is in a hurry: it slows for a red light or a stop sign, looks, and goes if there is nobody.
         if (stop && path && autoDrive.speed == 3 && rem < 11.f && sirens.empty() && crossingClear(v, ai.to, dn, turn, bodies, 3.4f, false)) { ai.go = true; stop = false; }
         if (stop) {
-            limit = std::min(limit, rem < 0.25f ? 0.f : std::sqrt(2.f * 2.6f * rem) * (rem < 3.f ? 0.75f : 1.f) + 0.25f);
+            if(blocker!=traffic_debug::none)junctionReason={"Yielding to Car",blocker};
+            capWithReason(rem < 0.25f ? 0.f : std::sqrt(2.f * 2.6f * rem) * (rem < 3.f ? 0.75f : 1.f) + 0.25f, junctionReason);
             ai.waiting = rem < 12.f;
         }
     }
@@ -586,6 +598,7 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
         for (const auto& claim : exits)
             if (claim.car != &v && claim.node == ai.to && claim.edge == ai.nextEdge && claim.lane == ai.nextLane)
                 full = true;
+        uint32_t exitCar=traffic_debug::none;
         const vec2 normal(-ndir.y,ndir.x);
         for (const auto& b : bodies) {
             if (full) break;
@@ -593,12 +606,12 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
             const vec2 delta = vec2(b.pos.x,b.pos.z) - N.a;
             const float c = std::fabs(glm::dot(b.dir,ndir)), sn = std::fabs(glm::dot(b.dir,normal));
             if (street::blocksExit(glm::dot(delta,ndir),glm::dot(delta,normal),
-                    c*b.radius+sn*b.halfW,sn*b.radius+c*b.halfW,2.f*halfLen,v.def.size.x*.5f)) full = true;
+                    c*b.radius+sn*b.halfW,sn*b.radius+c*b.halfW,2.f*halfLen,v.def.size.x*.5f)) { full = true; exitCar=b.serial; }
         }
         if (full) {
             ai.go = false;
             ai.waiting = true;
-            limit = std::min(limit,rem < .8f ? 0.f : std::sqrt(5.f*(rem-.75f)));
+            capWithReason(rem < .8f ? 0.f : std::sqrt(5.f*(rem-.75f)), {"Exit blocked",exitCar});
             // Don't monopolize an all-way stop when our own exit is blocked.
             turns.erase(std::remove_if(turns.begin(),turns.end(),[&](const auto& t) {
                 return t.node == ai.to && t.who == &v;
@@ -616,7 +629,7 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
         for (auto& b : bodies) {
             if (b.dir != vec2(0) || b.id == &v || glm::length(vec2(b.vel.x, b.vel.z)) < 0.3f) continue;
             vec2 r = vec2(b.pos.x, b.pos.z) - N.a; float al = glm::dot(r, ndir), ac = r.x * ndir.y - r.y * ndir.x;
-            if (al > -2.f && al < 5.f && std::fabs(ac) < 3.2f) limit = std::min(limit, std::max(0.f, (glm::length(N.a - p2) - halfLen - 2.f) * 0.6f));
+            if (al > -2.f && al < 5.f && std::fabs(ac) < 3.2f) capWithReason(std::max(0.f, (glm::length(N.a - p2) - halfLen - 2.f) * 0.6f), behind(b));
         }
     if (static const char* tr = getenv("BK_ROAD_CAR"); tr && nodeTo.control == RoadNode::Lights && rem < 12.f && rem > -3.f && glm::length(vec2(atof(tr), atof(strchr(tr, ',') + 1)) - nodeTo.pos) < 12.f) LOGI("car %p t %.2f rem %.2f spd %.2f limit %.2f light %d go %d turn %d line %.1f", (void*)&v, clock, rem, fwdSpd, limit, world->signalAt(ai.to, dn, clock).light, ai.go, turn, ai.lineTime);
     if (ai.waiting) ai.blocked = std::max(0.f, ai.blocked - dt); // nothing wrong: it is not their turn
@@ -644,9 +657,9 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
         if (ai.panicTimer <= 0) ai.panic = false;
     }
 
-    limit = std::min(limit, pedestrianLimit); // panic must not undo a crossing stop
+    capWithReason(pedestrianLimit, {"Pedestrian"}); // panic must not undo a crossing stop
     if (v.flats) limit = std::min(limit, v.flatCount() > 1 ? 4.f : 7.f); // limping along
-    if (ai.hold > 0) { ai.hold -= dt; limit = 0; }
+    if (ai.hold > 0) { ai.hold -= dt; limit = 0; reason={"Driver hold"}; }
     ai.limit = limit;
     auto rearFree = [&](const void* self, vec2 origin, vec2 facing, float half, float extra) {
         for (const auto& b : bodies) {
@@ -693,6 +706,9 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
         ai.backing=1.25f; ai.wallTime=ai.stuck=ai.blocked=0; ai.skirt=ai.passBy=0;
     }
     if (ai.backing > 0 && !rearFree(&v,p2,fwd,halfLen,1.f)) ai.backing = 0;
+    if(ai.backing>0)reason={"Reversing"};
+    else if(ai.yieldTime>0)reason={"Junction recovery"};
+    traffic_debug::sample(ai,spd,dt,reason);
     if (ai.backing <= 0 && ai.yieldTime > 0) {
         ai.yieldTime -= dt; throttle = 0; brake = 1; ai.limit = 0; return;
     }
@@ -712,7 +728,7 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
     if (spd > 7.f) ai.tries = 0;
 }
 
-bool TrafficSystem::crossingClear(const Vehicle& v, int node, vec2 mine, int turn, const std::vector<TrafficBody>& bodies, float within, bool oncomingOnly) const {
+bool TrafficSystem::crossingClear(const Vehicle& v, int node, vec2 mine, int turn, const std::vector<TrafficBody>& bodies, float within, bool oncomingOnly, uint32_t* blocker) const {
     const RoadNode& n = world->nodes[node];
     for (auto& b : bodies) {
         if (b.id == &v || b.parked || std::fabs(b.pos.y - n.y) > 5.f) continue;
@@ -723,14 +739,14 @@ bool TrafficSystem::crossingClear(const Vehicle& v, int node, vec2 mine, int tur
             if (facing > -0.6f || b.signal > 0) continue;       // not oncoming, or turning across as well
             float to = glm::dot(r, way);                        // how far it has to the middle
             if (to < -4.f || std::fabs(r.x * way.y - r.y * way.x) > 11.f) continue;
-            if (bs < 1.f ? to < n.size * 0.5f + 1.f : to < n.size * 0.5f + 6.f + bs * within) return false;
+            if (bs < 1.f ? to < n.size * 0.5f + 1.f : to < n.size * 0.5f + 6.f + bs * within) { if(blocker)*blocker=b.serial; return false; }
             continue;
         }
-        if (d < n.size * 0.62f && bs > 0.8f) return false;      // in the middle of it
+        if (d < n.size * 0.62f && bs > 0.8f) { if(blocker)*blocker=b.serial; return false; }      // in the middle of it
         if (bs < 2.f || glm::dot(r / std::max(d, 0.1f), way) < 0.75f) continue; // not coming here
         if (facing > 0.7f) continue;                            // the same way as me
         if (facing < -0.7f && turn < 0) continue;               // oncoming, and I turn right
-        if ((d - n.size * 0.5f) / bs < within) return false;
+        if ((d - n.size * 0.5f) / bs < within) { if(blocker)*blocker=b.serial; return false; }
     }
     return true;
 }

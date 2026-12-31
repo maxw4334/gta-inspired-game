@@ -1,4 +1,5 @@
 #include "editor/editor.h"
+#include "game/traffic_hover.h"
 #include "builder/port.h"
 #include "core/settings.h"
 #include "render/ui.h"
@@ -181,6 +182,16 @@ void Editor::frame(float dt) {
     camera(dt); ImGuizmo::SetOrthographic(false); ImGuizmo::SetRect(0, 0, ImGui::GetIO().DisplaySize.x, ImGui::GetIO().DisplaySize.y); ImGuizmo::SetDrawlist(ImGui::GetBackgroundDrawList());
     windows(); shortcuts(); if (playing) { ImGui::Render(); game.render(); return; } overlay();
     auto& io = ImGui::GetIO(); const vec2 m(io.MousePos.x, io.MousePos.y); const bool over = !io.WantCaptureMouse && !ImGuizmo::IsOver() && !ImGuizmo::IsUsing(); static vec2 down(0); if (over && ImGui::IsMouseClicked(0)) down = m; if (over && ImGui::IsMouseReleased(0) && glm::length(m - down) < 6 * ui) click(m);
+    if(over && !ImGui::IsAnyMouseDown() && !ImGui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopup)){
+        const Ray cursor=ray(m);
+        auto label=traffic_debug::hover(game.vehicles,[&](const Vehicle& car){
+            return rayBox(cursor.from,cursor.dir,car.position(),car.def.size*0.5f,car.rotation());
+        },[&](float t){
+            const Hit surface=ground(cursor);
+            return !surface.on || t<=glm::length(surface.at-cursor.from)+0.3f;
+        });
+        if(!label.empty())ImGui::SetTooltip("%s",label.c_str());
+    }
     bool shown = false; if (!holding.empty() && !io.WantCaptureMouse) if (const Hit g = ground(ray(m)); g.on) { game.world.shapeOf(*renderer, holding); const Placed p = ghost(g.at); game.world.data.placed.push_back(p); shown = true; if (auto* q = prefabs::model(holding)) frameBox(p.pos + p.rot * ((q->mn + q->mx) * 0.5f), (q->mx - q->mn) * 0.5f, p.rot, TEAL, 1.5f); }
     ImGui::Render(); game.render(); if (shown) game.world.data.placed.pop_back();
 }
