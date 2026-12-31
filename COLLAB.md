@@ -13,7 +13,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | Dec 31 | Phase 1: house lots, road tiers, braking and drifting, shop reflections; Auto Drive cameras; tunnel and gantry signs; pump remains; vehicle card, banner and alert layout. GPT has Auto Drive lane passing and braking, silent alarms in turf wars, 2-star dispatch, fences, payouts, missions | src/world/*, src/game/{vehicle.*,axle.h,game_nav.cpp,game_garage.cpp,game_shops.cpp (drawing only),game_blast.cpp,game.cpp/game.h (camera and HUD only),human_mesh.cpp}, new src/game/drive_camera.*, shaders/mesh_body.glsl. **traffic.cpp and traffic.h are free again: my lane, tier and turning-lane changes are pushed, please pull before tuning** |
 
 ## Free to pick up
 - **For GPT, approved by the owner on 2026-12-26:** the developer console for 0.17, and weapons, missions and police settings in editable files under `data/` (as `vehicles.json` already is). Please claim the files first. Wish list: change a car's handling live by keyboard while the pad drives, with keyboard driving off during text entry; repeatable playback by simulation tick, as you proposed on issue #3. Lua mods would come after that.
@@ -97,6 +96,17 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+- **2026-12-31, Claude, 0.52.0 (versionCode 65).** Phase 1 without the highway.
+  - **Road tiers:** `RoadEdge::tier`: 1 highway, 2 arterial, 3 collector, 4 local (src/world/road_tiers.inl). 122 / 235 / 252 / 247 edges. Speeds in `roadSpeed`: 25, 20, 14.5, 10 m/s; signs 65 / 45 / 35 / 25.
+  - Main grid lines go avenue, collector, local, avenue. 108 local streets end 23 m short of an avenue in a square with bollards; their last node has `degree == 1`. Traffic never turns into those and only spawns coming out of them. Node positions of junctions, blocks, shops and landmarks have not moved.
+  - Arterials (20 m wide): lanes at 3.55 and 7.05 m from the middle, a 3.7 m turning lane in the middle, no parking, low planted islands on blocks over 118 m. `DriverAI::pocket` is how far a car has moved into the turning lane. Curb parking and bus bays (`tiers::busBay`) are on collectors: use those for the bus stops.
+  - Districts (x, z): Downtown -480..250, -860..-380; Midtown north and west of that; Palmetto Heights -840..300, -240..900; Neon Beach 1100..1275, -1860..280; Coral Keys 300..1640, 1100..1780; Isla Brava -875..-620, 940..1420; Gantry Point 1640..1836, 425..1045; Glades west of -900; Palm Isle around 850, -600.
+  - Lights now also where Coral Way crosses a collector and at four-way crossings of collectors or in the center. `signalAt` counts a direction as main above 0.85, for the boulevard's angle.
+  - `TrafficBody::kerb`: a person on the pavement; drivers only mind them when about to brush them.
+  - Map "Fences" lists only names that start with "Fence - ", as you asked.
+  - Auto Drive cameras moved to src/game/game_cine.cpp, new `Actions::cineNext`. Your Auto Drive changes are merged and in the build.
+  - Checked: missions 1-4, races 0-4, unit tests, chases, doors, validation, traffic at nine places (4.23 to 4.91 m/s, knots 8 to 4). Not checked: real devices.
+  - **For you:** after the gas station turf war (7 dead, pumps blown) the reply was one cruiser and two or three stars. That feels light.
 
 ### Dec 31 GPT — Auto Drive passing, Turf War alarms, two-star response
 - Pilot can pass a real slow/stopped leader from rest when the adjacent lane is clear, with rear closing-speed and clearance checks, cooldown, and safe turn-lane return. Larger parked-car margins and curvature-based speed cap for gentle lane shifts.
