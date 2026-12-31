@@ -501,7 +501,10 @@ private:
     // missions (game_missions.cpp)
     enum class MissionType : uint8_t { Hit, Steal, Robbery, Courier, Takedown, Turf, Getaway };
     static constexpr int BIG_JOB_AFTER = 3; // ordinary jobs for a contact before they offer their big one
-    struct Contact { std::string name, intro; int landmark = -1; vec3 pos{0}; std::vector<MissionType> offers; int done = 0; bool bigDone = false; int regional=0; bool bigReady() const { return !regional && done >= BIG_JOB_AFTER && !bigDone; } };
+    struct Contact { std::string name, intro; int landmark = -1; vec3 pos{0}; std::vector<MissionType> offers; int done = 0; bool bigDone = false; int regional=0;
+        int authoredPlace=-1, authoredDest=-1, authoredPay=0;
+        std::string authoredTitle, authoredBrief;
+        bool bigReady() const { return !regional && done >= BIG_JOB_AFTER && !bigDone; } };
     // one part of a multi-stage job
     struct JobStep { MissionType type; int place = -1, dest = -1; std::string title, brief; int reward = 0; const char* carId = nullptr; };
     struct Mission {
@@ -754,3 +757,4 @@ private:
     void showToast(const std::string& s, float t = 3.f) { toast = s; toastTimer = t; }
     const char* buttonName(const char* action) const;
 };
+
