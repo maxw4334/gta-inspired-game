@@ -1,0 +1,26 @@
+#pragma once
+#include "world/worldgen.h"
+#include <string>
+#include <vector>
+namespace builder { struct Prefab; }
+
+// Everything that can be put down in the World Builder. Each is made by the same code that builds the city, for one lot round the
+// origin: y = 0 is the ground, the street side looks along +z.
+namespace prefabs {
+struct Info { const char *id, *category, *name; };
+struct Model {
+    MeshBuilder near_, far_;           // all of it; what is left of it in the distance
+    std::vector<CollisionBox> boxes;
+    std::vector<Plant> plants;
+    std::vector<vec3> bays;            // where a car can be kept, or where somebody stands: the place's own marks
+    vec3 mn{0}, mx{0};
+    vec2 gate{0};                      // the way in for cars, along x on the street side: kept free of trees and lamps
+};
+const std::vector<Info>& all();
+const Info* find(const std::string& id);
+const Model* model(const std::string& id);   // made the first time it is asked for; null if there is none
+void learn(const builder::Prefab& p);        // one that comes from a file (data/prefabs), or from one of the simple recipes
+void settle(WorldData& w, const Placed& p);  // onto the map: its solid parts, its plants, no parked cars or trees inside it. Drawn by World::submit
+bool blocks(const Placed& p, vec3 q, float pad, bool any = false); // would something standing at q be inside it, or in its way in?
+vec3 bay(const Placed& p, int i);            // a mark of its own, on the map
+}

@@ -1,5 +1,8 @@
 #include "world/world.h"
 #include "world/nightlight.h"
+#include "world/prefabs.h"
+#include "builder/port.h"
+#include "builder/layer.h"
 #include "game/vehicle.h"
 #include <SDL3/SDL.h>
 #include <cstring>
@@ -19,6 +22,7 @@ static uint16_t toHalf(float f) {
 bool World::init(Renderer& r, Physics& p, uint32_t seed) {
     Uint64 t0 = SDL_GetTicks();
     generateWorld(data, seed);
+    builder::prepare(data, seed);
     Uint64 t1 = SDL_GetTicks();
     size_t tris = 0;
     lampCells.assign(CHUNKS * CHUNKS, {});
@@ -53,13 +57,14 @@ bool World::init(Renderer& r, Physics& p, uint32_t seed) {
             g.front = r.createMesh(c.front);
             g.trim = r.createMesh(c.trim);
             tris += (c.terrain[0].idx.size() + c.main.idx.size() + c.detail.idx.size() + c.front.idx.size() + c.trim.idx.size()) / 3;
-            p.addStaticBoxes(c.boxes);
+            solid.push_back({p.addStaticBoxes(c.boxes), c.boxes.size()});
             // free CPU copies
             c.terrain[0] = {}; c.terrain[1] = {}; c.main = {}; c.farMesh = {}; c.detail = {}; c.front = {}; c.trim = {};
             for (auto& l : c.lamps) { lampCells[z * CHUNKS + x].push_back((int)lamps.size()); lamps.push_back({l.pos, l.arm, {}, -1, l.sign, l.node}); lamps.back().body = standPost(p, lamps.back()); }
             c.boxes.shrink_to_fit(); // kept: cover and foot pathfinding use them
         }
     p.addHeightfield(data.height, HM_N, HM_ORIGIN, HM_STEP);
+    setPlaced(r, p, builder::placedOf(builder::current()));
     std::vector<uint16_t> half(data.height.size());
     for (size_t i = 0; i < half.size(); i++) half[i] = toHalf(data.height[i]);
     r.setHeightmap(half, HM_N, HM_ORIGIN, HM_N * HM_STEP, WATER_LEVEL);
@@ -71,7 +76,29 @@ bool World::init(Renderer& r, Physics& p, uint32_t seed) {
     return true;
 }
 
+void World::setPlaced(Renderer& r, Physics& p, const std::vector<Placed>& all) {
+    builder::models(); // makes sure that those from files are known
+    if (before.empty()) { if (editable) { for (auto& row : data.chunks) for (auto& c : row) before.push_back({c.boxes, c.plants}); parkingBefore = data.parking; } }
+    else { size_t i = 0; for (auto& row : data.chunks) for (auto& c : row) { c.boxes = before[i].boxes; c.plants = before[i].plants; i++; } data.parking = parkingBefore; }
+    for (auto id : placedBodies) p.removeBody(id); placedBodies.clear(); data.placed.clear();
+    for (auto& o : all) {
+        const prefabs::Model* m = prefabs::model(o.model); if (!m) continue; prefabs::settle(data, o);
+        std::vector<CollisionBox> mine = m->boxes; for (auto& b : mine) { b.center = o.pos + o.rot * (b.center * o.scale); b.half *= o.scale; b.rot = o.rot * b.rot; }
+        if (const JPH::BodyID id = p.addStaticBoxes(mine); !id.IsInvalid()) placedBodies.push_back(id);
+        if (!shapes.count(o.model)) shapes[o.model] = {m->near_.empty() ? nullptr : r.createMesh(m->near_), m->far_.empty() ? nullptr : r.createMesh(m->far_), std::max(glm::length(m->mn), glm::length(m->mx))};
+    }
+    size_t k = 0; for (auto& row : data.chunks) for (auto& c : row) { // where a tree has gone or come back
+        std::vector<CollisionBox> own; for (auto& b : c.boxes) if (!b.placed) own.push_back(b); if (k < solid.size() && own.size() != solid[k].parts) { if (!solid[k].body.IsInvalid()) p.removeBody(solid[k].body); solid[k] = {p.addStaticBoxes(own), own.size()}; } k++; }
+    for (auto& l : lamps) if (l.node < 0) { bool gone = false; for (auto& o : data.placed) gone = gone || (glm::length(o.pos - l.pos) < 60.f && prefabs::blocks(o, l.pos, 0.3f)); if (gone != l.gone) { l.gone = gone; if (l.fallen < 0) { if (gone) { p.removeBody(l.body); l.body = {}; } else l.body = standPost(p, l); } } }
+}
+
+GpuMesh* World::shapeOf(Renderer& r, const std::string& model) {
+    if (auto it = shapes.find(model); it != shapes.end()) return it->second.whole; const prefabs::Model* m = prefabs::model(model); if (!m) return nullptr;
+    shapes[model] = {m->near_.empty() ? nullptr : r.createMesh(m->near_), m->far_.empty() ? nullptr : r.createMesh(m->far_), std::max(glm::length(m->mn), glm::length(m->mx))}; return shapes[model].whole;
+}
+
 void World::destroy(Renderer& r) {
+    for (auto& [id, s] : shapes) { r.destroyMesh(s.whole); r.destroyMesh(s.plain); } shapes.clear(); placedBodies.clear();
     r.destroyMesh(lampMesh); lampMesh = nullptr;
     for (auto m : signMesh) r.destroyMesh(m);
     signMesh.clear();
@@ -92,7 +119,7 @@ void World::nightLamps(vec3 focus, std::vector<Lighting::Lamp>& out) const {
         for (int x = std::max(0, cx - 1); x <= std::min(CHUNKS - 1, cx + 1); x++)
             for (int i : lampCells[z * CHUNKS + x]) {
                 const Lamp& l = lamps[i];
-                if (l.thin() || l.fallen >= 0) continue;
+                if (l.thin() || l.gone || l.fallen >= 0) continue;
                 // where the lamp head hangs: the same places as in nightlight.cpp
                 const bool node = l.node >= 0;
                 vec2 at = vec2(l.pos.x, l.pos.z) + (node ? glm::normalize(l.arm + vec2(-l.arm.y, l.arm.x)) * 4.f : l.arm * 1.8f);
@@ -145,7 +172,7 @@ void World::submit(Renderer& r, dvec3 cam, const QualitySettings& q, bool tight,
             for (int i : lampCells[(&row - gpu) * CHUNKS + (&g - row)]) {
                 const Lamp& l = lamps[i];
                 float ld = glm::length(vec2(l.pos.x, l.pos.z) - c2);
-                if (l.fallen >= 0 || ld > (!l.thin() ? reach * (l.node >= 0 && phone ? 0.75f : 1.f) : std::min(reach, phone ? 90.f : 170.f))) continue;
+                if (l.gone || l.fallen >= 0 || ld > (!l.thin() ? reach * (l.node >= 0 && phone ? 0.75f : 1.f) : std::min(reach, phone ? 90.f : 170.f))) continue;
                 InstanceData li; vec3 o = l.pos + t;
                 li.row0 = vec4(l.arm.x, 0, -l.arm.y, o.x); li.row1 = vec4(0, 1, 0, o.y); li.row2 = vec4(l.arm.y, 0, l.arm.x, o.z);
                 if (l.node >= 0) { // which lenses are lit: red, amber, green, walk, hand
@@ -158,6 +185,13 @@ void World::submit(Renderer& r, dvec3 cam, const QualitySettings& q, bool tight,
                 if (ld < 62.f) r.castsInLamplight();
             }
         }
+    for (auto& o : data.placed) { // put there by hand
+        auto it = shapes.find(o.model); if (it == shapes.end()) continue; const float d = std::max(0.f, glm::length(o.pos + t) - it->second.radius); if (d > q.viewDistance) continue;
+        const bool little = it->second.radius < 4.f, whole = d < 420.f * std::max(scale, 0.6f); if (little && d > 260.f * std::max(scale, 0.6f)) continue;
+        const mat3 m = glm::mat3_cast(o.rot); const vec3 p = o.pos + t, a = m[0] * o.scale.x, b = m[1] * o.scale.y, c = m[2] * o.scale.z; InstanceData oi;
+        oi.row0 = vec4(a.x, b.x, c.x, p.x); oi.row1 = vec4(a.y, b.y, c.y, p.y); oi.row2 = vec4(a.z, b.z, c.z, p.z);
+        if (GpuMesh* g = whole ? it->second.whole : it->second.plain) r.draw(g, oi, d < q.shadowDistance, tight && d < 2.f, d);
+    }
     if (q.grass > 0) submitGrass(r, cam, q.grass);
     for (auto& f : fallen) {
         const Lamp& l = lamps[f.lamp];
@@ -266,7 +300,7 @@ int World::lampHit(vec3 at, quat rot, vec3 half, vec3 step) const {
             for (int i : lampCells[z * CHUNKS + x]) {
                 const Lamp& l = lamps[i];
                 vec3 d = l.pos - at;
-                if (l.fallen >= 0 || std::fabs(d.x) > 9.f || std::fabs(d.z) > 9.f || at.y < l.pos.y - 1.5f || at.y > l.pos.y + 5.f) continue;
+                if (l.gone || l.fallen >= 0 || std::fabs(d.x) > 9.f || std::fabs(d.z) > 9.f || at.y < l.pos.y - 1.5f || at.y > l.pos.y + 5.f) continue;
                 vec3 q = inv * vec3(d.x, 0, d.z); // the pole against the box and where the box will be a step from now
                 vec3 lo = glm::min(vec3(0), mv) - half - vec3(0.16f), hi = glm::max(vec3(0), mv) + half + vec3(0.16f);
                 if (q.x > lo.x && q.x < hi.x && q.z > lo.z && q.z < hi.z) return i;
@@ -281,7 +315,7 @@ JPH::BodyID World::standPost(Physics& p, const Lamp& l) const {
 
 void World::knockLamp(Physics& p, int i, vec3 vel) {
     Lamp& l = lamps[i];
-    if (l.fallen >= 0) return;
+    if (l.gone || l.fallen >= 0) return;
     p.removeBody(l.body);
     vel.y = 0;
     float s = std::min(glm::length(vel), 30.f); vec3 d = vel / std::max(glm::length(vel), 0.1f);
@@ -300,7 +334,7 @@ void World::updateLamps(Physics& p, vec3 player) {
         p.bodyPose(f.body, f.p, f.q);
         if (glm::length(l.pos - player) > (l.node >= 0 ? 150.f : 320.f) || (fallen.size() > 24 && k == 0 && glm::length(l.pos - player) > 90.f)) {
             p.removeBody(f.body);
-            l.fallen = -1; l.body = standPost(p, l);
+            l.fallen = -1; if (!l.gone) l.body = standPost(p, l);
             fallen.erase(fallen.begin() + k);
         } else k++;
     }

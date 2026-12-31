@@ -20,7 +20,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Node,id,position,control)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Road,id,a,b,c1,c2,tier,surface,width,bridge,tunnel)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(DistrictRow,id,name,index)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Parcel,id,bounds,frontYard,backYard)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Object,id,prefab,position,rotation,scale,baked)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Object,id,prefab,position,rotation,scale,baked,tag)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Poi,id,kind,name,position,subtype,robbable,missions)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Prefab,id,category,recipe,mesh,collision,min,max,placeable)
 static void require(bool ok,const std::string& why){if(!ok) throw std::runtime_error(why);}

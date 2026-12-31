@@ -9,9 +9,10 @@ This is a personal test project and is not distributed.
 | ![Aerial](docs/aerial.jpg) | ![Night](docs/night.jpg) |
 | ![Coral Keys](docs/keys.jpg) | ![Touch controls](docs/touchcar.jpg) |
 
-## Status: version 0.53.0
+## Status: version 0.54.0
 
 Latest changes:
+- **0.54:** the World Builder (a separate desktop program: the city from above, 59 models to place, move, turn and resize, notes pinned to the map, undo, the game's own graphics settings, and Play Here to try it on the spot), a fenced yard with a lock-up for each of the eleven fences, a starter safehouse with a two-car garage, a sharper map with true road widths, picture icons and legend tabs, and a minimap that can hide or turn into a compass.
 - **0.53:** the Glades airfield rebuilt (runway 18/36 with its markings and lights, taxiway, apron, three open hangars, terminal, glazed tower with radar and beacon, fuel farm, fence and gate), four aircraft models, two planes that take off, fly a circuit and land, shooting out of car windows, and a developer menu on F6.
 - **0.52:** a street plan with ranks (avenues with a turning lane, collectors with marked parking and bus bays, back streets that end in small squares before the avenues), signals where downtown needs them, house lots with proper front and back yards, drifts you can hold, brakes with bite, a film crew for Auto Drive, fences in every neighborhood with places of their own, bigger takes, guided lessons, signs on both faces, gas pumps with wreckage.
 - **0.51:** carjackings you can see (yanked out, shoved out of the far door, hands up, or hanging on to the moving car), wider city streets, solid car doors and buildings for everybody on foot, junctions that stay clear, traffic that untangles itself.
@@ -40,7 +41,7 @@ Latest changes:
 - **0.31:** saves where you are, cover, bailing out of moving cars, locks, alarms and trackers on parked cars.
 - **0.30:** Fresh Coat Auto workshop: performance parts, paint, wheels, tint, owned cars.
 
-Next: the west of the map (a belt of warehouses and motels, a winding Glades Parkway, Sawgrass Landing, a smuggling cove), then a raised highway, docks and boats, better water and planes to fly.
+Next: planes to fly, pedestrians who get out of the way sensibly, then roads and terrain in the World Builder and the west of the map (warehouses and motels, a winding Glades Parkway, Sawgrass Landing, a smuggling cove), a raised highway, docks and boats, and better water.
 
 Working now:
 - **World:** a procedural 4×4 km map (seed 1337).

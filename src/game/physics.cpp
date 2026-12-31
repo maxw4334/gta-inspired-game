@@ -118,8 +118,8 @@ void Physics::addHeightfield(const std::vector<float>& h, int n, float origin, f
     bodies().CreateAndAddBody(b, EActivation::DontActivate);
 }
 
-void Physics::addStaticBoxes(const std::vector<CollisionBox>& boxes) {
-    if (boxes.empty()) return;
+BodyID Physics::addStaticBoxes(const std::vector<CollisionBox>& boxes) {
+    if (boxes.empty()) return {};
     StaticCompoundShapeSettings cs;
     int n = 0;
     for (auto& b : boxes) {
@@ -128,12 +128,12 @@ void Physics::addStaticBoxes(const std::vector<CollisionBox>& boxes) {
         vec3 hh = glm::max(b.half, vec3(0.06f));
         cs.AddShape(toJ(b.center), toJ(b.rot), new BoxShape(toJ(hh), 0.05f));
     }
-    if (!n) return;
+    if (!n) return {};
     auto res = cs.Create();
-    if (res.HasError()) { LOGE("Compound: %s", res.GetError().c_str()); return; }
+    if (res.HasError()) { LOGE("Compound: %s", res.GetError().c_str()); return {}; }
     BodyCreationSettings bs(res.Get(), RVec3::sZero(), Quat::sIdentity(), EMotionType::Static, Layers::NON_MOVING);
     bs.mFriction = 0.7f;
-    bodies().CreateAndAddBody(bs, EActivation::DontActivate);
+    return bodies().CreateAndAddBody(bs, EActivation::DontActivate);
 }
 
 BodyID Physics::addPost(vec3 center, vec3 half) {

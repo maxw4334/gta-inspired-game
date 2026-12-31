@@ -453,6 +453,7 @@ const char* Audio::updateRadio(bool driving, bool toggle) {
 }
 
 void Audio::setScene(const AudioScene& s) {
+    { static bool told = false; bool ok = std::isfinite(s.ear.x + s.ear.y + s.ear.z + s.hornPitch + s.vel.x + s.vel.y + s.vel.z + s.airSpeed); int bad = -1; for (int i = 0; i < AUDIO_CARS; i++) if (!std::isfinite(s.cars[i].pos.x + s.cars[i].vel.x + s.cars[i].rpm + s.cars[i].speed + s.cars[i].slip + s.cars[i].load)) bad = i; if (!ok || bad >= 0) { if (!told) { told = true; LOGE("Sound scene refused: ear %.1f %.1f, horn %.2f, air %.1f, car %d", s.ear.x, s.ear.z, s.hornPitch, s.airSpeed, bad); } return; } }
     if (!mixer) return;
     std::lock_guard<std::mutex> g(mixer->lock);
     mixer->next = s;
@@ -460,6 +461,7 @@ void Audio::setScene(const AudioScene& s) {
 }
 
 void Audio::play(Sfx s, vec3 pos, float vol, float pitch) {
+    if (!std::isfinite(pos.x + pos.y + pos.z + vol + pitch) || pitch <= 0.01f) { static int told = 0; if (told++ < 5) LOGE("Sound %d refused: at %.1f %.1f %.1f, volume %.2f, pitch %.2f", (int)s, pos.x, pos.y, pos.z, vol, pitch); return; } // a broken number would read outside the sample
     if (!mixer || vol <= 0.f) return;
     std::lock_guard<std::mutex> g(mixer->lock);
     if (mixer->queue.size() < 60) mixer->queue.push_back({s, pos, vol, pitch, 0.f, false});

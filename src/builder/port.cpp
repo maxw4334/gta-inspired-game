@@ -1,5 +1,6 @@
 #include "builder/port.h"
 #include "world/worldgen.h"
+#include "world/prefabs.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -67,37 +68,8 @@ Document snapshot(const WorldData& w,uint32_t seed){
     }
     return d;
 }
-static void place(WorldData& w,const Object& o,const Prefab& p){
-    vec3 pos=v(o.position),scale=v(o.scale);
-    quat q(glm::radians(v(o.rotation)));
-    auto& chunk=w.chunkAt(pos.x,pos.z);
-    vec3 half=(v(p.max)-v(p.min))*scale*.5f;
-    vec3 center=pos+q*((v(p.max)+v(p.min))*scale*.5f);
-    auto box=[&](vec3 offset,vec3 h,vec3 color){
-        chunk.main.addOrientedBox(center+q*offset,h,glm::mat3_cast(q),color,MatParams());
-    };
-    bool shop=p.recipe=="workshop";
-    if(!p.mesh.empty()){
-        for(auto& f:p.faces){
-            auto at=[&](int i){return pos+q*(scale*v(p.vertices[f[i]]));};
-            auto a=at(0),b=at(1),c=at(2),normal=glm::cross(b-a,c-a);
-            if(glm::length(normal)<1e-7f)continue;
-            auto first=uint32_t(chunk.main.verts.size());
-            for(auto point:{a,b,c})chunk.main.vertex(point,glm::normalize(normal),rgb(f[3]),vec2(0),MatParams());
-            chunk.main.tri(first,first+1,first+2);
-        }
-    } else box(vec3(0),half,shop?vec3(.74,.69,.57):vec3(.58,.37,.2));
-    if(shop){
-        box(vec3(0,half.y,0),half*vec3(1.04,.055,1.04),vec3(.26,.32,.38));
-        box(vec3(0,-.2f*half.y,half.z),half*vec3(.44,.8,.01),vec3(.31,.37,.41));
-    }
-    if(p.collision=="box"){
-        chunk.boxes.push_back({center,half,q});
-        std::erase_if(w.parking,[&](auto& stall){
-            vec3 a=glm::abs(glm::conjugate(q)*(stall.pos-center));
-            return a.x<half.x+2.6f && a.z<half.z+2.6f && a.y<half.y+2;
-        });
-    }
+static void place(WorldData& w,const Object& o){ // stands on its own, with its own collision: world/prefabs.h
+    prefabs::settle(w,{o.id,o.prefab,v(o.position),quat(glm::radians(v(o.rotation))),v(o.scale),o.tag});
 }
 void applyLayout(WorldData& w,const Document& d,const Catalog& c,bool beforeUpload){
     validate(d,c);
@@ -126,7 +98,7 @@ void applyLayout(WorldData& w,const Document& d,const Catalog& c,bool beforeUplo
     for(size_t i=3;i<d.rgba.size();i+=4)if(d.rgba[i]>int(District::Rock))throw std::runtime_error("Unsupported district index");
     for(auto& o:d.objects)if(!o.baked){
         auto& p=c.at(o.prefab);
-        if(!beforeUpload || (p.mesh.empty()&&p.recipe!="crate"&&p.recipe!="workshop"))
+        if(!beforeUpload || (p.mesh.empty()&&p.recipe!="crate"&&p.recipe!="workshop"&&p.recipe!="city"))
             throw std::runtime_error("Placement needs pre-upload recipe support for "+o.prefab);
     }
     for(size_t i=0;i<d.nodes.size();++i)w.nodes[i].control=uint8_t(d.nodes[i].control);
@@ -140,21 +112,21 @@ void applyLayout(WorldData& w,const Document& d,const Catalog& c,bool beforeUplo
         w.landmarks.push_back(l);
     }
     for(size_t i=0;i<w.district.size();++i)w.district[i]=d.rgba[4*i+3];
-    for(auto& o:d.objects)if(!o.baked)place(w,o,c.at(o.prefab));
+    for(auto& o:d.objects)if(!o.baked){ prefabs::learn(c.at(o.prefab)); place(w,o); }
 }
 static thread_local WorldData* prepared=nullptr;
 static void open(WorldData& w,uint32_t seed,bool early){
 #ifndef __ANDROID__
     try{
         const char* base=std::getenv("BK_MAP");
+        if(!base)return; // what is placed by hand comes from builder/layer.h; the whole folder only when asked for
         Path root=base?Path(base):Path("maps/port_solace");
         Catalog c;
-        if(std::filesystem::exists("assets/prefabs"))c=catalog("assets/prefabs");
+        if(std::filesystem::exists("data/prefabs"))c=catalog("data/prefabs");
         c.try_emplace("port.structure",Prefab{"port.structure","Survey","baked","","existing",{-.5f,-.5f,-.5f},{.5f,.5f,.5f},false});
         if(!std::filesystem::exists(root)){
             if(base)throw std::runtime_error("BK_MAP does not exist");
-            save(root,snapshot(w,seed),c);
-            LOGI("Exported Port Solace");return;
+            return; // tools/world_builder/export.cpp writes it
         }
         auto d=load(root,c);
         if(d.seed!=seed)throw std::runtime_error("Incorrect map seed");

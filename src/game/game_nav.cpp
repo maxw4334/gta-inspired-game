@@ -1,6 +1,7 @@
 // Finding the way: a destination picked on the big map (or the current job's), the road route to it on both maps, and
 // a panel with the next turn while driving.
 #include "game/game.h"
+#include "game/map_icons.h"
 #include "render/ui.h"
 #include <sstream>
 int carPrice(const std::string&);
@@ -232,11 +233,12 @@ void Game::drawTurnPanel(float x, float y, float w) const {
     const char* say = turn == 0 ? racing() ? "Finish" : "Arrive" : std::abs(turn) == 1 ? (turn > 0 ? "Keep right" : "Keep left") : std::abs(turn) == 2 ? (turn > 0 ? "Turn right" : "Turn left") : "Turn around";
     if (turn && d > 420.f) { say = "Straight on"; turn = 0; }
     if (wrongWay()) { say = "Turn around"; turn = 3; }
+    float all = 0; { vec2 q = nav.here; for (size_t i = nav.at + 1; i < nav.path.size(); i++) { all += glm::length(nav.path[i] - q); q = nav.path[i]; } }
     float h = 62 * s, box = h;
     ui::rect(x, y, w - box, h, vec4(0.05f, 0.05f, 0.13f, 0.86f));
     ui::rect(x + w - box, y, box, h, vec4(ROUTE, 0.95f));
     ui::text(x + 14 * s, y + 11 * s, say, 20 * s, vec4(1, 1, 1, 1));
-    ui::text(x + 14 * s, y + 37 * s, howFar(d).c_str(), 16 * s, vec4(0.85f, 0.87f, 1.f, 1));
+    const std::string far_ = all > d + 30 ? howFar(d) + "  of " + howFar(all) : howFar(d); ui::text(x + 14 * s, y + 37 * s, far_.c_str(), 16 * s * std::min(1.f, (w - box - 22 * s) / std::max(1.f, ui::textWidth(far_.c_str(), 16 * s))), vec4(0.85f, 0.87f, 1.f, 1));
     // the arrow: a stem, a bend, a head
     vec2 c(x + w - box * 0.5f, y + h * 0.5f); float u = h * 0.30f, t = h * 0.055f; vec4 ink(0.07f, 0.04f, 0.12f, 1);
     float a = std::abs(turn) == 1 ? 0.7f : std::abs(turn) == 2 ? PI * 0.5f : std::abs(turn) == 3 ? PI : 0.f; if (turn < 0) a = -a;
@@ -267,10 +269,15 @@ const Sort SORTS[] = {
     {"Clothes and style", {LT::Clothes, LT::Sneakers, LT::Hats, LT::Barber, LT::Tattoo}, 0},
     {"Police and fire", {LT::Police, LT::Fire}, 0},
     {"Places", {LT::Safehouse, LT::Nightclub, LT::Motel, LT::Bank, LT::Construction, LT::Docks, LT::Mansion, LT::Airstrip, LT::Payday}, 0},
+    {"Jobs", {}, 0},
     {"Fences", {LT::Bar}, 0},
     {"My cars", {}, 0}};
 constexpr int SORT_N = (int)std::size(SORTS);
-constexpr int OWNED = SORT_N-1;
+constexpr int OWNED = SORT_N-1, JOBS = SORT_N-3;
+struct Tab { const char* name; std::vector<int> sorts; };
+const Tab TABS[] = {{"All", {0}}, {"Personal", {1, OWNED}}, {"Missions", {JOBS, 14, 13}}, {"Auto & Garages", {2, 4, 7, 8}}, {"Shops", {5, 6, 10, 11, 12}}, {"Underground", {SORT_N-2, 3, 9}}};
+int tabOf(int sort) { for (int t = 0; t < (int)std::size(TABS); t++) for (int k : TABS[t].sorts) if (k == sort) return t; return 0; }
+int nextSort(int sort, int by) { std::vector<int> all; for (auto& t : TABS) all.insert(all.end(), t.sorts.begin(), t.sorts.end()); const int n = (int)all.size(), i = int(std::find(all.begin(), all.end(), sort) - all.begin()); return all[(i + by + n) % n]; }
 int valetCursor = 0; // alternating locate and deliver cells
 uint32_t pendingValet = 0;
 double confirmUntil = 0;
@@ -278,12 +285,14 @@ int valetPrice(const std::string& model) { return std::clamp(carPrice(model)/50,
 bool matchesSort(int index, const Landmark& l) {
     const Sort& c = SORTS[index];
     if (!index) return true;
+    if (index == JOBS) return false; // people, not places: Game::mapPage
     if (index == OWNED - 1) return l.name.rfind("Fence - ", 0) == 0; // the fences have places of their own
     if (index >= 1 && index <= 3) return (l.type == LT::Safehouse || (l.type == LT::Garage && l.garage == 4) ? 1 : l.type != LT::Garage ? 0 : l.garage == 3 ? 3 : 2) == index; // as Game::garageGroup
     return std::find(c.types.begin(), c.types.end(), l.type) != c.types.end() && (l.type != LT::Garage || (c.workshops >> l.garage & 1));
 }
 }
 bool Game::onMap(const Landmark& l) const { return matchesSort(nav.sort, l); }
+bool Game::jobsOnMap() const { return nav.sort == JOBS; }
 // Where the big map and the list beside it are, and the places of the chosen sort, nearest first.
 Game::MapPage Game::mapPage() const {
     MapPage m; const vec2 sc = ui::screen(); const float s = ui::scale();
@@ -293,8 +302,9 @@ Game::MapPage Game::mapPage() const {
     const vec3 p = current ? current->position() : player.position();
     if (nav.sort == OWNED) m.row = std::min(m.row,m.size/29.f);
     if (nav.sort) for (size_t i = 0; i < world.data.landmarks.size(); i++) { const Landmark& l = world.data.landmarks[i]; if (onMap(l)) m.near_.push_back({glm::length(vec2(l.pos.x - p.x, l.pos.z - p.z)), (int)i}); }
+    if (nav.sort == JOBS && !mission.active) for (size_t i = 0; i < contacts.size(); i++) m.near_.push_back({glm::length(vec2(contacts[i].pos.x - p.x, contacts[i].pos.z - p.z)), -1 - (int)i});
     std::sort(m.near_.begin(), m.near_.end());
-    m.listY = m.ly + 44 * s + SORT_N * m.row + 16 * s; m.rows = std::min((int)m.near_.size(), (int)((m.y + m.size - m.listY - 40 * s) / m.row));
+    m.listY = m.ly + 44 * s + 2 * 36 * s + 12 * s + TABS[tabOf(nav.sort)].sorts.size() * m.row + 16 * s; m.rows = std::min((int)m.near_.size(), (int)((m.y + m.size - m.listY - 40 * s) / m.row));
     return m;
 }
 
@@ -302,15 +312,13 @@ void Game::drawMapList(const MapPage& m) const {
     const float s = ui::scale(); const vec4 white(1, 1, 1, 0.95f), soft(0.72f, 0.75f, 0.82f, 0.95f), pink(1, 0.4f, 0.7f, 1);
     ui::rect(m.lx - 10 * s, m.ly, m.lw + 10 * s, m.size, vec4(0.02f, 0.02f, 0.05f, 0.72f));
     ui::text(m.lx + 4 * s, m.ly + 12 * s, "PORT SOLACE", 20 * s, pink);
-    const float y0 = m.ly + 44 * s;
-    for (int i = 0; i < SORT_N; i++) {
-        int n = i == nav.sort && i ? int(m.near_.size()) : 0;
-        if (!i || i != nav.sort) for (auto& l : world.data.landmarks) n += matchesSort(i, l);
-        if (i == OWNED) n = int(myCars.size());
-        const float y = y0 + i * m.row; const bool on = i == nav.sort;
-        if (on) ui::rect(m.lx - 4 * s, y, m.lw - 2 * s, m.row - 3 * s, vec4(1, 0.4f, 0.7f, 0.32f));
-        ui::text(m.lx + 6 * s, y + 7 * s, SORTS[i].name, 17 * s, on ? white : soft);
-        ui::text(m.lx + m.lw - 14 * s, y + 7 * s, std::to_string(n).c_str(), 17 * s, soft, 2);
+    const float yt = m.ly + 44 * s, tw = (m.lw - 6 * s) / 3, y0 = yt + 2 * 36 * s + 12 * s; const int tab = tabOf(nav.sort);
+    for (int t = 0; t < (int)std::size(TABS); t++) { const float x = m.lx - 4 * s + (t % 3) * tw, y = yt + (t / 3) * 36 * s; ui::rect(x, y, tw - 4 * s, 32 * s, t == tab ? vec4(1, 0.4f, 0.7f, 0.42f) : vec4(1, 1, 1, 0.08f)); const float f = 15 * s * std::min(1.f, (tw - 14 * s) / ui::textWidth(TABS[t].name, 15 * s)); ui::text(x + tw * 0.5f - 2 * s, y + 16 * s - f * 0.5f, TABS[t].name, f, t == tab ? white : soft, 1); }
+    for (int k = 0; k < (int)TABS[tab].sorts.size(); k++) {
+        const int i = TABS[tab].sorts[k]; int n = 0; for (auto& l : world.data.landmarks) n += matchesSort(i, l); if (i == OWNED) n = int(myCars.size()); if (i == JOBS) n = mission.active ? 1 : int(contacts.size());
+        const float y = y0 + k * m.row; const bool on = i == nav.sort;
+        if (on) ui::rect(m.lx - 4 * s, y, m.lw - 2 * s, m.row - 3 * s, vec4(1, 1, 1, 0.16f));
+        ui::text(m.lx + 6 * s, y + 7 * s, SORTS[i].name, 17 * s, on ? white : soft); ui::text(m.lx + m.lw - 14 * s, y + 7 * s, std::to_string(n).c_str(), 17 * s, soft, 2);
     }
     if (!nav.sort || nav.sort == OWNED) {
         for (size_t i=0; i<myCars.size(); ++i) {
@@ -325,11 +333,7 @@ void Game::drawMapList(const MapPage& m) const {
             const vec4 mint(.34f,1.f,.72f,1.f);
             if (!lost && !driving) {
                 vec2 q = vec2(m.x,m.y) + (vec2(pos.x,pos.z)+WORLD_HALF)/(2*WORLD_HALF)*m.size;
-                ui::circle(q.x,q.y,(selected?15:12)*s,selected?pink:mint);
-                ui::circle(q.x,q.y,10*s,vec4(.03f,.07f,.09f,1));
-                ui::rect(q.x-7*s,q.y-2*s,14*s,4*s,mint);
-                ui::rect(q.x-4*s,q.y-5*s,8*s,3*s,mint);
-                for (float side : {-1.f,1.f}) ui::circle(q.x+side*4*s,q.y+3*s,2*s,mint);
+                if (selected) ui::circle(q.x,q.y,15*s,pink); mapicon::car(q.x,q.y,11*s);
             }
             if (nav.sort != OWNED) continue;
             const float y = m.listY+i*m.row, split = m.lw*.64f;
@@ -351,10 +355,13 @@ void Game::drawMapList(const MapPage& m) const {
     }
     if (!nav.sort) { ui::text(m.lx + 6 * s, m.listY, "Pick a kind to see the nearest", 14 * s, soft); return; }
     for (int i = 0; i < m.rows; i++) {
+        if (m.near_[i].second < 0) { // somebody with work
+            const Contact& c = contacts[-1 - m.near_[i].second]; const float y = m.listY + i * m.row; const std::string far_ = howFar(m.near_[i].first); if (nav.picked && glm::length(nav.dest - vec2(c.pos.x, c.pos.z)) < 1.f) ui::rect(m.lx - 4 * s, y - 4 * s, m.lw - 2 * s, m.row - 3 * s, vec4(ROUTE, 0.28f));
+            mapicon::pin(m.lx + 12 * s, y + 17 * s, 6 * s, !c.regional, c.bigReady()); ui::text(m.lx + 28 * s, y + 2 * s, c.name.c_str(), 15 * s, white); ui::text(m.lx + m.lw - 14 * s, y + 2 * s, far_.c_str(), 14 * s, soft, 2); continue; }
         const Landmark& l = world.data.landmarks[m.near_[i].second]; const float y = m.listY + i * m.row;
         const bool there = nav.picked && glm::length(nav.dest - vec2(l.pos.x, l.pos.z)) < 1.f;
         if (there) ui::rect(m.lx - 4 * s, y - 4 * s, m.lw - 2 * s, m.row - 3 * s, vec4(ROUTE, 0.28f));
-        ui::circle(m.lx + 12 * s, y + 9 * s, 6 * s, vec4(l.color, 1));
+        mapicon::draw(l, m.lx + 12 * s, y + 9 * s, 10 * s);
         const std::string far_ = howFar(m.near_[i].first); const float room = m.lw - 54 * s - ui::textWidth(far_.c_str(), 14 * s);
         std::string name = l.name; if (ui::textWidth(name.c_str(), 15 * s) > room * 1.15f) name = name.substr(0, name.find(',')); // the map shows where
         if (nav.sort != OWNED-1 && l.type == LT::Garage && current && (l.garage == 1 || l.garage == 3)) {
@@ -380,7 +387,7 @@ void Game::drawMapList(const MapPage& m) const {
 // The big map: a pointer moved by the right stick, or a click or a tap, picks where to go. Up and down go through the kinds of place.
 void Game::updateMapPointer(float dt) {
     Actions& a = input->a;
-    if (a.menuUp || a.menuDown) { nav.sort = (nav.sort + (a.menuUp ? SORT_N - 1 : 1)) % SORT_N; nav.pointing = false; }
+    if (a.menuUp || a.menuDown) { nav.sort = nextSort(nav.sort, a.menuUp ? -1 : 1); nav.pointing = false; }
     if (nav.sort != OWNED || a.menuUp || a.menuDown) { valetCursor = 0; pendingValet=0; }
     const MapPage m = mapPage(); const float size = m.size; const vec2 o(m.x, m.y);
     vec2 look = a.lookStick;
@@ -447,14 +454,15 @@ void Game::updateMapPointer(float dt) {
         if (!nav.pointing && a.confirm && !a.pointerPressed) { valet(valetCursor%count); a.confirm=false; }
     }
     bool pick = nav.pointing && input->lastDevice == InputDevice::Gamepad && a.confirm;
-    auto go = [&](int i) { const vec3& p = world.data.landmarks[m.near_[i].second].pos; setDestination(vec2(p.x, p.z)); };
+    auto go = [&](int i) { const int k = m.near_[i].second; const vec3 p = k < 0 ? contacts[-1 - k].pos : world.data.landmarks[k].pos; setDestination(vec2(p.x, p.z)); };
     if (!nav.pointing && nav.sort && !m.near_.empty() && a.confirm) go(0); // the nearest of them
     if (a.pointerPressed && size > 1) {
         vec2 q = a.pointerPos, p = (q - o) / size;
         if (p.x >= 0 && p.y >= 0 && p.x <= 1 && p.y <= 1) { nav.pointer = p; pick = true; }
         else if (q.x > m.lx - 10 * ui::scale() && q.x < m.lx + m.lw && q.y >= m.ly && q.y <= m.ly + size) {
-            const int c = (int)std::floor((q.y - m.ly - 44 * ui::scale()) / m.row), l = (int)std::floor((q.y - m.listY + 6 * ui::scale()) / m.row);
-            if (c >= 0 && c < SORT_N) { nav.sort = c; nav.pointing=false; valetCursor=0; }
+            const float us = ui::scale(), ty = q.y - m.ly - 44 * us; const int l = (int)std::floor((q.y - m.listY + 6 * us) / m.row), c = (int)std::floor((ty - 84 * us) / m.row), col = std::clamp((int)((q.x - m.lx + 4 * us) / ((m.lw - 6 * us) / 3)), 0, 2); const auto& now = TABS[tabOf(nav.sort)].sorts;
+            if (ty >= 0 && ty < 72 * us) { nav.sort = TABS[(int)(ty / (36 * us)) * 3 + col].sorts[0]; nav.pointing=false; valetCursor=0; }
+            else if (c >= 0 && c < (int)now.size()) { nav.sort = now[c]; nav.pointing=false; valetCursor=0; }
             else if (nav.sort == OWNED && l >= 0 && l < int(myCars.size()))
                 valet(2*l + (q.x >= m.lx+m.lw*.64f ? 1 : 0));
             else if (l >= 0 && l < m.rows) go(l);

@@ -27,7 +27,7 @@ struct RoadEdge { int a, b; float width; RoadType type; bool bridge; bool boulev
     const End& end(int node) const { return node == a ? endA : endB; } };
 struct Signal { enum Light : uint8_t { Red, Amber, Green } light = Red; bool walk = false, hurry = false; float left = 0, since = 0; }; // hurry: finish crossing, do not start // rural: no pavement beside it; hung: carried by cables, no piers
 
-struct CollisionBox { vec3 center; vec3 half; quat rot{1, 0, 0, 0}; bool post = false; }; // post: a street lamp, which has a body of its own
+struct CollisionBox { vec3 center; vec3 half; quat rot{1, 0, 0, 0}; bool post = false; bool placed = false; }; // post: a street lamp, which has a body of its own
 struct StreetLamp { vec3 pos; vec2 arm; int sign = -1; int node = -1; }; // foot of the pole; which way the lamp hangs, or the sign looks (sign: index into WorldData::signs; node: the junction whose traffic lights it carries)
 vec3 lampColour(vec3 pos); // white downtown and on the bridges, amber elsewhere
 
@@ -74,7 +74,11 @@ struct ChunkData {
     std::vector<Lawn> lawns; // grass laid on top of a block; elsewhere it grows on the terrain
 };
 
+// Something put on the map by hand (builder/layer.h): a model of world/prefabs.h, where it stands and what it is in the game.
+struct Placed { std::string id, model; vec3 pos{0}; quat rot{1, 0, 0, 0}; vec3 scale{1}; std::string tag; };
+
 struct WorldData {
+    std::vector<Placed> placed;
     std::vector<swimming::Pool> pools;
     std::vector<float> height;       // HM_N*HM_N, final (roads flattened)
     std::vector<uint8_t> district;   // HM_N*HM_N
@@ -88,7 +92,11 @@ struct WorldData {
     std::vector<std::vector<int>> nodeEdges; // edges touching each node (filled after generation)
     ChunkData chunks[CHUNKS][CHUNKS];
     std::vector<uint32_t> mapImage;  // minimap RGBA, MAP_RES^2
+#ifdef __ANDROID__
     static constexpr int MAP_RES = 1024;
+#else
+    static constexpr int MAP_RES = 2048; // 2 m to a dot
+#endif
     // The road under the bay: open cut down from each mouth, then a tube along the seabed.
     struct Air { vec3 radar{0}, beacon{0}, sock{0}; vec2 mn{0}, mx{0}; } air; // what moves at the airfield: game_air.cpp
     struct Tunnel {

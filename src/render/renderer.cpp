@@ -1374,6 +1374,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
             vkCmdBindVertexBuffers(cmd, 0, 1, &uiBuf[fi].buf, &off);
             vkCmdDraw(cmd, (uint32_t)uiVerts.size(), 1, 0, 0);
         }
+        if (overlay) overlay(cmd);
         vkCmdEndRendering(cmd);
     }
     if (queries) vkCmdWriteTimestamp2(cmd, VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT, queries, fi * 6 + 3);

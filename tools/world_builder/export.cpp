@@ -4,7 +4,7 @@
 int main(int argc,char** argv)try{
     builder::Path path=argc>1?argv[1]:"maps/port_solace";
     if(std::filesystem::exists(path))throw std::runtime_error("Choose a new output path");
-    auto c=builder::catalog("assets/prefabs");
+    auto c=builder::catalog("data/prefabs");
     static WorldData world;
     generateWorld(world,1337);
     auto d=builder::snapshot(world,1337);

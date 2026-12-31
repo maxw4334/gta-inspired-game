@@ -1,11 +1,12 @@
 // Run from the repository root against the committed survey.
 #include "builder/live.h"
 #include "world/worldgen.h"
+#include "world/prefabs.h"
 #include <cassert>
 #include <iostream>
 using namespace builder;
 int main(){
-    auto c=catalog("assets/prefabs");
+    auto c=catalog("data/prefabs");
     auto d=load("maps/port_solace",c);
     static WorldData w;
     generateWorld(w,d.seed);
@@ -31,7 +32,7 @@ int main(){
     auto nc=chunk.boxes.size(),nv=chunk.main.verts.size(),np=w.parking.size();
     d.pois[0].name="Editor test";
     applyLayout(w,d,c,true);
-    assert(chunk.boxes.size()==nc+1 && chunk.main.verts.size()>nv);
+    assert(chunk.boxes.size()==nc+1 && w.placed.size()==1 && chunk.main.verts.size()==nv);
     assert(w.parking.size()<np && w.landmarks[0].name=="Editor test");
     auto old=d.objects[0];
     assert(h.edit({Record(old),{}}));assert(h.undo());assert(d.objects.front().id==old.id);
@@ -41,7 +42,8 @@ int main(){
         assert(r.dirty&Navigation);
         assert(stage->landmarks.back().name=="Fence - Watch Repair");
         assert(stage->parking.size()<np);
-        assert(stage->chunkAt(stall.pos.x,stall.pos.z).main.verts.size()==nv+30);
+        assert(stage->placed.size()==1 && stage->placed[0].model=="street.bollard");
+        assert(prefabs::model("street.bollard")->near_.verts.size()==30);
         assert(stage->nodeEdges==w.nodeEdges);
         return true;
     }));

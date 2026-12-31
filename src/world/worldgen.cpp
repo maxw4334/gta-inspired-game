@@ -1,4 +1,6 @@
 #include "world/worldgen.h"
+#include <memory>
+#include <functional>
 #include "world/aircraft.h"
 #include <functional>
 #include <algorithm>
@@ -1169,6 +1171,10 @@ void buildLandmark(BuildCtx& b, vec2 mn, vec2 mx, LandmarkType t, vec2& outMn, v
         b.g.w.landmarks.push_back(lm);
         return;
     }
+    if (t == LandmarkType::Safehouse) { // the house itself is placed by hand (data/map/port_solace.json): only its lot is kept free here
+        const vec2 c((mn.x + mx.x) * 0.5f, mx.y - 11.f); outMn = c - vec2(13, 11); outMx = c + vec2(13, 11);
+        Landmark lm{t, LANDMARK_NAMES[(int)t], vec3(c.x - 5.6f, b.y + 0.2f, c.y + 7.9f), rgb(0x40ffa0)}; b.g.w.landmarks.push_back(lm); if (getenv("BK_LOTS")) LOGI("safehouse lot %.2f %.2f %.2f", c.x, b.y + 0.15f, c.y); return;
+    }
     vec3 sign;
     float hgt = 9;
     vec3 col = rgb(0xe8e4dc);
@@ -2023,18 +2029,26 @@ void buildMinimap(Gen& g) {
         int x = (int)((p.x + WORLD_HALF) / mpp), y = (int)((p.y + WORLD_HALF) / mpp);
         if (x >= 0 && y >= 0 && x < R && y < R) w.mapImage[y * R + x] = pack(col);
     };
-    for (auto& f : g.footprints)
-        for (float z = f.c.y - f.half.y; z <= f.c.y + f.half.y; z += mpp * 0.7f)
-            for (float x = f.c.x - f.half.x; x <= f.c.x + f.half.x; x += mpp * 0.7f) plot({x, z}, glm::mix(rgb(0x50555c), f.col, 0.25f));
-    for (auto& e : w.edges) {
-        vec2 a = w.nodes[e.a].pos, b = w.nodes[e.b].pos;
-        vec2 d = b - a; float len = glm::length(d);
-        vec2 s(-d.y / len, d.x / len);
-        vec3 col = e.type == RoadType::Highway || e.type == RoadType::Avenue ? rgb(0xf0e8d0) : (e.type == RoadType::Dirt ? rgb(0xb8a070) : rgb(0xdcdcdc));
-        for (float t = 0; t <= len; t += mpp * 0.5f) {
-            if (e.tunnel && w.tunnel.along(a) > w.tunnel.cut - 1.f && w.tunnel.along(b) < w.tunnel.len - w.tunnel.cut + 1.f && (int)(glm::length(a + d * (t / len) - w.tunnel.a) / 14.f) % 2) continue; // dashed under water
-            for (float o = -e.width * 0.5f; o <= e.width * 0.5f; o += mpp * 0.5f) plot(a + d * (t / len) + s * o, col);
+    auto get = [&](vec2 p) -> uint32_t* { const int x = (int)((p.x + WORLD_HALF) / mpp), y = (int)((p.y + WORLD_HALF) / mpp); return x >= 0 && y >= 0 && x < R && y < R ? &w.mapImage[y * R + x] : nullptr; };
+    // roads as wide as they are, darker at the edges; the big ones over the small ones
+    auto road = [&](const RoadEdge& e, float half, vec3 col) {
+        const vec2 a = w.nodes[e.a].pos, d = w.nodes[e.b].pos - a; const float len = glm::length(d); if (len < 0.1f) return; const vec2 f = d / len, s(-f.y, f.x);
+        for (float t = -half * 0.6f; t <= len + half * 0.6f; t += mpp * 0.45f) {
+            if (e.tunnel && w.tunnel.along(w.nodes[e.a].pos) > w.tunnel.cut - 1.f && w.tunnel.along(w.nodes[e.b].pos) < w.tunnel.len - w.tunnel.cut + 1.f && (int)(glm::length(a + f * t - w.tunnel.a) / 14.f) % 2) continue; // dashed under water
+            for (float o = -half; o <= half; o += mpp * 0.45f) plot(a + f * t + s * o, col);
         }
+    };
+    auto rankOf = [](const RoadEdge& e) { return e.type == RoadType::Dirt ? 5 : e.tier ? (int)e.tier : e.type == RoadType::Highway ? 1 : e.type == RoadType::Avenue ? 2 : 4; };
+    static const vec3 FILL[6] = {vec3(0), rgb(0xf3b95c), rgb(0xf7f0dc), rgb(0xe6e7e4), rgb(0xcdd2d2), rgb(0xb89c70)};
+    const float rim = std::max(1.6f, mpp * 0.8f), least = mpp * 0.8f;
+    for (int k = 5; k >= 1; k--) for (auto& e : w.edges) if (rankOf(e) == k && k < 5) road(e, std::max(e.width * 0.5f, least) + rim, rgb(0x59616a));
+    for (int k : {5, 4, 3, 2, 1}) for (auto& e : w.edges) if (rankOf(e) == k) road(e, std::max(e.width * 0.5f, least), FILL[k]);
+    // buildings: a shadow to the south-east, a roof, light on its north and west edges
+    for (auto& f : g.footprints) for (float z = f.c.y - f.half.y; z <= f.c.y + f.half.y; z += mpp * 0.6f) for (float x = f.c.x - f.half.x; x <= f.c.x + f.half.x; x += mpp * 0.6f)
+        if (uint32_t* q = get({x + 4.f, z + 4.f})) { const vec3 was = vec3(*q & 255, *q >> 8 & 255, *q >> 16 & 255) / 255.f; if (was.r + was.g + was.b > 1.05f && was.r + was.g + was.b < 2.0f) *q = pack(was * 0.66f); }
+    for (auto& f : g.footprints) {
+        const vec3 roof = glm::mix(rgb(0x7a828c), f.col, 0.30f); const float edge = std::min(mpp * 1.1f, std::min(f.half.x, f.half.y) * 0.5f);
+        for (float z = f.c.y - f.half.y; z <= f.c.y + f.half.y; z += mpp * 0.6f) for (float x = f.c.x - f.half.x; x <= f.c.x + f.half.x; x += mpp * 0.6f) { const bool lit = x < f.c.x - f.half.x + edge || z < f.c.y - f.half.y + edge, dim = x > f.c.x + f.half.x - edge || z > f.c.y + f.half.y - edge; plot({x, z}, lit ? glm::min(roof * 1.22f, vec3(1)) : dim ? roof * 0.78f : roof); }
     }
 }
 
@@ -2674,3 +2688,46 @@ vec3 lampColour(vec3 p) {
     return h < 4 ? vec3(1.0f, 0.86f, 0.66f) : vec3(1.0f, 0.72f, 0.42f);
 }
 void buildStreetLamp(MeshBuilder& mb) { addStreetLamp(mb, vec3(0), vec3(1, 0, 0)); }
+
+// ------------------------------------------------------------------ the World Builder's models (prefabs.h)
+#include "world/prefabs.h"
+#include "builder/document.h"
+namespace {
+#include "world/prefabs.inl"
+}
+namespace prefabs {
+const std::vector<Info>& all() { static const std::vector<Info> v = [] { std::vector<Info> o; for (auto& i : shelf::items()) o.push_back(i.info); return o; }(); return v; }
+const Info* find(const std::string& id) { for (auto& i : all()) if (id == i.id) return &i; return nullptr; }
+static std::map<std::string, std::unique_ptr<Model>>& learned() { static std::map<std::string, std::unique_ptr<Model>> m; return m; }
+const Model* model(const std::string& id) {
+    static std::map<std::string, std::unique_ptr<Model>> made; auto it = made.find(id); if (it != made.end()) return it->second.get(); if (auto l = learned().find(id); l != learned().end()) return l->second.get();
+    for (auto& i : shelf::items()) if (id == i.info.id) { auto m = std::make_unique<Model>(); if (!shelf::make(i, *m)) m.reset(); return (made[id] = std::move(m)).get(); }
+    return nullptr;
+}
+void learn(const builder::Prefab& p) {
+    if (find(p.id) || learned().count(p.id)) return; auto m = std::make_unique<Model>(); const vec3 lo(p.min[0], p.min[1], p.min[2]), hi(p.max[0], p.max[1], p.max[2]), c = (lo + hi) * 0.5f, h = (hi - lo) * 0.5f;
+    if (!p.mesh.empty()) for (auto& f : p.faces) {
+        auto at = [&](int i) { auto& v = p.vertices[f[i]]; return vec3(v[0], v[1], v[2]); }; const vec3 a = at(0), b = at(1), d = at(2), n = glm::cross(b - a, d - a); if (glm::length(n) < 1e-7f) continue;
+        const uint32_t first = (uint32_t)m->near_.verts.size(); for (vec3 q : {a, b, d}) m->near_.vertex(q, glm::normalize(n), rgb(f[3]), vec2(0), MatParams()); m->near_.tri(first, first + 1, first + 2);
+    } else {
+        const bool shop = p.recipe == "workshop"; m->near_.addBox(c, h, shop ? vec3(0.74f, 0.69f, 0.57f) : vec3(0.58f, 0.37f, 0.2f), MatParams());
+        if (shop) { m->near_.addBox(c + vec3(0, h.y, 0), h * vec3(1.04f, 0.055f, 1.04f), vec3(0.26f, 0.32f, 0.38f), MatParams()); m->near_.addBox(c + vec3(0, -0.2f * h.y, h.z), vec3(h.x * 0.44f, h.y * 0.8f, 0.05f), vec3(0.31f, 0.37f, 0.41f), MatParams()); }
+    }
+    if (p.collision == "box") m->boxes.push_back({c, h}); m->far_ = m->near_; m->mn = lo; m->mx = hi; learned()[p.id] = std::move(m);
+}
+vec3 bay(const Placed& p, int i) { const Model* m = model(p.model); return p.pos + p.rot * ((m && i < (int)m->bays.size() ? m->bays[i] : vec3(0)) * p.scale); }
+bool blocks(const Placed& p, vec3 q, float pad, bool any) { // any: a small thing counts as well
+    const Model* m = model(p.model); if (!m) return false; const vec3 lo = m->mn * p.scale, hi = m->mx * p.scale; if (!any && hi.x - lo.x < 3.f && hi.z - lo.z < 3.f) return false; const vec3 l = glm::conjugate(p.rot) * (q - p.pos); if (l.y < -4.f || l.y > hi.y + 1.f) return false;
+    return (l.x > lo.x - pad && l.x < hi.x + pad && l.z > lo.z - pad && l.z < hi.z + pad) || (m->gate.y > m->gate.x && l.x > m->gate.x * p.scale.x && l.x < m->gate.y * p.scale.x && l.z > 0 && l.z < hi.z + 9.f);
+}
+void settle(WorldData& w, const Placed& p) {
+    const Model* m = model(p.model); if (!m) { LOGE("No model %s", p.model.c_str()); return; }
+    w.placed.push_back(p);
+    std::erase_if(w.parking, [&](auto& s) { return blocks(p, s.pos, 1.8f, true); });
+    for (auto& row : w.chunks) for (auto& c : row) for (size_t i = c.plants.size(); i-- > 0;) if (const vec3 at = c.plants[i].pos; glm::length(at - p.pos) < 60.f && blocks(p, at, 0.3f)) {
+        for (int z = -1; z <= 1; z += 2) for (int x = -1; x <= 1; x += 2) std::erase_if(w.chunkAt(at.x + x, at.z + z).boxes, [&](auto& b) { return !b.placed && b.half.x < 0.5f && b.half.z < 0.5f && glm::length(vec2(b.center.x - at.x, b.center.z - at.z)) < 0.6f; }); // and its trunk
+        c.plants.erase(c.plants.begin() + i); }
+    for (auto b : m->boxes) { b.center = p.pos + p.rot * (b.center * p.scale); b.half *= p.scale; b.rot = p.rot * b.rot; b.placed = true; w.chunkAt(b.center.x, b.center.z).boxes.push_back(b); }
+    for (auto t : m->plants) { t.pos = p.pos + p.rot * (t.pos * p.scale); t.height *= p.scale.y; w.chunkAt(t.pos.x, t.pos.z).plants.push_back(t); }
+}
+}

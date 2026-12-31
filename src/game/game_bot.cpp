@@ -95,6 +95,7 @@ void Game::updateBot(float dt) {
             vec3 rp = world.nearestRoadPoint(pp);
             std::vector<vec2> r = findRoute(vec2(rp.x, rp.z), vec2(goal.x, goal.z));
             vec2 to = r.size() > 1 ? r[1] : vec2(goal.x, goal.z), d = to - vec2(rp.x, rp.z);
+            if (glm::length(d) < 0.5f) d = r.size() > 2 ? r[2] - vec2(rp.x, rp.z) : vec2(0, 1); // it stands on that crossing already
             vec2 q = vec2(rp.x, rp.z) + glm::normalize(d) * 12.f;
             LOGI("  bot: car stuck at %.0f,%.0f, moved to the road at %.0f,%.0f", pp.x, pp.z, q.x, q.y);
             current->place(vec3(q.x, rp.y + 0.2f, q.y), std::atan2(d.x, d.y));

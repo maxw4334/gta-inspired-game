@@ -520,7 +520,7 @@ void Game::drawShopPrompt(float W, float H, float s) {
     if (job.counterJob && job.store == i && !job.outside && job.active()) return;
     if (i < 0 || (world.data.landmarks[i].type!=LandmarkType::Safehouse && !clerkServes(i))) return;
     const Landmark& l = world.data.landmarks[i];
-    const char* verb = shop_loot::buyer(l.name)!=shop_loot::Buyer::None ? "meet the fence" : l.type == LandmarkType::Hospital ? "get treated" : l.type == LandmarkType::Garage ? "fetch a car" : (l.type == LandmarkType::Bar || l.type == LandmarkType::Burger ? "order" : l.type == LandmarkType::Barber ? "get a cut" : l.type == LandmarkType::Tattoo ? "get inked" : "shop");
+    const char* verb = shop_loot::buyer(l.name)!=shop_loot::Buyer::None ? "meet the fence" : l.type == LandmarkType::Safehouse ? "go inside" : l.type == LandmarkType::Hospital ? "get treated" : l.type == LandmarkType::Garage ? "fetch a car" : (l.type == LandmarkType::Bar || l.type == LandmarkType::Burger ? "order" : l.type == LandmarkType::Barber ? "get a cut" : l.type == LandmarkType::Tattoo ? "get inked" : "shop");
     std::string msg = std::string("Press ") + buttonName("enter") + " to " + verb;
     if (input->lastDevice == InputDevice::Touch) msg = std::string("Tap ENTER to ") + verb;
     if (const char* label = robberyLabel(i)) {

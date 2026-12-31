@@ -27,6 +27,7 @@ struct Object {
     Id id,prefab;
     V3 position{},rotation{},scale{1,1,1}; // degrees XYZ
     bool baked=false;
+    std::string tag; // what it is in the game: "safehouse", or the name of a fence ("Fence - Island Storage")
 };
 struct Poi {
     Id id,kind;

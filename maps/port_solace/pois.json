@@ -7,7 +7,7 @@
   {"id":"poi5","kind":"store","missions":[],"name":"Big Wave Burgers","position":[-589.5,2.700000047683716,-1372.5],"robbable":false,"subtype":0},
   {"id":"poi6","kind":"store","missions":[],"name":"Sunset Motors","position":[-589.5,2.700000047683716,-1140.5],"robbable":false,"subtype":0},
   {"id":"poi7","kind":"store","missions":[],"name":"Threadline Clothing","position":[-650.5,2.700000047683716,-1022.5],"robbable":false,"subtype":0},
-  {"id":"poi8","kind":"safehouse","missions":[],"name":"Safehouse","position":[-650.5,2.700000047683716,-785.5],"robbable":false,"subtype":0},
+  {"id":"poi8","kind":"safehouse","missions":[],"name":"Safehouse","position":[-656.0999755859375,2.700000047683716,-787.0999755859375],"robbable":false,"subtype":0},
   {"id":"poi9","kind":"store","missions":[],"name":"Sharp Fades Barbers","position":[-650.5,2.700000047683716,-664.5],"robbable":false,"subtype":0},
   {"id":"poi10","kind":"mod","missions":[],"name":"Fresh Coat Auto, Midtown","position":[-650.5,2.700000047683716,-401.5],"robbable":false,"subtype":0},
   {"id":"poi11","kind":"store","missions":[],"name":"Circuit Cove","position":[-650.5,2.700000047683716,-290.5],"robbable":true,"subtype":0},
