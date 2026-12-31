@@ -1,3 +1,4 @@
+#include "builder/port.h"
 #include "game/road_guidance.h"
 #include <cstring>
 #include "game/game.h"
@@ -72,6 +73,7 @@ bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& o
 
     physics.init();
     if (!world.init(*renderer, physics, 1337)) return false;
+    builder::afterInit(world.data,1337);
     if (!vehicleLib.load(*renderer)) return false;
     {
         MeshBuilder mb; mb.addBox(vec3(0), vec3(0.5f), vec3(1), MatParams(), 0, true);

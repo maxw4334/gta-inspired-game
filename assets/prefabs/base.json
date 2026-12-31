@@ -1,0 +1,5 @@
+[
+  {"id":"port.structure","category":"Survey","min":[-0.5,-0.5,-0.5],"max":[0.5,0.5,0.5],"recipe":"baked","mesh":"","collision":"existing","placeable":false},
+  {"id":"building.workshop","category":"Buildings","min":[-6,0,-4],"max":[6,5,4],"recipe":"workshop","mesh":"","collision":"box","placeable":true},
+  {"id":"prop.crate","category":"Props","min":[-0.6,0,-0.6],"max":[0.6,1.2,0.6],"recipe":"crate","mesh":"","collision":"box","placeable":true}
+]
