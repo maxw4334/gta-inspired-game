@@ -7,7 +7,10 @@ namespace builder { struct Prefab; }
 // Everything that can be put down in the World Builder. Each is made by the same code that builds the city, for one lot round the
 // origin: y = 0 is the ground, the street side looks along +z.
 namespace prefabs {
-struct Info { const char *id, *category, *name; };
+// Where a thing belongs: what the World Builder's shelf can be narrowed down to.
+enum Tag : unsigned { Beachfront = 1, Canal = 2, Industrial = 4, Suburb = 8, DowntownTag = 16, Hero = 32 };
+inline constexpr struct { unsigned bit; const char* name; } TAGS[] = {{Beachfront, "Beachfront"}, {Canal, "Canal"}, {Industrial, "Industrial"}, {Suburb, "Suburb"}, {DowntownTag, "Downtown"}, {Hero, "Hero POI"}};
+struct Info { const char *id, *category, *name; unsigned tags = 0; };
 struct Model {
     MeshBuilder near_, far_;           // all of it; what is left of it in the distance
     std::vector<CollisionBox> boxes;

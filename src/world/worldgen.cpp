@@ -1,4 +1,5 @@
 #include "world/worldgen.h"
+#include "world/kit_weights.h"
 #include "world/terrain_edit.h"
 #include "world/edits.h"
 #include "builder/coupling.h"
@@ -462,6 +463,8 @@ void buildParkingLot(BuildCtx& b, vec2 mn, vec2 mx) {
             if (spawn) b.g.w.parking.push_back({vec3(x, y, z),yaw,b.d,true,std::min(5.f, (yaw == 0.f ? z-mn.y : mx.y-z)-3.f)});
         }
 }
+
+#include "world/kit.inl"
 
 const char* LANDMARK_NAMES[] = {"Safehouse", "Police HQ", "Fire Station", "Mercy General Hospital", "Gulf Coast Arms",
                                  "Threadline Clothing", "Sunset Motors", "Fresh Coat Auto", "The Rusty Pelican",
@@ -1468,7 +1471,7 @@ void buildBlock(Gen& g, Gen::Block& blk, int landmark) {
             if (best == 0) nz.x = exMn.x; else if (best == 1) na.x = exMx.x; else if (best == 2) nz.y = exMn.y; else na.y = exMx.y;
             a = na; z = nz;
         }
-        const char* what = "Building"; auto fill = [&](BuildCtx& b, vec2 a, vec2 z) {
+        const char* what = "Building"; auto plain = [&](BuildCtx& b, vec2 a, vec2 z) {
         switch (blk.d) {
         case District::Downtown: {
             float hmax = lerpf(190.f, 45.f, saturate(dtDist / 430.f));
@@ -1506,6 +1509,15 @@ void buildBlock(Gen& g, Gen::Block& blk, int landmark) {
         }
         default: break;
         }
+        };
+        // Many of them are put together from the kit instead (kit.inl). The plain one is made first and taken back, so that whatever
+        // is drawn at random after it stays as it was: the same city, the same lots, other buildings on some of them.
+        auto fill = [&](BuildCtx& b, vec2 a, vec2 z) {
+            const Mark m(g, c); plain(b, a, z); const std::string w = what; const vec2 size = z - a; if (std::min(size.x, size.y) < 13.f || size.x * size.y < 240.f || (w != "Tower" && w != "Block" && w != "Hotel" && w != "Warehouse")) return;
+            using namespace kit_weights; const Row& row = blk.d == District::Downtown ? DOWNTOWN : blk.d == District::Midtown ? MIDTOWN : blk.d == District::Meridian ? MERIDIAN : blk.d == District::Beach ? (w == "Hotel" ? OCEAN_DRIVE : BEACH) : blk.d == District::Brava ? BRAVA : w == "Warehouse" ? INDUSTRY : SUBURB;
+            Rng kq(hash2i((int)std::lround(a.x + z.x), (int)std::lround(a.y + z.y), 8821)); if (!kq.chance(row.share)) return; const float tall = m.top(b.y + 0.15f) - b.y - 0.15f; m.back(g); const int shape = choose(row, kq);
+            const float gap[4] = {b.imx.y - z.y, a.y - b.imn.y, b.imx.x - z.x, a.x - b.imn.x}; int side = 0; for (int i = 1; i < 4; i++) if (gap[i] < gap[side] - 0.5f) side = i; if (w == "Hotel") side = 2; // the way to the street, or to the sea
+            BuildCtx kb{g, ch, b.y, blk.d, kq, b.imn, b.imx, b.open}; kit::build(kb, a, z, std::max(7.f, tall * (shape == kit::Curve || shape == kit::Terrace ? 0.9f : 1.f)), shape, side, blk.d, kq);
         };
         const Rng asWas = r; vec2 na = a, nz = z; const bool cut = drawnRoom(g, a, z) < 3.4f;
         if (cut) { // the drawn road wants some of it: the biggest rectangle left beside it
@@ -2736,6 +2748,7 @@ void buildStreetLamp(MeshBuilder& mb) { addStreetLamp(mb, vec3(0), vec3(1, 0, 0)
 #include "world/prefabs.h"
 #include "builder/document.h"
 namespace {
+#include "world/waterfront.inl"
 #include "world/prefabs.inl"
 }
 namespace prefabs {

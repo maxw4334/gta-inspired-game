@@ -221,13 +221,13 @@ void waterTank(BuildCtx& b, vec3 p) {
 
 enum class Front { Tower, Midrise, Hotel };
 // Dress the sides of a building that face a street. mn, mx, height: its lowest box; roof: where that box ends.
-void dressFront(BuildCtx& b, vec2 mn, vec2 mx, float height, vec3 col, uint8_t style, uint8_t seed, Front kind) {
+void dressFront(BuildCtx& b, vec2 mn, vec2 mx, float height, vec3 col, uint8_t style, uint8_t seed, Front kind, bool roof = true) {
     Rng q(hash2i((int)std::lround(mn.x * 3), (int)std::lround(mn.y * 3), 5171));
     const float y = b.y + 0.15f;
     WindowShape s = windowShape(style, seed);
     vec3 trim = glm::mix(col, q.chance(0.5f) ? rgb(0xe8e2d4) : rgb(0x6a645c), 0.55f);
     bool homes = kind == Front::Hotel || (kind == Front::Midrise && style != 3 && q.chance(0.6f)), shops = kind != Front::Hotel;
-    bool ledges = q.chance(0.55f), named = q.chance(0.4f), board = kind == Front::Midrise && height < 30 && q.chance(0.22f);
+    bool ledges = q.chance(0.55f), named = q.chance(0.4f), board = roof && kind == Front::Midrise && height < 30 && q.chance(0.22f);
     const char* firm = pickName(q, FIRMS); int best = -1; float bestLen = 0;
     bool street[4];
     for (int i = 0; i < 4; i++) {
@@ -268,7 +268,7 @@ void dressFront(BuildCtx& b, vec2 mn, vec2 mx, float height, vec3 col, uint8_t s
         }
     }
     if (board) roofBoard(b, w, height, q);
-    else if (kind == Front::Midrise && height > 14 && q.chance(0.35f)) waterTank(b, vec3(lerpf(mn.x, mx.x, 0.3f), y + height, lerpf(mn.y, mx.y, 0.65f)));
+    else if (roof && kind == Front::Midrise && height > 14 && q.chance(0.35f)) waterTank(b, vec3(lerpf(mn.x, mx.x, 0.3f), y + height, lerpf(mn.y, mx.y, 0.65f)));
 }
 
 void dressHotel(BuildCtx& b, vec2 mn, vec2 mx, float height, vec3 col, vec3 neon, uint8_t seed, int side) {

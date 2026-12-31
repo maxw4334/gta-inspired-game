@@ -217,7 +217,8 @@ void main() {
         float along = duv[0].x * dot(dpx, tan_) + duv[1].x * dot(dpy, tan_);
         vec3 into = vec3(dot(-V, tan_) * (along < 0.0 ? -1.0 : 1.0), -V.y, max(dot(-V, -n), 0.05));
         float farOff = smoothstep(35.0, 90.0, length(vRel));
-        if (lit * isWin > 0.0) {
+        float peek = fine && lit == 0.0 && farOff < 1.0 ? (1.0 - night) * (1.0 - farOff) * (1.0 - curtain * 0.8) * (1.0 - bar) : 0.0; // by day the room is a dim shape behind the glass
+        if ((lit > 0.0 || peek > 0.0) && isWin > 0.0) {
             vec3 q = vec3((f.x - 0.5) * winW, f.y * floorH, 0.0);
             vec3 half_ = vec3(winW * 0.95, 0.0, 3.2);
             float tx = (sign(into.x) * half_.x - q.x) / (abs(into.x) < 1e-3 ? 1e-3 : into.x), tz = half_.z / into.z;
@@ -228,6 +229,11 @@ void main() {
             float furn = step(at.y, 0.7 + 0.9 * hash12(floor(vec2(at.x * 1.1 + id.x * 3.0, id.y)))) * float(tt == tz); // cupboards, sofas
             shade *= mix(1.0, 0.35, furn) * mix(1.15, 0.6, clamp(at.z / 3.2, 0.0, 1.0));
             interior = mix(shade, 0.62, farOff) * blind;
+            if (peek > 0.0) { // furniture in its own color, a picture on the wall, and what the window lets in
+                vec3 room = mix(vec3(0.62, 0.58, 0.52), vec3(0.50, 0.58, 0.62), hash12(id + 41.0)); if (into.y < 0.0 && tt == abs(ty)) room = vec3(0.34, 0.25, 0.17); if (furn > 0.5) room = 0.15 + 0.5 * vec3(hash12(id + 51.0), hash12(id + 53.0), hash12(id + 57.0));
+                if (tt == tz && abs(at.x - 0.4 * winW * (hash12(id + 61.0) - 0.5)) < 0.45 && abs(at.y - 1.75) < 0.32) room = 0.2 + 0.6 * vec3(hash12(id + 63.0), hash12(id + 67.0), hash12(id + 71.0));
+                emissive += room * shade * blind * peek * isWin * 0.16 * into.z;
+            }
         }
         emissive += warm * isWin * lit * interior * (0.16 + 0.55 * hash12(id + 9.0) * hash12(id + 11.0));
         // Storefront band on ground floor: big glass, lit at night.

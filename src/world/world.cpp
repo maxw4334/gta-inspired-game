@@ -31,7 +31,7 @@ std::unique_ptr<World::Next> World::build(uint32_t seed, const MapEdits& edits) 
 void World::replace(Renderer& r, Physics& p, Next& n) {
     const double t = nowMs(); const std::vector<Placed> keep = data.placed; for (auto id : placedBodies) p.removeBody(id); placedBodies.clear();
     for (auto& f : fallen) p.removeBody(f.body); fallen.clear(); for (auto& l : lamps) if (!l.gone && l.fallen < 0) p.removeBody(l.body); lamps.clear(); lampCells.assign(CHUNKS * CHUNKS, {}); for (auto* m : signMesh) r.destroyMesh(m); signMesh.clear();
-    data = std::move(*n.data); for (auto& s : data.signs) signMesh.push_back(r.createMesh(s)); r.setNightLight(n.night, NIGHT_N); mapCover(); int changed = 0; std::vector<int> stale;
+    data = std::move(*n.data); for (auto& s : data.signs) signMesh.push_back(r.createMesh(s)); nightBase = std::move(n.night); mapCover(); int changed = 0; std::vector<int> stale;
     for (int z = 0; z < CHUNKS; z++) for (int x = 0; x < CHUNKS; x++) { const int i = z * CHUNKS + x; ChunkData& c = data.chunks[z][x]; ChunkGpu& g = gpu[z][x]; GpuMesh** to[7] = {&g.terrain[0], &g.terrain[1], &g.main, &g.farMesh, &g.detail, &g.front, &g.trim}; MeshBuilder* from[7] = {&c.terrain[0], &c.terrain[1], &c.main, &c.farMesh, &c.detail, &c.front, &c.trim}; bool any = false;
         for (int k = 0; k < 7; k++) if (n.sums[i].mesh[k] != sums[i].mesh[k]) { r.destroyMesh(*to[k]); *to[k] = r.createMesh(*from[k]); any = true; } if (any) { changed++; stale.push_back(i); }
         if (n.sums[i].boxes != sums[i].boxes || solid[i].parts != c.boxes.size()) { p.removeBody(solid[i].body); solid[i] = {p.addStaticBoxes(c.boxes), c.boxes.size()}; }
@@ -58,7 +58,7 @@ bool World::init(Renderer& r, Physics& p, uint32_t seed) {
     for (int s = 0; s < GRASS_SHAPES; s++) grassMesh[s] = r.createMesh(buildGrassPatch(s));
     { MeshBuilder mb; buildStreetLamp(mb); lampMesh = r.createMesh(mb); }
     for (auto& s : data.signs) signMesh.push_back(r.createMesh(s));
-    r.setNightLight(bakeNightLight(data), NIGHT_N);
+    nightBase = bakeNightLight(data);
     mapCover();
 #ifndef __ANDROID__
     if (r.quality.fineSky) { // blocks for bounced light, several chunks at a time
@@ -113,6 +113,7 @@ void World::setPlaced(Renderer& r, Physics& p, const std::vector<Placed>& all) {
         if (const JPH::BodyID id = p.addStaticBoxes(mine); !id.IsInvalid()) placedBodies.push_back(id);
         if (!shapes.count(o.model)) shapes[o.model] = {m->near_.empty() ? nullptr : r.createMesh(m->near_), m->far_.empty() ? nullptr : r.createMesh(m->far_), std::max(glm::length(m->mn), glm::length(m->mx))};
     }
+    if (!nightBase.empty()) { auto lit = nightBase; lightPlaced(lit, data); r.setNightLight(lit, NIGHT_N); if (!editable) nightBase = {}; }
     size_t k = 0; for (auto& row : data.chunks) for (auto& c : row) { // where a tree has gone or come back
         std::vector<CollisionBox> own; for (auto& b : c.boxes) if (!b.placed) own.push_back(b); if (k < solid.size() && own.size() != solid[k].parts) { if (!solid[k].body.IsInvalid()) p.removeBody(solid[k].body); solid[k] = {p.addStaticBoxes(own), own.size()}; } k++; }
     for (auto& l : lamps) if (l.node < 0) { bool gone = false; for (auto& o : data.placed) gone = gone || (glm::length(o.pos - l.pos) < 60.f && prefabs::blocks(o, l.pos, 0.3f)); if (gone != l.gone) { l.gone = gone; if (l.fallen < 0) { if (gone) { p.removeBody(l.body); l.body = {}; } else l.body = standPost(p, l); } } }

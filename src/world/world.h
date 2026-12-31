@@ -32,6 +32,7 @@ public:
     struct Lamp { vec3 pos; vec2 arm; JPH::BodyID body; int fallen = -1; int sign = -1; int node = -1; bool gone = false; /* in the way of something placed by hand */ bool thin() const { return sign >= 0 && node < 0; } float height() const { return thin() ? SIGN_H : LAMP_H; } };
     struct FallenLamp { int lamp; JPH::BodyID body; vec3 prevP, p; quat prevQ, q; };
     float clock = 0;             // seconds, for the traffic lights
+    std::vector<uint32_t> nightBase; // lamplight on the ground without what was placed by hand
     std::vector<Lamp> lamps;
     std::vector<FallenLamp> fallen;
     int lampHit(vec3 at, quat rot, vec3 half, vec3 step) const; // a standing lamp that a box moving by step would run into, or -1
