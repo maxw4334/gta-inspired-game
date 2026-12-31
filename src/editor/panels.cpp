@@ -55,18 +55,6 @@ void Editor::windows() {
         ImGui::DockBuilderDockWindow("Models", left); for (const char* w : {"Selected", "Notes", "Look", "Help"}) ImGui::DockBuilderDockWindow(w, right); ImGui::DockBuilderFinish(id); }
     ImGui::DockSpace(id, {0, 0}, ImGuiDockNodeFlags_PassthruCentralNode); ImGui::End();
     shelf(); inspector(); notes(); look(); help(); roadPanel();
-    author.draw(game.world.data,building.valid() || dragging,[&]{
-        inWork=layer; workFrom=nowMs();
-        building=std::async(std::launch::async,[e=builder::editsOf(layer)]{return World::build(1337,e);});
-        say("Saved signals and missions");
-    },[&](const char* message){say(message);},[&](map_authoring::Point p,const char* name){
-        vec2 at;
-        if(!onScreen(vec3(p.x,p.y+1,p.z),at))return;
-        auto* draw=ImGui::GetBackgroundDrawList();
-        draw->AddCircleFilled({at.x,at.y},6*ui,IM_COL32(255,185,40,255));
-        draw->AddText({at.x+9*ui,at.y-8*ui},IM_COL32(255,255,255,255),name);
-    });
-    if(author.open && author.picking){setMode(Mode::Select);noting=false;}
     // along the bottom: where the pointer is, what this costs
     ImGui::SetNextWindowPos({vp->Pos.x, vp->Pos.y + vp->Size.y - foot}); ImGui::SetNextWindowSize({vp->Size.x, foot}); ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12 * ui, 5 * ui)); ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.f); ImGui::Begin("##foot", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings); ImGui::PopStyleVar(2);
     if (building.valid()) { ImGui::TextColored(WARM, "Rebuilding the city..."); ImGui::SameLine(0, 18 * ui); } if (toastT > 0) ImGui::TextColored(ImVec4(0.36f, 0.95f, 0.86f, 1), "%s", toast.c_str()); else if (noting) ImGui::TextUnformatted("Click where the note belongs. Esc cancels"); else if (!holding.empty()) ImGui::Text("Click to place: %s.  R turns it, Shift+click places several, Esc cancels", nameOf(holding)); else ImGui::Text("%s   %.0f, %.0f", districtName(game.world.data.districtAt(target.x, target.z)), target.x, target.z);
@@ -77,7 +65,6 @@ void Editor::toolbar() {
     ImGuiViewport* vp = ImGui::GetMainViewport(); ImGui::SetNextWindowPos(vp->Pos); ImGui::SetNextWindowSize({vp->Size.x, 50 * ui}); ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.f); ImGui::Begin("##bar", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings); ImGui::PopStyleVar();
     auto gap = [&] { ImGui::SameLine(0, 22 * ui); }; const bool d = dirty(); if (lit(d ? "Save *" : "Save", d)) save(); tip("Ctrl+S"); ImGui::SameLine(); ImGui::BeginDisabled(past.empty()); if (ImGui::Button("Undo")) undo(); ImGui::EndDisabled(); tip("Ctrl+Z"); ImGui::SameLine(); ImGui::BeginDisabled(ahead.empty()); if (ImGui::Button("Redo")) redo(); ImGui::EndDisabled(); tip("Ctrl+Y");
     gap(); if (lit("Select", mode == Mode::Select)) setMode(Mode::Select); tip("V. Click things to look at, move or note them"); ImGui::SameLine(); if (lit("Bulldoze", mode == Mode::Bulldoze)) setMode(mode == Mode::Bulldoze ? Mode::Select : Mode::Bulldoze); tip("B. Take away buildings, roads, trees, anything; drag a box for many"); ImGui::SameLine(); if (lit("Roads", mode == Mode::Roads)) setMode(mode == Mode::Roads ? Mode::Select : Mode::Roads); tip("T. Draw streets, bridges and roundabouts");
-    ImGui::SameLine(); if(lit("Signals / Missions",author.open))author.open=!author.open;
     gap(); const char* T[] = {"Move", "Turn", "Size"}; for (int i = 0; i < 3; i++) { if (i) ImGui::SameLine(); if (lit(T[i], tool == i)) tool = i; tip(i == 0 ? "1" : i == 1 ? "2" : "3"); }
     gap(); if (lit("Face the road", snapRoad)) snapRoad = !snapRoad; tip("New things turn to the nearest street and line up behind the sidewalk"); ImGui::SameLine(); if (lit("1 m grid", snapGrid)) snapGrid = !snapGrid; tip("Move in steps of 1 m and turn in steps of 15 degrees");
     gap(); if (lit("Add a note", noting)) { noting = !noting; holding.clear(); } tip("N. Pin words to a spot on the map, for Claude and GPT to read");
@@ -212,4 +199,3 @@ void Editor::sites(const std::string& model, float slope) {
             for (auto& [name, was] : marks) if (const float off = glm::length(vec2(was.x, was.z) - c); D.districtAt(was.x, was.z) == di || off < 260) found[name].push_back({off + cars * 6 + (D.districtAt(was.x, was.z) == di ? 0 : 60), at, glm::degrees(yaw_), hi - lo}); } }
     for (auto& [name, was] : marks) { auto& v = found[name]; std::sort(v.begin(), v.end(), [](auto& a, auto& b) { return a.far_ < b.far_; }); LOGI("sites %s at %.1f %.1f: %zu lots", name.c_str(), was.x, was.z, v.size()); for (size_t i = 0; i < v.size() && i < 4; i++) LOGI("   %.1f %.2f %.1f yaw %.0f, %.0f m off, rough %.2f", v[i].at.x, v[i].at.y, v[i].at.z, v[i].yaw, v[i].far_, v[i].rough); }
 }
-

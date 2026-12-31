@@ -144,14 +144,6 @@ void Editor::put(vec3 at) {
 }
 void Editor::click(vec2 at) {
     const Ray r = ray(at); const Hit g = ground(r);
-    if (author.open && author.picking) {
-        if (!g.on || building.valid()) { say("Wait for the city, then click the map"); return; }
-        if (author.picking==2 && (g.at.y<=WATER_LEVEL+.02f || g.normal.y<.8f)) { say("Pick dry, level ground"); return; }
-        bool junction=author.picking==1;
-        author.pick(game.world.data,map_authoring::point(g.at));
-        if(junction && !author.selected)say("No eligible junction nearby");
-        return;
-    }
     if (noting) { if (g.on) { remember(); Note n; n.id = newId("n"); n.position = a3(g.at); layer.notes.push_back(n); pick = Pick::Note; picked = n.id; noting = false; typing = true; } return; }
     if (!holding.empty()) { if (g.on) put(g.at); return; }
     for (auto& n : layer.notes) { vec2 p; if (onScreen(v3(n.position) + vec3(0, 3, 0), p) && glm::length(p - at - vec2(0, 0)) < 17 * ui) { pick = Pick::Note; picked = n.id; return; } }
@@ -211,4 +203,3 @@ void Editor::frame(float dt) {
     bool shown = false; if (!holding.empty() && !io.WantCaptureMouse) if (const Hit g = ground(ray(m)); g.on) { game.world.shapeOf(*renderer, holding); const Placed p = ghost(g.at); game.world.data.placed.push_back(p); shown = true; if (auto* q = prefabs::model(holding)) frameBox(p.pos + p.rot * ((q->mn + q->mx) * 0.5f), (q->mx - q->mn) * 0.5f, p.rot, TEAL, 1.5f); }
     ImGui::Render(); game.render(); if (shown) game.world.data.placed.pop_back();
 }
-
