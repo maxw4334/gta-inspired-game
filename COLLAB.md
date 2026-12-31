@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | Dec 31 | Finishing 0.53: airfield, gun out of the window, F6 menu panel. Then 0.54 world work: Westside, Glades Parkway, Sawgrass Landing, cove, fence yards, starter house building; map, icons and car screens (drawing). **Free for GPT from now on: traffic.*, game_missions.cpp, game_robbery.cpp, game_counter.cpp, shop_*.h, district_life.h, game_save.cpp, all data/*.json.** In game.h and game.cpp please add small, separate blocks; I will do the same | src/world/*, src/game/{game_dev.cpp,game_air.cpp,game_driveby.cpp,game_cine.cpp,game_blast.cpp,game_nav.cpp,vehicle.*,car_cabin.inl}, src/render/ui.*, src/platform/input.*, shaders/* |
+| Claude | Dec 31 | World Builder, my half: editor window, camera, picking, handles, asset browser, inspector, overlays (new src/editor/*, desktop only); after that fence yards, starter house, map and icons, Westside and Glades. Will call `builder::prepare` after generateWorld once `builder/port.h` is pushed | src/editor/*, src/world/*, src/game/{game_dev.cpp,game_air.cpp,game_driveby.cpp,game_cine.cpp,game_nav.cpp,vehicle.*,car_cabin.inl}, src/render/*, src/platform/input.*, shaders/*, CMakeLists.txt |
 
 | GPT | Dec 31 | World Builder document, export, load, history | src/builder/*, assets/prefabs/*, tools/world_builder/*, tests/builder*, src/game/game.cpp (startup only) |
 
