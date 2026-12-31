@@ -1,3 +1,4 @@
+#include "game/curb.h"
 #include <map>
 #include "game/street_awareness.h"
 #include "game/peds.h"
@@ -122,6 +123,8 @@ void PedSystem::nextTarget(Ped& p) {
                 if (bd > 8.f) break;
                 // keep walking the same way: pick the direction whose next corner continues along v
                 int nd = glm::dot(cornerPos(L, best + 1) - cornerPos(L, best), v) > 0 ? 1 : -1;
+                p.originLoop=p.loop; p.originCorner=p.corner; p.originDir=p.dir;
+                p.crossStart={p.pos.x,p.pos.z}; p.rushing=p.crossing=false;
                 p.loop = nl; p.corner = best; p.dir = nd;
                 p.target = cornerPos(L, best, p.laneOff);
                 p.state = Ped::Cross; p.waitNode = -1;
@@ -888,7 +891,25 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
         if (!buddy) p.companion = 0;
         vec3 prev = p.pos; const float prevYaw = p.yaw;
         if (p.state != Ped::Cower && !p.staff && p.pose.handsUp > 0) { p.pose.handsUp = std::max(0.f, p.pose.handsUp - dt * 4.f); if (p.state != Ped::Police) p.pose.crouch = std::max(0.f, p.pose.crouch - dt * 4.f); }
-        if (p.state == Ped::Cower) {
+        const vec2 feet(p.pos.x,p.pos.z);
+        curb::Danger danger;
+        if(!p.staff && (p.state==Ped::Walk || p.state==Ped::Cross || p.state==Ped::Flee)){
+            vec2 path=p.state==Ped::Cross?p.target-feet:vec2(0);
+            for(const auto& o:obs)
+                danger.consider(feet-vec2(o.pos.x,o.pos.z),{o.vel.x,o.vel.z},o.half.x,o.half.z,p.pos.y-o.pos.y,path);
+        }
+        const auto* sidewalk=p.loop>=0 && p.loop<int(world->sidewalks.size())?&world->sidewalks[p.loop]:nullptr;
+        bool sheltered=sidewalk && !sidewalk->sand && std::abs(sidewalk->y-p.pos.y)<2 &&
+            glm::all(glm::greaterThanEqual(feet,sidewalk->mn-vec2(.9f))) &&
+            glm::all(glm::lessThanEqual(feet,sidewalk->mx+vec2(.9f)));
+        if(p.state==Ped::Walk && danger.active() && sheltered){
+            vec2 inward=curb::wall(feet,sidewalk->mn,sidewalk->mx);
+            vec2 dir=curb::dodge(danger.side,inward);
+            vec2 step=curb::confine(feet+dir*(hurtPace(p,4.f)*dt),feet,sidewalk->mn,sidewalk->mx);
+            p.pos.x=step.x; p.pos.z=step.y;
+            p.vel=(p.pos-prev)/std::max(dt,.0001f);
+            p.companion=0; buddy=nullptr;
+        } else if (p.state == Ped::Cower) {
             // rooted to the spot: hands up facing the gun, or down low if it's further off; on the phone if they're calling it in
             p.panic -= dt;
             vec3 to = p.threat - p.pos;
@@ -1011,6 +1032,20 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
                     }
                 }
             }
+            if(danger.active()){
+                vec2 dir=danger.side;
+                if(sheltered)dir=curb::dodge(dir,curb::wall(feet,sidewalk->mn,sidewalk->mx));
+                else {
+                    float best=24.f;
+                    for(const auto& l:world->sidewalks){
+                        if(l.sand || std::abs(l.y-p.pos.y)>2)continue;
+                        vec2 to=glm::clamp(feet,l.mn,l.mx)-feet;
+                        float dist=glm::length(to);
+                        if(dist<best && dist>.01f){best=dist;dir=glm::dot(to,danger.side)<0?-danger.side:danger.side;}
+                    }
+                }
+                p.vel=vec3(dir.x,0,dir.y)*pace::FLEE_HIGH;
+            }
             float full = glm::length(vec2(p.vel.x, p.vel.z)), top = hurtPace(p, full); // up to speed over a second or so
             p.going += clampf(top - p.going, -8.f * dt, pace::FLEE_OFF * dt);
             if (const bool legs = std::max(p.lame[0], p.lame[1]) > 0.15f; legs || p.pain > 0.2f) { // can't keep it up: stop, hold it, go on
@@ -1025,6 +1060,16 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
                 p.panic = std::max(p.panic, legs ? 1.f : 0.f);
             }
             if (full > 0.1f) p.pos += vec3(p.vel.x, 0, p.vel.z) * (p.going / full * dt);
+            if(sheltered){
+                vec2 next=curb::confine({p.pos.x,p.pos.z},feet,sidewalk->mn,sidewalk->mx);
+                if(!danger.active() && (next.x!=p.pos.x || next.y!=p.pos.z)){
+                    auto n=curb::wall(feet,sidewalk->mn,sidewalk->mx);
+                    vec2 tangent(-n.y,n.x);
+                    if(glm::dot(tangent,vec2(p.vel.x,p.vel.z))<0)tangent=-tangent;
+                    p.vel=vec3(tangent.x,0,tangent.y)*full;
+                }
+                p.pos.x=next.x;p.pos.z=next.y;
+            }
             float g = groundAt(p);
             p.pos.y += (g - p.pos.y) * saturate(dt * 15.f);
             if (p.panic <= 0) {
@@ -1072,21 +1117,23 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
                 }
                 if (p.state != Ped::Cross) p.crossing = false;
                 if (p.crossing) pace = clampf(pace * 1.12f, 1.35f, std::max(1.6f, pace)); // the lights won't wait
-                if (p.state == Ped::Cross && !held)
-                    for (auto& o : obs) { // look before stepping out in front of a car; already in its way: run
-                        vec2 ov(o.vel.x, o.vel.z), rel(p.pos.x - o.pos.x, p.pos.z - o.pos.z);
-                        float os = glm::length(ov);
-                        if (os < 2.5f || std::fabs(o.pos.y - p.pos.y) > 3.f) continue;
-                        ov /= os;
-                        float ahead = glm::dot(rel, ov) - o.half.z, lat = rel.x * ov.y - rel.y * ov.x;
-                        if (ahead < -1.f || ahead > os * 2.4f + 2.f) continue;
-                        vec2 dir = to / d;
-                        float closing = -(dir.x * ov.y - dir.y * ov.x) * (lat > 0 ? 1.f : -1.f);
-                        float edge = o.half.x + 0.5f;
-                        if (std::fabs(lat) < edge) { if (os * os / 9.f > ahead - 1.f) pace = 3.6f; break; } // it can stop: they walk on. It cannot: run
-                        if (closing > 0.2f && std::fabs(lat) < edge + 3.f) { pace = 0; break; }
+                if(p.state==Ped::Cross){
+                    if(danger.active() && !p.rushing){
+                        if(glm::length(here-p.crossStart)<.65f){
+                            held=true; p.crossing=false; p.going=pace=0;
+                        }else{
+                            if(p.originLoop>=0 && curb::retreat(here,p.crossStart,p.target)){
+                                p.loop=p.originLoop;p.corner=p.originCorner;p.dir=-p.originDir;
+                                p.target=p.crossStart;to=p.target-here;d=glm::length(to);
+                            }
+                            p.rushing=true;p.waitNode=-1;
+                        }
                     }
+                    if(p.rushing){pace=4.5f;p.crossing=true;}
+                    if(held)p.going=0;
+                }
                 pace = hurtPace(p, pace); if (p.pain > 0.2f) pace = std::min(pace, 1.f);
+                if(p.state==Ped::Cross && p.rushing)p.going=pace;
                 p.going += clampf(pace - p.going, -4.f * dt, 2.2f * dt);
                 if (glm::dot(p.stumble, p.stumble) > 0.2f || p.wallK > 0.3f) p.going = 0;
                 vec2 step = to / d * std::min(d, p.going * dt);

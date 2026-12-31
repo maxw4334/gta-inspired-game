@@ -1,3 +1,4 @@
+#include "game/pilot.h"
 #pragma once
 #include <map>
 #include "game/drive_trace.h"
@@ -165,6 +166,9 @@ private:
         int tab = 0, at = 0, scroll = 0, drag = -1; float power = 1, grip = 1, pace = 1, flySpeed = 24, held = -1; vec3 eye{0}; vec2 last{0}; std::vector<Vehicle*> made; } dev;
     bool updateDev(float& dt); void drawDev(float W, float H); void drawDevWorld(float W, float H); void devSpawn(const VehicleDef& d, bool drive); void devGo(vec3 to);
     void devPage(int tab, void* rows);
+    pilot::Seat<Vehicle,Actions> flight;
+    bool pilotInput();
+    bool boardPlane(Vehicle*,int);
     struct DevRow { std::string group,label,command; };
     int garageCount(int group) const {
         int n=0;
