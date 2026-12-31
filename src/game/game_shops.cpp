@@ -272,13 +272,13 @@ void Game::shopBuy(int i) {
                 if(!liveCar(saved->id) && !saved->wrecked && !bringCar(*saved,at,yaw)) return;
                 home.bay.erase(saved->id);
             } else {
-                Vehicle* near=nullptr; float best=35;
+                Vehicle* close=nullptr; float best=35;
                 for(auto& v:vehicles) if(v.v->kept && !v.v->wrecked && !v.mission && v.v->speed()<.5f) {
                     float d=glm::length(v.v->position()-l.pos);
-                    if(d<best){best=d;near=v.v.get();}
+                    if(d<best){best=d;close=v.v.get();}
                 }
-                if(!near){showToast("Park your personal car nearby",2.f);return;}
-                noteCar(*near); home.bay[near->kept]=b; eraseVehicle(near);
+                if(!close){showToast("Park your personal car nearby",2.f);return;}
+                noteCar(*close); home.bay[close->kept]=b; eraseVehicle(close);
             }
         }
         bool ok=saveProgress(); buildShopItems(); showToast(ok?"Saved":"Save failed",2.f);return;
