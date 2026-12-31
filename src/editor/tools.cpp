@@ -40,7 +40,29 @@ std::vector<Editor::Target> Editor::inBox(vec2 a, vec2 b) const {
     std::vector<Target> v; const vec2 lo = glm::min(a, b), hi = glm::max(a, b); const auto& D = game.world.data; auto in = [&](vec3 p) { vec2 q; return onScreen(p, q) && q.x >= lo.x && q.y >= lo.y && q.x <= hi.x && q.y <= hi.y; };
     if (targets & 16) for (auto& o : layer.objects) if (in(v3(o.position))) v.push_back({4, -1, o.id, v3(o.position)});
     if (targets & 3) for (size_t i = 0; i < D.lots.size(); i++) { auto& l = D.lots[i]; const int w = strcmp(l.what, "Container yard") ? 0 : 1; if (l.gone || l.fixed || !l.what[0] || !(targets >> w & 1) || already(layer, "building", l.key) || !in({l.center.x, l.center.y - l.half.y, l.center.z})) continue; v.push_back({w, (int)i, "", l.center}); }
-    if (targets & 4) { for (auto& q : layer.roads) { const V3& m = q.points[q.points.size() / 2]; const vec3 p(m[0], std::max(D.heightAt(m[0], m[2]), 0.f) + m[1], m[2]); if (in(p)) v.push_back({2, -1, q.id, p}); } for (size_t i = 0; i < D.streets.size(); i++) { auto& s = D.streets[i]; const vec2 m = (s.a + s.b) * 0.5f; if (!s.fixed && !already(layer, "road", m) && in({m.x, s.y, m.y})) v.push_back({2, (int)i, "", vec3(m.x, s.y, m.y)}); } }
+    if (targets & 4) { for (auto& q : layer.roads) {
+        // The halfway point by length is independent of sampling density.
+        // Never use a shared endpoint to select a whole two-point road.
+        if (q.points.empty()) continue;
+        auto lengthAt = [&](size_t i) {
+            vec3 d = v3(q.points[i]) - v3(q.points[i-1]);
+            return glm::length(vec2(d.x,d.z));
+        };
+        float left = 0;
+        for (size_t i=1; i<q.points.size(); ++i) left += lengthAt(i)*.5f;
+        V3 m = q.points.front();
+        for (size_t i=1; i<q.points.size(); ++i) {
+            float span = lengthAt(i);
+            if (left>span) { left-=span; continue; }
+            const float t = span>0 ? left/span : 0;
+            for (int j=0;j<3;++j)
+                m[j]=q.points[i-1][j]+t*(q.points[i][j]-q.points[i-1][j]);
+            break;
+        }
+        const vec3 p(m[0], std::max(D.heightAt(m[0],m[2]),0.f)+m[1], m[2]);
+        if (in(p)) v.push_back({2,-1,q.id,p});
+    }
+    for (size_t i = 0; i < D.streets.size(); i++) { auto& s = D.streets[i]; const vec2 m = (s.a + s.b) * 0.5f; if (!s.fixed && !already(layer, "road", m) && in({m.x, s.y, m.y})) v.push_back({2, (int)i, "", vec3(m.x, s.y, m.y)}); } }
     if (targets & 8) { for (auto& row : D.chunks) for (auto& c : row) for (auto& p : c.plants) if (glm::length(p.pos - eye) < 1500 && in(p.pos) && !already(layer, "prop", {p.pos.x, p.pos.z})) { bool own = false; for (auto& o : D.placed) own |= glm::length(o.pos - p.pos) < 0.5f; if (!own) v.push_back({3, 0, "", p.pos}); } for (auto& l : game.world.lamps) if (l.node < 0 && !l.gone && glm::length(l.pos - eye) < 1500 && in(l.pos) && !already(layer, "prop", {l.pos.x, l.pos.z})) v.push_back({3, 1, "", l.pos}); }
     return v;
 }
@@ -134,3 +156,4 @@ void Editor::roadPanel() {
     else { ImGui::Separator(); for (auto& k : ROAD_KINDS) { if (pressed(k.name, kind == k.id, {244 * ui, 0})) kind = k.id; if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s\n%.0f m wide", k.say, k.width); } ImGui::Separator(); ImGui::SliderFloat("Height", &lift, 0, 30, "%.0f m"); if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Page Up, Page Down. For bridges and overpasses: 5 m clears a street"); soft(shape == 0 ? "Click where it begins and where it ends. It goes on from there; right-click stops." : shape == 1 ? "Click the beginning, the bend, the end." : "Click as many points as you like. Enter or a double click finishes."); }
     ImGui::End();
 }
+

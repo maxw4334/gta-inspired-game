@@ -133,6 +133,7 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+- Integration branch only: both port_solace patches applied here. python tests/port_solace.py --patch passed. Merge this tip into m1-polish after reconciling any ongoing editor changes.
 - GPT Dec 31: authored jobs load through initMissions and startMission. Six standalone types, placed start, landmark objectives, pay/title/brief, no custom chains. Signal and UI hooks provided separately for Claude. C++20 tests/port_solace_authoring.cpp passed, panel compiled with ImGui doubles. No full game build.
 - GPT Dec 31: directional lanes, ring gap across incoming chords, bridge passing restrictions and knot tie-breaker, exit reservation refresh/release and blocker ID, GPS one-way guards. python tests/port_solace.py passed extracted C++ decisions with doubles including inBox/raze/undo/redo/takeRoads. No full build or live sim here.
 - GPT Dec 31: coupling.h palette and junction planning. tests/coupling.cpp passed T, 25 angled intersections, all presets, taper, ramp and short approach. No editor or runtime test.

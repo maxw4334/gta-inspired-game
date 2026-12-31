@@ -1,6 +1,7 @@
 #include "world/worldgen.h"
 #include "world/edits.h"
 #include "builder/coupling.h"
+#include "game/map_authoring.h"
 #include <memory>
 #include <functional>
 #include "world/aircraft.h"
