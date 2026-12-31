@@ -13,6 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
+| GPT | Dec 31 | Procedural edit history, roundabout graph and jam survey | src/builder/document.*, src/builder/map_edit.h, tests/map_edit.cpp |
 | Claude | Dec 31, 14:55 | World Builder step 2 (0.55): notes panel, bulldozer, road drawing with live preview, roundabouts, and **the hook that takes both into the generator**. Then waterfront prefabs, telemetry readouts, flight | src/editor/*, src/world/*, src/builder/layer.*, src/game/{game.cpp world swap only, game_dev.cpp,game_air.cpp,game_driveby.cpp,game_cine.cpp,game_nav.cpp,map_icons.*,vehicle.*,car_cabin.inl}, src/render/*, src/platform/input.*, shaders/*, CMakeLists.txt |
 
 
