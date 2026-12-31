@@ -300,6 +300,919 @@
     1.0,
     1.0
    ]
+  },
+  {
+   "id": "dock-apron-0",
+   "model": "port.apron.stacks",
+   "position": [
+    -738,
+    0.42,
+    -1916
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": ""
+  },
+  {
+   "id": "dock-apron-1",
+   "model": "port.apron",
+   "position": [
+    -674,
+    0.42,
+    -1916
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": ""
+  },
+  {
+   "id": "dock-apron-2",
+   "model": "port.apron.cars",
+   "position": [
+    -610,
+    0.42,
+    -1916
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": ""
+  },
+  {
+   "id": "dock-apron-3",
+   "model": "port.apron.cars",
+   "position": [
+    -546,
+    0.42,
+    -1916
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": ""
+  },
+  {
+   "id": "dock-apron-4",
+   "model": "port.apron",
+   "position": [
+    -482,
+    0.42,
+    -1916
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": ""
+  },
+  {
+   "id": "dock-berth-1",
+   "model": "port.berth",
+   "position": [
+    -690,
+    0,
+    -1969
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": ""
+  },
+  {
+   "id": "dock-berth-2",
+   "model": "port.berth.small",
+   "position": [
+    -505,
+    0,
+    -1965.9
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": ""
+  },
+  {
+   "id": "dock-crane-1",
+   "model": "port.crane",
+   "position": [
+    -706,
+    2.52,
+    -1952.3
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": ""
+  },
+  {
+   "id": "dock-crane-2",
+   "model": "port.crane",
+   "position": [
+    -672,
+    2.52,
+    -1952.3
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": ""
+  },
+  {
+   "id": "dock-crane-3",
+   "model": "port.crane.red",
+   "position": [
+    -500,
+    2.52,
+    -1952.3
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": ""
+  },
+  {
+   "id": "dock-tug",
+   "model": "port.tug",
+   "position": [
+    -592,
+    0,
+    -1964.2
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": ""
+  },
+  {
+   "id": "dock-customs",
+   "model": "port.sheds",
+   "position": [
+    -668,
+    2.52,
+    -1895
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": ""
+  },
+  {
+   "id": "dock-gate",
+   "model": "port.gate",
+   "position": [
+    -610,
+    2.52,
+    -1874.5
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": ""
+  },
+  {
+   "id": "rest-walk-0",
+   "model": "beach.boardwalk",
+   "position": [
+    1084,
+    1.4,
+    -1430
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": ""
+  },
+  {
+   "id": "rest-pier-0",
+   "model": "pier.link",
+   "position": [
+    1060,
+    0,
+    -1430
+   ],
+   "rotation": [
+    0.0,
+    90.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": ""
+  },
+  {
+   "id": "rest-0",
+   "model": "pier.saltline",
+   "position": [
+    1031,
+    0,
+    -1430
+   ],
+   "rotation": [
+    0.0,
+    90.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": "",
+   "interior_type": "parallax",
+   "boat_moorings": [
+    {
+     "id": "guest-0",
+     "offset": [
+      -7.0,
+      0.0,
+      -15.3
+     ],
+     "yaw": 0.0,
+     "arrivals": {
+      "start_minute": 1050,
+      "end_minute": 1430,
+      "interval_minutes": 80
+     }
+    },
+    {
+     "id": "guest-1",
+     "offset": [
+      7.0,
+      0.0,
+      -15.3
+     ],
+     "yaw": 0.0,
+     "arrivals": {
+      "start_minute": 1085,
+      "end_minute": 25,
+      "interval_minutes": 80
+     }
+    }
+   ]
+  },
+  {
+   "id": "rest-walk-1",
+   "model": "beach.boardwalk",
+   "position": [
+    1084,
+    1.4,
+    -1500
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": ""
+  },
+  {
+   "id": "rest-pier-1",
+   "model": "pier.link",
+   "position": [
+    1060,
+    0,
+    -1500
+   ],
+   "rotation": [
+    0.0,
+    90.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": ""
+  },
+  {
+   "id": "rest-1",
+   "model": "pier.tide",
+   "position": [
+    1031,
+    0,
+    -1500
+   ],
+   "rotation": [
+    0.0,
+    90.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": "",
+   "interior_type": "parallax",
+   "boat_moorings": [
+    {
+     "id": "guest-0",
+     "offset": [
+      -7.0,
+      0.0,
+      -15.3
+     ],
+     "yaw": 0.0,
+     "arrivals": {
+      "start_minute": 1070,
+      "end_minute": 10,
+      "interval_minutes": 80
+     }
+    },
+    {
+     "id": "guest-1",
+     "offset": [
+      7.0,
+      0.0,
+      -15.3
+     ],
+     "yaw": 0.0,
+     "arrivals": {
+      "start_minute": 1105,
+      "end_minute": 45,
+      "interval_minutes": 80
+     }
+    }
+   ]
+  },
+  {
+   "id": "rest-walk-2",
+   "model": "beach.boardwalk",
+   "position": [
+    1084,
+    1.4,
+    -1570
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": ""
+  },
+  {
+   "id": "rest-pier-2",
+   "model": "pier.link",
+   "position": [
+    1060,
+    0,
+    -1570
+   ],
+   "rotation": [
+    0.0,
+    90.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": ""
+  },
+  {
+   "id": "rest-2",
+   "model": "pier.pelican",
+   "position": [
+    1031,
+    0,
+    -1570
+   ],
+   "rotation": [
+    0.0,
+    90.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": "",
+   "interior_type": "parallax",
+   "boat_moorings": [
+    {
+     "id": "guest-0",
+     "offset": [
+      -7.0,
+      0.0,
+      -15.3
+     ],
+     "yaw": 0.0,
+     "arrivals": {
+      "start_minute": 1090,
+      "end_minute": 30,
+      "interval_minutes": 80
+     }
+    },
+    {
+     "id": "guest-1",
+     "offset": [
+      7.0,
+      0.0,
+      -15.3
+     ],
+     "yaw": 0.0,
+     "arrivals": {
+      "start_minute": 1125,
+      "end_minute": 65,
+      "interval_minutes": 80
+     }
+    }
+   ]
+  },
+  {
+   "id": "rest-dock",
+   "model": "pier.dock.long",
+   "position": [
+    1031,
+    0,
+    -1465
+   ],
+   "rotation": [
+    0.0,
+    90.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": ""
+  },
+  {
+   "id": "rest-dockpier",
+   "model": "pier.link",
+   "position": [
+    1055,
+    0,
+    -1465
+   ],
+   "rotation": [
+    0.0,
+    90.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": ""
+  },
+  {
+   "id": "rest-dockwalk",
+   "model": "beach.boardwalk",
+   "position": [
+    1080,
+    1.4,
+    -1465
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": ""
+  },
+  {
+   "id": "rest-boat-0",
+   "model": "boat.white",
+   "position": [
+    1023,
+    0,
+    -1477.5
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": ""
+  },
+  {
+   "id": "rest-boat-1",
+   "model": "boat.blue",
+   "position": [
+    1023,
+    0,
+    -1467.5
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": ""
+  },
+  {
+   "id": "rest-boat-2",
+   "model": "boat.red",
+   "position": [
+    1023,
+    0,
+    -1452.5
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": ""
+  },
+  {
+   "id": "sand-0",
+   "model": "beach.volleyball",
+   "position": [
+    1314,
+    0.9,
+    -1424
+   ],
+   "rotation": [
+    0.0,
+    90.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": ""
+  },
+  {
+   "id": "sand-1",
+   "model": "beach.volleyball",
+   "position": [
+    1314,
+    0.9,
+    -1402
+   ],
+   "rotation": [
+    0.0,
+    90.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": ""
+  },
+  {
+   "id": "sand-2",
+   "model": "beach.bar",
+   "position": [
+    1308,
+    1.2,
+    -1482
+   ],
+   "rotation": [
+    0.0,
+    90.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": ""
+  },
+  {
+   "id": "sand-3",
+   "model": "beach.boards",
+   "position": [
+    1306,
+    1.2,
+    -1496
+   ],
+   "rotation": [
+    0.0,
+    90.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": ""
+  },
+  {
+   "id": "sand-4",
+   "model": "beach.stall.fruit",
+   "position": [
+    1300,
+    1.2,
+    -1512
+   ],
+   "rotation": [
+    0.0,
+    90.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": ""
+  },
+  {
+   "id": "sand-5",
+   "model": "beach.stall.ice",
+   "position": [
+    1300,
+    1.2,
+    -1519
+   ],
+   "rotation": [
+    0.0,
+    90.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": ""
+  },
+  {
+   "id": "sand-6",
+   "model": "beach.stall.juice",
+   "position": [
+    1300,
+    1.2,
+    -1526
+   ],
+   "rotation": [
+    0.0,
+    90.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": ""
+  },
+  {
+   "id": "sand-7",
+   "model": "beach.guard.yellow",
+   "position": [
+    1322,
+    0.65,
+    -1540
+   ],
+   "rotation": [
+    0.0,
+    90.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": ""
+  },
+  {
+   "id": "sand-8",
+   "model": "beach.sun.red",
+   "position": [
+    1316,
+    0.9,
+    -1500
+   ],
+   "rotation": [
+    0.0,
+    90.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": ""
+  },
+  {
+   "id": "sand-9",
+   "model": "beach.sun.teal",
+   "position": [
+    1316,
+    0.9,
+    -1507
+   ],
+   "rotation": [
+    0.0,
+    90.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": ""
+  },
+  {
+   "id": "sand-10",
+   "model": "beach.sun.yellow",
+   "position": [
+    1316,
+    0.9,
+    -1514
+   ],
+   "rotation": [
+    0.0,
+    90.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": ""
+  },
+  {
+   "id": "sand-11",
+   "model": "beach.sun.blue",
+   "position": [
+    1316,
+    0.9,
+    -1521
+   ],
+   "rotation": [
+    0.0,
+    90.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": ""
+  },
+  {
+   "id": "sand-12",
+   "model": "beach.sun.red",
+   "position": [
+    1316,
+    0.9,
+    -1528
+   ],
+   "rotation": [
+    0.0,
+    90.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "tag": ""
   }
  ],
  "roads": [

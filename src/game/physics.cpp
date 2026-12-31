@@ -136,6 +136,13 @@ BodyID Physics::addStaticBoxes(const std::vector<CollisionBox>& boxes) {
     return bodies().CreateAndAddBody(bs, EActivation::DontActivate);
 }
 
+BodyID Physics::addMovingBoxes(const std::vector<CollisionBox>& boxes, vec3 at, quat rot) { // a ship: goes where it is told, and carries who stands on it
+    StaticCompoundShapeSettings cs; for (auto& b : boxes) cs.AddShape(toJ(b.center), toJ(b.rot), new BoxShape(toJ(glm::max(b.half, vec3(0.06f))), 0.05f)); auto res = cs.Create(); if (res.HasError()) { LOGE("Moving boxes: %s", res.GetError().c_str()); return {}; }
+    BodyCreationSettings bs(res.Get(), toJR(at), toJ(rot), EMotionType::Kinematic, Layers::MOVING); bs.mFriction = 0.8f; return bodies().CreateAndAddBody(bs, EActivation::Activate);
+}
+void Physics::moveBody(BodyID id, vec3 to, quat rot, float dt) { if (id.IsInvalid()) return; const vec3 at = fromJ(Vec3(bodies().GetPosition(id))); if (glm::length(at - to) > 5.f) bodies().SetPositionRotationAndVelocity(id, toJR(to), toJ(rot), Vec3::sZero(), Vec3::sZero()); else bodies().MoveKinematic(id, toJR(to), toJ(rot), dt); }
+bool Physics::carries(BodyID id) { return !id.IsInvalid() && bodies().GetMotionType(id) == EMotionType::Kinematic; }
+
 BodyID Physics::addPost(vec3 center, vec3 half) {
     BodyCreationSettings bs(new BoxShape(toJ(half), 0.05f), toJR(center), Quat::sIdentity(), EMotionType::Static, Layers::NON_MOVING);
     bs.mFriction = 0.5f;

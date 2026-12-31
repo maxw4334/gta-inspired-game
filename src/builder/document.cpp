@@ -1,4 +1,5 @@
 #include "builder/map_edit.h"
+#include "builder/district_json.h"
 #include <nlohmann/json.hpp>
 #include <fstream>
 #include <set>
@@ -30,10 +31,28 @@ void from_json(const J& j,Node& n){
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Transform,position,rotation)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Overlay,deleted,transforms)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Road,id,a,b,c1,c2,tier,surface,width,bridge,tunnel)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(DistrictRow,id,name,index)
+
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Parcel,id,bounds,frontYard,backYard)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Object,id,prefab,position,rotation,scale,baked,tag)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Poi,id,kind,name,position,subtype,robbable,missions)
+void to_json(J& j,const Object& o){
+    j={{"id",o.id},{"prefab",o.prefab},{"position",o.position},{"rotation",o.rotation},{"scale",o.scale},{"baked",o.baked},{"tag",o.tag}};
+    writeFeatures(j,o.features);
+}
+void from_json(const J& j,Object& o){
+    o={}; j.at("id").get_to(o.id); j.at("prefab").get_to(o.prefab);
+    o.position=j.value("position",o.position);o.rotation=j.value("rotation",o.rotation);
+    o.scale=j.value("scale",o.scale);o.baked=j.value("baked",false);o.tag=j.value("tag",o.tag);
+    o.features=readFeatures(j);
+}
+void to_json(J& j,const Poi& p){
+    j={{"id",p.id},{"kind",p.kind},{"name",p.name},{"position",p.position},{"subtype",p.subtype},{"robbable",p.robbable},{"missions",p.missions}};
+    writeFeatures(j,p.features);
+}
+void from_json(const J& j,Poi& p){
+    j.at("id").get_to(p.id); j.at("kind").get_to(p.kind);j.at("name").get_to(p.name);
+    j.at("position").get_to(p.position);j.at("subtype").get_to(p.subtype);
+    j.at("robbable").get_to(p.robbable);j.at("missions").get_to(p.missions);
+    p.features=readFeatures(j);
+}
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Prefab,id,category,recipe,mesh,collision,min,max,placeable)
 static void require(bool ok,const std::string& why){if(!ok) throw std::runtime_error(why);}
 static J read(const Path& p){
@@ -82,7 +101,7 @@ void validate(const Document& d,const Catalog& c){
         if(!n.junction.empty())ring(d,n);
     }
     std::array<bool,256> seen{};
-    for(auto& a:d.districts){add(a.id);require(a.index>=0 && a.index<256 && !seen[a.index],"Invalid district");seen[a.index]=true;}
+    for(auto& a:d.districts){checkDistrict(a);add(a.id);require(a.index>=0 && a.index<256 && !seen[a.index],"Invalid district");seen[a.index]=true;}
     for(size_t i=3;i<d.rgba.size();i+=4) if(!seen[d.rgba[i]]) throw std::runtime_error("Unknown district in splatmap");
     for(auto& a:d.parcels){
         add(a.id);
@@ -93,7 +112,7 @@ void validate(const Document& d,const Catalog& c){
     std::set<Id> baked;
     for(auto& o:d.objects){
         if(o.baked)baked.insert(o.id);
-        add(o.id);point(o.position);point(o.rotation);point(o.scale);
+        checkFeatures(o.features);add(o.id);point(o.position);point(o.rotation);point(o.scale);
         require(c.count(o.prefab)&&(o.baked||c.at(o.prefab).placeable),"Unknown or unavailable prefab "+o.prefab);
         for(float s:o.scale) require(s>0 && (o.baked||s<=100),"Invalid scale");
     }
@@ -102,7 +121,7 @@ void validate(const Document& d,const Catalog& c){
         require(baked.count(id)&&!d.overlay.deleted.count(id),"Invalid override "+id);
         point(t.position);point(t.rotation);
     }
-    for(auto& p:d.pois){add(p.id);point(p.position);require(!p.kind.empty()&&!p.name.empty(),"Invalid POI "+p.id);}
+    for(auto& p:d.pois){checkFeatures(p.features);add(p.id);point(p.position);require(!p.kind.empty()&&!p.name.empty(),"Invalid POI "+p.id);}
 }
 Document load(const Path& p,const Catalog& c){
     Document d;

@@ -104,7 +104,8 @@ void Player::fixedUpdate(float dt, vec2 move, bool sprint, bool jump, bool straf
     if (strafe) yaw += clampf(wrapAngle(faceYaw - yaw) * expDecay(14.f, dt), -pace::FACE * dt, pace::FACE * dt);
     yaw = wrapAngle(yaw);
     vec3 cur = fromJ(character->GetLinearVelocity());
-    vec3 horiz = vec3(cur.x, 0, cur.z);
+    const vec3 ground = grounded && phys->carries(character->GetGroundBodyID()) ? fromJ(character->GetGroundVelocity()) : vec3(0); carried = vec3(ground.x, 0, ground.z); // on the deck of a ship
+    vec3 horiz = vec3(cur.x, 0, cur.z) - carriedBefore; carriedBefore = carried;
     // a body has weight: it takes a couple of steps to get going and to pull up
     // Off the stick he runs it out: the harder part of the braking first, then the last step or two at walking pace.
     const bool stopping = glm::dot(desired, desired) < 0.04f; const float going = glm::length(horiz);
@@ -120,7 +121,7 @@ void Player::fixedUpdate(float dt, vec2 move, bool sprint, bool jump, bool straf
     verticalVel += phys->gravity.y * dt;
     if (grounded && verticalVel < 0) verticalVel = -0.5f; // stick to ground on slopes/steps
     jumpCooldown -= dt;
-    character->SetLinearVelocity(toJ(horiz + vec3(0, verticalVel, 0)));
+    character->SetLinearVelocity(toJ(horiz + carried + vec3(0, verticalVel, 0)));
 
     CharacterVirtual::ExtendedUpdateSettings us;
     us.mStickToFloorStepDown = Vec3(0, -0.5f, 0);
@@ -137,7 +138,7 @@ void Player::fixedUpdate(float dt, vec2 move, bool sprint, bool jump, bool straf
     pose.stroke += dt * (2.0f + 2.3f * std::min(pose.speed, 2.6f)) * (pose.swim > 0 ? 1.f : 0.f);
     pose.time += dt; pose.girth = girthOf(outfit);
     // from the ground covered, not the speed asked for: legs stop when a wall does the stopping
-    vec3 went = (curPos - prevPos) / dt;
+    vec3 went = (curPos - prevPos) / dt - carried;
     pose.stride += ((stopping && going > 0.05f ? lerpf(0.42f, 1.f, saturate((going - 0.6f) / 3.f)) : 1.f) - pose.stride) * expDecay(12.f, dt); // pulling up, the steps get short and quick
     pose.advance(dt, glm::length(vec2(went.x, went.z)) < 12.f ? went : velocity, yaw);
     {

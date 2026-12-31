@@ -42,6 +42,9 @@ public:
 
     JPH::BodyID addHeightfield(const std::vector<float>& h, int n, float origin, float step);
     JPH::BodyID addStaticBoxes(const std::vector<CollisionBox>& boxes); // all of them one body
+    JPH::BodyID addMovingBoxes(const std::vector<CollisionBox>& boxes, vec3 at, quat rot);
+    void moveBody(JPH::BodyID id, vec3 to, quat rot, float dt); // in one step
+    bool carries(JPH::BodyID id);                               // ground that takes along who stands on it
     JPH::BodyID addPost(vec3 center, vec3 half);             // a street lamp standing
     JPH::BodyID addFallingPost(vec3 foot, float height, vec3 vel, vec3 spin, bool light = false); // and one knocked down
     void setDoor(JPH::BodyID& id, const CollisionBox* box, bool heavy = false);   // puts it there, moves it, or takes it away (null)

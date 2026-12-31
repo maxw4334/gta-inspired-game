@@ -1,4 +1,5 @@
 #include "game/curb.h"
+#include "builder/district.h"
 #include <map>
 #include "game/street_awareness.h"
 #include "game/peds.h"
@@ -165,17 +166,30 @@ void PedSystem::cower(Ped& p, vec3 from, float time) {
 
 void PedSystem::spawnAround(vec3 pp, vec3 camPos, vec3 camFwd) {
     const vec2 here(pp.x, pp.z);
-    std::vector<int> cand;
+    // Sand loops are much longer than most sidewalk loops. Weight the
+    // candidates rather than multiplying an already saturated probability.
+    struct Candidate { int loop; float cumulative; };
+    std::vector<Candidate> cand;
+    float total=0;
     for (size_t i = 0; i < world->sidewalks.size(); i++) {
         const auto& loop = world->sidewalks[i];
         const vec2 nearest = glm::clamp(here, loop.mn, loop.mx);
-        if (glm::length(nearest - here) < 116.f) cand.push_back((int)i);
+        if (glm::length(nearest - here) >= 116.f) continue;
+        float weight=loop.sand ? builder::sandWeight(builder::districtRules(int(loop.district)),localHour) : 1.f;
+        if(weight<=0)continue;
+        // A density below one also throttles an isolated stretch of sand
+        // where candidate weights alone would divide out.
+        if(weight<1.f && !rng.chance(weight))continue;
+        total+=std::max(1.f,weight);
+        cand.push_back({int(i),total});
     }
     if (cand.empty()) return;
     const bool regular = spawnMin > 20.f;
     const float minimum = regular ? 22.f : spawnMin;
     for (int tries = 0; tries < 10 && (int)peds.size() < maxPeds; tries++) {
-        int li = cand[rng.next() % cand.size()];
+        const float draw=rng.f()*total;
+        auto pick=std::find_if(cand.begin(),cand.end(),[&](auto& c){return draw<c.cumulative;});
+        int li=(pick==cand.end()?cand.back():*pick).loop;
         auto& l = world->sidewalks[li];
         const vec2 mid = (l.mn+l.mx)*.5f;
         const auto area = district_life::area(l.district,mid.x,mid.y);
@@ -205,7 +219,9 @@ void PedSystem::spawnAround(vec3 pp, vec3 camPos, vec3 camFwd) {
             p.corner = (edge + p.dir) & 3;
         }
         if (best >= 116.f) continue;
-        p.pos = vec3(q.x, l.y, q.y);
+        const float ground=l.sand ? world->heightAt(q.x,q.y) : l.y;
+        if(l.sand && ground<=WATER_LEVEL+.1f)continue;
+        p.pos = vec3(q.x, ground, q.y);
         bool crowded = false;
         for (const auto& other : peds)
             if (glm::length(other.pos - p.pos) < 2.f) { crowded = true; break; }

@@ -57,7 +57,7 @@ struct Landmark {
     int garage = 0; // which workshop: 0 Fresh Coat, 1 Apex (performance), 2 Afterglow (looks), 3 Low Tide (no questions): data/garages.json
 };
 
-struct ParkingSpot { vec3 pos; float yaw; District district; bool lot = false; float aisle = 0; };
+struct ParkingSpot { vec3 pos; float yaw; District district; bool lot = false; float aisle = 0; bool import = false; /* fresh off a ship */ };
 
 // Pedestrian walking loop around a block: a rectangle down the middle of its sidewalk band.
 struct SidewalkLoop { vec2 mn, mx; float y; District district; bool sand = false; }; // sand: open ground, no kerbs and no roads to cross
@@ -77,7 +77,8 @@ struct ChunkData {
 };
 
 // Something put on the map by hand (builder/layer.h): a model of world/prefabs.h, where it stands and what it is in the game.
-struct Placed { std::string id, model; vec3 pos{0}; quat rot{1, 0, 0, 0}; vec3 scale{1}; std::string tag; };
+struct Slip { vec3 at{0}; float yaw = 0; int from = 0, until = 0, every = 0; }; // where a boat can tie up, and when one calls (minutes of the day; every 0: nobody does)
+struct Placed { std::string id, model; vec3 pos{0}; quat rot{1, 0, 0, 0}; vec3 scale{1}; std::string tag; std::vector<Slip> slips; };
 
 struct WorldData {
     // Everything of the city's that stands on a lot of its own: what the bulldozer can have. fixed: the game needs it.
