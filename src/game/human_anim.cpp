@@ -513,7 +513,9 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
     // ---- the capture, where there is one: it takes the gait's place, and everything the moment asks for goes on top of it
     const float mk = p.mo.k * (1 - air) * (1 - p.dive) * (1 - saturate(p.seat)) * (1 - gnd) * (1 - cr) * (p.coverKind == 2 ? 1.f : 1 - p.cover) * (1 - saturate(off * 1.5f));
     const float mkL = mk * lerpf(1.f, m, std::max(aim, brawl)), mkU = mk * (1 - aim) * (1 - guard) * (1 - brawl); // legs, trunk and arms
-    quat legQ[2][3], moQ[3]; vec3 moAnkle[2];
+    quat legQ[2][3], moQ[3]; vec3 moAnkle[2]{vec3(0), vec3(0)}; // set, though only used with a capture: nothing times a stray NaN is still a NaN
+    for (auto& l : legQ) for (auto& q : l) q = quat(1, 0, 0, 0);
+    for (auto& q : moQ) q = quat(1, 0, 0, 0);
     // How men carry it: hips that stay level and square under shoulders that do the turning. (The recordings are of whoever was in the
     // room, and tools/mocap/gaits.py has them swing their hips further still, which suits some people and not him.)
     const float man = fem ? 0.f : (1 - 0.7f * saturate(p.limp)) * (1 - saturate(p.stoop)) * (dir.y > -0.2f ? 1.f : 0.4f);
@@ -675,7 +677,7 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
         if (brawl > 0) stand = mixv(stand, i ? vec3(-0.165f, h, -0.17f) : vec3(0.120f, h, 0.17f), brawl * (1 - cr));
         vec3 ankle = mixv(stand, gait, m);
         float fp = lerpf(standPitch, pitch, m);
-        ankle = mixv(ankle, moAnkle[i], mkL);
+        if (mkL > 0) ankle = mixv(ankle, moAnkle[i], mkL);
         if (const float held = (1 - air) * (1 - p.dive) * (1 - gnd) * (1 - p.swim) * (p.seat > 0 ? 0.f : 1.f); held > 0) { ankle += p.plant[i] * held; footYaw += p.plantYaw[i] * held; }
         if (air > 0) {
             vec3 tuck = pel + (i ? vec3(-0.10f, -0.56f, 0.20f) : vec3(0.10f, -0.76f, -0.16f));
@@ -760,8 +762,9 @@ void solveHuman(const Skeleton& sk, const HumanPose& p, BonePose& o) {
         return q + qt * vec3(s * d, 0, 0);
     };
     // ---- arms: swing opposite the legs
-    vec3 wrist[2]; quat handQ[2]; vec3 elbowPole[2]; float ik[2] = {0, 0}; vec3 shoulder[2]; float curl[2];
-    quat fkU[2], fkF[2];
+    const vec3 o3(0); const quat oq(1, 0, 0, 0);
+    vec3 wrist[2]{o3, o3}; quat handQ[2]{oq, oq}; vec3 elbowPole[2]{o3, o3}; float ik[2] = {0, 0}; vec3 shoulder[2]{o3, o3}; float curl[2]{0, 0};
+    quat fkU[2]{oq, oq}, fkF[2]{oq, oq};
     for (int i = 0; i < 2; i++) {
         float s = i ? -1.f : 1.f;
         int A = i ? B_CLAV_R : B_CLAV_L;
