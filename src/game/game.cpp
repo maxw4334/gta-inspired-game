@@ -1711,7 +1711,7 @@ void Game::drawHud(const Lighting& L) {
         float r = 116 * s;
         float mx = 34 * s + r, my = H - 44 * s - r;
         if (input->lastDevice == InputDevice::Touch) { r = 94 * s; mx = 0.16f * H + r; my = 20 * s + r; } // in the corner, past PAUSE and above where the thumb rests
-        if (shopOpen < 0 && !garage.open) drawMinimap(mx, my, r, 0.92f);
+        if (shopOpen < 0 && !garage.open && !dev.open) drawMinimap(mx, my, r, 0.92f);
         if (shopOpen < 0 && !garage.open && briefTimer <= 0) { // the next turn: over the map, or to the left of it on a phone
             if (input->lastDevice == InputDevice::Touch) drawTurnPanel(mx + r + 22 * s, my - 31 * s, 270 * s);
             else drawTurnPanel(mx - r, my - r - 82 * s, std::max(2 * r, 264 * s));
@@ -1729,7 +1729,7 @@ void Game::drawHud(const Lighting& L) {
         if (!garage.open) ui::text(tx, ty + (96 + hudDrop()) * s, weather.describe(), 18 * s, vec4(0.8f, 0.88f, 1.f, 0.85f), 2);
         drawWantedHud(tx, ty + (124 + hudDrop()) * s, s);
         if (g_settings.perfOverlay > 0 && shopOpen < 0 && !garage.open) {
-            drawPerfOverlay(20 * s, touchHud ? 250 * s : 16 * s); // on a phone, under the map and its bars
+            drawPerfOverlay(dev.open ? 580 * s : 20 * s, touchHud ? 250 * s : 16 * s); // on a phone, under the map and its bars
         }
         // vehicle speed
         drawGarage(W, H, s);

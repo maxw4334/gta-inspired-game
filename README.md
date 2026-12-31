@@ -12,7 +12,7 @@ This is a personal test project and is not distributed.
 ## Status: version 0.53.0
 
 Latest changes:
-- **0.53:** the Glades airfield rebuilt (runway 18/36 with its markings and lights, taxiway, apron, three open hangars, terminal, glazed tower with radar and beacon, fuel farm, fence and gate), four aircraft models, two planes that take off, fly a circuit and land, and shooting out of car windows.
+- **0.53:** the Glades airfield rebuilt (runway 18/36 with its markings and lights, taxiway, apron, three open hangars, terminal, glazed tower with radar and beacon, fuel farm, fence and gate), four aircraft models, two planes that take off, fly a circuit and land, shooting out of car windows, and a developer menu on F6.
 - **0.52:** a street plan with ranks (avenues with a turning lane, collectors with marked parking and bus bays, back streets that end in small squares before the avenues), signals where downtown needs them, house lots with proper front and back yards, drifts you can hold, brakes with bite, a film crew for Auto Drive, fences in every neighborhood with places of their own, bigger takes, guided lessons, signs on both faces, gas pumps with wreckage.
 - **0.51:** carjackings you can see (yanked out, shoved out of the far door, hands up, or hanging on to the moving car), wider city streets, solid car doors and buildings for everybody on foot, junctions that stay clear, traffic that untangles itself.
 - **0.50:** direction arrows on the road, quicker Auto Drive, painted parking spaces that traffic uses, plastic trim that tears off, a details card for any car you stand beside, police who get past traffic and run when they are stuck, the console on F5.

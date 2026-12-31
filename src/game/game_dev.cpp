@@ -65,7 +65,7 @@ void Game::devPage(int tab, void* out) {
     case 2: {
         const int h = (int)hour, m = (int)((hour - h) * 60); char t[16]; snprintf(t, sizeof t, "%d:%02d", h, m); r.slide("Time of day", hour, 0.f, 23.75f, 0.25f, 2); r.rows.back().value = t; r.flag("Stop the clock", d.clock);
         static const char* W[] = {"Dynamic", "Clear", "Rain", "Storm"}; r.pick("Weather", W[(int)weather.mode()], [this](int k) { const vec3 p = playerTargetPos(); weather.setMode((WeatherMode)(((int)weather.mode() + k + 4) % 4), vec2(p.x, p.z)); });
-        r.flag("Free camera (close the menu to fly)", d.fly); r.slide("Camera speed", d.flySpeed, 2.f, 200.f, 2.f, 0, " m/s");
+        r.flag("Free camera", d.fly); r.slide("Camera speed", d.flySpeed, 2.f, 200.f, 2.f, 0, " m/s");
         if (nav.picked && !nav.path.empty()) r.press("Go to the map marker", [this] { const vec2 p = nav.path.back(); devGo(vec3(p.x, world.data.heightAt(p.x, p.y), p.y)); });
         r.head("Go to"); std::vector<int> all(world.data.landmarks.size()); for (size_t i = 0; i < all.size(); i++) all[i] = (int)i; std::sort(all.begin(), all.end(), [&](int a, int b) { return world.data.landmarks[a].name < world.data.landmarks[b].name; });
         for (int i : all) { const auto& l = world.data.landmarks[i]; const vec3 p = l.pos; r.press(l.name, [this, p] { devGo(p); }, num(glm::length(p - playerTargetPos()) / 1609.34f, 1) + " mi"); } break; }
@@ -85,6 +85,11 @@ void Game::devPage(int tab, void* out) {
 bool Game::updateDev(float& dt) {
     Dev& d = dev; Actions& a = input->a; dt *= d.pace;
     static const char* test = getenv("BK_DEV"); if (test && !d.tested && gameTime > 1) { d.tested = true; d.open = true; d.tab = atoi(test); if (std::strchr(test, 'x')) d.boxes = d.roads = d.parking = d.splines = d.telemetry = true; } // debug: opens at this page; x: everything shown
+    if (test && std::strchr(test, 's')) { // debug: every car, then every place, then all of it cleared away
+        static int n = 0, wait = 0; const int cars = (int)vehicleLib.defs.size(), places = (int)world.data.landmarks.size();
+        if (++wait % 12 == 0) { if (n < cars) devSpawn(vehicleLib.defs[n], n % 3 != 0); else if (n == cars) { DevRows r; devPage(0, &r); for (auto& q : r.rows) if (q.label.rfind("Remove", 0) == 0) q.act(0); LOGI("dev: %zu cars left", vehicles.size()); }
+            else if (n < cars + 1 + places) { if (n == cars + 1 + places / 2 && current) { current->occupied = false; current = nullptr; } devGo(world.data.landmarks[n - cars - 1].pos); } else if (n == cars + 1 + places) LOGI("dev: been everywhere, at %.1f above ground", playerTargetPos().y - world.data.heightAt(playerTargetPos().x, playerTargetPos().z)); n++; for (int t = 0; t < 5; t++) { DevRows r; devPage(t, &r); } }
+    }
     if (input->devPressed) { input->devPressed = false; d.open = !d.open && !paused && !showMap && shopOpen < 0 && !garage.open; if (audioOk) audio.playUI(Sfx::Click, 0.35f); }
     if (paused || showMap || shopOpen >= 0 || garage.open) d.open = false;
     if (current) { current->devPower = d.power; current->devGrip = d.grip; for (auto& e : vehicles) if (e.v.get() != current) e.v->devPower = e.v->devGrip = 1; }
@@ -132,7 +137,7 @@ void Game::drawDev(float W, float H) {
         if (r.kind == Slider) { const float x = x0 + w * 0.48f, l = w * 0.34f; ui::rect(x, y + 16 * s, l, 5 * s, vec4(1, 1, 1, 0.18f)); ui::rect(x, y + 16 * s, l * r.at, 5 * s, teal); ui::circle(x + l * r.at, y + 18.5f * s, 7 * s, white); }
     }
     if (n > seen) { const float t = TOP * s, l = seen * ROW * s; ui::rect(x0 + w + 2 * s, t, 4 * s, l, vec4(1, 1, 1, 0.1f)); ui::rect(x0 + w + 2 * s, t + l * d.scroll / n, 4 * s, l * seen / n, vec4(1, 1, 1, 0.5f)); }
-    const char* hint = input->lastDevice == InputDevice::Gamepad ? "D-pad  A choose  B close  LB / RB page" : input->lastDevice == InputDevice::Touch ? "Tap a row. Back closes" : "Click, or arrows and Enter.  Q / E page  F6 close"; ui::text(x0, H - 46 * s, hint, 14 * s, soft);
+    const char* hint = input->lastDevice == InputDevice::Gamepad ? "D-pad  A choose  B close  LB / RB page" : input->lastDevice == InputDevice::Touch ? "Tap a row. Back closes" : "Click, or arrows and Enter   Q / E page"; ui::text(x0, H - 46 * s, hint, 14 * s, soft);
 }
 
 // Lines in the world, drawn over the picture.
