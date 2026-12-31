@@ -793,7 +793,7 @@ void Vehicle::prePhysics(float dt) {
         float power = topPower(def);
         float cd = power / (def.topSpeed * def.topSpeed * def.topSpeed) * 0.93f;
         vec3 drag = -v * (spd * cd * (1.f - 0.32f * draft));
-        if (grounded && offRoad && def.style != "suv" && def.style != "pickup") drag -= v / spd * def.mass * 0.7f; // soft ground
+        if (grounded && offRoad && def.style != "suv" && def.style != "pickup") drag -= v / spd * def.mass * 0.45f; // soft ground
         if (grounded) drag -= v / spd * def.mass * (0.13f + (appliedThrottle < 0.05f && spd > 2.f ? 0.55f + regen() : 0.f)); // and engine braking off the throttle
         if (def.locked && playerDriving && grounded == 4 && !offRoad) { // wound up against itself in a tight turn
             const float f = axle::scrub(centreLock, steerSmoothed * steerLimit(), spd, gripScale) * def.mass; const vec3 at = curPos + curRot * vec3(0, 0, def.wheelbase * 0.5f);

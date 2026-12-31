@@ -1698,7 +1698,7 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
             if (!bore) for (float s : {-1.f, 1.f}) {
                 int n = std::max(1, (int)std::ceil(plen / 0.5f)), start = -1;
                 for (int k = 0; k <= n; k++) {
-                    bool open = k == n || joined(glm::mix(p0, p1, (k + 0.5f) / n) + side * (s * (hw + 0.3f)));
+                    const vec2 post = glm::mix(p0, p1, (k + 0.5f) / n) + side * (s * (hw + 0.3f)); bool open = k == n || joined(post); for (auto& o : g.rings) open |= glm::length(post - o.at) < o.r + 5.6f; // none across a roundabout
                     if (!open && start < 0) start = k;
                     if (open && start >= 0) {
                         float u0 = (float)start / n, u1 = (float)k / n; if (e.drawn) { if (start == 0) u0 += (s > 0 ? c0.y : c0.x) * 1.04f / std::max(plen, 1.f); if (k == n) u1 += (s > 0 ? c1.y : c1.x) * 1.04f / std::max(plen, 1.f); } float um = (u0 + u1) * 0.5f, half = plen * (u1 - u0) * 0.5f;

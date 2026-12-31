@@ -27,7 +27,7 @@ public:
 private:
     struct Ray { vec3 from, dir; };
     struct Hit { bool on = false; vec3 at{0}, normal{0, 1, 0}; };
-    enum class Pick { None, Placed, Note, Building, Road, Mark, Drawn };
+    enum class Pick { None, Placed, Note, Building, Road, Mark, Drawn, Junction };
     enum class Mode { Select, Bulldoze, Roads, Ground };
     Game game; Renderer* renderer = nullptr; Input* input = nullptr; SDL_Window* window = nullptr;
     builder::Layer layer, saved; std::vector<builder::Layer> past, ahead;

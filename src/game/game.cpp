@@ -1109,7 +1109,7 @@ void Game::update(float dt) {
         if (v.v.get() == current) { // wheel by wheel, and the hole other cars punch in the air
             for (int i = 0; i < 4; i++) {
                 vec3 w = v.v->wheel(i).contact ? v.v->wheel(i).point : vp;
-                v.v->wheelGrip[i] = world.paved(vec2(w.x, w.z)) ? 1.f : std::min(1.f, (chunky ? 0.94f : 0.76f) * v.v->def.dirtGrip);
+                v.v->wheelGrip[i] = world.paved(vec2(w.x, w.z)) ? 1.f : std::min(1.f, (chunky ? 0.94f : 0.82f) * v.v->def.dirtGrip);
             }
             float draft = 0; vec3 f = v.v->forward();
             if (v.v->speed() > 18.f) for (auto& o : vehicles) {

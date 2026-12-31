@@ -130,7 +130,7 @@ void Game::updateAudio(float dt) {
     static const bool trace = getenv("BK_ENGINE_TRACE") != nullptr; // debug: what the player's car sounds like, twice a second
     if (static float next = 0; trace && current && (next -= dt) <= 0) {
         next = 0.5f;
-        LOGI("engine %s: %s %.0f rpm, gear %d, %.0f mph", current->def.id.c_str(), ENGINE_NAMES[current->def.engine], engineSpeed(*current), current->gear(), current->speed() * 2.237f);
+        LOGI("engine %s: %s %.0f rpm, gear %d, %.0f mph (drift %.2f stability %.2f anti-lock %.2f)", current->def.id.c_str(), ENGINE_NAMES[current->def.engine], engineSpeed(*current), current->gear(), current->speed() * 2.237f, current->showDrift.peak, current->showEsc.peak, current->showAbs.peak);
     }
     if (current && !current->wrecked && !flight.active) { fill(s.cars[0], *current); s.cars[0].engineOn = engineDelay <= 0 || a.throttle > 0.2f; }
     std::vector<std::pair<float, Vehicle*>> nearby;

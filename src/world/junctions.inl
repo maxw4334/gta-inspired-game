@@ -35,6 +35,7 @@ void planJunctions(Gen& g) {
         else if (static const bool stops = getenv("BK_STOPS") != nullptr; !stops && town && !coral && !dirt && !n.through && (centre || (best == 3 && worst == 3)) && inc[i].size() >= 4) n.control = RoadNode::Lights; // two busy streets: taking turns one by one holds everybody up
         else if (coral) n.control = RoadNode::Yield;
         else n.control = widest > narrowest + 1.f || best < worst ? RoadNode::Yield : RoadNode::AllWay;
+        if (g.edits && !n.ring) for (auto& o : g.edits->rules) if (glm::length(o.at - n.pos) < 6.f) n.control = (RoadNode::Control)o.control; // somebody has decided it
         count[n.control]++;
         for (int ei : inc[i]) {
             RoadEdge& e = w.edges[ei]; vec2 u = away(e);
