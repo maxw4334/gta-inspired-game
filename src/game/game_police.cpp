@@ -996,11 +996,12 @@ void Game::updatePolice(float dt) {
             traffic.reports.pending.delay = std::max(traffic.reports.pending.delay, incident.remaining);
         }
         if (incident.tick(dt) && wastedTimer < 0 && bustedTimer < 0) {
-            if (mission.active && dispatch::hold(mission, mission.place == incident.store)) {
+            if (mission.active && !mission.lesson && dispatch::hold(mission, mission.place == incident.store)) {
                 traffic.reports.record(place.pos, 1, 25.f);
             } else {
                 const bool lender = place.type == LandmarkType::Payday && !place.pay.empty() && !wantedStars;
-                const int response = 1; // updatePayday handles casualties and explosives
+                const int response = training() ? 1 : place.type==LandmarkType::Payday || commercial(place) ?
+                    (incident.desk ? 3 : 2) : incident.cashTake>2500 ? 2 : 1;
                 if (lender) traffic.reportedLender = incident.store;
                 forceWanted(localCall ? std::max(response, traffic.reports.pending.stars) : response,
                             lender ? place.pay[Landmark::PFrontOut] : place.pos);
@@ -1356,7 +1357,7 @@ void Game::updatePolice(float dt) {
         if (opts.god || grapple.grace > 0) bustTimer = 0;
         if (bustTimer > bustLimit()) {
             if (current) exitVehicle();
-            traffic.security.goods = {};
+            fenceBag = {};
             traffic.security.shop = {};
             bustedTimer = 4.f; bustTackled = false;
             bustTimer = 0;

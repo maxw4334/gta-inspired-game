@@ -4,7 +4,7 @@
 #include <algorithm>
 
 namespace {
-enum ShopKind { K_WEAPON, K_AMMO, K_ARMOR, K_HEAL, K_DRINK, K_OUTFIT, K_CAR, K_HAIR, K_BEARD, K_DYE, K_SHOES, K_HAT, K_GLASSES, K_INK, K_FETCH, K_CLONER, K_CIRCUIT, K_SCANNER, K_LASER, K_RADIO, K_TAG, K_JAMMER, K_MARKED, K_FENCE, K_LEAVE };
+enum ShopKind { K_WEAPON, K_AMMO, K_ARMOR, K_HEAL, K_DRINK, K_OUTFIT, K_CAR, K_HAIR, K_BEARD, K_DYE, K_SHOES, K_HAT, K_GLASSES, K_INK, K_FETCH, K_CLONER, K_CIRCUIT, K_SCANNER, K_LASER, K_RADIO, K_TAG, K_JAMMER, K_MARKED, K_FENCE, K_PAPERS, K_LEAVE };
 
 struct OutfitDef { const char* name; int price; uint32_t shirt, pants, shoes, shirt2; uint8_t top, bottom, shoe; uint8_t pattern = PAT_NONE; float loose = 0; };
 const OutfitDef OUTFITS[] = {
@@ -148,6 +148,7 @@ void Game::buildShopItems() {
         shopItems.push_back({"Treatment", playerHealth >= 99.f ? "you're healthy" : "restores full health", 100, K_HEAL, 100});
         break;
     case LandmarkType::Bar:
+        if (shop_loot::buyer(l.name)!=shop_loot::Buyer::None) break;
         shopItems.push_back({"Cafecito", "+10 health", 5, K_DRINK, 10});
         shopItems.push_back({"Rum punch", "+25 health", 14, K_DRINK, 25});
         shopItems.push_back({"Pelican platter", "+60 health", 40, K_DRINK, 60});
@@ -198,28 +199,48 @@ void Game::buildShopItems() {
         shopItems.push_back({"Laser removal", player.outfit.looks.ink ? "" : "nothing to remove", 600, K_INK, 0});
         break;
     case LandmarkType::Garage:
+        if(l.garage==3 && mission.active && mission.lesson==3 && mission.stage==3 && mission.place==shopOpen) {
+            Vehicle* v=carById(mission.scanId);
+            if(v && !v->kept && !v->wrecked && glm::length(v->position()-l.counter)<35.f)
+                shopItems.push_back({"Register "+v->stock().name,"Clear tracker and keep the car",std::max(250,carPrice(v->stock().id)/10),K_PAPERS,0});
+        }
         for (int i = 0; i < (int)myCars.size(); i++) shopItems.push_back({vehicleLib.get(myCars[i].model)->name, myCars[i].wrecked ? "a write-off: rebuilt from the ground up" : "bring it to the bay", myCars[i].wrecked ? 100 + carPrice(myCars[i].model) / 10 : 0, K_FETCH, i});
         if (myCars.empty()) shopItems.push_back({"No cars of yours yet", "drive one in and spend something on it", 0, K_FETCH, -1});
         break;
     default: break;
     }
-    if (l.type == LandmarkType::Bar || (l.type == LandmarkType::Garage && l.garage == 3)) {
-        const int offer = traffic.security.goods.quote();
+    if (auto buyer=shop_loot::buyer(l.name); buyer!=shop_loot::Buyer::None) {
+        const int offer = fenceBag.quote(buyer);
         shopItems.push_back(ShopItem{offer > 0 ? "Sell stolen goods for $" + std::to_string(offer) : "Fence - no goods",
-            offer > 0 ? "Sell all bagged valuables" : "Bring stolen merchandise here", 0, K_FENCE, offer});
-        if (marked > 0) { const int pays = (int)(marked * markedRate()); shopItems.push_back(ShopItem{"Change $" + std::to_string(marked) + " in marked bills for $" + std::to_string(pays), "Clean money, less the fence's share", 0, K_MARKED, pays}); }
+            offer > 0 ? buyer==shop_loot::Buyer::Watch ? "Jewelry and watches +25% of face" : buyer==shop_loot::Buyer::Pawn ? "Electronics +25% of face" : buyer==shop_loot::Buyer::Port ? "Cargo +25% of face" : "Sell all bagged valuables" : "Bring stolen merchandise here", 0, K_FENCE, offer});
+        if (marked > 0) { const int pays = shop_loot::wash(marked,buyer,markedRate()); shopItems.push_back(ShopItem{"Change $" + std::to_string(marked) + " in marked bills for $" + std::to_string(pays), "Clean money, less the fence's share", 0, K_MARKED, pays}); }
     }
     shopItems.push_back({"Leave", "", 0, K_LEAVE, 0});
     shopSel = std::min(shopSel, (int)shopItems.size() - 1);
 }
 
 void Game::shopBuy(int i) {
-    if (i < 0 || i >= (int)shopItems.size()) return;
+    if (shopOpen<0 || shopOpen>=int(world.data.landmarks.size()) || i < 0 || i >= (int)shopItems.size()) return;
     const ShopItem it = shopItems[i];
     if (it.kind == K_LEAVE) { shopOpen = -1; return; }
+    const auto buyer=shop_loot::buyer(world.data.landmarks[shopOpen].name);
+    if ((it.kind==K_FENCE || it.kind==K_MARKED) && wantedStars > (buyer==shop_loot::Buyer::Storage ? 1 : 0)) {
+        showToast("Lose the police before trading here",2.f); return;
+    }
+    if(it.kind==K_PAPERS) {
+        Vehicle* v=carById(mission.scanId);
+        if(!mission.active || mission.lesson!=3 || mission.stage!=3 || mission.place!=shopOpen || !v ||
+           v->wrecked || v->kept || myCars.size()>=12 || wantedStars || money<it.price ||
+           glm::length(v->position()-world.data.landmarks[shopOpen].counter)>=35.f) {
+            showToast("Check the car, cash, police heat and garage space",3.f); return;
+        }
+        money-=it.price; traffic.security.strip(mission.scanId); noteCar(*v); finishHotWheels(mission.scanId);
+        showToast("Registered and saved",2.f); shopOpen=-1; saveProgress(); return;
+    }
     if (it.kind == K_FENCE) {
-        auto& goods = traffic.security.goods;
-        if (it.arg > 0 && goods.quote() == it.arg && goods.sell(money,it.arg)) {
+        auto& goods = fenceBag;
+        if (it.arg > 0 && goods.quote(buyer) == it.arg && goods.sell(money,it.arg,buyer)) {
+            if(mission.active && (mission.lesson==2 || (mission.score && mission.stage==5))) mission.soldGoods=true;
             if (audioOk) audio.playUI(Sfx::Cash);
             showToast("Merchandise sold for $" + std::to_string(it.arg), 2.5f);
             saveProgress();
@@ -228,7 +249,9 @@ void Game::shopBuy(int i) {
         return;
     }
     if (it.kind == K_MARKED) {
-        if (marked > 0 && it.arg == (int)(marked * markedRate())) { money += it.arg; marked = 0; if (audioOk) audio.playUI(Sfx::Cash); showToast("Clean: $" + std::to_string(it.arg), 2.5f); saveProgress(); }
+        if (marked>0 && it.arg>0 && money<=2147483647-it.arg && it.arg==shop_loot::wash(marked,buyer,markedRate())) {
+            if(mission.active && (mission.lesson==2 || (mission.score && mission.stage==5))) mission.washed=true;
+            money += it.arg; marked = 0; if (audioOk) audio.playUI(Sfx::Cash); showToast("Clean: $" + std::to_string(it.arg), 2.5f); saveProgress(); }
         buildShopItems(); return;
     }
     // things that would be wasted
@@ -317,6 +340,7 @@ bool Game::updateShop() {
                 lock.cancel(); a.enterExitPressed = true;
             } else if (!showMap && !paused) lock.cabin(seated && !(lock.premium && sec.keyCloner) ? frameDt * workHands(frameDt, true, lock.premium) * (circuitKit ? 1.25f : 1.f) : frameDt, seated, sec.keyCloner);
             if (lock.stage == Stage::Done) {
+                if(mission.active && mission.lesson==3 && mission.scanId==id && mission.stage==2) mission.stage=3;
                 sec.unlock(id); hands = {}; engineDelay = 0.8f;
                 if (audioOk) { if (current->def.motor > 0) audio.play(Sfx::Chime, current->position(), 0.6f, 1.25f); else audio.play(Sfx::CarStart, current->position(), 1.f, ENGINE_VOICES[current->def.engine].starter); }
             }
@@ -336,6 +360,7 @@ bool Game::updateShop() {
             if (same && still && lock.stage != Stage::Door && stepToDoor(frameDt, *car)) share = lock.loud ? 1.f : workHands(frameDt, false, lock.premium);
             sec.pending = lock.door(frameDt * share, a.enterExitPressed, a.firePressed, same && still);
             sec.quiet = !lock.loud;
+            if (sec.pending && mission.active && mission.lesson==3 && mission.scanId==lock.id) mission.stage=2;
             if (sec.pending && lock.loud) smashDoorGlass(*car);
             if (!lock.active) { doorWalk = {}; hands = {}; }
             a.enterExitPressed = sec.pending;
@@ -433,12 +458,12 @@ void Game::drawShopPrompt(float W, float H, float s) {
     if (job.counterJob && job.store == i && !job.outside && job.active()) return;
     if (i < 0 || !clerkServes(i)) return;
     const Landmark& l = world.data.landmarks[i];
-    const char* verb = (goodsHeld() || marked > 0) && (l.type == LandmarkType::Bar || (l.type == LandmarkType::Garage && l.garage == 3)) ? "sell stolen goods" : l.type == LandmarkType::Hospital ? "get treated" : l.type == LandmarkType::Garage ? "fetch a car" : (l.type == LandmarkType::Bar || l.type == LandmarkType::Burger ? "order" : l.type == LandmarkType::Barber ? "get a cut" : l.type == LandmarkType::Tattoo ? "get inked" : "shop");
+    const char* verb = shop_loot::buyer(l.name)!=shop_loot::Buyer::None ? "meet the fence" : l.type == LandmarkType::Hospital ? "get treated" : l.type == LandmarkType::Garage ? "fetch a car" : (l.type == LandmarkType::Bar || l.type == LandmarkType::Burger ? "order" : l.type == LandmarkType::Barber ? "get a cut" : l.type == LandmarkType::Tattoo ? "get inked" : "shop");
     std::string msg = std::string("Press ") + buttonName("enter") + " to " + verb;
     if (input->lastDevice == InputDevice::Touch) msg = std::string("Tap ENTER to ") + verb;
     if (const char* label = robberyLabel(i)) {
         if (std::string(label) != "Robbable") msg += std::string(" / ") + label;
-        else if (counterTarget(l) && (mission.active || wantedStars || traffic.security.shop.active()))
+        else if (counterTarget(l) && ((mission.active && !mission.lesson) || wantedStars || traffic.security.shop.active()))
             msg += " / Robbery unavailable";
         else msg += ", or aim a gun to rob it";
     }

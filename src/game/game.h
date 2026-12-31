@@ -129,8 +129,12 @@ private:
     void closeCounter(); void updateCounter(float dt); void jamAlarm();
     void drawCounter(float W, float H, float s);
     void robMark(int index, float x, float y, float r) const;
+    static bool watchCounter(const Landmark& l) {
+        return l.name=="Calusa Watch & Jewelry" || l.name=="Meridian Pawn";
+    }
+    static bool commercial(const Landmark& l) { return watchCounter(l) || l.type==electronicsCounter(); }
     static bool counterTarget(const Landmark& l) {
-        return l.enterable && l.shop.empty() &&
+        return l.enterable && l.shop.empty() && shop_loot::buyer(l.name)==shop_loot::Buyer::None &&
             (l.type == LandmarkType::Store || l.type == LandmarkType::Sneakers || l.type == electronicsCounter());
     }
     const char* robberyLabel(int index) const;
@@ -265,6 +269,7 @@ private:
         bool fresh = true, touched = false, robbed = false, booked = false, reported = false, calledIn = false, gone = false, loud = false, panelOff = false, cracked = false, warned = false, calmed = false, yield = false, guardMad = false, guardOut = false, told = false, asked = false, keeperDone = false; float bang = 0, word = 0; std::vector<uint32_t> dead;
     } payday;
     std::vector<GpuMesh*> ownMeshes; // made the first time they are drawn, let go of at the end
+    shop_loot::Goods fenceBag; // on the player, independent of vehicle security and the yard
     int marked = 0; // marked bills carried: no good until a fence has changed them
     float markedRate() const; void openPayday(int lm); void closePayday(); bool payRecord(); void payReport(const char* how, float within); void payEarn(int amount, int kind); int paydayChoice(vec3& at) const;
     void paydayInput(float dt); void updatePayday(float dt); void paydayPose(HumanPose& p, const mat4& root) const; void renderPayday(); void drawPayday(float W, float H, float s); void paydayBot(float dt);
@@ -448,10 +453,14 @@ private:
     // missions (game_missions.cpp)
     enum class MissionType : uint8_t { Hit, Steal, Robbery, Courier, Takedown, Turf, Getaway };
     static constexpr int BIG_JOB_AFTER = 3; // ordinary jobs for a contact before they offer their big one
-    struct Contact { std::string name, intro; int landmark = -1; vec3 pos{0}; std::vector<MissionType> offers; int done = 0; bool bigDone = false; bool bigReady() const { return done >= BIG_JOB_AFTER && !bigDone; } };
+    struct Contact { std::string name, intro; int landmark = -1; vec3 pos{0}; std::vector<MissionType> offers; int done = 0; bool bigDone = false; int regional=0; bool bigReady() const { return !regional && done >= BIG_JOB_AFTER && !bigDone; } };
     // one part of a multi-stage job
     struct JobStep { MissionType type; int place = -1, dest = -1; std::string title, brief; int reward = 0; const char* carId = nullptr; };
     struct Mission {
+        int lesson=0, score=0, haul=0;
+        uint32_t scanId=0;
+        bool soldGoods=false, washed=false;
+        int saleBalance=-1;
         bool active = false;
         MissionType type = MissionType::Hit;
         int contact = -1, place = -1, dest = -1, stage = 0;
@@ -481,6 +490,13 @@ private:
     bool bannerPassed = false;
     std::string bannerSub, bannerTitle; // title: empty for a mission
     void initMissions();
+    void initBuyers();
+    void finishHotWheels(uint32_t id);
+    int lessonsDone = 0; bool lessonSample=false;
+    bool training() const { return mission.active && mission.lesson==1; }
+    void startLesson(int ci);
+    void updateLesson(float dt);
+    void updateScore(float dt);
     void updateMissions(float dt);
     void startMission(int contact, int forceType = -1);
     bool rollMission(Mission& m, int place = -1, int dest = -1); // fill in place, reward and brief for m.type

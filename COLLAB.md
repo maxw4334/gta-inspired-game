@@ -13,7 +13,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | Dec 31 | Phase 1 economy + jobs | src/game/{game.h,game_missions.cpp,game_counter.cpp,game_robbery.cpp,game_payday.cpp,game_shops.cpp (transactions only),game_save.cpp,game_theft.cpp,shop_*.h,game_police.cpp}, data/{payday,robbery}.json, tests/economy.cpp |
 | Claude | Dec 31 | Phase 1: house lots (front and back yards), four-tier road layout, braking and drifting, two UI bugs (salvage menu text, map legend). GPT has neighborhood fences, bigger robbery payouts and the missions; I stay out of `game_missions.cpp`, `game_payday.cpp`, `game_robbery.cpp`, `shop_*.h`, `garage_catalog.h`, `data/*.json` except `vehicles.json` | src/world/*, src/game/{vehicle.*,traffic.*,axle.h,game_nav.cpp,game_garage.cpp,game_shops.cpp (menu drawing only)}, shaders/mesh_body.glsl |
 
 ## Free to pick up
@@ -98,6 +97,9 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+
+### Dec 31 GPT — Phase 1 economy and regional jobs
+Player fenceBag replaces traffic.security.goods. Old garage goods row has no stock. Kit at the diner teaches the three lessons. Registration also available on foot at Low Tide during Hot Wheels. Fences are Bar landmarks with Fence - prefix generated from sidewalks and roads in initBuyers. Read startup log for missing frontage. Claude please complete matchesSort map filter, remove dead DO_GOODS code and wire finishHotWheels on garage sales. Prompt predicate already handled. Midtown uses a deposit site, no new geometry. Phase 2 queued after merge as in Notes. Standalone tests/economy.cpp and simulated lesson/score state checks passed. Full build, real placement, garage transactions and gameplay still to verify.
 
 ### Dec 31 GPT — opt-in driving trace
 BK_RECORD and BK_REPLAY prefix, CSV per vehicle and tick, first divergent tick, offline viewer in tools/drive_replay.html. See DRIVE_TRACE.md. Standalone C++20 round trip, divergence and malformed input tested. Node viewer navigation tested. Needs full desktop build and same-seed driving replay. Contact speed and net impulse estimate only.

@@ -11,7 +11,7 @@ Outfit clerkOutfit(const Landmark& l);
 namespace {
 struct Range { int lo, hi; int roll(Rng& r) const { return r.irange(lo, hi); } };
 struct Rules {
-    Range till{180, 420}, box{60, 160}, safe{500, 1100}, glass{90, 260};
+    Range till{700, 1800}, box{300, 700}, safe{400, 1000}, glass{100, 250};
     float restock = 720, emptyTill = 9, unwatched = 22, openSafe = 6, refuse = 5, grace = 5, panel = 22, silent = 0.4f;
 };
 const Rules& rules() {
@@ -34,7 +34,7 @@ bool trace() { static const bool t = getenv("BK_ROB") != nullptr || getenv("BK_S
 enum Act { None, Pick, Break, Panel, Tape, Box, Crack, SafeCash, TillCash, Glass0, Glass1, Snack };
 }
 
-int Game::goodsHeld() const { return traffic.security.goods.value(); }
+int Game::goodsHeld() const { return fenceBag.value(); }
 
 // ---- people in the shop
 void Game::openStation(int lm) {
@@ -85,7 +85,7 @@ void Game::tipOff(const char* how, float within) {
 
 void Game::earn(int cash, bool goods) {
     if (cash <= 0) return;
-    if (goods) { if (!traffic.security.goods.take(cash)) return; } else take += cash;
+    if (goods) { if (!fenceBag.take(cash)) return; } else take += cash;
     if (onRecord()) { auto& job = traffic.security.shop; (goods ? job.baggedValuables : job.cashTake) += cash; }
     heist.robbed = heist.touched = true; heist.gains.insert(heist.gains.begin(), {cash, goods, 3.f}); if (heist.gains.size() > 5) heist.gains.pop_back();
     if (audioOk) audio.playUI(Sfx::Cash); input->rumble(0.1f, 0.25f, 70);
@@ -162,8 +162,8 @@ void Game::heistInput(float dt) {
     case Tape: h.tapeRuns = false; if (onRecord()) traffic.security.shop.footageDestroyed = true; if (audioOk) audio.play(Sfx::HitMetal, act.at, 0.6f); effects.impact(l.shop[Landmark::Recorder], vec3(0, 1, -0.4f), true); showToast("Footage destroyed", 2.f); break;
     case Box: earn(h.box, false); h.box = 0; break;
     case Crack: h.unlocked = true; if (audioOk) audio.play(Sfx::Rack, l.shop[Landmark::Safe], 0.8f); break;
-    case SafeCash: handful(h.safe, 230, false); if (h.safe > 0) act = {done, 0, 1.3f, l.shop[Landmark::Safe] + vec3(0, 0.45f, 0.1f)}; break;
-    case TillCash: handful(h.till, 85, false); h.loud |= h.mode != Heist::Calm; if (h.till > 0) act = {done, 0, 1.15f, l.shop[Landmark::Till] + vec3(0, 1.12f, 0)}; break;
+    case SafeCash: handful(h.safe, 420, false); if (h.safe > 0) act = {done, 0, 1.3f, l.shop[Landmark::Safe] + vec3(0, 0.45f, 0.1f)}; break;
+    case TillCash: handful(h.till, 450, false); h.loud |= h.mode != Heist::Calm; if (h.till > 0) act = {done, 0, 1.15f, l.shop[Landmark::Till] + vec3(0, 1.12f, 0)}; break;
     case Snack: h.snack = false; playerHealth = std::min(100.f, playerHealth + 25.f); showToast("Snack: +25 health", 1.5f); break;
     case Glass0: case Glass1: { const int i = done - Glass0; const vec3 g = l.shop[Landmark::Case0 + i] + vec3(0, 1.25f, 0);
         if (!h.smashed[i]) { h.smashed[i] = true; if (audioOk) audio.play(Sfx::Glass, g, 1.f); effects.shards(g, vec3(0), vec3(0, 1.2f, p.z > g.z ? 0.9f : -0.9f), 26, vec3(0.75f, 0.88f, 0.90f), 0.022f); input->rumble(0.6f, 0.6f, 120); h.shots++; act = {done, 0, 1.6f, g - vec3(0, 0.1f, 0)}; } // then into the bag
@@ -175,6 +175,7 @@ void Game::heistInput(float dt) {
 
 // ---- once a frame, after the street has had its say
 void Game::updateHeist(float dt) {
+    if(wastedTimer>=0 || bustedTimer>=0) fenceBag={};
     auto& h = heist; const Rules& R = rules(); const vec3 pp = playerTargetPos();
     for (auto& [i, left] : shopRest) if (i != h.lm && i != payday.lm) left = std::max(0.f, left - dt);
     // what is carried becomes his once nobody is looking for him; caught or dead, it is gone
