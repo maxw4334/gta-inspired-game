@@ -205,6 +205,7 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
             ai.nextTo = ne.a == ai.to ? ne.b : ne.a;
             int t = turnSide(ai);
             ai.nextLane = lanes(ai.nextEdge) == 1 ? 1 : t ? (t > 0 ? 0 : 1) : lanes(ai.edge) == 2 ? ai.lane : rng.irange(0, 1);
+            if (t < 0 && lanes(ai.nextEdge) == 2 && (ne.bridge || world->edges[ai.edge].bridge)) ai.nextLane = 0; // wide of the end of the parapet
             ai.wantLane = -1;
             if (t && lanes(ai.edge) == 2) (late ? ai.wantLane : ai.lane) = t > 0 ? 0 : 1; // in the wrong lane for it: move over
         }
@@ -235,6 +236,7 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
         }
         if (s < len - 0.5f) break;
         // passed the end of this lane: move on to the next road
+        ai.turned = (float)turnSide(ai);
         ai.from = ai.to; ai.edge = ai.nextEdge; ai.to = ai.nextTo; ai.nextEdge = -1; ai.wantLane = -1; ai.lane = ai.nextLane;
         ai.wait = 0; ai.lineTime = 0; ai.go = false; ai.greenFor = 0;
     }
@@ -251,7 +253,9 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
     }
     // pure pursuit along [lane] -> [connector] -> [next lane]
     const bool corner = len - s < 14.f && turnSide(ai) != 0;
-    float look = corner ? 3.8f + 0.35f * spd : path ? 10.f + .65f*spd : 5.5f + 0.45f * spd;
+    const bool wall = world->edges[ai.edge].bridge || world->edges[ai.nextEdge].bridge, rightTurn = turnSide(ai) < 0; // a parapet stands on the inside of this corner
+    const bool entering = s < 9.f && s > -1.f && ai.turned < 0;
+    float look = corner ? (rightTurn ? wall ? 2.5f + 0.22f * spd : 3.1f + 0.28f * spd : 3.8f + 0.35f * spd) : entering ? 3.6f + 0.35f * spd : path ? 10.f + .65f*spd : 5.5f + 0.45f * spd;
     float want = std::max(s, 0.f) + look;
     vec2 target, ndir0 = glm::normalize(N.b - N.a + vec2(1e-4f, 0));
     float conn = glm::length(N.a - L.b), nlen = glm::length(N.b - N.a);
@@ -369,6 +373,7 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
     float toEnd = len - s;
     vec2 ndir = nlen > 0.01f ? (N.b - N.a) / nlen : dn;
     float turnCos = glm::dot(dn, ndir);
+    if (rightTurn && wall && toEnd < 14.f) limit = std::min(limit, 4.2f + std::max(0.f, toEnd - 5.f) * 0.45f);
     if (turnCos < 0.8f) limit = std::min(limit, lerpf(4.5f, 7.5f, saturate(turnCos + 0.5f)) + std::max(0.f, toEnd - 8.f) * 0.45f);
     if (path && turnCos < .95f)
         limit = std::min(limit, guidance::approach(toEnd - 9.f, turnCos < .8f ? 6.f : 11.f, 3.6f));

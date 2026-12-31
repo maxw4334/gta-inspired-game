@@ -18,6 +18,7 @@ Vehicle* Game::vehicleForBody(JPH::BodyID id) {
 }
 
 vec3 Game::muzzlePos() const {
+    if (current && lean.on) return windowMuzzle();
     HumanPose pose = player.pose;
     pose.aim = 1; pose.weapon = arsenal.current; pose.aimPitch = camPitch; pose.reload = -1;
     mat4 root = glm::rotate(glm::translate(mat4(1.f), player.position()), player.yaw, vec3(0, 1, 0));
@@ -177,7 +178,7 @@ void Game::fireWeapon() {
     violence = 5.f;
     if (heist.lm >= 0 && w != W_FIST) heist.shots++;
     if (payday.lm >= 0 && w != W_FIST) payday.shots++;
-    vec3 ppos = player.position();
+    vec3 ppos = current ? current->position() : player.position(); const JPH::BodyID own = current ? current->bodyId() : player.innerBody();
     static const bool watched = getenv("BK_BODYCAM") != nullptr; // debug: the camera is not where the aim is
     vec3 fwd = watched ? vec3(std::sin(camYaw) * std::cos(camPitch), std::sin(camPitch), std::cos(camYaw) * std::cos(camPitch)) : glm::normalize(cam.forward);
 
@@ -213,7 +214,7 @@ void Game::fireWeapon() {
     for (int k = 0; k < d.pellets; k++) {
         float a = aiRng.range(0, 2 * PI), rr = std::sqrt(aiRng.f()) * spread;
         vec3 dir = glm::normalize(fwd + (sx * std::cos(a) + sy * std::sin(a)) * rr);
-        RayHit h = physics.castRay(rayStart, dir, d.range, false, player.innerBody());
+        RayHit h = physics.castRay(rayStart, dir, d.range, false, own);
         float hd = h.hit ? h.fraction * d.range : d.range;
         body_hit::Hit hitAt; const int pi = peds.raycast(rayStart, dir, d.range, hitAt); const float pd = hitAt.dist;
         vec3 point;
@@ -236,7 +237,7 @@ void Game::fireWeapon() {
             hitMarker = 0.2f;
         } else if (int tyre = -1; [&] { // a tyre, before whatever is behind it
                        float best = hd + 0.4f; Vehicle* on = nullptr;
-                       for (auto& e : vehicles) { const vec3 to = e.v->position() - rayStart; if (glm::dot(to, dir) < -4.f || glm::length(glm::cross(to, dir)) > 4.f) continue; float at; if (int i = e.v->tyreOnRay(rayStart, dir, best, at); i >= 0) { best = at; tyre = i; on = e.v.get(); } }
+                       for (auto& e : vehicles) { if (e.v.get() == current) continue; const vec3 to = e.v->position() - rayStart; if (glm::dot(to, dir) < -4.f || glm::length(glm::cross(to, dir)) > 4.f) continue; float at; if (int i = e.v->tyreOnRay(rayStart, dir, best, at); i >= 0) { best = at; tyre = i; on = e.v.get(); } }
                        if (!on) return false;
                        point = rayStart + dir * best; const bool fresh = !(on->flats >> tyre & 1); popTyre(*on, tyre); bulletHit(point, -dir, !fresh); hitMarker = 0.12f;
                        for (auto& e : vehicles) if (e.v.get() == on) { if (e.police) reportCrime(12.f, 2, ppos); if (e.ai && e.ai->enabled) { e.ai->panic = true; e.ai->panicTimer = 8.f; } }
@@ -334,7 +335,8 @@ void Game::updateCombat(float dt) {
         if (wastedTimer < 0) respawnAtHospital();
     }
 
-    if (current || wastedTimer >= 0 || bustedTimer >= 0 || tumble.down)
+    updateDriveBy(dt);
+    if ((current && !lean.on) || wastedTimer >= 0 || bustedTimer >= 0 || tumble.down)
         arsenal.recoil = {};
     else arsenal.recoil.update(dt, camPitch, camYaw);
     arsenal.update(dt);
@@ -509,11 +511,11 @@ void Game::drawCombatHud(float W, float H, float s) {
         ui::rect(bx, by - 12 * s, bw * saturate(playerArmor / 100.f), bh * 0.75f, vec4(0.3f, 0.6f, 1.f, 0.95f));
     }
     // weapon + ammo (under money / weather, top right)
-    if (!current) {
+    if (!current || lean.on) {
         const WeaponDef& d = arsenal.def();
         float x = W - 40 * s, y = (wantedStars > 0 || traffic.reports.pending.stars || traffic.reports.caller ? 254 : 170) * s + hudDrop() * s;
         if (input->lastDevice == InputDevice::Touch) y = std::max(y, 0.175f * H); // clear of the CAM button
-        const bool put = gunAway && arsenal.current != W_FIST; // put away: nothing to read about it
+        const bool put = !lean.on && gunAway && arsenal.current != W_FIST; // put away: nothing to read about it
         if (!put) ui::text(x, y, d.name, 24 * s, vec4(1, 1, 1, 0.95f), 2);
         if (!put && arsenal.current != W_FIST) {
             char buf[64];
@@ -523,7 +525,7 @@ void Game::drawCombatHud(float W, float H, float s) {
             ui::text(x, y + 32 * s, buf, 22 * s, vec4(1, 0.85f, 0.4f, 0.95f), 2);
         }
         // crosshair
-        bool show = aimBlend > 0.3f || (arsenal.current != W_FIST && fireHold > 0);
+        bool show = lean.on || aimBlend > 0.3f || (arsenal.current != W_FIST && fireHold > 0);
         if (show && arsenal.current != W_FIST) {
             float cx = W * 0.5f, cy = H * 0.5f;
             float gap = (7.f + arsenal.def().spread * (gadgets.laser ? 0.65f : 1.f) * (aimBlend > 0.6f ? 1.f : 2.5f) * 900.f + 26.f * bloom) * s;

@@ -15,10 +15,12 @@ struct Actions {
     bool sprint = false, handbrake = false, horn = false, fire = false, aim = false;
     bool radioPressed = false, radioHeld = false;
     bool signalLeft = false, signalRight = false; // indicators
+    bool leanOut = false, leanFire = false, leanFirePressed = false; // a gun out of the car window: held; its trigger
     bool lookBehind = false; // held while driving
     bool jumpPressed = false, enterExitPressed = false, cameraPressed = false, cineNext = false /* the next angle while the car drives itself */, pausePressed = false;
     bool mapPressed = false, fpsTogglePressed = false, timeSkip = false, resetVehiclePressed = false;
     bool anyPressed = false;
+    bool tabPrev = false, tabNext = false; // pages of the developer menu
     bool menuUp = false, menuDown = false, menuLeft = false, menuRight = false, confirm = false, back = false;
     bool pointerPressed = false; vec2 pointerPos{0};
     // weapons (on foot)
@@ -49,12 +51,15 @@ public:
     void setRelativeMouse(SDL_Window* w, bool on);
 
     bool consoleOpen = false;
+    bool devPressed = false; // F6
+    vec2 pointer() const { return mousePos; } bool pointerHeld() const { return mouseL; }
     std::string choices[2]; // what is on offer right now (empty: nothing); takes over two buttons while it is there
     std::string consoleLine, consoleCommand;
     Actions a;
     InputDevice lastDevice = InputDevice::KeyboardMouse;
     bool touchEnabled = false;
     bool mapOpen = false;    // set by the game: the big map has the pad's A button
+    bool rearHeld = false; // the look back, until the stick is clicked again
     bool southTaken = false; // ...and keeps it until it is let go, so that picking a place never brakes
     float mouseSensitivity = 0.0025f;
     float stickLookSpeed = 2.8f; // rad/s at full deflection

@@ -166,6 +166,7 @@ public:
     float escWork = 0;             // 0..1 what it is doing right now, for the lamp
     float tuck = 0;                // front-drive car just let off the pedal in a bend: the tail helps it round
     float centreLock = 0;          // 0..1 how far the clutch between the axles is closed
+    float devPower = 1.f, devGrip = 1.f; // the developer menu
     float raceBrakes = 1.f;        // during a race: real stopping distances, and a pedal with more travel
 private:
     const VehicleDef* maker;       // the model in the library

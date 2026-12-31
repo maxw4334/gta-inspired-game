@@ -29,6 +29,7 @@ struct DriverAI {
     float blocked = 0;        // seconds held up by something in the way
     float hold = 0;           // seconds to stand on the brakes whatever else
     float pass = 0;           // seconds left pulling out round a parked car
+    float turned = 0; // which way it came round the last corner
     float pocket = 0; // out in the turning lane, metres to the left
     float skirt = 0, skirtTo = 0; // easing over round something that stands in the lane, metres to the left: now, and wanted
     float passBy = 3.3f;      // how far over, to the left
