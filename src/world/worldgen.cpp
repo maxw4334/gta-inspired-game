@@ -1,4 +1,5 @@
 #include "world/worldgen.h"
+#include "world/terrain_edit.h"
 #include "world/edits.h"
 #include "builder/coupling.h"
 #include <memory>
@@ -401,6 +402,8 @@ void buildHouse(BuildCtx& b, vec2 mn, vec2 mx) {
 }
 
 template <class F> void unit(Gen& g, vec2 a, vec2 z, float y, const char* what, bool fixed, F&& build, bool lawn = true); // edits.inl
+float drawnRoom(const Gen& g, vec2 a, vec2 z, bool levelOnly = false);
+void stripSlab(Gen& g, ChunkData& ch, vec2 mn, vec2 mx, float y); // edits.inl
 #include "world/glades_homes.inl"
 
 void buildWarehouse(BuildCtx& b, vec2 mn, vec2 mx) {
@@ -1667,7 +1670,13 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
             quat q = glm::angleAxis(yaw, vec3(0, 1, 0)) * glm::angleAxis(-pitch, vec3(1, 0, 0));
             mat3 R = glm::mat3_cast(q);
             vec3 deckC(mid.x, yc - 0.6f, mid.y);
-            ch.main.addOrientedBox(deckC, vec3(hw + 0.6f, 0.58f, plen * 0.5f + 0.05f), R, rgb(0xb8b4aa), MatParams());
+            if (!e.drawn) ch.main.addOrientedBox(deckC, vec3(hw + 0.6f, 0.58f, plen * 0.5f + 0.05f), R, rgb(0xb8b4aa), MatParams());
+            else { // cut at its ends just as the road on it is: in a bend no corner of it stands up through the next stretch
+                auto wide = [&](vec3 l, vec3 r_) { const vec3 o = (l - r_) / std::max(glm::length(l - r_), 0.01f) * 0.6f; return std::pair{l + o - vec3(0, 0.03f, 0), r_ - o - vec3(0, 0.03f, 0)}; };
+                const auto [A0, A1] = wide(a0, a1); const auto [B0, B1] = wide(b0, b1); const vec3 dn(0, 1.16f, 0), in = (A0 + A1 + B0 + B1) * 0.25f - dn * 0.5f, grey = rgb(0xb8b4aa);
+                auto face = [&](vec3 p, vec3 q2, vec3 r_, vec3 s_) { if (glm::dot(glm::cross(q2 - p, s_ - p), (p + r_) * 0.5f - in) < 0) std::swap(q2, s_); ch.main.addQuad(p, q2, r_, s_, grey, MatParams()); };
+                face(A0, B0, B0 - dn, A0 - dn); face(A1, B1, B1 - dn, A1 - dn); face(A0 - dn, B0 - dn, B1 - dn, A1 - dn); face(A0, A1, A1 - dn, A0 - dn); face(B0, B1, B1 - dn, B0 - dn); face(A0, B0, b0 - vec3(0, 0.03f, 0), a0 - vec3(0, 0.03f, 0)); face(A1, B1, b1 - vec3(0, 0.03f, 0), a1 - vec3(0, 0.03f, 0));
+            }
             // side rails, left open wherever another road's deck joins this one
             auto joined = [&](vec2 at) {
                 for (int ni : {e.a, e.b}) {
@@ -1689,10 +1698,10 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
             if (!bore) for (float s : {-1.f, 1.f}) {
                 int n = std::max(1, (int)std::ceil(plen / 0.5f)), start = -1;
                 for (int k = 0; k <= n; k++) {
-                    bool open = k == n || joined(glm::mix(p0, p1, (k + 0.5f) / n) + side * (s * (hw + 0.3f)));
+                    const vec2 post = glm::mix(p0, p1, (k + 0.5f) / n) + side * (s * (hw + 0.3f)); bool open = k == n || joined(post); for (auto& o : g.rings) open |= glm::length(post - o.at) < o.r + 5.6f; // none across a roundabout
                     if (!open && start < 0) start = k;
                     if (open && start >= 0) {
-                        float u0 = (float)start / n, u1 = (float)k / n, um = (u0 + u1) * 0.5f, half = plen * (u1 - u0) * 0.5f;
+                        float u0 = (float)start / n, u1 = (float)k / n; if (e.drawn) { if (start == 0) u0 += (s > 0 ? c0.y : c0.x) * 1.04f / std::max(plen, 1.f); if (k == n) u1 += (s > 0 ? c1.y : c1.x) * 1.04f / std::max(plen, 1.f); } float um = (u0 + u1) * 0.5f, half = plen * (u1 - u0) * 0.5f;
                         vec2 m2 = glm::mix(p0, p1, um);
                         vec3 rc = vec3(m2.x, lerpf(y0, y1, um) + 0.5f, m2.y) + vec3(side.x, 0, side.y) * (s * (hw + 0.3f));
                         ch.main.addOrientedBox(rc, vec3(0.25f, 0.5f, half + 0.05f), R, rgb(0xd0ccc4), MatParams());
@@ -1701,7 +1710,10 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
                     }
                 }
             }
-            ch.boxes.push_back({deckC, vec3(hw + 0.6f, 0.58f, plen * 0.5f + 0.05f), q});
+            if (!e.drawn) ch.boxes.push_back({deckC, vec3(hw + 0.6f, 0.58f, plen * 0.5f + 0.05f), q});
+            else for (int k = 0; k < 4; k++) { // side by side, each as long as the road is there
+                const float u = (k + 0.5f) / 4.f, off = lerpf(-hw, hw, u) * (hw + 0.6f) / hw, from = lerpf(c0.x, c0.y, u), to = plen + lerpf(c1.x, c1.y, u); if (to - from < 0.2f) continue;
+                const float at = (from + to) * 0.5f / std::max(plen, 0.01f); const vec2 m2 = glm::mix(p0, p1, at) + side * off; ch.boxes.push_back({vec3(m2.x, lerpf(y0, y1, at) - 0.6f, m2.y), vec3((hw + 0.6f) * 0.25f, 0.58f, (to - from) * 0.5f + 0.05f), q}); }
             // pillars where the deck is over water
             float ground = g.w.heightAt(mid.x, mid.y);
             if (yc - ground > 3.f && !e.tunnel && !e.hung) {
@@ -2451,8 +2463,8 @@ void generateWorld(WorldData& w, uint32_t seed, const MapEdits* edits) {
 
     glades_homes::roads(g);
     tiers::rank(g); tiers::cut(g);
-    editRoads(g);
-    flattenRoads(g);
+    workGround(g); editRoads(g);
+    flattenRoads(g); levelAreas(g);
     flattenRural(g);
     carveTunnel(g);
     planHill(g, isles);
@@ -2631,7 +2643,7 @@ void generateWorld(WorldData& w, uint32_t seed, const MapEdits* edits) {
             for (int k = 0; k <= 8; k++) { vec2 q = glm::mix(A->pos, B->pos, k / 8.f); hs += " " + std::to_string(w.heightAt(q.x, q.y) - lerpf(A->y, B->y, k / 8.f)).substr(0, 5); }
             LOGI("after: ramp %.0f,%.0f terrain-road:%s", A->pos.x, A->pos.y, hs.c_str());
         }
-    g.scatter = false; clearProps(g);
+    g.scatter = false; layAreas(g); clearProps(g);
     buildTerrain(g);
     if (getenv("BK_RAMP_TRACE")) {
         vec2 q(620, -1125);

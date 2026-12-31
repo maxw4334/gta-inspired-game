@@ -72,9 +72,12 @@ void lots(Gen& g, uint32_t seed) {
         vec2 mid = (mn+mx)*0.5f, h = (mx-mn)*0.5f;
         auto& ch = g.chunk(mid);
         vec3 slab(mid.x,grade+0.075f,mid.y), half(h.x,0.075f,h.y);
-        ch.main.addBox(slab,half,rgb(0xbcb9ae),MatParams(MAT_SIDEWALK));
-        ch.farMesh.addBox(slab,half,rgb(0xbcb9ae),MatParams(MAT_SIDEWALK));
-        addCollisionBox(ch,slab,half);
+        if (drawnRoom(g,mn,mx,true) < 0.f) stripSlab(g,ch,mn,mx,grade); // somebody drew a road through it
+        else {
+            ch.main.addBox(slab,half,rgb(0xbcb9ae),MatParams(MAT_SIDEWALK));
+            ch.farMesh.addBox(slab,half,rgb(0xbcb9ae),MatParams(MAT_SIDEWALK));
+            addCollisionBox(ch,slab,half);
+        }
         g.w.sidewalks.push_back({mn+vec2(3),mx-vec2(3),grade+0.15f,District::Residential});
         const bool park = i==0 && j>0;
         const int count = park ? 5 : 4;

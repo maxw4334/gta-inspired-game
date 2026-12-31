@@ -20,7 +20,7 @@ enum class RoadType : uint8_t { Street, Avenue, Highway, Dirt };
 
 struct RoadNode { vec2 pos; float y; float size = 0; int degree = 0; bool bridge = false; bool through = false;
     enum Control : uint8_t { None, Lights, Yield, AllWay }; // who goes first (junctions.inl); Yield: the smaller road stops
-    uint8_t control = None; vec2 main{1, 0}; bool ring = false; /* on a roundabout: whoever is on it goes first */ bool coupled = false; /* each road stops short by a measure of its own: RoadEdge::End::back */ }; // through: a boulevard runs straight across (no square)
+    uint8_t control = None; vec2 main{1, 0}; bool ring = false; /* on a roundabout: whoever is on it goes first */ bool eased = false; /* only there to round off a crest */ bool coupled = false; /* each road stops short by a measure of its own: RoadEdge::End::back */ }; // through: a boulevard runs straight across (no square)
 struct RoadEdge { int a, b; float width; RoadType type; bool bridge; bool boulevard = false; bool tunnel = false; bool rural = false; bool hung = false; uint8_t tier = 0; // 1 highway, 2 arterial, 3 collector, 4 local (road_tiers.inl)
     // each end: how far from the node the roads across begin, where to stop, whether to, and whether people cross there
     struct End { float back = 0, stop = 0; bool halt = false, crossing = false; } endA, endB;
@@ -104,7 +104,7 @@ struct WorldData {
     static constexpr int MAP_RES = 2048; // 2 m to a dot
 #endif
     // The road under the bay: open cut down from each mouth, then a tube along the seabed.
-    struct Air { vec3 radar{0}, beacon{0}, sock{0}; vec2 mn{0}, mx{0}; } air; // what moves at the airfield: game_air.cpp
+    struct Air { vec3 radar{0}, beacon{0}, sock{0}; vec2 mn{0}, mx{0}; struct Stand { int kind; vec3 at; float yaw; vec3 paint, trim; }; std::vector<Stand> stands; /* planes to fly */ } air; // what moves at the airfield: game_air.cpp
     struct Tunnel {
         vec2 a{0}, b{0}; float ya = 0, yb = 0, len = 0, half = 0, cut = 0; // half width inside; cut: how far in the roof starts
         // how far along p is, or -1 if it is off to the side by more than pad

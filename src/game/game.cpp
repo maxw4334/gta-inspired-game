@@ -21,7 +21,7 @@ static constexpr float HOURS_PER_SECOND = 24.f / (48.f * 60.f); // one in-game d
 
 bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& opt) {
     renderer = r; input = in; window = w; opts = opt;
-    hour = opt.hour;
+    hour = opt.hour; bindFlight();
     showMap = opt.showMap;
     if (const char* e = getenv("BK_OVERLAY")) g_settings.perfOverlay = std::clamp(atoi(e), 0, 2); // debug
     if (const char* e = getenv("BK_MAPSORT")) nav.sort = std::clamp(atoi(e), 0, 9);
@@ -418,6 +418,7 @@ void Game::fixedStep(float dt) {
         trafficBodies.push_back({player.position(), player.velocity, 0.5f, &player});
         trafficBodies.back().player = true; trafficBodies.back().parked = footStill > 6.f; // someone standing in the road: they go round in the end
     }
+    for (auto& p : air.fleet) if (p.v->position().y < 6.f) { const vec3 f = p.v->forward(); trafficBodies.push_back({p.v->position(), p.v->velocity(), p.v->def.size.z * .5f, p.v.get(), glm::normalize(vec2(f.x, f.z) + vec2(1e-5f, 0)), 2.5f, p.v->speed() < .4f}); }
     traffic.newStep(dt); traffic.clock = world.clock;
     for (auto& p : peds.peds) if (p.state != Ped::Dead) { trafficBodies.push_back({p.pos, p.vel, 0.45f, &p}); trafficBodies.back().kerb = p.state == Ped::Walk || (p.state == Ped::Cross && glm::length(vec2(p.vel.x, p.vel.z)) < 0.25f); }
     traffic.sirens.clear();
@@ -657,7 +658,9 @@ void Game::fixedStep(float dt) {
         recorder.beginTick();
         for (auto& e : vehicles) e.v->traceBefore = e.v->velocity();
     }
+    stepPlanes(dt, false);
     physics.step(dt);
+    stepPlanes(dt, true);
     if (recorder.active) for (auto& e : vehicles)
         e.v->traceImpulse = e.v->def.mass * glm::length(e.v->velocity()-e.v->traceBefore);
     world.updateLamps(physics, playerTargetPos());
@@ -773,6 +776,7 @@ void Game::update(float dt) {
             gpuShown.*m += (lastFrame.*m - gpuShown.*m) * k;
     }
     profHistory[profHead] = lastFrame; profHead = (profHead + 1) % 240;
+    input->flying = flight.active && flight.active == current;
     input->setTouchContext(paused || showMap || shopOpen >= 0 || garage.open ? TouchContext::Menu : (current ? TouchContext::Vehicle : TouchContext::OnFoot));
 
     if (a.pausePressed && garage.open && !paused) { input->a.back = true; input->a.pausePressed = false; }
@@ -976,7 +980,7 @@ void Game::update(float dt) {
     while (accumulator >= FIXED_DT && steps < 5) { fixedStep(FIXED_DT); accumulator -= FIXED_DT; steps++; }
     if (steps == 5) accumulator = 0;
     alpha = accumulator / FIXED_DT;
-    for (auto& e : vehicles) e.v->newFrame();
+    for (auto& e : vehicles) e.v->newFrame(); for (auto& p : air.fleet) p.v->newFrame();
     if (afloat() && !current) {
         Actions& waterInput = input->a;
         waterInput.fire = waterInput.firePressed = waterInput.aim = waterInput.coverPressed = false;
@@ -999,7 +1003,8 @@ void Game::update(float dt) {
     // A submerged vehicle releases its occupant at the waterline. Keep
     // the tunnel and genuine out-of-world recovery separate from swimming.
     vec3 pp = current ? current->position() : player.position();
-    bool outside = std::abs(pp.x) >= WORLD_HALF-2.f || std::abs(pp.z) >= WORLD_HALF-2.f;
+    const float reach = WORLD_HALF + (flight.active ? 900.f : -2.f); // a plane needs room to come round in
+    bool outside = std::abs(pp.x) >= reach || std::abs(pp.z) >= reach;
     bool underground = world.data.tunnel.along({pp.x,pp.z},0.8f) >= 0 && pp.y > -16.f;
     if (outside || (pp.y < -2.f && !underground && world.data.heightAt(pp.x,pp.z) > -0.68f)) {
         if (current) exitVehicle();
@@ -1025,6 +1030,7 @@ void Game::update(float dt) {
             if (glm::length(vel) < 2.5f || glm::length(v->position() - pp) > 180.f) continue;
             pedObstacles.push_back({v->position(), v->rotation(), v->def.size * 0.5f, vel, v == current});
         }
+        for (auto& p : air.fleet) if (p.v->speed() > 2.5f && p.v->position().y < 7.f && glm::length(p.v->position() - pp) < 180.f) pedObstacles.push_back({p.v->position(), p.v->rotation(), vec3(2.6f, 1.2f, p.v->def.size.z * .5f), p.v->velocity(), p.v.get() == current});
         peds.cars.clear();
         for (auto& e : vehicles) {
             Vehicle* v = e.v.get();
@@ -1103,7 +1109,7 @@ void Game::update(float dt) {
         if (v.v.get() == current) { // wheel by wheel, and the hole other cars punch in the air
             for (int i = 0; i < 4; i++) {
                 vec3 w = v.v->wheel(i).contact ? v.v->wheel(i).point : vp;
-                v.v->wheelGrip[i] = world.paved(vec2(w.x, w.z)) ? 1.f : std::min(1.f, (chunky ? 0.94f : 0.76f) * v.v->def.dirtGrip);
+                v.v->wheelGrip[i] = world.paved(vec2(w.x, w.z)) ? 1.f : std::min(1.f, (chunky ? 0.94f : 0.82f) * v.v->def.dirtGrip);
             }
             float draft = 0; vec3 f = v.v->forward();
             if (v.v->speed() > 18.f) for (auto& o : vehicles) {
@@ -1173,6 +1179,7 @@ void Game::updateCamera(float dt) {
         if (sp > 0.8f && std::fabs(off) < 2.5f) camYaw += want * dt;
     }
 
+    if (planeCamera(dt)) return;
     vec3 pivot; float dist; vec3 ignoreFwd(0);
     if (current) {
         vec3 p = current->interpPosition(alpha);
@@ -1715,6 +1722,7 @@ void Game::drawHud(const Lighting& L) {
         // vehicle speed
         drawGarage(W, H, s);
         if (current && garage.open) {}
+        else if (flight.active && current) drawPlaneHud(W, H, s);
         else if (current) {
             float mph = current->speed() * 2.23694f;
             snprintf(buf, sizeof(buf), "%d", (int)std::lround(mph));

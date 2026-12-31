@@ -336,7 +336,7 @@ void Game::updateGarage(float dt) {
     }
     if (garage.open || rollOut.car || traffic.security.attempt.active) return;
     garageCooldown -= dt;
-    if (!current) { garageCooldown = std::min(garageCooldown, 0.f); return; }
+    if (!current || flight.active) { garageCooldown = std::min(garageCooldown, 0.f); return; }
     const int in = interiorAt(current->position());
     const bool here = in >= 0 && world.data.landmarks[in].type == LandmarkType::Garage;
     if (!here) { garageCooldown = std::min(garageCooldown, 1.5f); return; }

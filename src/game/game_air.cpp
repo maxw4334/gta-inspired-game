@@ -29,7 +29,7 @@ vec3 along(float s, float* v = nullptr) { const Track& t = track(); const int n 
 }
 
 void Game::updateAir(float dt) {
-    auto& A = air; const Track& T = track(); A.clock += dt;
+    updateFleet(dt); auto& A = air; const Track& T = track(); A.clock += dt;
     if (A.planes.empty()) { A.planes.resize(2); A.planes[0] = {}; A.planes[0].kind = aircraft::Prop; A.planes[0].wait = 8.f; A.planes[1] = {}; A.planes[1].kind = aircraft::Twin; A.planes[1].s = T.at[15]; A.planes[1].speed = 60.f; 
         if (const char* e = getenv("BK_AIR")) { A.planes[0].s = T.at[std::clamp(atoi(e), 0, MARKS - 1)]; A.planes[0].wait = 0; } } // debug: begin at this mark
     for (size_t i = 0; i < A.planes.size(); i++) {
@@ -41,7 +41,7 @@ void Game::updateAir(float dt) {
         if (p.s > T.at[2] - 12.f && p.s < T.at[2] + 5.f) for (size_t k = 0; k < A.planes.size(); k++) if (k != i && A.planes[k].s > T.at[14] && A.planes[k].s < T.at[27]) want = 0; // short of the runway until whoever is on the way in has landed and turned off
         if (!flying && p.speed < 14.f) { // look out in front
             const vec3 f(std::sin(p.yaw), 0, std::cos(p.yaw)); auto inWay = [&](vec3 q, float r) { const vec3 d = q - p.pos; const float a = glm::dot(d, f), c = std::fabs(d.x * f.z - d.z * f.x); return std::fabs(d.y) < 5.f && a > 0 && a < spec.length * 0.5f + 7.f + p.speed * 1.2f && c < 3.2f + r; };
-            if (!current && inWay(player.position(), 0.4f)) want = 0; for (auto& e : vehicles) if (inWay(e.v->position(), 1.2f)) want = 0;
+            if (!current && inWay(player.position(), 0.4f)) want = 0; for (auto& e : vehicles) if (inWay(e.v->position(), 1.2f)) want = 0; for (auto& o : A.fleet) if (inWay(o.v->position(), 5.f)) want = 0;
         }
         const float grip = want < p.speed ? (flying ? 3.f : 5.5f) : (flying ? 2.4f : plan > 12.f ? 3.4f : 1.2f); p.speed += clampf(want - p.speed, -grip * dt, grip * dt); p.s += p.speed * dt; if (p.s >= T.len) { p.s -= T.len; p.wait = aiRng.range(25.f, 60.f); }
         if (was < T.at[4] && p.s >= T.at[4]) p.wait = 3.5f; // runs its engines up before it goes
@@ -63,6 +63,7 @@ void Game::updateAir(float dt) {
 }
 
 void Game::renderAir() {
+    renderFleet();
     auto& A = air; const auto& W = world.data.air; if (W.radar == vec3(0)) return;
     if (!A.sockMesh) { MeshBuilder m; for (int i = 0; i < 6; i++) { const float a = i / 6.f, b = (i + 1) / 6.f; m.addTube(vec3(0, -a * a * 0.25f, a * 2.6f), vec3(0, -b * b * 0.25f, b * 2.6f), lerpf(0.36f, 0.17f, a), lerpf(0.36f, 0.17f, b), 12, i & 1 ? rgb(0xf0ece4) : rgb(0xe8601c), MatParams()); } A.sockMesh = renderer->createMesh(m); 
         MeshBuilder d; d.addBox(vec3(0, 0.25f, 0), vec3(0.12f, 0.25f, 0.12f), rgb(0x50565c), MatParams(MAT_PAINT)); for (int i = 0; i < 6; i++) { const float x = -1.05f + i * 0.42f, z = 0.22f * (1.f - std::pow(x / 1.05f, 2.f)); d.addOrientedBox(vec3(x, 0.85f, -z), vec3(0.22f, 0.34f, 0.02f), glm::mat3_cast(glm::angleAxis(-x * 0.42f, vec3(0, 1, 0))), rgb(0xd84a2a), MatParams(MAT_PAINT)); } d.addTube(vec3(0, 0.55f, 0), vec3(0, 0.85f, 0.5f), 0.03f, 0.03f, 6, rgb(0x50565c), MatParams(MAT_PAINT)); A.radarMesh = renderer->createMesh(d);
@@ -82,4 +83,4 @@ void Game::renderAir() {
     }
 }
 
-void Game::shutdownAir() { for (auto* mesh : {air.sockMesh, air.radarMesh, air.body[0][0], air.body[0][1], air.body[1][0], air.body[1][1], air.prop[0][0], air.prop[0][1], air.prop[1][0], air.prop[1][1]}) if (mesh) renderer->destroyMesh(mesh); for (auto& p : air.planes) physics.setDoor(p.body, nullptr); air = {}; }
+void Game::shutdownAir() { while (!air.fleet.empty()) dropPlane(air.fleet.size() - 1); for (auto& k : air.blades) for (auto* m : k) if (m) renderer->destroyMesh(m); for (auto* m : air.cabin) if (m) renderer->destroyMesh(m); for (auto* mesh : {air.sockMesh, air.radarMesh, air.body[0][0], air.body[0][1], air.body[1][0], air.body[1][1], air.prop[0][0], air.prop[0][1], air.prop[1][0], air.prop[1][1]}) if (mesh) renderer->destroyMesh(mesh); for (auto& p : air.planes) physics.setDoor(p.body, nullptr); air = {}; }

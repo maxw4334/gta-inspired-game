@@ -9,9 +9,10 @@ This is a personal test project and is not distributed.
 | ![Aerial](docs/aerial.jpg) | ![Night](docs/night.jpg) |
 | ![Coral Keys](docs/keys.jpg) | ![Touch controls](docs/touchcar.jpg) |
 
-## Status: version 0.55.0
+## Status: version 0.56.0
 
 Latest changes:
+- **0.56:** four planes to fly from the airfield and a seaplane at its mooring, with cockpit and chase views; the World Builder shapes the land (raise, lower, flatten, smooth, slope, new land, shoreline), lays out parking lots, parks and plazas, sets traffic lights and stop signs, raises and lowers bridges, and places missions; the owner's own map is the city now, with its roundabouts, boulevard and new bridges; read-outs for drift, stability control and anti-lock that show what the car does.
 - **0.55:** the World Builder changes the city itself: draw streets, avenues, one-way roads, ramps, bridges and roundabouts that couple with what is there (setbacks, round corners, crossings, signs, traffic and GPS), bulldoze buildings, yards, roads or trees one by one or by the box, all with undo; notes that wrap; hover over a car to see why it has stopped. The Palm Isle bridge no longer jams, and people keep off the street when a car comes at them.
 - **0.54:** the World Builder (a separate desktop program: the city from above, 59 models to place, move, turn and resize, notes pinned to the map, undo, the game's own graphics settings, and Play Here to try it on the spot), a fenced yard with a lock-up for each of the eleven fences, a starter safehouse with a two-car garage, a sharper map with true road widths, picture icons and legend tabs, and a minimap that can hide or turn into a compass.
 - **0.53:** the Glades airfield rebuilt (runway 18/36 with its markings and lights, taxiway, apron, three open hangars, terminal, glazed tower with radar and beacon, fuel farm, fence and gate), four aircraft models, two planes that take off, fly a circuit and land, shooting out of car windows, and a developer menu on F6.
@@ -42,7 +43,7 @@ Latest changes:
 - **0.31:** saves where you are, cover, bailing out of moving cars, locks, alarms and trackers on parked cars.
 - **0.30:** Fresh Coat Auto workshop: performance parts, paint, wheels, tint, owned cars.
 
-Next: planes to fly, roads by lane count (2+1, six lanes, wide highways), a working harbor and waterfront, terrain in the World Builder, the west of the map, docks and boats, and better water.
+Next: a working harbor, restaurants on the water with docks, more kinds of buildings, roads by lane count, the west of the map, boats, and better water.
 
 Working now:
 - **World:** a procedural 4×4 km map (seed 1337).

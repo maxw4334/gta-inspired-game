@@ -57,15 +57,17 @@ void Game::initRaces() {
             for (vec2 q : findRoute(N[path.back()].pos, N[path.front()].pos)) { int m = nearestNode(q); if (m >= 0 && m != path.back()) path.push_back(m); }
             while (path.size() > 2 && path.back() == path.front()) path.pop_back();
         }
-        const size_t legs = path.size() - (ev.loop ? 0 : 1);
+        std::vector<bool> sides; const size_t legs = path.size() - (ev.loop ? 0 : 1);
         for (size_t i = 0; i < path.size(); i++) {
             ev.knots.push_back(N[path[i]].pos);
             if (i >= legs) break;
             int a = path[i], b = path[(i + 1) % path.size()]; float w = 0;
             for (int ei : world.data.nodeEdges[a]) if ((E[ei].a == a ? E[ei].b : E[ei].a) == b) w = std::max(w, E[ei].width);
             if (w <= 0) { LOGE("race %s: no road from %.0f,%.0f to %.0f,%.0f", ev.name.c_str(), N[a].pos.x, N[a].pos.y, N[b].pos.x, N[b].pos.y); w = 10.f; }
-            ev.widths.push_back(std::max(1.5f, w * 0.5f - 1.7f));
+            bool split = false; for (int ei : world.data.nodeEdges[a]) if (E[ei].median && (E[ei].a == a ? E[ei].b : E[ei].a) == b) split = true; // planted down the middle: the race keeps to the half on its right
+            sides.push_back(split); ev.widths.push_back(split ? 3.0f : std::max(1.5f, w * 0.5f - 1.7f));
         }
+        { const std::vector<vec2> was = ev.knots; const size_t K = was.size(); for (size_t i = 0; i < K; i++) { vec2 by(0); int n = 0; for (int k = 0; k < 2; k++) { const size_t leg = k ? i : (i + K - 1) % K; if (leg >= sides.size() || !sides[leg] || (!ev.loop && !k && i == 0)) continue; const vec2 d = glm::normalize(was[(leg + 1) % K] - was[leg]); by += vec2(-d.y, d.x); n++; } if (n) ev.knots[i] += glm::normalize(by) * 5.4f; } }
         if (ev.widths.empty()) continue;
         // the ring stands at the kerb by the start line
         float left = START_AT; size_t i = 0;

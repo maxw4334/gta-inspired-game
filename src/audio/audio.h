@@ -37,7 +37,7 @@ struct AudioScene {
     CarSound cars[AUDIO_CARS];     // [0] is the player's own
     SirenSound sirens[AUDIO_SIRENS];
     vec3 heliPos{0}; bool heli = false;
-    vec3 planePos{0}, planeVel{0}; float plane = 0; int planeKey = 0; // the nearest plane; 0..1 how hard its engine works
+    vec3 planePos{0}, planeVel{0}; float plane = 0; int planeKey = 0; bool planeJet = false; // the nearest plane; 0..1 how hard its engine works
     float rain = 0, wind = 0, city = 0, swamp = 0;
     float airSpeed = 0;            // rush of air past a driving listener, m/s
     float muffle = 0;              // 0..1 sat inside a car or a building

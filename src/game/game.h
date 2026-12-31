@@ -190,7 +190,13 @@ private:
     struct GasPump { vec3 at; float hurt = 0, fuse = -1, since = 0; bool blown = false; };
     // game_air.cpp: planes that fly from the airfield, its radar and wind sock
     struct Plane { int kind = 0; float s = 0, speed = 0, wait = 0, yaw = 0, pitch = 0, bank = 0, power = 0, turn = 0, gear = 1; vec3 pos{0}, prev{0}; quat rot{1, 0, 0, 0}, prevRot{1, 0, 0, 0}; bool fresh = true; JPH::BodyID body; };
-    struct Air { std::vector<Plane> planes; float clock = 0, struck = 0; GpuMesh *sockMesh = nullptr, *radarMesh = nullptr, *body[2][2] = {}, *prop[2][2] = {}; } air;
+    struct Air { std::vector<Plane> planes; float clock = 0, struck = 0; GpuMesh *sockMesh = nullptr, *radarMesh = nullptr, *body[2][2] = {}, *prop[2][2] = {};
+        // the player's (game_flight.cpp)
+        struct Own { int kind = 0; std::unique_ptr<Vehicle> v; vec3 home{0}; float yaw = 0; vec3 paint{1}, trim{1}; GpuMesh* body[2] = {}; bool extra = false; float gone = 0, quiet = 0; };
+        std::vector<Own> fleet; GpuMesh *blades[4][2] = {}, *cabin[4] = {}; bool stocked = false, fresh = false, seen = false, tested = false; float tip = 0, boom = 0, lastYaw = 0, lastPitch = 0, testHead = 0; vec2 look{0}; vec3 viewDir{0, 0, 1}, viewUp{0, 1, 0}; } air;
+    struct AirHold { float pitch = 0, roll = 0, yaw = 0, side = 1; bool home = false; } airHold;
+    bool roomForPlane(int kind, vec3 at, float yaw); Vehicle* makePlane(int kind, vec3 at, float yaw, vec3 paint, vec3 trim, bool extra); void dropPlane(size_t i); vec3 seaMooring(float& yaw);
+    void bindFlight(); void fly(Vehicle& v, const Actions& a, float dt); bool flyTest(Vehicle& v, flight::Stick& s, float dt); void stepPlanes(float dt, bool after); void updateFleet(float dt); void renderFleet(); bool planeCamera(float dt); void drawPlaneHud(float W, float H, float s);
     void updateAir(float dt); void renderAir(); void shutdownAir();
     std::vector<GasPump> gasPumps; Vehicle* shootAt = nullptr; // (the second for tests only)
     GasPump* pumpNear(vec3 at, float within);
@@ -495,7 +501,10 @@ private:
     // missions (game_missions.cpp)
     enum class MissionType : uint8_t { Hit, Steal, Robbery, Courier, Takedown, Turf, Getaway };
     static constexpr int BIG_JOB_AFTER = 3; // ordinary jobs for a contact before they offer their big one
-    struct Contact { std::string name, intro; int landmark = -1; vec3 pos{0}; std::vector<MissionType> offers; int done = 0; bool bigDone = false; int regional=0; bool bigReady() const { return !regional && done >= BIG_JOB_AFTER && !bigDone; } };
+    struct Contact { std::string name, intro; int landmark = -1; vec3 pos{0}; std::vector<MissionType> offers; int done = 0; bool bigDone = false; int regional=0;
+        int authoredPlace=-1, authoredDest=-1, authoredPay=0;
+        std::string authoredTitle, authoredBrief;
+        bool bigReady() const { return !regional && done >= BIG_JOB_AFTER && !bigDone; } };
     // one part of a multi-stage job
     struct JobStep { MissionType type; int place = -1, dest = -1; std::string title, brief; int reward = 0; const char* carId = nullptr; };
     struct Mission {
@@ -748,3 +757,4 @@ private:
     void showToast(const std::string& s, float t = 3.f) { toast = s; toastTimer = t; }
     const char* buttonName(const char* action) const;
 };
+
