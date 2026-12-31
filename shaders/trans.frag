@@ -32,6 +32,7 @@ void main() {
         float sh = sampleShadow(vRel, n);
         vec3 R = reflect(-V, n);
         vec3 refl = skyWithClouds(R);
+        if (inInterior(vec3(0.0))) refl = mix(vec3(0.10), vec3(0.34, 0.31, 0.27), smoothstep(-0.1, 0.6, R.y)) / max(g.ambientSky.w, 0.2); // from inside, a pane shows the room
         // buildings and trees around stand between the glass and a low sky
         refl *= mix(0.45, 1.0, smoothstep(0.0, 0.35, R.y));
         float s = pow(max(dot(n, normalize(L + V)), 0.0), 900.0) * 60.0;

@@ -667,7 +667,7 @@ void main() {
         refl = boreEnv * (ground_ ? (0.010 + 0.30 * fres) * smoothstep(0.30, 0.75, noise2(world.xz * 0.35) * 0.7 + noise2(world.xz * 1.9) * 0.3) : min(spec, 0.6) * (0.10 + 0.6 * fres)); // the road is damp in patches: it always seeps a little
     }
     // Under a shop's roof everything shiny shows a pale ceiling with its lamps and the walls below that, never the sky.
-    bool roofed = indoor && !room && !bore && !cabin && tube < 0.0 && (abs(n.y) > 0.5 || inInterior(vRel) || mat == MAT_PAINT);
+    bool roofed = indoor && !room && !bore && !cabin && tube < 0.0 && !(mat == MAT_GLASS && abs(n.y) < 0.5 && !inInterior(vRel)); // all but a shop window seen from the street
     vec3 hall = vec3(0.0);
     if (roofed) {
         float tubes = smoothstep(0.55, 0.95, R.y) * smoothstep(0.34, 0.22, abs(fract((world.x + R.x * 2.0 / max(R.y, 0.2)) * 0.36) - 0.5));

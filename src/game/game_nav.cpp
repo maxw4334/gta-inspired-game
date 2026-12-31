@@ -265,7 +265,7 @@ const Sort SORTS[] = {
     {"Clothes and style", {LT::Clothes, LT::Sneakers, LT::Hats, LT::Barber, LT::Tattoo}, 0},
     {"Police and fire", {LT::Police, LT::Fire}, 0},
     {"Places", {LT::Safehouse, LT::Nightclub, LT::Motel, LT::Bank, LT::Construction, LT::Docks, LT::Mansion, LT::Airstrip, LT::Payday}, 0},
-    {"Fences", {LT::Bar, LT::Garage}, 8},
+    {"Fences", {LT::Bar}, 0},
     {"My cars", {}, 0}};
 constexpr int SORT_N = (int)std::size(SORTS);
 constexpr int OWNED = SORT_N-1;
@@ -276,6 +276,7 @@ int valetPrice(const std::string& model) { return std::clamp(carPrice(model)/50,
 bool matchesSort(int index, const Landmark& l) {
     const Sort& c = SORTS[index];
     if (!index) return true;
+    if (index == OWNED - 1) return l.name.rfind("Fence - ", 0) == 0; // the fences have places of their own
     return std::find(c.types.begin(), c.types.end(), l.type) != c.types.end() && (l.type != LT::Garage || (c.workshops >> l.garage & 1));
 }
 }
@@ -353,7 +354,6 @@ void Game::drawMapList(const MapPage& m) const {
         ui::circle(m.lx + 12 * s, y + 9 * s, 6 * s, vec4(l.color, 1));
         const std::string far_ = howFar(m.near_[i].first); const float room = m.lw - 54 * s - ui::textWidth(far_.c_str(), 14 * s);
         std::string name = l.name; if (ui::textWidth(name.c_str(), 15 * s) > room * 1.15f) name = name.substr(0, name.find(',')); // the map shows where
-        if (nav.sort == OWNED-1) name += " - Fence";
         if (nav.sort != OWNED-1 && l.type == LT::Garage && current && (l.garage == 1 || l.garage == 3)) {
             bool eligible = false;
             for (auto& e : vehicles) if (e.v.get() == current)

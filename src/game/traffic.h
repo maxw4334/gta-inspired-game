@@ -56,7 +56,7 @@ struct DriverAI {
 
 // Something the AI must not drive into.
 // dir: which way it points (zero for people); halfW: half its width. parked: standing with nobody about to move it.
-struct TrafficBody { vec3 pos; vec3 vel; float radius; const void* id; vec2 dir{0}; float halfW = 0.4f; bool parked = false; int signal = 0; bool player = false; uint32_t serial = 0; bool queued = false; };
+struct TrafficBody { vec3 pos; vec3 vel; float radius; const void* id; vec2 dir{0}; float halfW = 0.4f; bool parked = false; int signal = 0; bool player = false, kerb = false; /* somebody on the pavement, not in the road */ uint32_t serial = 0; bool queued = false; };
 
 struct TrafficLane { vec2 a, b; float y0, y1; };
 

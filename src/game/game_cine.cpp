@@ -108,7 +108,7 @@ bool Game::cineCamera(vec3& want, vec3& f, float& fov) {
     case Cine::Flank: want = body(vec3(-sx * (hw + 1.15f + 0.05f * t), -current->def.size.y * 0.5f + 0.80f + 0.03f * t, -hl * 0.45f)); look = body(vec3(-sx * hw * 0.92f, -current->def.size.y * 0.5f + 0.70f, hl + 2.6f)); fov = 0.96f; break;
     case Cine::Kerb: want = c.spot + vec3(0, 0.05f * t, 0); look = at + vec3(0, 0.2f, 0) + flat * 0.4f; fov = clampf(2.f * std::atan(3.8f / std::max(glm::length(at - want), 1.f)), 0.30f, 0.98f); fixed_ = true; break;
     case Cine::Crane: want = round_(sx * (168.f - 5.5f * t), 15.f - 0.35f * t, 11.5f - 0.55f * t); look = at + flat * (7.f + 8.f * quick); fov = 0.88f; break;
-    case Cine::Shoulder: want = body(eye + vec3(-eye.x * 0.42f, 0.10f, -0.66f)); look = body(eye + vec3(-eye.x * 0.18f, -0.12f, 3.0f)); fov = 1.02f; inside = true; break;
+    case Cine::Shoulder: want = body(eye + vec3(-eye.x * 1.25f, 0.07f, -0.62f)); look = body(eye + vec3(-eye.x * 0.55f, -0.16f, 2.2f)); fov = 1.04f; inside = true; break;
     default: want = round_(sx * (38.f + 2.4f * t), 11.5f + 0.25f * t, 6.4f + 0.12f * t); look = at + vec3(0, 0.1f, 0); fov = 0.76f; break;
     }
     // hands, wind and road

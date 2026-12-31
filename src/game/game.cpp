@@ -440,7 +440,7 @@ void Game::fixedStep(float dt) {
         trafficBodies.back().player = true; trafficBodies.back().parked = footStill > 6.f; // someone standing in the road: they go round in the end
     }
     traffic.newStep(dt); traffic.clock = world.clock;
-    for (auto& p : peds.peds) if (p.state != Ped::Dead) trafficBodies.push_back({p.pos, p.vel, 0.45f, &p});
+    for (auto& p : peds.peds) if (p.state != Ped::Dead) { trafficBodies.push_back({p.pos, p.vel, 0.45f, &p}); trafficBodies.back().kerb = p.state == Ped::Walk || (p.state == Ped::Cross && glm::length(vec2(p.vel.x, p.vel.z)) < 0.25f); }
     traffic.sirens.clear();
     if (wantedStars > 0)
         for (auto& u : units)

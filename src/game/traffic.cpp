@@ -387,6 +387,10 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
         if (std::fabs(b.pos.y - p.y) > 4.f) continue;
         const bool walking = b.dir == vec2(0) && b.radius <= .55f;
         if (walking && std::fabs(b.pos.y - p.y) > 2.4f) continue;
+        if (walking && b.kerb) { // waiting at the kerb or walking by: nobody stops for that, unless the wing would brush them
+            const float on = glm::dot(rel, fwd), beside_ = std::fabs(rel.x * fwd.y - rel.y * fwd.x);
+            if (on > halfLen + 1.3f || beside_ > v.def.size.x * 0.5f + b.radius) continue;
+        }
         for (vec2 dir : {fwd, tdir}) {
             float ahead = glm::dot(rel, dir);
             if (ahead < 0 || ahead > (path ? 145.f : 32.f)) continue;
