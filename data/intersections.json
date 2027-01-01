@@ -1,7 +1,48 @@
 {
-  "roundabout_s": {"radius":10,"arm":55},
-  "roundabout_m": {"radius":18,"arm":80},
-  "roundabout_l": {"radius":30,"arm":110},
-  "highway_t": {"span":180,"deck":8,"offset":85,"approach":140,"north":false},
-  "diamond": {"span":180,"deck":8,"offset":85,"approach":140,"north":true}
+  "roundabout_s": {
+    "radius": 10,
+    "arm": 55
+  },
+  "roundabout_m": {
+    "radius": 18,
+    "arm": 80
+  },
+  "roundabout_l": {
+    "radius": 30,
+    "arm": 110
+  },
+  "highway_t": {
+    "span": 180,
+    "deck": 8,
+    "offset": 85,
+    "approach": 140,
+    "north": false,
+    "gore_props": [
+      "yellow_barrel",
+      "orange_delineator",
+      "exit_gantry"
+    ]
+  },
+  "diamond": {
+    "span": 180,
+    "deck": 8,
+    "offset": 85,
+    "approach": 140,
+    "north": true,
+    "gore_props": [
+      "yellow_barrel",
+      "orange_delineator",
+      "exit_gantry"
+    ]
+  },
+  "causeway_toll": {
+    "length": 140,
+    "fee": 3,
+    "gate": true,
+    "lanes": [
+      "pass",
+      "cash"
+    ],
+    "divider_offset": 4.6
+  }
 }

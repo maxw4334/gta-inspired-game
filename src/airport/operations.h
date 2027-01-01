@@ -5,6 +5,12 @@
 #include <array>
 
 namespace psia {
+// Nose faces -X. Reverse along +X to the taxi aisle. Heading from +Z, radians.
+struct GateAssist {float pushback_heading=1.57079633f, clearX=1775;
+    float reverseSpeed(float x,float seconds)const{
+        return std::min({3.f,std::max(0.f,seconds*1.5f),std::sqrt(2.f*std::max(0.f,clearX-x))});
+    }
+};
 enum class Alarm { None, Warn, Wanted };
 struct Security {
     float exposure=0;

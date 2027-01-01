@@ -31,9 +31,16 @@ void from_json(const J& j,Node& n){
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Transform,position,rotation)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Overlay,deleted,transforms)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Entrance,segment,t)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(PolygonArea,id,kind,entrance,boundary)
+void to_json(J& j,const PolygonArea& a){
+    j=J{{"id",a.id},{"kind",a.kind},{"entrance",a.entrance},{"boundary",a.boundary},{"surface",a.surface}};
+}
+void from_json(const J& j,PolygonArea& a){
+    j.at("id").get_to(a.id);j.at("kind").get_to(a.kind);
+    j.at("entrance").get_to(a.entrance);j.at("boundary").get_to(a.boundary);a.surface=j.value("surface","");
+}
 void to_json(J& j,const Road& r){
     j=J{{"id",r.id},{"a",r.a},{"b",r.b},{"c1",r.c1},{"c2",r.c2},{"tier",r.tier},{"surface",r.surface},{"width",r.width},{"bridge",r.bridge},{"tunnel",r.tunnel}};
+    if(r.toll>=0)j["plaza"]=J{{"fee",r.toll},{"gate",r.gate},{"divider_offset",r.divider}};
     if(!r.kind.empty())j["kind"]=r.kind;
 }
 void from_json(const J& j,Road& r){
@@ -48,6 +55,9 @@ void from_json(const J& j,Road& r){
     j.at("bridge").get_to(r.bridge);
     j.at("tunnel").get_to(r.tunnel);
     r.kind=j.value("kind",Id{});
+    if(j.contains("plaza")){
+        auto& t=j.at("plaza");r.toll=t.value("fee",0);r.gate=t.value("gate",false);r.divider=t.value("divider_offset",4.6f);
+    }
 }
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Parcel,id,bounds,frontYard,backYard)
@@ -112,6 +122,7 @@ void validate(const Document& d,const Catalog& c){
     for(auto& n:d.nodes){add(n.id);point(n.position);nodes.insert(n.id);require(n.control>=0&&n.control<=3,"Bad junction");}
     for(auto& a:d.polygon_areas){add(a.id);planning::check(d,a);}
     for(auto& r:d.roads){
+        if(r.toll>=0&&(r.kind!="highway"||r.toll>100||!(r.divider>=4&&r.divider<=5)))throw std::invalid_argument("Bad toll");
         if(!r.kind.empty())coupling::profile(r.kind);
         add(r.id);point(r.c1);point(r.c2);
         require(nodes.count(r.a)&&nodes.count(r.b)&&r.a!=r.b&&r.tier>=1&&r.tier<=4&&r.surface>=0&&r.surface<=3&&r.width>0&&r.width<200,"Invalid road "+r.id);
@@ -397,7 +408,19 @@ Bake bake(const Document& d,const Document* previous){
         for(auto& a:v)a.control=n.control==1?C::Light:n.control==3?C::Stop:
             n.control==2&&(a.width<widest||a.kind=="ramp")?C::Yield:C::Free;
         auto& plan=out.junctions[n.id]=coupling::build(xz(n.position),v);
+        auto& props=out.roadside[n.id];
+        for(auto& g:plan.gores){
+            P base=(g[1]+g[2])*.5f,direction=base-g[0];
+            float h=std::atan2(direction.y,direction.x);
+            for(float t:{.3f,.5f,.7f})props.push_back({"yellow_barrel",g[1]+(g[2]-g[1])*t,h,true});
+            for(auto side:{g[1],g[2]})for(float t:{.4f,.75f})
+                props.push_back({"orange_delineator",g[0]+(side-g[0])*t,h,true});
+        }
         for(auto& e:plan.ends){
+            if(e.bar)out.whiteStopBars[n.id].push_back(e.stopBar);
+            if(e.crossing)out.whiteCrosswalks[n.id].push_back(e.crosswalk);
+            if(e.arm.kind=="ramp"&&e.arm.atA&&!plan.gores.empty()&&!e.outgoing.empty())
+                props.push_back({"exit_gantry",e.outgoing.front()+e.arm.dir*9.f,std::atan2(e.arm.dir.y,e.arm.dir.x)});
             trim(e.arm,e.back);
             for(auto& f:plan.ends){
                 if(&e==&f||f.outgoing.empty()||e.incoming.empty())continue;
@@ -416,6 +439,21 @@ Bake bake(const Document& d,const Document* previous){
         auto& s=out.sections.at(r.id);auto& l=lengths.at(r.id);
         if((s.start+s.end>0||!r.kind.empty())&&l.back()<=s.start+s.end)
             throw std::invalid_argument("Setbacks overlap");
+        if(r.toll>=0){
+            if(l.back()*.5f<std::max(s.start,s.end)+10)throw std::invalid_argument("Short plaza");
+            P delta=xz(pos.at(r.b))-xz(pos.at(r.a));
+            if(glm::length(delta)<1)throw std::invalid_argument("Bad toll axis");
+            P center=(xz(pos.at(r.a))+xz(pos.at(r.b)))*.5f;
+            for(float sign:{1.f,-1.f}){
+                P dir=delta*(sign/glm::length(delta)),right=coupling::normal(dir);
+                float h=std::atan2(dir.y,dir.x);
+                P booth=center+right*r.divider;
+                out.roadside[r.id].push_back({"cash_booth",booth,h});
+                out.roadside[r.id].push_back({"yellow_attenuator",booth-dir*4.f,h,true});
+                out.tolls[r.id].push_back({center+right*2.8f,h,false,0,false});
+                out.tolls[r.id].push_back({center+right*6.4f,h,true,r.toll,r.gate});
+            }
+        }
         if(r.kind!="parking4")continue;
         Curve c{pos.at(r.a),r.c1,r.c2,pos.at(r.b)};
         for(float m=s.start+4;m<l.back()-s.end-4;m+=3){
@@ -434,7 +472,7 @@ Bake bake(const Document& d,const Document* previous){
 }
 bool History::ReplaceRoadSegment(const Id& id,const Id& kind){
     for(auto& r:doc.roads)if(r.id==id&&r.kind!=kind){
-        Road next=r;
+        Road next=r;next.toll=-1;next.gate=false;
         try{planning::configure(next,kind);}catch(const std::invalid_argument&){return false;}
         return edit({Record(r),Record(next)});
     }
@@ -452,7 +490,7 @@ bool History::Stamp(const Path& path,const Id& type,const Id& prefix,V3 center,I
        conflict(doc.polygon_areas)||conflict(doc.districts)||conflict(doc.parcels))return false;
     Network net{doc.nodes,doc.roads};
     auto find=[&](Id id)->Node*{for(auto& n:net.nodes)if(n.id==id)return &n;return nullptr;};
-    bool circle=spec.contains("radius");
+    bool circle=spec.contains("radius"),plaza=type=="causeway_toll";
     float angle=degrees*.01745329252f;
     auto rotate=[&](float x,float z){return V3{scale*(x*std::cos(angle)-z*std::sin(angle)),0,
         scale*(x*std::sin(angle)+z*std::cos(angle))};};
@@ -460,7 +498,7 @@ bool History::Stamp(const Path& path,const Id& type,const Id& prefix,V3 center,I
         auto n=find(snap);if(!n||!n->junction.empty())return false;
         center=n->position;
         if(!circle){
-            auto delta=rotate(0,spec.at("offset").get<float>()+spec.at("approach").get<float>());
+            auto delta=rotate(0,plaza?spec.at("length").get<float>()*.5f:spec.at("offset").get<float>()+spec.at("approach").get<float>());
             center[0]-=delta[0];center[2]-=delta[2];
         }
     }
@@ -476,7 +514,13 @@ bool History::Stamp(const Path& path,const Id& type,const Id& prefix,V3 center,I
         r.bridge=raised;planning::configure(r,kind);net.roads.push_back(r);
     };
     try{
-        if(circle){
+        if(plaza){
+            float half=spec.at("length").get<float>()*.5f;
+            auto a=node("north",0,-half);
+            road(a,snap.empty()?node("south",0,half):snap,"highway");
+            auto& r=net.roads.back();r.toll=spec.value("fee",0);r.gate=spec.value("gate",false);
+            r.divider=spec.value("divider_offset",4.6f);
+        }else if(circle){
             Id hub=snap.empty()?node("hub",0,0):snap;
             auto n=find(hub);n->junction="Roundabout";n->radius=scale*spec.at("radius").get<float>();n->control=2;
             std::vector<float> dirs;

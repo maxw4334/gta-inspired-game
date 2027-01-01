@@ -94,7 +94,14 @@ void Game::driverOut(VehicleEntry& e, bool angry) {
     Ped& p = peds.peds.back();
     if (v->speed() < 1.5f) { p.transfer = SeatTransfer::make(*v, side, p.pos, p.yaw, false, 1.f); p.pos = vec3(p.transfer.threshold.x, p.pos.y, p.transfer.threshold.z); p.transfer.pulled = angry ? 0 : 2; leaving.push_back({v, p.id, side}); } // out by the door, not beside it all at once
     p.witness = true;
-    if (angry) provoke(p, aiRng.chance(0.12f));
+    if (angry) {
+        speakerDriver=p.id;
+        roadsideTalk={};roadsideTalk.driver=true;
+        roadsideTalk.enter(neighborhood::State::Confront);
+        p.state=Ped::Police;p.goal=p.pos;p.copMove=0;p.hostile=false;
+        p.path.clear();p.panic=0;
+        say("Driver","You see what you did to my car?",p.pos,2.5f);
+    }
 }
 
 // The player's car has run into another one (called with how hard, once per blow).
@@ -118,7 +125,8 @@ void Game::rammed(VehicleEntry& e, float speed, bool atFault) {
     float r = aiRng.f();
     static const float GETS_OUT[4] = {0.18f, 0.06f, 0.62f, 0.34f}, DRIVES_OFF[4] = {0.40f, 0.80f, 0.70f, 0.62f}; // by temper
     unsettle(e, std::min(0.4f + speed * 0.05f, 1.2f));
-    if (r < GETS_OUT[e.ai->temper]) e.confront = 1.2f; // pulls up and gets out
+    bool stoppedHothead=e.ai->temper==DriverAI::Hothead && speed>=4 && speed<=13 && v->speed()<2;
+    if (r < GETS_OUT[e.ai->temper]+(stoppedHothead?.12f:0.f)) e.confront = 1.2f; // pulls up and gets out
     else if (r < DRIVES_OFF[e.ai->temper]) { e.ai->panic = true; e.ai->panicTimer = 8.f; }
     if (traceStreet()) LOGI("street %.1f: hit a driver at %.1f m/s -> %s", gameTime, speed, e.confront > 0 ? "gets out" : e.ai->panic ? "drives off" : "carries on");
 }
@@ -280,6 +288,36 @@ void Game::updateStreet(float dt) {
         foeBrawls(p, d, dt); // game_melee.cpp
     }
 
+    if(speakerDriver){
+        using S=neighborhood::State;
+        using R=neighborhood::Reply;
+        auto* speaker=peds.find(speakerDriver);
+        if(!speaker||!speaker->alive()||speaker->state!=Ped::Police||speaker->hostile)
+            speakerDriver=0;
+        else{
+            float range=glm::length(speaker->pos-pp);
+            bool leave=!out||range>26||raised||wantedStars>0||(current&&current->speed()>4);
+            R reply=R::None;
+            if(!leave&&range<12&&roadsideTalk.elapsed>.7f&&!stop.phase&&shopOpen<0&&!garage.open){
+                offer("DEFUSE","WARN");
+                if(input->a.choiceA)reply=R::Defuse;
+                else if(input->a.choiceB)reply=R::Warn;
+            }
+            auto before=roadsideTalk.state;
+            auto result=roadsideTalk.tick(dt,!current&&range<3,leave,speaker->health<99,reply);
+            if(result==S::Warn&&before!=result)say("Driver","Back off, then.",speaker->pos,2.f);
+            if(result==S::Fight||result==S::BackOff){
+                if(result==S::Fight)provoke(*speaker,false);
+                else{
+                    speaker->state=Ped::Walk;
+                    if(raised)peds.alarmOne(*speaker,pp);
+                    else if(!leave)say("Driver","Fine. Just watch it.",speaker->pos,2.f);
+                }
+                speakerDriver=0;
+            }
+        }
+    }
+
     // ---- drivers who have had enough
     for (size_t i = 0; i < vehicles.size(); i++) {
         auto& e = vehicles[i];
@@ -290,7 +328,7 @@ void Game::updateStreet(float dt) {
         e.confront -= dt;
         if (e.confront > 0) continue;
         e.confront = 0;
-        if (glm::length(e.v->position() - pp) < 26.f) { driverOut(e, true); break; }
+        if (!speakerDriver && glm::length(e.v->position() - pp) < 26.f) { driverOut(e, true); break; }
     }
 
     // ---- witnesses: once they are clear of it, one of them rings the police

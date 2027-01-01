@@ -318,6 +318,7 @@ private:
 
     // robbing a gas station (game_robbery.cpp)
     struct Heist {
+        neighborhood::Social social;
         enum Mode : uint8_t { Calm, Caught, Stall, Refuse, Till, TillDone, ToSafe, Safe, Beaten, Fight, Run, Gone } mode = Calm; // the clerk's
         struct Guest { uint32_t id = 0; int does = 0, was = 0, spot = 0; /* 1 cowers, 2 runs, 3 fights */ float wait = 0; std::vector<vec3> way; size_t at = 0; };
         struct Doing { int what = 0; float t = 0, need = 0; vec3 at{0}; } act;
@@ -449,6 +450,8 @@ private:
     void forceWanted(int stars, vec3 at);
 
     // people reacting to threats, and lesser crimes (game_street.cpp)
+    neighborhood::Social roadsideTalk;
+    uint32_t speakerDriver=0;
     float streetTimer = 0, aimCrime = 0, callCooldown = 0, fightLos = 0, violence = 0; // violence: seconds since-ish the player last let rip
     struct VehicleEntry;
     void updateStreet(float dt);

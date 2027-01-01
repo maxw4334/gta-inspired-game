@@ -1,3 +1,4 @@
+#include "game/neighborhood.h"
 // Petrol: a tank lasts about 25 minutes of ordinary driving, and an empty one still creeps to the next pump. Stop beside a
 // pump to fill up or to have the car put right. Settings > Fuel use turns the drain off; the pumps still repair.
 #include "game/game.h"
@@ -54,14 +55,18 @@ void Game::updateFuel(float dt) {
     }
     if (pump.busy == 2) {
         pump.t += dt; pump.dark = std::max(pump.dark, saturate(std::min(pump.t, REPAIR_SECONDS - pump.t) * 2.4f));
-        if (!pump.done && pump.t > REPAIR_SECONDS * 0.5f) { pump.done = true; v.repair(); if (v.kept) noteCar(v); hour += 0.5f; if (hour >= 24.f) hour -= 24.f; }
-        if (pump.t > REPAIR_SECONDS) { pump = {}; showToast("Good as new", 2.f); if (audioOk) audio.playUI(Sfx::Chime, 0.7f); }
+        if (!pump.done && pump.t > REPAIR_SECONDS * 0.5f) { pump.done = true; auto patch=neighborhood::roadside(v.health/Vehicle::HEALTH,v.damaged()?v.damaged()->bodyWear:0.f);
+            v.health=patch.health*Vehicle::HEALTH;
+            if(v.damaged())v.damage().bodyWear=patch.wear;
+            if (v.kept) noteCar(v); hour += 0.5f; if (hour >= 24.f) hour -= 24.f; }
+        if (pump.t > REPAIR_SECONDS) { pump = {}; showToast("Roadside patch complete", 2.f); if (audioOk) audio.playUI(Sfx::Chime, 0.7f); }
         return;
     }
-    const bool hurt = !v.def.ev && (v.health < Vehicle::HEALTH - 25.f || v.damaged() || v.flatTyres), thirsty = g_settings.fuel && v.fuel < 0.97f;
-    const int fill = std::max(1, (int)std::ceil((1.f - v.fuel) * FULL)), fix = 80 + (int)(clampf(1.f - v.health / Vehicle::HEALTH, 0.f, 1.f) * 95.f) * 10;
+    const int fix=neighborhood::roadside(v.health/Vehicle::HEALTH,v.damaged()?v.damaged()->bodyWear:0.f).fee;
+    const bool hurt = fix>0 && v.burnTimer<0, thirsty = g_settings.fuel && v.fuel < 0.97f;
+    const int fill = std::max(1, (int)std::ceil((1.f - v.fuel) * FULL));
     if (!hurt && !thirsty) return;
-    char one[40], two[40]; snprintf(one, sizeof one, v.def.ev ? "Charge $%d" : "Fill up $%d", fill); snprintf(two, sizeof two, "Repair $%d", fix);
+    char one[40], two[40]; snprintf(one, sizeof one, v.def.ev ? "Charge $%d" : "Fill up $%d", fill); snprintf(two, sizeof two, "Partial repair $%d", fix);
     offer(thirsty ? one : nullptr, hurt ? two : nullptr);
     if (thirsty && (a.choiceA || (test && !hurt))) { if (money <= 0) showToast("No money", 1.5f); else { pump = {}; pump.busy = 1; if (audioOk) audio.playUI(Sfx::Click, 0.8f, 0.7f); } }
     else if (hurt && (a.choiceB || test)) { if (money < fix) showToast("Not enough money", 1.5f); else { money -= fix; pump = {}; pump.busy = 2; } }

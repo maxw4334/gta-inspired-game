@@ -75,6 +75,7 @@ inline bool contains(const PolygonArea& a,P p,float inset=0){
 }
 inline void check(const Document& d,const PolygonArea& a){
     static const std::set<Id> kinds={"parking","salvage","container","beach","park","plaza","apron"};
+    if(!a.surface.empty()&&a.surface!="unpaved_shell_lot"&&a.surface!="paved")throw std::invalid_argument("Unknown lot surface");
     size_t n=a.boundary.size();
     if(!kinds.count(a.kind)||n<3||n>256||!(a.entrance.t>=0&&a.entrance.t<=1))
         throw std::invalid_argument("Bad polygon metadata");
@@ -120,11 +121,42 @@ inline Lot generate(const Document& d,const PolygonArea& a){
             if(std::abs(x-lot.entrance[0])<rad+3||!contains(a,p,rad))continue;
             lot.items.push_back({parking?"stall":yard?a.kind:a.kind=="park"?"tree":"bench",p,0});
         }
+    if(a.surface=="unpaved_shell_lot"){
+        for(auto& item:lot.items)if(item.kind=="stall")item.kind="unmarked_stall";
+        int edge=0;
+        const char* props[]={"picnic_table","dumpster","utility_pole"};
+        for(size_t i=0;i<a.boundary.size()&&edge<3;i++){
+            P u=vertex(a,i),v=vertex(a,i+1),dir=(v-u)/glm::length(v-u);
+            for(float side:{-1.f,1.f}){
+                P p=(u+v)*.5f+coupling::normal(dir)*(side*2.f);
+                if(!contains(a,p,1.7f)||glm::length(p-xz(lot.entrance))<7)continue;
+                lot.items.erase(std::remove_if(lot.items.begin(),lot.items.end(),[&](auto& x){
+                    return glm::length(x.at-p)<5;
+                }),lot.items.end());
+                lot.items.push_back({props[edge++],p,std::atan2(dir.y,dir.x)});break;
+            }
+        }
+        lot.items.push_back({"tire_track_apron",xz(lot.entrance),0});
+    }
     return lot;
 }
 struct Link { Id from,to; int in,out; coupling::Control rule; };
 struct Section { int forward,reverse;float start=0,end=0;std::vector<Placement> stalls; };
+struct Anchor { Id kind; P at; float heading; bool smashable=false; };
+struct TollLane {
+    P at; float heading; bool cash; int fee; bool gate;
+    enum Result { Through,Wait,Paid,GateStrike };
+    Result enter(int& money,bool stopped)const{
+        if(!cash)return Through;
+        if(!stopped)return gate?GateStrike:Through;
+        if(money<fee)return Wait;
+        money-=fee;return Paid;
+    }
+};
 struct Bake {
+    std::map<Id,std::vector<Anchor>> roadside;
+    std::map<Id,std::vector<TollLane>> tolls;
+    std::map<Id,std::vector<coupling::Line>> whiteStopBars,whiteCrosswalks;
     std::map<Id,coupling::Plan> junctions;
     std::map<Id,std::vector<Entry>> rings;
     std::map<Id,std::vector<Link>> turns;

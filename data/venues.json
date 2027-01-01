@@ -1,10 +1,464 @@
 {
   "version": 1,
   "retail": [
-    {"type":"Clothes","inventory":["outfits"],"register":true},
-    {"type":"Store","inventory":["tools","consumables"],"register":true},
-    {"type":"Burger","inventory":["food"],"register":true}
+    {
+      "type": "Clothes",
+      "inventory": [
+        "outfits"
+      ],
+      "register": true
+    },
+    {
+      "type": "Store",
+      "inventory": [
+        "tools",
+        "consumables"
+      ],
+      "register": true
+    },
+    {
+      "type": "Burger",
+      "inventory": [
+        "food"
+      ],
+      "register": true
+    }
   ],
-  "gym":{"name":"Jetstream Fitness","cardio":[1603,-1082],"bag":[1607,-1082]},
-  "drive_thru":{"name":"Redeye Burgers","spline":[[1540,-1061],[1540,-1085],[1540,-1107],[1555,-1110],[1570,-1107],[1570,-1085],[1570,-1061]],"board":1,"window":5,"radius":3.7,"price":12,"healing":45}
+  "gym": {
+    "name": "Jetstream Fitness",
+    "cardio": [
+      1603,
+      -1082
+    ],
+    "bag": [
+      1607,
+      -1082
+    ]
+  },
+  "drive_thru": {
+    "name": "Redeye Burgers",
+    "spline": [
+      [
+        1570,
+        -1061
+      ],
+      [
+        1570,
+        -1085
+      ],
+      [
+        1570,
+        -1107
+      ],
+      [
+        1555,
+        -1110
+      ],
+      [
+        1540,
+        -1107
+      ],
+      [
+        1540,
+        -1085
+      ],
+      [
+        1540,
+        -1061
+      ]
+    ],
+    "board": 1,
+    "window": 5,
+    "radius": 3.7,
+    "price": 12,
+    "healing": 45,
+    "speaker": [
+      1565.4,
+      -1085
+    ],
+    "pickup": [
+      1546,
+      -1085
+    ],
+    "dine_in_only": false
+  },
+  "consumables": [
+    {
+      "id": "chips",
+      "holdable_prop": "prop_chips",
+      "price": 3,
+      "action": "EAT",
+      "buff": "health",
+      "amount": 6,
+      "seconds": 45
+    },
+    {
+      "id": "coffee",
+      "holdable_prop": "prop_coffee",
+      "price": 4,
+      "action": "DRINK",
+      "buff": "focus",
+      "amount": 15,
+      "seconds": 90
+    },
+    {
+      "id": "sandwich",
+      "holdable_prop": "prop_sandwich",
+      "price": 9,
+      "action": "EAT",
+      "buff": "health",
+      "amount": 20,
+      "seconds": 60
+    },
+    {
+      "id": "candy",
+      "holdable_prop": "prop_candy",
+      "price": 2,
+      "action": "EAT",
+      "buff": "stamina",
+      "amount": 10,
+      "seconds": 25
+    },
+    {
+      "id": "burger",
+      "holdable_prop": "prop_burger",
+      "price": 7,
+      "action": "EAT",
+      "buff": "health",
+      "amount": 16,
+      "seconds": 45
+    },
+    {
+      "id": "meal",
+      "holdable_prop": "prop_meal",
+      "price": 12,
+      "action": "EAT",
+      "buff": "health",
+      "amount": 30,
+      "seconds": 90
+    },
+    {
+      "id": "soda",
+      "holdable_prop": "prop_soda",
+      "price": 3,
+      "action": "DRINK",
+      "buff": "stamina",
+      "amount": 12,
+      "seconds": 40
+    },
+    {
+      "id": "lime_fizz",
+      "holdable_prop": "prop_lime_fizz",
+      "price": 5,
+      "action": "DRINK",
+      "buff": "focus",
+      "amount": 10,
+      "seconds": 45
+    }
+  ],
+  "shelves": [
+    {
+      "anchor": "shelf_coffee",
+      "item": "coffee",
+      "refill_price": 2
+    },
+    {
+      "anchor": "shelf_chips",
+      "item": "chips",
+      "refill_price": 0
+    },
+    {
+      "anchor": "shelf_sandwich",
+      "item": "sandwich",
+      "refill_price": 0
+    },
+    {
+      "anchor": "shelf_candy",
+      "item": "candy",
+      "refill_price": 0
+    }
+  ],
+  "counter_service": {
+    "meals": [
+      "meal"
+    ],
+    "singles": [
+      "burger",
+      "sandwich",
+      "chips"
+    ],
+    "drinks": [
+      "coffee",
+      "soda"
+    ]
+  },
+  "fast_food": [
+    {
+      "id": "redeye",
+      "registers": 1,
+      "dine_in_only": false,
+      "lane": "drive_thru",
+      "menu": "counter_service"
+    },
+    {
+      "id": "gas_mart_diner",
+      "registers": 2,
+      "dine_in_only": true,
+      "menu": "counter_service"
+    }
+  ],
+  "deck_bar": {
+    "menu": [
+      "lime_fizz",
+      "soda",
+      "sandwich",
+      "chips"
+    ],
+    "sit_seat": [
+      {
+        "anchor": "stool_1",
+        "local": [
+          -1,
+          0,
+          1
+        ]
+      },
+      {
+        "anchor": "stool_2",
+        "local": [
+          1,
+          0,
+          1
+        ]
+      },
+      {
+        "anchor": "picnic_1",
+        "local": [
+          3,
+          0,
+          -3
+        ]
+      }
+    ],
+    "boat_moorings": [
+      {
+        "id": "deck_berth",
+        "offset": [
+          0,
+          0,
+          -8
+        ],
+        "yaw": 90,
+        "arrivals": {
+          "start_minute": 1080,
+          "end_minute": 1380,
+          "interval_minutes": 30
+        }
+      }
+    ],
+    "chatter": [
+      "You can see the causeway lights from here.",
+      "Last ferry just went by.",
+      "Save me a seat by the rail."
+    ]
+  },
+  "activity_spots": [
+    {
+      "kind": "pool_table",
+      "anchor": "pool_table",
+      "buff": "focus",
+      "amount": 4,
+      "seconds": 45,
+      "wager": 10
+    },
+    {
+      "kind": "dance_floor",
+      "anchor": "dance_floor",
+      "buff": "mood",
+      "amount": 4,
+      "seconds": 45,
+      "wager": 0
+    },
+    {
+      "kind": "jukebox",
+      "anchor": "jukebox",
+      "buff": "mood",
+      "amount": 4,
+      "seconds": 45,
+      "wager": 0
+    },
+    {
+      "kind": "bar_seat",
+      "anchor": "bar_seat",
+      "buff": "stamina",
+      "amount": 4,
+      "seconds": 45,
+      "wager": 0
+    }
+  ],
+  "bulletin_board": {
+    "anchor": "board_wall",
+    "venues": [
+      "deck_bar",
+      "gas_station",
+      "shop",
+      "diner"
+    ],
+    "flyers": [
+      {
+        "id": "late_shift",
+        "title": "Last launch",
+        "body": "Night crew needs a driver. Ask at the terminal.",
+        "contact": "dispatch",
+        "pin": {
+          "kind": "poi",
+          "id": "psia_terminal"
+        }
+      },
+      {
+        "id": "scrap",
+        "title": "We buy salvage",
+        "body": "Ask at Harbor Export about odd cargo.",
+        "pin": {
+          "kind": "fence",
+          "id": "Harbor Export"
+        }
+      },
+      {
+        "id": "rare",
+        "title": "Sunday meet",
+        "body": "Watch the waterfront at dawn for vintage coupes.",
+        "contact": "coastal_club"
+      }
+    ]
+  },
+  "legend": {
+    "mod_shop": {
+      "filter": "mod_shop",
+      "icon": "poi_mod_shop",
+      "actions": [
+        "repair",
+        "upgrade"
+      ]
+    },
+    "pay_n_spray": {
+      "filter": "pay_n_spray",
+      "icon": "poi_pay_n_spray",
+      "actions": [
+        "repair",
+        "respray",
+        "register",
+        "quick_sale"
+      ]
+    },
+    "gas_station": {
+      "filter": "gas_station",
+      "icon": "poi_gas_station",
+      "actions": [
+        "refuel",
+        "roadside_repair"
+      ]
+    },
+    "car_wash": {
+      "filter": "car_wash",
+      "icon": "poi_car_wash",
+      "actions": [
+        "wash"
+      ]
+    },
+    "ev_charger": {
+      "filter": "ev_charger",
+      "icon": "poi_ev_charger",
+      "actions": [
+        "charge",
+        "roadside_repair"
+      ]
+    },
+    "garage": {
+      "filter": "garage",
+      "icon": "poi_garage",
+      "actions": [
+        "store",
+        "retrieve"
+      ]
+    },
+    "drop_off": {
+      "filter": "drop_off",
+      "icon": "poi_drop_off",
+      "actions": [
+        "specialist_sale"
+      ]
+    }
+  },
+  "bank_targets": [
+    {
+      "id": "neighborhood_bank",
+      "required_tool": "dye_pack_jammer",
+      "loot_type": "marked_bills",
+      "objectives": {
+        "cash_drawer": 250,
+        "safe": 1150
+      },
+      "poi": "poi24"
+    }
+  ],
+  "loadout": {
+    "weapons": {
+      "sidearms": [
+        1,
+        6,
+        9,
+        10,
+        11,
+        12,
+        19
+      ],
+      "longarms": [
+        2,
+        3,
+        4,
+        7,
+        8,
+        13,
+        14,
+        15,
+        20
+      ],
+      "heavy": [
+        17,
+        18
+      ],
+      "throwables": [
+        5,
+        16
+      ],
+      "melee": [
+        0
+      ]
+    },
+    "items": [
+      "outfit",
+      "hat",
+      "shades",
+      "armor",
+      "consumables"
+    ],
+    "quick_slots": 2
+  },
+  "service_pois": {
+    "poi3": "gas_station",
+    "poi33": "gas_station",
+    "poi38": "gas_station",
+    "poi44": "gas_station",
+    "poi60": "gas_station",
+    "poi63": "gas_station",
+    "poi4": "drop_off",
+    "poi76": "drop_off",
+    "poi27": "mod_shop",
+    "poi51": "mod_shop",
+    "poi66": "mod_shop",
+    "poi10": "pay_n_spray",
+    "poi20": "pay_n_spray",
+    "poi75": "pay_n_spray"
+  }
 }
