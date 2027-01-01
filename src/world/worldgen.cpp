@@ -1882,6 +1882,7 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
 }
 
 #include "world/beach.inl"
+#include "world/areas.inl"
 #include "world/roadsigns.inl"
 #include "world/junctions.inl"
 #include "world/airfield.inl"

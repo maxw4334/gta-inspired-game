@@ -200,7 +200,7 @@ private:
         // the player's (game_flight.cpp)
         struct Own { int kind = 0; std::unique_ptr<Vehicle> v; vec3 home{0}; float yaw = 0; vec3 paint{1}, trim{1}; GpuMesh* body[2] = {}; bool extra = false; float gone = 0, quiet = 0; };
         std::vector<Own> fleet; GpuMesh *blades[5][2] = {}, *cabin[5] = {}; bool stocked = false, fresh = false, seen = false, tested = false; float tip = 0, boom = 0, lastYaw = 0, lastPitch = 0, testHead = 0; vec2 look{0}; vec3 viewDir{0, 0, 1}, viewUp{0, 1, 0}; } air;
-    struct AirHold { float pitch = 0, roll = 0, yaw = 0, side = 1; bool home = false; } airHold;
+    struct AirHold { float pitch = 0, roll = 0, yaw = 0, side = 1; bool home = false; float push = 0; } airHold; bool atGate(const Vehicle& v) const;
     bool roomForPlane(int kind, vec3 at, float yaw); Vehicle* makePlane(int kind, vec3 at, float yaw, vec3 paint, vec3 trim, bool extra); void dropPlane(size_t i); vec3 seaMooring(float& yaw);
     void bindFlight(); void fly(Vehicle& v, const Actions& a, float dt); bool flyTest(Vehicle& v, flight::Stick& s, float dt); void stepPlanes(float dt, bool after); void updateFleet(float dt); void renderFleet(); bool planeCamera(float dt); void drawPlaneHud(float W, float H, float s);
     city::Config cityData;

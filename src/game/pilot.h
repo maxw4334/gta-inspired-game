@@ -3,7 +3,7 @@
 #include <array>
 #include <glm/glm.hpp>
 namespace pilot {
-inline constexpr std::array<const char*,4> names={"Single prop","Twin","Seaplane","Jet"};
+inline constexpr std::array<const char*,5> names={"Single prop","Twin","Seaplane","Jet","Airliner"};
 template<class Body,class Input> struct Seat {
     struct Candidate { Body* body=nullptr; int kind=-1; };
     // Only return ground-ready aircraft with a clear door and a live body.

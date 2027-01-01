@@ -73,14 +73,15 @@ void Vehicle::flyStep(float dt) {
     const float high = curPos.y, over = std::max(0.f, high - std::max(ground, WATER_LEVEL)); flight::Stick in = stick; if (grounded && spd < 2.f) in.brake = 0;
     const auto o = flight::fly(M, air, in, curRot, v, grounded, high, over / aircraft::spec(def.plane).span, wrecked ? vec3(0) : gust, dt);
     vec3 push = o.acc; if (wrecked) push *= 0.3f;
-    if (down) { push -= spd > 0.05f ? v / spd * std::min(0.22f + (offRoad ? 0.55f : 0.f), spd * 2.f) : vec3(0); if (stick.brake > .3f && spd < 3.f && stick.power < .05f && occupied && glm::dot(v, nose) > -2.6f && backing > .35f) push -= nose * 1.6f; } // backs away from a wall
+    if (down) { push -= spd > 0.05f ? v / spd * std::min(0.22f + (offRoad ? 0.55f : 0.f), spd * 2.f) : vec3(0); if (stick.brake > .3f && spd < 3.f && stick.power < .05f && occupied && glm::dot(v, nose) > -2.6f && backing > .35f && pushed < 0) push -= nose * 1.6f; } // backs away from a wall
     backing = stick.brake > .3f && glm::dot(v, nose) < .6f && occupied ? backing + dt : 0.f;
+    const bool tug = pushed >= 0 && down; if (tug) push = (nose * -pushed - vec3(v.x, 0, v.z)) * 3.f; // the tug has it: straight back, at its pace
     if (def.plane >= 0 && wheelsDownBy > .5f && !grounded && M.wheelsUp && spd > 1.f) push -= v * (0.10f * M.thrust / M.top * wheelsDownBy); // hanging in the wind
     bi.AddForce(body, toJ(push * def.mass));
     if (!wrecked && up.y == up.y) { vec3 w = glm::conjugate(curRot) * fromJ(bi.GetAngularVelocity(body)); w += (o.spin - w) * glm::clamp(o.bite * dt, vec3(0), vec3(1)); bi.SetAngularVelocity(body, toJ(curRot * w)); }
     // ---- wheels: the nose wheel goes with the rudder and, slowly, with the stick
     const float turn = clampf(stick.yaw + (spd < 16.f ? stick.roll : 0.f), -1.f, 1.f) * lerpf(1.f, 0.05f, saturate((spd - 3.f) / 24.f)); steerSmoothed += (turn - steerSmoothed) * expDecay(5.f, dt);
-    pedal = occupied ? (backing > .35f ? 0.f : stick.brake * .42f) : 1.f; braking = pedal > .02f; appliedThrottle = air.power; revsShown = 700.f + 2000.f * air.power; bite = 1.f; brakeTurn = .95f; tailLoose = 1.f; brakeFeel = 1.f; handbrakeOn = false; absWork = escWork = 0;
+    pedal = tug ? 0.f : occupied ? (backing > .35f ? 0.f : stick.brake * .42f) : 1.f; braking = pedal > .02f; appliedThrottle = air.power; revsShown = 700.f + 2000.f * air.power; bite = 1.f; brakeTurn = .95f; tailLoose = 1.f; brakeFeel = 1.f; handbrakeOn = false; absWork = escWork = 0;
     auto* c = static_cast<WheeledVehicleController*>(constraint->GetController()); c->SetDriverInput(0, steerSmoothed, pedal, 0);
     turnProp = std::fmod(turnProp + dt * (air.power > .02f || occupied ? 9.f + 62.f * air.power : 0.f), 2 * PI);
 }

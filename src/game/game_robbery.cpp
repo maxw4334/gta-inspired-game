@@ -264,32 +264,32 @@ void Game::updateHeist(float dt) {
             if (h.wary >= 1.f && back_) { h.social={};h.social.enter(neighborhood::State::Defuse);mode(Heist::Caught); say("Clerk", "Hey! You can't be back here!", c->pos, 3.f); c->copMove = 0; c->goal = c->pos; }
             break; }
         case Heist::Caught: {
-            using S=neighborhood::State;
+            using Social=neighborhood::State;
             using Reply=neighborhood::Reply;
             face(*c,pp,6.f);up(*c,0);
             if(h.robbed){tipOff("The clerk is calling it in");mode(Heist::Beaten);break;}
             Reply reply=Reply::None;
             auto before=h.social.state;
-            bool left=before==S::Escort?!inside&&!back_:!back_;
-            if(!left&&before==S::Defuse&&h.t>.4f&&h.act.what==None){
+            bool left=before==Social::Escort?!inside&&!back_:!back_;
+            if(!left&&before==Social::Defuse&&h.t>.4f&&h.act.what==None){
                 this->offer("DEFUSE","WARN");
                 if(input->a.choiceA)reply=Reply::Defuse;
                 else if(input->a.choiceB)reply=Reply::Warn;
             }
             auto state=h.social.tick(dt,true,left,false,reply);
-            if(state==S::Browse){
+            if(state==Social::Browse){
                 mode(Heist::Calm);h.wary=0;h.trip=3;go(route(c->pos,false));
                 say("Clerk","Keep to the customer side, please.",c->pos,2.f);
-            }else if(state==S::Warn&&state!=before)
+            }else if(state==Social::Warn&&state!=before)
                 say("Clerk","Last warning. Out of the staff area.",c->pos,2.5f);
-            else if(state==S::Escort){
+            else if(state==Social::Escort){
                 if(before!=state){
                     auto path=route(c->pos,false);
                     path.push_back(S(Landmark::Aisle));path.push_back(S(Landmark::FrontIn));go(std::move(path));
                     say("Clerk","This way. Time to leave.",c->pos,2.f);
                 }
                 walk(*c,h.way,h.at,1);
-            }else if(state==S::Report){tipOff("The clerk is calling it in");mode(Heist::Beaten);}
+            }else if(state==Social::Report){tipOff("The clerk is calling it in");mode(Heist::Beaten);}
             if(h.social.customerLine()&&h.social.elapsed>=2.1f&&h.social.elapsed-dt<2.1f)
                 for(auto& g:h.guests)if(auto* guest=peds.find(g.id);guest&&guest->alive()&&flat(guest->pos,pp)<10){
                     say("Customer",h.social.customerLine(),guest->pos,1.6f);break;
