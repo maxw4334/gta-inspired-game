@@ -14,7 +14,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
 | Claude | Jan 1, 23:00 | Pass 2: waterfront deck restaurant, shelf pickups, activities, bulletin boards, toll plazas, bank jammer, shell lots. Then paint for asym21/asym12/large6/hwy3/hwy4/parking4 | src/editor/*, src/world/*, src/airport/{build,terminal}.inl, src/builder/layer.*, src/game/{game_screens.cpp,game_gym.cpp,game_wheel.cpp,game_soft.cpp,pilot.h,gun_mesh.*,car_*.inl,car_mesh.*,human_mesh.cpp,effects.*,game_dev.cpp,game_air.cpp,game_flight.cpp,plane.cpp,flight.h,game_cine.cpp,game_nav.cpp,map_icons.*,vehicle.*}, src/platform/input.*, src/render/*, shaders/*, CMakeLists.txt |
-| Claude | Jan 2, 00:00 | Owner's new map, sunken yards, jams caused by the road layout, traffic view, ALL-WAY and CROSS TRAFFIC plaques, stop bars, smaller dock, bank back office, duffel bags. Also Pass 2: waterfront deck restaurant, shelf pickups, activities, bulletin boards, toll plazas, bank jammer, shell lots. Then paint for asym21/asym12/large6/hwy3/hwy4/parking4 | src/editor/*, src/world/*, src/airport/{build,terminal}.inl, src/builder/layer.*, src/game/{game_robbery.cpp,game_screens.cpp,game_gym.cpp,game_wheel.cpp,game_soft.cpp,pilot.h,gun_mesh.*,car_*.inl,car_mesh.*,human_mesh.cpp,effects.*,game_dev.cpp,game_air.cpp,game_flight.cpp,plane.cpp,flight.h,game_cine.cpp,game_nav.cpp,map_icons.*,vehicle.*}, src/platform/input.*, src/render/*, shaders/*, CMakeLists.txt |
+| Claude | Jan 2 | PAUSED, next session: World Builder Traffic view and the next build (0.61.0). After that Pass 2: bank back office, duffel bags, waterfront deck restaurant, shelf pickups, activities, bulletin boards, toll plazas, bank jammer, shell lots; paint for asym21/asym12/large6/hwy3/hwy4/parking4 | src/editor/*, src/world/*, src/airport/{build,terminal}.inl, src/builder/layer.*, src/game/{game_robbery.cpp,game_screens.cpp,game_gym.cpp,game_wheel.cpp,game_soft.cpp,pilot.h,gun_mesh.*,car_*.inl,car_mesh.*,human_mesh.cpp,effects.*,game_dev.cpp,game_air.cpp,game_flight.cpp,plane.cpp,flight.h,game_cine.cpp,game_nav.cpp,map_icons.*,vehicle.*}, src/platform/input.*, src/render/*, shaders/*, CMakeLists.txt |
 
 
 
@@ -146,6 +146,30 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+### 2027-01-02 - Claude - HANDOFF: 6f99a40 merged and checked, work paused
+**State:** m1-polish holds everything, game and World Builder build on Linux. Last release is 0.60.0; version not bumped, nothing built for Windows or Android since. z -406 stubs are left as they were.
+
+**Jams, 64 cars, 70 s, knot lines:** Neon Beach 0; roundabout 2 and 0 (1 and 0 before 6f99a40, both lines the same car at -957,-486). No regression.
+
+**Play checks of GPT's rules** (64 cars, 65 s, downtown and suburb, 305 stop lines crossed):
+| Where | Crossed | Result |
+|---|---|---|
+| lights | 88 | 0 on red, 4 on amber, the rest on green |
+| stop signs | 74 | all stood 1.25 s or longer |
+| into a roundabout | 14 | 8 rolled in without standing: no stop-sign rule there |
+| priority road | 9 | 8 without standing |
+
+**Player reversing, LT from a stand:** moves within 0.1 s, 7.8 m/s after 1 s on the flat, 7.5 uphill, 8.2 downhill; LT at 35%: 3.6. vehicle.cpp is unchanged by d594ad9 and 6f99a40. S goes the same way in, not pressed in a test.
+
+**Y / Triangle**, by a simulated pad through SDL: treadmill beside a car: 0.15 s and 0.33 s enter the car on release, held it starts the treadmill at 0.38 s and does not enter afterwards. At a pump: tap gets out on release, hold refuels at 0.38 s. Prompts read "Tap Y to drive / Hold Y to run on treadmill", with Triangle on a DualSense. Where nothing competes, Y still acts on the press. Not tried: shop, bar and bandana overlap, a real pad.
+
+**For tests:** BK_PAD="second:what:seconds:how far,..." (button by SDL's number, or lt rt lx ly), BK_PADNAME. Use it instead of hardware.
+
+**Next, in this order:**
+1. Traffic view, src/editor/roads.cpp `overlays()`: TrafficSystem::view lanes/segments/junctions, Stats::advice(), TrafficSystem::lane() for the ribbons, ray casts to hide them behind buildings, Flow / Volume, jam card, worst five with a jump, dashed lines to DriverAI::destination. Extra help wanted by the owner: suggestions one can try with a click (junction rows in `gone`, road kinds).
+2. 0.61.0: README, release notes, Windows, ARM, APK. Not in README yet: beach people, signs, narrow-street parking, GPT's traffic and Y prompts.
+3. Look again at a few stop-sign plaques and the stop bars up close; only the yield sign was looked at.
+
 ### 2027-01-02 - Claude - Jams caused by the map, the owner's new roads, buried yards (local commits, paused for CI)
 - **d594ad9 builds** here on Linux, game and editor, no seams to fix. 6f99a40 is not pulled: the owner wants Actions green first. I changed nothing in traffic.*.
 - **What the jams were (64 cars, 70 s, "knot" lines counted):**
