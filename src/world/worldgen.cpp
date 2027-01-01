@@ -2540,7 +2540,7 @@ void generateWorld(WorldData& w, uint32_t seed, const MapEdits* edits) {
     planHill(g, isles);
     levelPads(g, {isles.lookout, isles.light});
     levelPads(g, isles.villas);
-    keepUnderRoads(g);
+    if (!getenv("BK_MAP")) keepUnderRoads(g);
     // re-derive district map after flattening (heights changed only)
 
     // ---- landmarks: pick blocks nearest to target spots ----

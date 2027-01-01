@@ -1,4 +1,5 @@
 // Included inside worldgen.cpp after the ordinary town and airfield builders.
+#include "airport/terminal.inl"
 namespace international {
 void reserve(Gen& g){
     for(int j=0;j<HM_N;j++)for(int i=0;i<HM_N;i++){
@@ -31,8 +32,8 @@ void build(Gen& g,uint32_t seed){
     for(auto b:psia::boxes){
         auto& ch=w.chunkAt(b.x,b.z);
         vec3 h(b.w/2,b.h/2,b.d/2), c(b.x,2+h.y,b.z);
-        airfield::solidBox(ch,ch.main,c,h,rgb(0xa1aaba));
-        ch.farMesh.addBox(c,h,rgb(0xa1aaba),MatParams());
+        addCollisionBox(ch,c,h);
+        psia_look::stand(g,b);
     }
     for(float x:{1573.f,1607.f})for(float z:{-970.f,-816.f})
         for(int n=-15;n<=15;n++)

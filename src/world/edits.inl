@@ -223,7 +223,7 @@ void easeBends(Gen& g) {
     if (n) LOGI("Roads: %d corners in the country eased", n);
 }
 void editRoads(Gen& g) {
-    g.baseEdges = g.w.edges; for (auto& e : g.w.edges) { const auto &a = g.w.nodes[e.a], &b = g.w.nodes[e.b]; g.w.streets.push_back({a.pos, b.pos, (a.y + b.y) * 0.5f, e.width, e.tunnel || e.hung}); } takeRoads(g); easeBends(g); if (!g.edits) return; for (auto& r : g.edits->roads) drawRoad(g, r); for (auto& r : g.edits->rings) drawRing(g, r); setLevels(g); roundCrests(g); couple(g); gentle(g);
+    g.baseEdges = g.w.edges; for (auto& e : g.w.edges) { const auto &a = g.w.nodes[e.a], &b = g.w.nodes[e.b]; g.w.streets.push_back({a.pos, b.pos, (a.y + b.y) * 0.5f, e.width, e.tunnel || e.hung}); } takeRoads(g); if (!getenv("BK_MAP")) easeBends(g); /* a survey made earlier keeps its numbers */ if (!g.edits) return; for (auto& r : g.edits->roads) drawRoad(g, r); for (auto& r : g.edits->rings) drawRing(g, r); setLevels(g); roundCrests(g); couple(g); gentle(g);
 }
 
 // The paved ground of a block, laid in strips up to the sidewalk of a drawn road.
