@@ -69,13 +69,13 @@ bool trace(const Map& w,int edge,P fix,P heading,int metres,Lane lane,Intercept&
         if(len<.1f||e.ring||std::abs(dot(d,heading))<.01f)return false;
         bool forward=dot(d,heading)>0;
         if(forward&&e.oneWay)return false;
-        int far=forward?e.b:e.a;
+        int beyond=forward?e.b:e.a; // not "far": a macro on Windows
         d*= (forward?1.f:-1.f)/len;
-        P end=w.nodes[far].pos;
+        P end=w.nodes[beyond].pos;
         float span=dot(end-fix,d);
         if(span<0||span>len+.1f)return false;
         if(left<=span){
-            auto l=lane(edge,far);
+            auto l=lane(edge,beyond);
             float offset=span-left-dot(end-l.a,d);
             if(offset<6||offset>dot(l.a-l.b,d)-6)return false;
             P p=l.a-d*offset;
@@ -85,10 +85,10 @@ bool trace(const Map& w,int edge,P fix,P heading,int metres,Lane lane,Intercept&
         left-=span;
         float best=.55f;
         int next=-1;
-        for(int id:w.nodeEdges[far]){
+        for(int id:w.nodeEdges[beyond]){
             auto& n=w.edges[id];
-            if(id==edge||n.ring||(n.oneWay&&n.a==far))continue;
-            P v=w.nodes[n.a==far?n.b:n.a].pos-end;
+            if(id==edge||n.ring||(n.oneWay&&n.a==beyond))continue;
+            P v=w.nodes[n.a==beyond?n.b:n.a].pos-end;
             float size=std::sqrt(dot(v,v));
             if(size>.1f&&dot(d,v)>best*size){best=dot(d,v)/size;next=id;}
         }

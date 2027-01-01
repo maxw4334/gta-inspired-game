@@ -1,6 +1,8 @@
 // Cars hitting things: reads the contacts of each physics step, dents the cars, throws glass and parts about.
 #include "game/car_damage.h"
 #include "game/game.h"
+#include <array>
+#include <nlohmann/json.hpp>
 #include <algorithm>
 
 void Game::crashEvents(Vehicle& v, const std::vector<DamageEvent>& ev) {
@@ -154,19 +156,26 @@ void Game::hitLamps(float dt) {
         if (trace) LOGI("  lamp t=%.1f %s at %.0f m/s, lost %.1f", gameTime, v.def.id.c_str(), s, lost);
     }
 }
+// What each sort stands and costs: data/fence_materials.json. What is not in there does not break.
+struct FenceRule { bool breaks = false; float holds = 1e9f, bleed = 0, harm = 1; };
+static const FenceRule& fenceRule(FenceBay::Kind k) {
+    static const std::array<FenceRule, 4> all = [] { std::array<FenceRule, 4> out; static const char* NAME[4] = {"picket_wood", "ranch_rail", "chain_link", "picket_wood"}; // wood, iron railings, chain link, site boards
+        std::string text; if (loadGameFile("data/fence_materials.json", text)) try { const auto j = nlohmann::json::parse(text); for (int i = 0; i < 4; i++) if (auto& m = j.at("materials"); m.contains(NAME[i])) { auto& o = m[NAME[i]]; out[i].breaks = o.value("breakable", false); if (out[i].breaks) out[i] = {true, o.value("break_mps", 4.f), o.value("speed_bleed_pct", 12.f) * 0.01f, o.value("damage_scale", 0.25f)}; } } catch (const std::exception& e) { LOGE("fence_materials.json: %s", e.what()); } return out; }();
+    return all[k];
+}
 // A fence holds a car that leans on it. Driven at, it goes down, for a dent and some of the speed: wire and boards are no wall.
 void Game::hitFences(float dt) {
     for (auto& e : vehicles) {
         Vehicle& v = *e.v; const vec3 vel = v.velocity(); const float s = glm::length(vec2(vel.x, vel.z)); if (s < 3.f) continue;
         float lost = 0, loud = 0; vec3 at(0), way(vel.x / s, 0, vel.z / s); int n = 0; FenceBay::Kind kind = FenceBay::Chain;
         for (; n < 4; n++) { const auto f = world.fenceHit(v.position(), v.rotation(), v.def.size * 0.5f, vel * (dt * 1.5f)); if (!f) break; const FenceBay b = world.fenceAt(f); kind = (FenceBay::Kind)b.kind;
-            const vec3 along = glm::normalize(vec3(b.b.x - b.a.x, 0, b.b.z - b.a.z)), across(-along.z, 0, along.x); const float into = std::fabs(glm::dot(vel, across)), holds[4] = {3.f, 5.5f, 4.5f, 4.f}, costs[4] = {0.06f, 0.10f, 0.09f, 0.08f}; // wood, iron, chain link, boards
-            if (into < holds[kind] * std::min(1.f, 1600.f / v.def.mass)) break; at = b.a + along * clampf(glm::dot(v.position() - b.a, along), 0.f, glm::length(b.b - b.a)); at.y = v.position().y;
-            world.layFence(*renderer, physics, f, vel, v.position()); if (glm::dot(vel, across) != 0) way = across * (glm::dot(vel, across) > 0 ? 1.f : -1.f); lost += into * costs[kind] * std::min(1.4f, 1500.f / v.def.mass); loud = std::max(loud, into); }
+            const vec3 along = glm::normalize(vec3(b.b.x - b.a.x, 0, b.b.z - b.a.z)), across(-along.z, 0, along.x); const float into = std::fabs(glm::dot(vel, across)); const FenceRule& rule = fenceRule(kind);
+            if (!rule.breaks || into < rule.holds * std::min(1.f, 1600.f / v.def.mass)) break; at = b.a + along * clampf(glm::dot(v.position() - b.a, along), 0.f, glm::length(b.b - b.a)); at.y = v.position().y;
+            world.layFence(*renderer, physics, f, vel, v.position()); if (glm::dot(vel, across) != 0) way = across * (glm::dot(vel, across) > 0 ? 1.f : -1.f); lost += (into - lost) * rule.bleed * std::min(1.4f, 1500.f / v.def.mass); loud = std::max(loud, into); }
         if (!n || loud <= 0) continue;
-        lost = std::min(lost, loud * 0.22f); v.applyImpulse(-way * lost * v.def.mass, v.position());
+        lost = std::min(lost, loud * 0.25f); v.applyImpulse(-way * lost * v.def.mass, v.position());
         const quat inv = glm::conjugate(v.rotation()); const vec3 half = v.def.size * 0.5f; vec3 p = inv * (at - v.position()); p = {clampf(p.x, -half.x, half.x), -0.05f, clampf(p.z, -half.z, half.z)};
-        std::vector<DamageEvent> ev; v.damage().hit(&p, 1, inv * -way, std::min(1.f + loud * 0.10f, 4.2f) * (kind == FenceBay::Iron ? 1.25f : 1.f), ev); const vec3 on = v.position() + v.rotation() * p;
+        std::vector<DamageEvent> ev; v.damage().hit(&p, 1, inv * -way, std::min(2.f + loud * 0.32f, 13.f) * fenceRule(kind).harm, ev); const vec3 on = v.position() + v.rotation() * p;
         if (glm::length(on - vec3(cam.pos)) < 160.f) { crashEvents(v, ev); if (kind == FenceBay::Wood || kind == FenceBay::Hoarding) effects.shards(on + vec3(0, 0.3f, 0), vel * 0.45f, way, 10, kind == FenceBay::Wood ? rgb(0x8a6c4a) : rgb(0x2a5a8a), 0.10f); }
         if (audioOk) { const bool wood = kind == FenceBay::Wood || kind == FenceBay::Hoarding; audio.play(wood ? Sfx::Smash : Sfx::HitMetal, on, 0.45f + 0.35f * saturate(loud / 25.f), wood ? 0.85f : 0.62f); if (!wood) audio.play(Sfx::Crash, on, 0.30f + 0.25f * saturate(loud / 25.f), 1.5f); }
         if (&v == current) { shake = std::max(shake, 0.18f + 0.25f * saturate(loud / 35.f)); input->rumble(0.35f, 0.6f, 120); }
