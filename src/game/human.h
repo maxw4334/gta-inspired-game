@@ -241,6 +241,6 @@ struct SeatTransfer {
     bool doorWanted() const;
     void solve(BonePose& out, mat4& root, HumanPose& up, bool female) const;
     vec3 eyes(bool female) const;
-    void draw(Renderer& r, const Outfit& outfit, dvec3 cam, float scale = 1.f, bool noHead = false) const;
+    void draw(Renderer& r, const Outfit& outfit, dvec3 cam, float scale = 1.f, bool noHead = false, BonePose* kept = nullptr) const; // kept: the bones as drawn
     void slideOver(vec3 toDriver, float seconds) { slideBy = toDriver; slide = seconds; duration += seconds; remaining += seconds; if (!entering) hold += seconds; }
 };

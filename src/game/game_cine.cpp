@@ -126,6 +126,8 @@ bool Game::cineCamera(vec3& want, vec3& f, float& fov) {
             want = from + d * std::max(0.25f, h.fraction - 0.12f / l);
             c.hidden = h.fraction < 0.62f ? c.hidden + frameDt : std::max(0.f, c.hidden - frameDt); if (c.hidden > 0.5f && !(c.slow && c.age < 2.f)) c.left = std::min(c.left, 0.f);
         }
+        // A pole is thinner than a ray is likely to find, and is seen from inside all the same: in front of it, and soon another view
+        if (const float k = fixed_ ? 2.f : world.poleAcross(mid, want + glm::normalize(want - mid) * 0.5f, 0.55f); k < 1.5f) { const float whole = glm::length(want - mid) + 0.5f; want = mid + glm::normalize(want - mid) * std::max(k * whole - 0.75f, hl + 0.9f); if ((c.pole += frameDt) > 0.25f && c.age > 0.6f) c.left = std::min(c.left, 0.f); } else c.pole = 0;
         const RayHit g = physics.castRay(want + vec3(0, 1.f, 0), vec3(0, -1, 0), 1.35f, true); if (g.hit && want.y < g.point.y + 0.35f) want.y = g.point.y + 0.35f; // nor under the road
     }
     bool crowded = false;

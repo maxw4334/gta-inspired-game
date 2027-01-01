@@ -134,8 +134,8 @@ vec3 SeatTransfer::eyes(bool female) const {
     return vec3(root * vec4(b.b[B_HEAD].p + b.b[B_HEAD].q * vec3(0, 0.09f, 0.10f), 1));
 }
 
-void SeatTransfer::draw(Renderer& r, const Outfit& outfit, dvec3 cam, float scale, bool noHead) const {
-    BonePose b; mat4 root; HumanPose up; solve(b, root, up, outfit.female);
+void SeatTransfer::draw(Renderer& r, const Outfit& outfit, dvec3 cam, float scale, bool noHead, BonePose* kept) const {
+    BonePose b; mat4 root; HumanPose up; solve(b, root, up, outfit.female); if (kept) *kept = b;
     up.noHead = noHead; if (noHead) up.seed = 8;
     drawHumanPosed(r, glm::scale(root, vec3(scale)), b, up, outfit, cam);
 }

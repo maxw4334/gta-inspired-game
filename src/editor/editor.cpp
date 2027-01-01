@@ -153,6 +153,7 @@ void Editor::put(vec3 at) {
     if (!ImGui::GetIO().KeyShift) holding.clear(); // Shift: another one straight after
 }
 void Editor::click(vec2 at) {
+    if (showTraffic && holding.empty() && !noting && !(author.open && author.picking) && trafficPick()) return; // a lane or a car under the mouse
     const Ray r = ray(at); const Hit g = ground(r);
     if (author.open && author.picking) { if (!g.on || building.valid()) { say("Wait for the city, then click the map"); return; } if (g.at.y <= WATER_LEVEL + 0.02f || g.normal.y < 0.8f) { say("Pick dry, level ground"); return; } author.pick(game.world.data, map_authoring::point(g.at)); return; }
     if (noting) { if (g.on) { remember(); Note n; n.id = newId("n"); n.position = a3(g.at); layer.notes.push_back(n); pick = Pick::Note; picked = n.id; noting = false; typing = true; } return; }

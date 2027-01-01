@@ -356,6 +356,15 @@ JPH::BodyID World::standPost(Physics& p, const Lamp& l) const {
     return p.addPost(l.pos + vec3(0, h, 0), vec3(r, h, r));
 }
 
+float World::poleAcross(vec3 from, vec3 to, float room) const {
+    float first = 2.f; const vec2 a(from.x, from.z), d(to.x - from.x, to.z - from.z); const float l2 = std::max(glm::dot(d, d), 1e-4f);
+    for (auto& l : lamps) { if (l.gone || l.fallen >= 0) continue; const vec2 o(l.pos.x - a.x, l.pos.z - a.y); if (glm::dot(o, o) > 400.f) continue;
+        auto hit = [&](vec2 p, float low, float high, float r) { const float t = glm::clamp(glm::dot(p, d) / l2, 0.f, 1.f), y = from.y + (to.y - from.y) * t; if (y > low && y < high && glm::length(p - d * t) < r) first = std::min(first, t); };
+        hit(o, l.pos.y - 0.5f, l.pos.y + (l.sign >= 0 && l.node < 0 ? 3.6f : 8.f), room);
+        if (l.node >= 0) for (float k = 1.5f; k < 9.f; k += 1.2f) hit(o + vec2(-l.arm.y, l.arm.x) * k, l.pos.y + 4.6f, l.pos.y + 7.2f, room + 0.35f); } // the arm over the road, and the lights that hang on it
+    return first;
+}
+
 void World::knockLamp(Physics& p, int i, vec3 vel) {
     Lamp& l = lamps[i];
     if (l.gone || l.fallen >= 0) return;

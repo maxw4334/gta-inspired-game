@@ -136,7 +136,7 @@ float EngineSound::motorVoice() {
         const float up = 1.f + 0.035f * speed, base = 262.f * lerpf(0.92f, 1.10f, tone) * up;
         x += (turn(hum1, base) * 0.016f + turn(hum2, base * 1.498f) * 0.011f + turn(hum3, base * 2.006f) * 0.006f) * low * (0.55f + 0.45f * going);
     }
-    return x * motorOn;
+    return x * motorOn * 1.5f;
 }
 
 float EngineSound::tick() {

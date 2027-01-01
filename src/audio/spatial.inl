@@ -60,9 +60,9 @@ class Spatial {
     }
     void glass(ALuint s, float shut, float extra = 0) { if (!efx) return; const float k = saturate(shut + extra); alFilterf(tone, AL_LOWPASS_GAIN, lerpf(1.f, 0.55f, k)); alFilterf(tone, AL_LOWPASS_GAINHF, lerpf(1.f, 0.10f, k)); alSourcei(s, AL_DIRECT_FILTER, tone); } // heard through a car's windows or a wall
 
-    Room zones[ZONES]; float crossfade = 0.32f;
+    Room zones[ZONES]; float crossfade = 0.32f, shutIn = 0;
     void loadZones() { // GPT's table: seconds, milliseconds, and shares from 0 to 1. What it does not say (how dense, how much comes first) is here
-        static const Room SHAPE[ZONES] = {{1.f, .30f, 0, .35f, 0, 0, .10f, 0, .16f, .010f, .25f}, {1.f, .85f, 0, .80f, 0, 0, .60f, 0, 1.60f, .025f, .10f}, {1.f, .85f, 0, .72f, 0, 0, .55f, 0, 1.10f, .020f, .08f}, {.6f, 1.f, 0, .45f, 0, 0, .60f, 0, .80f, .008f, 0}, {.5f, .9f, 0, .88f, 0, 0, .90f, 0, 1.00f, .008f, .05f}, {.9f, 1.f, 0, .72f, 0, 0, .60f, 0, 1.20f, .015f, 0}, {1.f, .9f, 0, .65f, 0, 0, .45f, 0, 1.40f, .030f, .12f}};
+        static const Room SHAPE[ZONES] = {{1.f, .30f, 0, .35f, 0, 0, .10f, 0, .16f, .010f, .25f}, {1.f, .85f, 0, .42f, 0, 0, .34f, 0, .85f, .025f, .10f}, {1.f, .85f, 0, .50f, 0, 0, .55f, 0, .75f, .020f, .08f}, {.6f, 1.f, 0, .45f, 0, 0, .60f, 0, .80f, .008f, 0}, {.5f, .9f, 0, .88f, 0, 0, .90f, 0, 1.00f, .008f, .05f}, {.9f, 1.f, 0, .72f, 0, 0, .60f, 0, 1.20f, .015f, 0}, {1.f, .9f, 0, .45f, 0, 0, .45f, 0, .85f, .030f, .12f}};
         static const float TABLE[ZONES][4] = {{.25f, .015f, 5, .75f}, {2.7f, .48f, 33, .72f}, {.94f, .22f, 18, .76f}, {.62f, .16f, 9, .48f}, {1.15f, .29f, 11, .85f}, {1.75f, .32f, 17, .74f}, {3.3f, .46f, 49, .66f}}; // as it was, should the file be broken
         nlohmann::json j; std::string text; try { if (loadGameFile("data/acoustics.json", text)) j = nlohmann::json::parse(text); } catch (const std::exception& e) { LOGE("data/acoustics.json: %s", e.what()); }
         for (int i = 0; i < ZONES; i++) { Room& r = zones[i] = SHAPE[i]; float v[4] = {TABLE[i][0], TABLE[i][1], TABLE[i][2], TABLE[i][3]}; static const char* K[4] = {"decay_s", "wet", "pre_delay_ms", "hf_ratio"}; try { if (j.contains("zones") && j["zones"].contains(ZONE_NAMES[i])) for (int k = 0; k < 4; k++) v[k] = j["zones"][ZONE_NAMES[i]].value(K[k], v[k]); } catch (...) {}
@@ -141,6 +141,8 @@ public:
         for (int i = 0; i < AUDIO_SIRENS; i++) if (s.sirens[i].key) { at(live[SIREN + i].src, s.sirens[i].pos + vec3(0, 1.4f, 0), s.sirens[i].vel); const vec3 d = safe(s.sirens[i].vel, 90.f); if (glm::length(d) > 1.f) alSource3f(live[SIREN + i].src, AL_DIRECTION, d.x, d.y, d.z); glass(live[SIREN + i].src, shut); }
         if (s.plane > 0) { at(live[PLANE].src, s.planePos, s.planeVel); glass(live[PLANE].src, shut); } if (s.heli) { at(live[HELI].src, s.heliPos, vec3(0)); glass(live[HELI].src, shut); }
         if (s.radioOut > 0) { at(live[DOOR].src, s.radioPos, s.radioVel); glass(live[DOOR].src, shut, 0.55f); } // through its own doors
+        if (efx) { // tyres and wind hiss without end: in a closed place only their low part goes into the echo, or it fills it up
+            const float in_ = s.zone == ZONE_OPEN ? 0.f : 1.f; shutIn += (in_ - shutIn) * std::min(1.f, dt * 4.f); alFilterf(sendTone, AL_LOWPASS_GAIN, lerpf(0.3f, 0.16f, shutIn)); alFilterf(sendTone, AL_LOWPASS_GAINHF, lerpf(0.85f, 0.14f, shutIn)); for (int i = 0; i < AUDIO_CARS; i++) alSource3i(live[CAR + i].src, AL_AUXILIARY_SEND_FILTER, slot, 0, sendTone); }
         if (efx) rooms(s, std::max(dt, 1.f / 240));
         for (auto& q : shots) if (q.worth > 0) alSourcef(q.src, AL_GAIN, std::min(1.f, q.gain * AudioLevels::gain(q.vehicle ? g_settings.levels.cars : g_settings.levels.sfx)));
         for (size_t i = 0; i < waiting.size();) { if ((waiting[i].left -= dt) > 0) { i++; continue; } begin(waiting[i], shut); waiting[i] = waiting.back(); waiting.pop_back(); }

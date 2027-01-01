@@ -86,7 +86,7 @@ void Game::updateAudio(float dt) {
         if (tunnelDeep > 0) { // a long hard pipe: loud, close echoes and a tail that goes on
             const float k = saturate(tunnelDeep * 1.6f);
             s.enclosure = lerpf(s.enclosure, 1.f, k); s.roomSize = lerpf(s.roomSize, 34.f, k);
-            s.wind *= 1.f - 0.8f * k; s.rain *= 1.f - k; s.airSpeed *= 1.f + 0.25f * k; // the walls throw the car's own wind back
+            s.wind *= 1.f - 0.8f * k; s.rain *= 1.f - k; s.airSpeed *= 1.f - 0.42f * k; // what is heard in there is the car and its echo, not a storm
         }
     }
 
@@ -152,9 +152,9 @@ void Game::updateAudio(float dt) {
         bool running = (e.ai && e.ai->enabled) || (e.police && e.v->occupied) || e.v->speed() > 3.f;
         float dist = glm::length(e.v->position() - ear);
         if (running && dist < 110.f) nearby.push_back({dist, e.v.get()});
-        if (inTunnel && dist < 16.f && passTimer <= 0) { // the slap of air as something goes by between the walls
+        if (inTunnel && dist < 8.f && passTimer <= 0) { // the slap of air as something goes by between the walls
             const vec3 to = e.v->position() - ear, rel = e.v->velocity() - s.vel; const float v = glm::length(rel), now = glm::dot(to, rel);
-            if (v > 9.f && now < 0 && now + v * v * 0.12f > 0) { audio.playUI(Sfx::Wave, saturate((v - 6.f) / 34.f) * (1.f - dist / 22.f) * (inCar ? 0.5f : 0.9f), 2.5f, clampf(glm::dot(to, right) / 6.f, -0.8f, 0.8f)); passTimer = 0.35f; }
+            if (v > 9.f && now < 0 && now + v * v * 0.12f > 0) { audio.playUI(Sfx::Wave, saturate((v - 9.f) / 40.f) * (1.f - dist / 10.f) * (inCar ? 0.13f : 0.24f), 1.7f, clampf(glm::dot(to, right) / 6.f, -0.8f, 0.8f)); passTimer = 0.35f; }
         }
     }
     std::sort(nearby.begin(), nearby.end(), [](auto& x, auto& y) { return x.first < y.first; });

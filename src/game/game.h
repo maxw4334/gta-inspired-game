@@ -283,7 +283,7 @@ private:
     struct Cine {
         enum Shot { Hero, Windscreen, Flank, Kerb, Crane, Shoulder, Wide, SHOTS };
         bool driving = false, on = false, showing = false, slow = false, manual = false; int shot = -1, last = -1, tries = 0;
-        float left = 0, age = 0, away = 0, bars = 0, side = 1, hidden = 0, crowd = 0, pace = 0, seed = 0, clock = 0; vec3 spot{0}, lag{0}, lastVel{0};
+        float left = 0, age = 0, away = 0, bars = 0, side = 1, hidden = 0, crowd = 0, pole = 0, pace = 0, seed = 0, clock = 0; vec3 spot{0}, lag{0}, lastVel{0};
     } cine;
     bool cineBegin(int shot); float cineShare(int shot) const;
     Vehicle* carById(uint32_t id);
@@ -512,6 +512,7 @@ private:
     } event;
     float eventRest = 35.f; int lastEvent = 0, eventCount = 0;
     std::string speech; float speechTimer = 0;
+    BonePose outPose; float outBlend = 0; double outAt = 0; // how he stood when he had got out of the car, fading into how he moves
     // talking to strangers (game_talk.cpp)
     struct Talk { uint32_t who = 0, past = 0; float t = 0, heat = 0, due = -1, leaving = 0, rest = 0, quiet = 0, mine = 99, theirs = 99; int said = 0, asked = 0, how = 0; uint8_t myHands = 0, theirHands = 0; float near_ = 0; } talk;
     const std::string& line(const char* kind);

@@ -827,7 +827,11 @@ void placeGasStation(BuildCtx& b, vec2 a, vec2 z, Landmark& lm) {
     vec3 pole(z.x - 2.f, y0, z.y - 2.f);
     b.c.main.addCylinder(pole, 0.25f, 7.5f, 6, rgb(0x707478), MatParams());
     addCollisionBox(b.c, pole + vec3(0, 3.7f, 0), vec3(0.25f, 3.7f, 0.25f));
-    b.c.main.addBox(pole + vec3(0, 8.6f, 0), vec3(1.6f, 1.2f, 0.25f), rgb(0xd02a20), MatParams(MAT_NEON, 0, 0, 2));
+    { // it looks up and down the street, where the drivers are: the name, and under it what a gallon costs
+        const vec3 at = pole + vec3(0, 7.9f, 0); const MatParams P(MAT_PAINT); b.c.main.addBox(at, vec3(0.22f, 2.0f, 1.7f), rgb(0x1c2024), P); b.c.main.addBox(at + vec3(0, 1.15f, 0), vec3(0.25f, 0.78f, 1.62f), rgb(0xc2261c), P);
+        for (int s : {-1, 1}) { const Wall w = wallOf({at.x - 0.25f, at.z - 1.6f}, {at.x + 0.25f, at.z + 1.6f}, at.y - 2.f, s > 0 ? 2 : 3); const vec3 cream = rgb(0xfff4dc), amber = rgb(0xffc04a); const MatParams N(MAT_NEON, 0, 0, 7);
+            letters(b.c.main, w, "GULF GAS", 1.6f, 2.92f, 0.03f, 0.52f, cream, N); const char* const ROW[3][2] = {{"REG", "3.19"}, {"PLUS", "3.69"}, {"DSL", "3.89"}};
+            for (int i = 0; i < 3; i++) { letters(b.c.main, w, ROW[i][0], 0.72f, 1.58f - i * 0.62f, 0.02f, 0.30f, cream, P); letters(b.c.main, w, ROW[i][1], 2.28f, 1.55f - i * 0.62f, 0.02f, 0.38f, amber, N); } } }
     // a few oil drums and a dumpster round the side (cover)
     solid(b, vec3(sz.x + 2.f, y0 + 0.75f, a.y + 3.f), vec3(1.6f, 0.75f, 0.9f), rgb(0x2e5a3a), MatParams(MAT_PAINT));
     for (int i = 0; i < 3; i++) solid(b, vec3(a.x + 1.2f, y0 + 0.5f, sz.y + 1.5f + i * 1.1f), vec3(0.4f, 0.5f, 0.4f), rgb(0x2a4a8a), MatParams(MAT_PAINT));
@@ -852,7 +856,8 @@ void placeDiner(BuildCtx& b, vec2 a, vec2 z, Landmark& lm) {
     b.c.detail.addBox(vec3(dc.x, y0 + 2.4f, dz.y + 0.02f), vec3(dh.x - 1.f, 0.8f, 0.05f), rgb(0x2a3440), MatParams(MAT_GLASS));
     b.c.detail.addBox(vec3(dc.x, y0 + 3.9f, dc.y), vec3(dh.x + 0.1f, 0.25f, dh.y + 0.1f), rgb(0x30c0c0), MatParams(MAT_NEON, 0, 0, 9));
     // roof sign
-    b.c.detail.addBox(vec3(dc.x, y0 + 5.6f, dc.y), vec3(4.5f, 1.1f, 0.2f), rgb(0xff3060), MatParams(MAT_NEON, 0, 0, 4));
+    { b.c.main.addBox(vec3(dc.x, y0 + 5.6f, dc.y), vec3(4.5f, 1.1f, 0.2f), rgb(0x14202c), MatParams(MAT_PAINT)); const Wall w = wallOf({dc.x - 4.5f, dc.y - 0.2f}, {dc.x + 4.5f, dc.y + 0.2f}, y0 + 4.5f, 0);
+      letters(b.c.main, w, "STARLITE", 4.5f, 1.02f, 0.04f, 0.86f, rgb(0xff3060), MatParams(MAT_NEON, 0, 0, 4)); letters(b.c.main, w, "DINER  OPEN 24 HOURS", 4.5f, 0.36f, 0.04f, 0.36f, rgb(0x50e8e8), MatParams(MAT_NEON, 0, 0, 9)); for (float v : {0.10f, 2.08f}) w.box(b.c.main, 4.5f, v, 0.03f, 4.4f, 0.04f, 0.03f, rgb(0xff3060), MatParams(MAT_NEON, 0, 0, 4)); }
     for (float sx : {-3.f, 3.f}) b.c.detail.addBox(vec3(dc.x + sx, y0 + 4.6f, dc.y), vec3(0.1f, 0.4f, 0.1f), rgb(0x606060), MatParams());
     if (z.x - dz.x > 12.f) buildParkingLot(b, vec2(dz.x + 2.f, a.y + 2.f), vec2(z.x - 1.f, z.y - 1.f));
     solid(b, vec3(da.x + 1.f, y0 + 0.75f, da.y - 2.f), vec3(1.6f, 0.75f, 0.9f), rgb(0x3a5a8a), MatParams(MAT_PAINT)); // dumpster
@@ -876,7 +881,8 @@ void placeNightclub(BuildCtx& b, vec2 a, vec2 z, Landmark& lm) {
     for (float x = ca.x + 2.f; x < cz.x - 1.f; x += 3.f, k++)
         b.c.detail.addBox(vec3(x, y0 + H * 0.55f, cz.y + 0.08f), vec3(0.12f, H * 0.4f, 0.06f), rgb(PAL_NEON[k % 6]), MatParams(MAT_NEON, 0, 0, (uint8_t)k));
     b.c.detail.addBox(vec3(c.x, y0 + H - 0.6f, c.y), vec3(h.x + 0.08f, 0.3f, h.y + 0.08f), rgb(0xb040ff), MatParams(MAT_NEON, 0, 0, 1));
-    b.c.detail.addBox(vec3(c.x, y0 + H + 2.2f, cz.y - 1.f), vec3(6.f, 1.6f, 0.25f), rgb(0xff2a8a), MatParams(MAT_NEON, 0, 0, 6));
+    { b.c.main.addBox(vec3(c.x, y0 + H + 2.2f, cz.y - 1.f), vec3(6.f, 1.6f, 0.25f), rgb(0x120c1c), MatParams(MAT_PAINT)); const Wall w = wallOf({c.x - 6.f, cz.y - 1.25f}, {c.x + 6.f, cz.y - 0.75f}, y0 + H + 0.6f, 0);
+      letters(b.c.main, w, "CLUB NEON", 6.f, 0.92f, 0.05f, 1.42f, rgb(0xff2a8a), MatParams(MAT_NEON, 0, 0, 6)); for (float v : {0.14f, 3.06f}) w.box(b.c.main, 6.f, v, 0.04f, 5.85f, 0.06f, 0.04f, rgb(0x00e5ff), MatParams(MAT_NEON, 0, 0, 1)); }
     // entrance canopy and the velvet rope
     b.c.detail.addBox(vec3(c.x, y0 + 3.4f, cz.y + 1.5f), vec3(3.f, 0.12f, 1.5f), rgb(0x101014), MatParams());
     b.c.detail.addBox(vec3(c.x, y0 + 3.3f, cz.y + 1.5f), vec3(2.8f, 0.02f, 1.3f), rgb(0xffd0f0), MatParams(MAT_EMISSIVE, 2));

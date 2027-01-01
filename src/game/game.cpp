@@ -878,6 +878,7 @@ void Game::update(float dt) {
     if (wastedTimer >= 0 || bustedTimer >= 0 || (transfer.entering != bool(current) && !tumble.leaving)) transfer.remaining = 0;
     if (transfer.remaining > 0) {
         transfer.tick(dt);
+        if (!transfer.entering && !transfer.pulled && transfer.remaining < 0.42f * transfer.quick && glm::length(input->a.move) > 0.5f) transfer.remaining = 0; // he is out and wants to be off: the door is pushed shut in passing
         if (transfer.entering) {
             exitCar = current; // still rolling: keep up with the door
             vec3 door = SeatTransfer::make(*current, transfer.side, transfer.path[0], transfer.startYaw, true).threshold; door.y = transfer.threshold.y;
@@ -1671,7 +1672,7 @@ void Game::render() {
         }
         transfer.hasHandle = exitCar != nullptr;
         if (exitCar) transfer.handle = exitCar->doorHandle(transfer.side, alpha);
-        transfer.draw(*renderer, player.outfit, cam.pos, 1.f, firstPerson);
+        transfer.draw(*renderer, player.outfit, cam.pos, 1.f, firstPerson, &outPose); outBlend = transfer.entering ? 0.f : 1.f; outAt = gameTime;
     } else if (!opts.lineup && !current && (!firstPerson || wastedTimer >= 0 || tumble.down)) {
         vec3 p = player.interpPosition(alpha);
         if (swimCorrected && swim.active) p = glm::mix(swimPrevious,player.position(),alpha);
@@ -1686,7 +1687,10 @@ void Game::render() {
         } else if (tumble.lying) {
             HumanPose up = player.pose; solveHuman(skeleton(player.outfit.female), up, bp); riseBlend(*tumble.lying, tumble.fall, bp);
             drawHumanPosed(*renderer, glm::rotate(glm::translate(mat4(1.f), player.position()), player.yaw, vec3(0, 1, 0)), bp, up, player.outfit, cam.pos);
-        } else { HumanPose now = player.poseAt(alpha); theftPose(now, root); heistPose(now, root); paydayPose(now, root); talkPose(now); climbPose(now); mat4 at_ = root; gymPose(now, at_); drawHuman(*renderer, at_, now, player.outfit, cam.pos); if (take > 0 || goodsHeld() > 0 || marked > 0) { BonePose bag; solveHuman(skeleton(player.outfit.female), now, bag); drawDuffel(bag, root); } }
+        } else { HumanPose now = player.poseAt(alpha); theftPose(now, root); heistPose(now, root); paydayPose(now, root); talkPose(now); climbPose(now); mat4 at_ = root; gymPose(now, at_);
+            if (outBlend > 0) { outBlend = 1.f - (float)(gameTime - outAt) / 0.30f; if (outBlend > 1) outBlend = 0; }
+            if (outBlend > 0) { BonePose to; solveHuman(skeleton(player.outfit.female), now, to); const float k = smoothstepf(0.f, 1.f, outBlend); for (int i = 0; i < BONE_COUNT; i++) { quat q = outPose.b[i].q; if (glm::dot(q, to.b[i].q) < 0) q = -q; to.b[i].p = glm::mix(to.b[i].p, outPose.b[i].p, k); to.b[i].q = glm::slerp(to.b[i].q, q, k); } drawHumanPosed(*renderer, at_, to, now, player.outfit, cam.pos); }
+            else drawHuman(*renderer, at_, now, player.outfit, cam.pos); if (take > 0 || goodsHeld() > 0 || marked > 0) { BonePose bag; solveHuman(skeleton(player.outfit.female), now, bag); drawDuffel(bag, root); } }
     }
     drawLightning();
     Headlight head;
