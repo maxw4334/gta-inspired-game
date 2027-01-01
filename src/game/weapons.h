@@ -1,9 +1,9 @@
 #pragma once
+#include "core/common.h"
 #include "game/recoil.h"
 // Weapon definitions and the player's inventory.
-#include "core/common.h"
 
-enum WeaponId : int { W_FIST = 0, W_PISTOL, W_SMG, W_SHOTGUN, W_RIFLE, W_GRENADE, W_COUNT };
+enum WeaponId : int { W_FIST = 0, W_PISTOL, W_SMG, W_SHOTGUN, W_RIFLE, W_GRENADE, W_REVOLVER, W_CARBINE, W_MARKSMAN, W_COUNT };
 
 struct WeaponDef {
     const char* name;
@@ -28,7 +28,7 @@ extern const WeaponDef WEAPONS[W_COUNT];
 // What is left of a round's damage that far out: shot loses its bite quickly, a rifle round hardly at all.
 inline float carry(int w, float d) {
     if (w == W_SHOTGUN) return lerpf(1.f, 0.30f, smoothstepf(13.f, 38.f, d));
-    if (w == W_RIFLE) return 1.f;
+    if (w == W_RIFLE || w == W_MARKSMAN || w == W_CARBINE) return 1.f;
     return lerpf(1.f, 0.65f, smoothstepf(30.f, 80.f, d));
 }
 

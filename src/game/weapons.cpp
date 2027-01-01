@@ -9,6 +9,9 @@ const WeaponDef WEAPONS[W_COUNT] = {
     {"Shotgun",          24.f, 0.85f, 0.040f, 8,  45.f,   6, 3.1f, false, 1600,  100, 24,  2.2f, 3, true},
     {"Assault Rifle",    54.f, 0.11f, 0.010f, 1, 220.f,  30, 2.6f, true,  3200,  200, 90,  3.0f, 4, true},
     {"Grenades",          0.f, 0.90f, 0.000f, 1,  40.f,   1, 0.5f, false,  500,  400,  5,  0.0f, 0, false},
+    {"Harbor Six",       78.f, .55f, .008f, 1, 135.f, 6, 2.7f, false, 850, 90, 18, 4.f, 1, false},
+    {"Compact Carbine",  34.f, .09f, .016f, 1, 155.f, 24, 2.f, true, 2250, 145, 72, 2.3f, 4, true},
+    {"Marksman",        105.f, .65f, .003f, 1, 310.f, 8, 3.f, false, 4400, 240, 24, 4.f, 4, true},
 };
 
 void Arsenal::give(int w, int rounds) {

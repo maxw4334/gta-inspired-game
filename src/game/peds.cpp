@@ -922,6 +922,20 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
             vec2 inward=curb::wall(feet,sidewalk->mn,sidewalk->mx);
             vec2 dir=curb::dodge(danger.side,inward);
             vec2 step=curb::confine(feet+dir*(hurtPace(p,4.f)*dt),feet,sidewalk->mn,sidewalk->mx);
+            // A shop wall, bench or bollard can occupy the otherwise safe sidewalk.
+            auto clearStep=[&](vec2 delta){
+                float d=glm::length(delta);
+                return d>.0001f && !phys->castRay(p.pos+vec3(0,.75f,0),
+                    vec3(delta.x,0,delta.y)/d,d+.32f,true).hit;
+            };
+            if(!clearStep(step-feet)){
+                const vec2 tangent(inward.y,-inward.x);
+                step=feet;
+                for(float sign:{1.f,-1.f}){
+                    vec2 alt=curb::confine(feet+tangent*(sign*hurtPace(p,3.f)*dt),feet,sidewalk->mn,sidewalk->mx);
+                    if(glm::dot(alt-feet,inward)>=0 && clearStep(alt-feet)){step=alt;break;}
+                }
+            }
             p.pos.x=step.x; p.pos.z=step.y;
             p.vel=(p.pos-prev)/std::max(dt,.0001f);
             p.companion=0; buddy=nullptr;

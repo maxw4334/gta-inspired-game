@@ -30,7 +30,7 @@ const Pick HATS[] = {{"No hat", 0, HAT_NONE}, {"Cap", 35, HAT_CAP | 0x101820 << 
 const Pick GLASSES[] = {{"Bare face", 0, 0}, {"Sunglasses", 60, 1}, {"Clear frames", 90, 2}};
 
 struct CarPrice { const char* id; int price; };
-const CarPrice CARS[] = {{"sedan", 3500}, {"van", 5000}, {"pickup", 6500}, {"suv", 9000}, {"muscle", 14000}, {"sports", 24000},
+const CarPrice CARS[] = {{"meridian_ev",26000},{"facet",42000},{"concord",9200},{"sora",10200},{"dew",3200},{"dew2",12700},{"sedan", 3500}, {"van", 5000}, {"pickup", 6500}, {"suv", 9000}, {"muscle", 14000}, {"sports", 24000},
                          {"hatch", 2800}, {"coupe", 11000}, {"exec", 16000}, {"dune", 12000}, {"classic", 19000}, {"super", 65000},
                          {"rally", 13500}, {"estate", 31500}, {"trail", 12000}, {"ridge", 17500},
                          {"regal", 5500}, {"barge", 3200}, {"boxer", 6500}, {"boxst", 14500}, {"quat", 17500}, {"quatw", 19000}, {"rover", 11000}, {"ix", 26000}, {"tower", 3400}, {"towerx", 5200},
@@ -180,6 +180,11 @@ void Game::buildShopItems() {
             if (const VehicleDef* d = vehicleLib.get(CARS[i].id)) shopItems.push_back({d->name, "delivered to the curb", CARS[i].price, K_CAR, i});
         break;
     case LandmarkType::Store:
+        if(l.name.rfind("Jetstream Fitness",0)==0){
+            shopItems.push_back({"Recovery session", "restores full health", 45, K_HEAL, 0});
+            shopItems.push_back({"Protein shake", "+30 health", 8, K_DRINK, 30});
+            break;
+        }
         shopItems.push_back({"Sola Cola", "+10 health", 3, K_DRINK, 10});
         shopItems.push_back({"Plantain chips", "+15 health", 4, K_DRINK, 15});
         shopItems.push_back({"Hot sandwich", "+35 health", 9, K_DRINK, 35});

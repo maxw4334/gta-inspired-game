@@ -353,6 +353,30 @@ void Game::initMissions() {
         c.offers={static_cast<MissionType>(j.type)};
         contacts.push_back(c);
     }
+    // Append after authored contacts to preserve older contact indices.
+    auto named=[&](const char* name){
+        for(int i=0;i<int(world.data.landmarks.size());++i)
+            if(world.data.landmarks[i].name.rfind(name,0)==0)return i;
+        return -1;
+    };
+    int terminal=named("PSIA Arrivals"), fbo=named("PSIA Charter Desk");
+    int hospital=-1, docks=-1;
+    for(int i=0;i<int(world.data.landmarks.size());++i){
+        auto type=world.data.landmarks[i].type;
+        if(type==LandmarkType::Hospital && hospital<0)hospital=i;
+        if(type==LandmarkType::Docks && docks<0)docks=i;
+    }
+    auto dispatch=[&](int from,int to,const char* who,const char* title,const char* brief,int pay){
+        if(from<0 || to<0)return;
+        Contact c; c.name=who;c.intro=title;c.landmark=from;c.pos=world.data.landmarks[from].pos;
+        c.bigDone=true;c.regional=-2;c.authoredPlace=from;c.authoredDest=to;
+        c.authoredPay=pay;c.authoredTitle=title;c.authoredBrief=brief;
+        c.offers={MissionType::Courier};contacts.push_back(c);
+    };
+    dispatch(terminal,hospital,"Inez","Cold Chain",
+        "A donor flight landed early. Collect the cooler at Arrivals and reach the hospital before its ice packs expire.",1800);
+    dispatch(fbo,docks,"Nico","Last Sailing",
+        "The customs release came in by charter. Take the signed original from the charter desk to the docks before the cargo ship sails.",1450);
     if (getenv("BK_LOT_TRACE")) { // can a car parked at each place actually be driven out to a road?
         for (size_t i = 0; i < world.data.landmarks.size(); i++) {
             const Landmark& l = world.data.landmarks[i];
@@ -1082,6 +1106,8 @@ void Game::updateMissions(float dt) {
     }
     case MissionType::Courier: {
         const Landmark& dst = world.data.landmarks[m.dest];
+        const bool cold=place.name.rfind("PSIA Arrivals",0)==0;
+        const bool release=place.name.rfind("PSIA Charter Desk",0)==0;
         if (m.stage == 0) {
             m.objective = "Pick up the package at " + place.name;
             if (glm::length(vec2(place.pos.x - pp.x, place.pos.z - pp.z)) < 6.f) {
@@ -1098,6 +1124,7 @@ void Game::updateMissions(float dt) {
                         acc = 0;
                     }
                 }
+                if(cold || release)m.route.clear(); // dispatch chooses the destination, driver chooses the route
                 m.route.push_back(dst.pos);
                 total += glm::length(vec2(dst.pos.x, dst.pos.z) - (r.empty() ? vec2(place.pos.x, place.pos.z) : r.back()));
                 m.timer = total / 10.5f + 60.f; // the streets are fuller than they were
@@ -1109,7 +1136,11 @@ void Game::updateMissions(float dt) {
             vec3 cp = m.route[m.cp];
             m.marker = cp; m.markerOn = true; m.markerR = m.cp + 1 == (int)m.route.size() ? 12.f : 9.f; // the drop is a yard with parked trucks on it: anywhere close will do
             m.objective = m.cp + 1 == (int)m.route.size() ? "Deliver the package to " + dst.name : "Checkpoint " + std::to_string(m.cp + 1) + " of " + std::to_string(m.route.size() - 1);
+            if(cold)m.objective="Take the cooler to "+dst.name+" and hand it over on foot";
+            if(release)m.objective="Deliver customs papers to "+dst.name+" without a police tail";
             if (glm::length(vec2(cp.x - pp.x, cp.z - pp.z)) < m.markerR) {
+                if(cold && current){m.objective="Park and get out to hand over the cooler";break;}
+                if(release && wantedStars){m.objective="Lose the police before meeting the captain";break;}
                 if (audioOk) audio.playUI(Sfx::Cash);
                 if (++m.cp >= (int)m.route.size()) { m.payout = m.reward + (int)(m.timer * 25.f); endMission(true, ""); return; }
             }
