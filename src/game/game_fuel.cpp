@@ -66,7 +66,7 @@ void Game::updateFuel(float dt) {
     const bool hurt = fix>0 && v.burnTimer<0, thirsty = g_settings.fuel && v.fuel < 0.97f;
     const int fill = std::max(1, (int)std::ceil((1.f - v.fuel) * FULL));
     if (!hurt && !thirsty) return;
-    char one[40], two[40]; snprintf(one, sizeof one, v.def.ev ? "Charge $%d" : "Fill up $%d", fill); snprintf(two, sizeof two, "Partial repair $%d", fix);
+    char one[40], two[40]; snprintf(one, sizeof one, v.def.ev ? "Charge $%d" : "Refuel $%d", fill); snprintf(two, sizeof two, "Partial repair $%d", fix);
     offer(thirsty ? one : nullptr, hurt ? two : nullptr);
     if (thirsty && (a.choiceA || (test && !hurt))) { if (money <= 0) showToast("No money", 1.5f); else { pump = {}; pump.busy = 1; if (audioOk) audio.playUI(Sfx::Click, 0.8f, 0.7f); } }
     else if (hurt && (a.choiceB || test)) { if (money < fix) showToast("Not enough money", 1.5f); else { money -= fix; pump = {}; pump.busy = 2; } }

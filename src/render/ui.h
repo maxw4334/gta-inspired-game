@@ -18,6 +18,8 @@ void minimap(float cx, float cy, float r, vec2 centerUV, float uvRadius, float r
 void mapRect(float x, float y, float w, float h, vec2 uv0, vec2 uv1, float alpha);
 // The map in a rectangle, turned about a point of it: at (ax, ay) lies centerUV, uvPerPixel says how much of the map a pixel is.
 void mapTurned(float x, float y, float w, float h, float ax, float ay, vec2 centerUV, float uvPerPixel, float rotation, vec4 tint);
+// A piece of a ring, angles clockwise from up.
+void sector(vec2 c, float r0, float r1, float a0, float a1, vec4 color);
 // Arbitrary triangle (for arrows).
 void triangle(vec2 a, vec2 b, vec2 c, vec4 color);
 }

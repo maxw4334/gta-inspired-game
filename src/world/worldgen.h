@@ -98,6 +98,7 @@ struct WorldData {
     std::vector<SidewalkLoop> sidewalks;
     std::vector<std::vector<int>> nodeEdges; // edges touching each node (filled after generation)
     ChunkData chunks[CHUNKS][CHUNKS];
+    struct Soft { vec3 at; float yaw; uint8_t kind; }; std::vector<Soft> soft; // barrels (0) and bending posts (1) where ramps part: world/gores.inl
     std::vector<uint32_t> mapImage;  // minimap RGBA, MAP_RES^2
 #ifdef __ANDROID__
     static constexpr int MAP_RES = 1024;

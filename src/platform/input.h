@@ -29,6 +29,7 @@ struct Actions {
     bool choiceA = false, choiceB = false; // the two things Game::offer has put up
     float flyPitch = 0, flyRoll = 0, rudder = 0; bool gearPressed = false; // in a plane: + = nose up, right wing down, nose right
     int weaponSlot = -1; // number keys 1..6 -> 0..5
+    bool wheelHeld = false, wheelTab = false, wheelNext = false, wheelPrev = false; int quickUse = 0; // the loadout wheel: held open; its other page; the next of a kind. quickUse: 1 or 2
 };
 
 struct TouchButton {

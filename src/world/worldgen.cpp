@@ -1884,6 +1884,7 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
 #include "world/beach.inl"
 #include "world/areas.inl"
 #include "world/roadsigns.inl"
+#include "world/gores.inl"
 #include "world/junctions.inl"
 #include "world/airfield.inl"
 #include "airport/build.inl"
@@ -2600,7 +2601,7 @@ void generateWorld(WorldData& w, uint32_t seed, const MapEdits* edits) {
         const RoadNode& n = w.nodes[i]; disc(g.chunk(n.pos), vec3(n.pos.x, n.y + 0.047f, n.pos.y), std::max(e[0]->width, e[1]->width) * 0.5f, 20, vec3(1), MatParams(MAT_ROAD, 0, 3, 14), true); }
     aprons(g);
     buildJunctions(g);
-    buildSigns(g);
+    buildSigns(g); buildGores(g);
     {
         std::vector<std::vector<int>> inc(w.nodes.size());
         for (size_t i = 0; i < w.edges.size(); i++) { inc[w.edges[i].a].push_back((int)i); inc[w.edges[i].b].push_back((int)i); }

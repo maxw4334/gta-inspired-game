@@ -85,7 +85,7 @@ int nameSign(Gen& g, const std::string& along, const std::string& across) {
 }
 
 // A green board across the road, read from both sides: big and small for those setting out, home and local for those arriving. at: the middle of the road; dir: which way the traffic that reads it is going.
-void gantry(Gen& g, vec2 at, float y, vec2 dir, float width, const std::string& big_, const std::string& small_, const std::string& home, const std::string& local) {
+void gantry(Gen& g, vec2 at, float y, vec2 dir, float width, const std::string& big_, const std::string& small_, const std::string& home, const std::string& local, float shift = 0) { // shift: the boards hang over the lanes this far to the right of the middle
     if (getenv("BK_SIGNS")) LOGI("gantry %s / %s %.1f %.1f %.1f %.2f %.2f", big_.c_str(), small_.c_str(), at.x, y, at.y, dir.x, dir.y);
     ChunkData& ch = g.chunk(at);
     vec2 side(-dir.y, dir.x); float half = width * 0.5f + 1.3f, yaw = std::atan2(side.x, side.y);
@@ -97,12 +97,12 @@ void gantry(Gen& g, vec2 at, float y, vec2 dir, float width, const std::string& 
     }
     for (float h : {6.0f, 7.5f}) ch.main.addBox(c + vec3(0, h, 0), vec3(0.09f, 0.09f, half), SIGN_POST, paint, yaw);
     auto wide = [&](const std::string& b, const std::string& l) { const int px = stb_easy_font_width(const_cast<char*>(b.c_str())); return std::max(px * std::min(0.88f, (width - 1.6f) * 7.f / std::max(px, 1)) / 14.f, stb_easy_font_width(const_cast<char*>(l.c_str())) * 0.52f / 14.f) + 0.75f; };
-    const float hu = std::max(wide(big_, small_), wide(home, local)); // one board, two faces
+    if (shift > 0) width *= 0.5f; const float hu = std::max(wide(big_, small_), wide(home, local)); // one board, two faces
     for (bool back : {false, true}) {
         const std::string &big = back ? home : big_, &small = back ? local : small_; const vec3 nn = back ? -n : n;
         float cap = 0.88f; int px = stb_easy_font_width(const_cast<char*>(big.c_str())); cap = std::min(cap, (width - 1.6f) * 7.f / std::max(px, 1));
         const vec3 u = vec3(side.x, 0, side.y) * (back ? -1.f : 1.f); // to the right of someone driving along dir (x east, z south)
-        Wall w{c + nn * 0.2f + vec3(0, 7.0f, 0), u, nn, 0};
+        Wall w{c + nn * 0.2f + vec3(0, 7.0f, 0) + s3 * (back ? -shift : shift), u, nn, 0};
         w.quad(ch.main, -hu, hu, -1.3f, 1.3f, 0.f, SIGN_WHITE, SIGN_LIT);
         w.quad(ch.main, -hu + 0.07f, hu - 0.07f, -1.23f, 1.23f, 0.02f, SIGN_GREEN, SIGN_LIT);
         w.sheet(ch.main, -hu, hu, -1.3f, 1.3f, -0.04f, rgb(0x6a6e72), MatParams());

@@ -207,6 +207,9 @@ private:
     city::Order meal;
     city::Training gym;
     bool visitVenue(float dt,bool use);
+    // game_wheel.cpp: the loadout wheel, what is in his pockets and what he has taken off
+    neighborhood::Player hood; struct Wheel { bool open = false; float show = 0; int tab = 0, pick = -1, item = 0; vec2 point{0}; int gun[7] = {-1, -1, -1, -1, -1, -1, -1}; } wheel; struct Closet { bool ready = false; Outfit other; uint8_t hat = 0; vec3 hatColor{.1f}; int glasses = 0; float armor = 0; } closet;
+    float updateWheel(float dt); void wheelTake(); void drawWheel(float W, float H, float s) const; void consume(const std::string& id); float focus() const; std::vector<std::string> pockets() const; static std::string itemName(const std::string& id);
     void gymPose(HumanPose& p, mat4& root); void renderGym(); struct GymLook { float swing = 0, rate = 0, turn = 0; int blow = 0, station = 0; double at = 0; GpuMesh* bag = nullptr; } gymLook; // game_gym.cpp
     float foodTrip=-1,foodDelay=25,foodWait=0;
     struct AirportState {
@@ -231,6 +234,8 @@ private:
     // crashes (game_crash.cpp)
     struct Debris { GpuMesh* mesh = nullptr; vec3 pos{0}, vel{0}, spin{0}, color{1}; quat rot{1, 0, 0, 0}; float age = 0; bool still = false; };
     std::vector<Debris> debris;
+    struct Soft { vec3 pos{0}, vel{0}, spin{0}, way{0}; quat rot{1, 0, 0, 0}; float bend = 0, bendV = 0; bool loose = false, still = false; }; std::vector<Soft> soft; const void* softOf = nullptr; GpuMesh* softMesh[2] = {}; void updateSoft(float dt); void renderSoft(); // game_soft.cpp
+    vec3 engineSpot(const Vehicle& v) const; // where its smoke comes from: front, middle or rear
     std::vector<Touch> touches;
     double lastGlass = -1;
     void updateCrashes(float dt);

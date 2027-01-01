@@ -52,6 +52,18 @@ void picture(const Pen& p, const Landmark& l) {
 }
 
 namespace mapicon {
+static const vec4 KINDS[SERVICES] = {{0.93f, 0.33f, 0.34f, 1}, {0.80f, 0.32f, 0.82f, 1}, {0.90f, 0.48f, 0.14f, 1}, {0.24f, 0.72f, 0.34f, 1}, {0.07f, 0.62f, 0.58f, 1}, {0.95f, 0.70f, 0.16f, 1}, {0.22f, 0.58f, 0.92f, 1}};
+int service(const Landmark& l) { if (buys(l)) return DropOff; if (l.type == LT::GasStation) return Gas; if (l.type != LT::Garage) return -1; return l.garage == 4 ? Storage : l.garage == 3 ? DropOff : l.garage == 0 ? PayNSpray : ModShop; }
+const char* serviceName(int k) { static const char* N[SERVICES] = {"Mod shop", "Respray and repair", "Gas station", "EV charging", "Garage", "Drop-off", "Car wash"}; return N[k]; }
+void service(int k, float x, float y, float r, bool chosen) {
+    const vec4 c = KINDS[k]; ui::circle(x, y, r + (chosen ? 3.f : 1.8f) * ui::scale(), chosen ? WHITE : vec4(0.03f, 0.04f, 0.06f, 0.92f)); ui::circle(x, y, r, c); const Pen p{x, y, r * 0.78f, k == DropOff ? INK : WHITE, c}; Landmark l{}; l.type = LT::Garage;
+    switch (k) {
+    case PayNSpray: p.box(-0.10f, 0.20f, 0.52f, 0.86f); p.box(-0.10f, -0.32f, 0.30f, 0.16f); p.box(-0.10f, -0.48f, 0.16f, 0.14f); p.box(-0.10f, 0.14f, 0.52f, 0.12f, true); for (vec2 d : {vec2(0.30f, -0.50f), vec2(0.52f, -0.62f), vec2(0.52f, -0.38f)}) p.dot(d.x, d.y, 0.09f); break; // a spray can
+    case EvCharger: p.tri({0.20f, -0.66f}, {-0.40f, 0.10f}, {0.06f, 0.10f}); p.tri({-0.20f, 0.68f}, {0.40f, -0.10f}, {-0.06f, -0.10f}); break; // a bolt
+    case CarWash: p.box(0, 0.30f, 1.06f, 0.30f); p.tri({-0.40f, 0.16f}, {-0.20f, -0.14f}, {0.40f, 0.16f}); p.tri({-0.20f, -0.14f}, {0.20f, -0.14f}, {0.40f, 0.16f}); for (float s : {-0.38f, 0.f, 0.38f}) { p.dot(s, -0.38f, 0.09f); p.tri({s - 0.08f, -0.42f}, {s + 0.08f, -0.42f}, {s, -0.64f}); } break;
+    case Gas: l.type = LT::GasStation; picture(p, l); break;
+    default: l.garage = k == Storage ? 4 : k == DropOff ? 3 : 1; picture(p, l); break; }
+}
 vec4 family(const Landmark& l) {
     if (buys(l)) return GOLD;
     switch (l.type) {
@@ -64,6 +76,7 @@ vec4 family(const Landmark& l) {
     }
 }
 void draw(const Landmark& l, float x, float y, float r, bool chosen) {
+    if (const int k = service(l); k >= 0 && !buys(l)) { service(k, x, y, r, chosen); return; }
     const vec4 c = family(l); ui::circle(x, y, r + (chosen ? 3.f : 1.8f) * ui::scale(), chosen ? WHITE : vec4(0.03f, 0.04f, 0.06f, 0.92f)); ui::circle(x, y, r, c); picture({x, y, r * 0.78f, c.g > 0.6f && c.r > 0.8f ? INK : WHITE, c}, l);
 }
 void car(float x, float y, float r) { ui::circle(x, y, r + 1.8f * ui::scale(), vec4(0.03f, 0.04f, 0.06f, 0.92f)); ui::circle(x, y, r, TEAL); Landmark l{}; l.type = LT::CarDealer; picture({x, y, r * 0.78f, WHITE, TEAL}, l); }

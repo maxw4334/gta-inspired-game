@@ -4,7 +4,7 @@
 #include <algorithm>
 
 namespace {
-enum ShopKind { K_WEAPON, K_AMMO, K_ARMOR, K_HEAL, K_DRINK, K_OUTFIT, K_CAR, K_HAIR, K_BEARD, K_DYE, K_SHOES, K_HAT, K_GLASSES, K_INK, K_FETCH, K_CLONER, K_CIRCUIT, K_SCANNER, K_LASER, K_RADIO, K_TAG, K_JAMMER, K_MARKED, K_FENCE, K_PAPERS, K_HOME, K_REFILL, K_MOD, K_LEAVE };
+enum ShopKind { K_TAKE = 90, K_WEAPON = 0, K_AMMO, K_ARMOR, K_HEAL, K_DRINK, K_OUTFIT, K_CAR, K_HAIR, K_BEARD, K_DYE, K_SHOES, K_HAT, K_GLASSES, K_INK, K_FETCH, K_CLONER, K_CIRCUIT, K_SCANNER, K_LASER, K_RADIO, K_TAG, K_JAMMER, K_MARKED, K_FENCE, K_PAPERS, K_HOME, K_REFILL, K_MOD, K_LEAVE };
 
 struct OutfitDef { const char* name; int price; uint32_t shirt, pants, shoes, shirt2; uint8_t top, bottom, shoe; uint8_t pattern = PAT_NONE; float loose = 0; };
 const OutfitDef OUTFITS[] = {
@@ -113,6 +113,7 @@ void Game::openShop(int lm) {
 
 void Game::buildShopItems() {
     shopItems.clear();
+    auto takeaway = [&](const char* menu) { const auto m = cityData.places.menus.find(menu); if (m == cityData.places.menus.end()) return; for (auto& id : m->second) { int i = 0; for (auto& [k, q] : cityData.places.items) { if (k == id) shopItems.push_back({itemName(id) + " to go", "+" + std::to_string(q.buff.amount) + " " + q.buff.stat, q.price, K_TAKE, i}); i++; } } }; // into the pocket, for the wheel
     if (shopOpen < 0) return;
     const Landmark& l = world.data.landmarks[shopOpen];
     if(l.type==LandmarkType::Clothes && !city::retail.clothing)return;
@@ -199,17 +200,20 @@ void Game::buildShopItems() {
         }
         if(city::retail.tools && !circuitKit)shopItems.push_back({"Circuit Kit","Ignition tools",325,K_CIRCUIT,0});
         if(!city::retail.consumables)break;
+        takeaway("singles"); takeaway("drinks");
         shopItems.push_back({"Sola Cola", "+10 health", 3, K_DRINK, 10});
         shopItems.push_back({"Plantain chips", "+15 health", 4, K_DRINK, 15});
         shopItems.push_back({"Hot sandwich", "+35 health", 9, K_DRINK, 35});
         break;
     case LandmarkType::Burger:
         if(!city::retail.food)break;
+        takeaway("meals"); takeaway("drinks");
         shopItems.push_back({"Fries", "+15 health", 4, K_DRINK, 15});
         shopItems.push_back({"Big Wave", "+45 health", 12, K_DRINK, 45});
         shopItems.push_back({"Tsunami triple", "+80 health", 22, K_DRINK, 80});
         break;
     case LandmarkType::GasStation:
+        takeaway("singles"); takeaway("drinks");
         shopItems.push_back({"Cold brew", "+10 health", 4, K_DRINK, 10});
         shopItems.push_back({"Hot sub", "+30 health", 11, K_DRINK, 30});
         shopItems.push_back({"Family bag of plantain chips", "+20 health", 7, K_DRINK, 20});
@@ -372,7 +376,8 @@ void Game::shopBuy(int i) {
         break;
     }
     case K_AMMO: arsenal.give(it.arg, WEAPONS[it.arg].ammoPack); showToast("Ammo bought", 1.5f); break;
-    case K_ARMOR: playerArmor = 100; showToast("Armor on", 1.5f); break;
+    case K_TAKE: { int i = 0; for (auto& [id, q] : cityData.places.items) if (i++ == it.arg) { hood.bag[id]++; if (hood.quick[0].empty()) hood.quick[0] = id; else if (hood.quick[0] != id && hood.quick[1].empty()) hood.quick[1] = id; showToast(itemName(id) + " in your pocket: " + std::to_string(hood.bag[id]), 1.6f); } break; }
+    case K_ARMOR: playerArmor = 100; closet.armor = 0; showToast("Armor on", 1.5f); break;
     case K_HEAL: playerHealth = 100; showToast("Patched up", 1.5f); break;
     case K_DRINK: playerHealth = std::min(100.f, playerHealth + it.arg); showToast("Refreshing", 1.2f); break;
     case K_OUTFIT: {

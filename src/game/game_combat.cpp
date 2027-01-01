@@ -214,7 +214,7 @@ void Game::fireWeapon() {
     arsenal.clip[w]--;
     bloom = std::min(1.6f, bloom + (d.pellets>1 ? 1.2f : d.proxy == W_PISTOL ? 0.55f : 0.30f) * (gadgets.laser ? 0.6f : 1.f));
     bool moving = glm::length(vec2(player.velocity.x, player.velocity.z)) > 1.f;
-    float spread = d.spread * (gadgets.laser ? 0.65f : 1.f) * (aimBlend > 0.6f ? 1.f : d.pellets>1 ? 1.6f : 2.5f) * (moving ? d.pellets>1 ? 1.15f : 1.6f : 1.f);
+    float spread = d.spread * focus() * (gadgets.laser ? 0.65f : 1.f) * (aimBlend > 0.6f ? 1.f : d.pellets>1 ? 1.6f : 2.5f) * (moving ? d.pellets>1 ? 1.15f : 1.6f : 1.f);
     std::vector<std::pair<uint32_t, int>> struckBy; // who took how many pellets
     vec3 camP(cam.pos);
     // start the ray level with the player so nothing between the camera and the player gets shot
@@ -526,7 +526,7 @@ void Game::updateCombat(float dt) {
         }
         if (v->burnTimer >= 0 && !v->wrecked) {
             v->burnTimer -= dt;
-            vec3 engine = v->position() + v->rotation() * vec3(0, v->def.size.y * 0.3f, v->def.size.z * 0.38f);
+            vec3 engine = engineSpot(*v) + v->rotation() * vec3(0, v->def.size.y * 0.3f - 0.15f, 0);
             if (aiRng.chance(dt * 12.f)) effects.smoke(engine, 0.8f);
             if (v->burnTimer < 3.f && aiRng.chance(dt * 20.f)) effects.fire(engine, 0.15f, 0.6f);
             if (v->burnTimer <= 0) explodeVehicle(v);
