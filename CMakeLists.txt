@@ -2,6 +2,17 @@ cmake_minimum_required(VERSION 3.22)
 project(Breakaway LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
+
+# OpenAL Soft 1.25.2, built beforehand from its own source (third_party/openal-soft/README.md). A shared library on purpose: it is
+# opened while the game runs, so that anybody may put another one in its place (LGPL 2.1).
+set(OPENAL_DIR ${CMAKE_SOURCE_DIR}/third_party/openal-soft)
+if(WIN32 AND CMAKE_SYSTEM_PROCESSOR MATCHES "ARM64|aarch64")
+  set(OPENAL_FILE ${OPENAL_DIR}/windows-arm64/OpenAL32.dll)
+elseif(WIN32)
+  set(OPENAL_FILE ${OPENAL_DIR}/windows-x64/OpenAL32.dll)
+else()
+  set(OPENAL_FILE ${OPENAL_DIR}/linux-x64/libopenal.so.1)
+endif()
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
@@ -29,7 +40,7 @@ endif()
 
 function(breakaway_setup GAME_TARGET)
   add_dependencies(${GAME_TARGET} breakaway_shaders)
-  target_include_directories(${GAME_TARGET} PRIVATE ${CMAKE_SOURCE_DIR}/src ${SHADER_OUT_DIR} ${BREAKAWAY_THIRDPARTY_INCLUDES})
+  target_include_directories(${GAME_TARGET} PRIVATE ${CMAKE_SOURCE_DIR}/src ${OPENAL_DIR}/include ${SHADER_OUT_DIR} ${BREAKAWAY_THIRDPARTY_INCLUDES})
   target_compile_definitions(${GAME_TARGET} PRIVATE VK_NO_PROTOTYPES GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FORCE_RADIANS GLM_ENABLE_EXPERIMENTAL)
   target_link_libraries(${GAME_TARGET} PRIVATE SDL3::SDL3-static Jolt breakaway_thirdparty)
   if(WIN32)
@@ -50,7 +61,8 @@ breakaway_setup(${GAME_TARGET})
 if(NOT ANDROID)
   breakaway_setup(breakaway_core)
   add_custom_command(TARGET ${GAME_TARGET} POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/data $<TARGET_FILE_DIR:${GAME_TARGET}>/data)
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/data $<TARGET_FILE_DIR:${GAME_TARGET}>/data
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${OPENAL_FILE} $<TARGET_FILE_DIR:${GAME_TARGET}>)
 
   # The World Builder: Dear ImGui with docking, and ImGuizmo
   breakaway_dep(imgui https://github.com/ocornut/imgui.git v1.92.9-docking)

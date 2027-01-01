@@ -39,7 +39,7 @@ void Game::bulletHit(vec3 at, vec3 normal, bool metal) {
 void Game::updateAudio(float dt) {
     if (!audioOk) return;
     const Actions& a = input->a;
-    if (const char* status = audio.updateRadio(current && !current->wrecked, a.radioPressed))
+    if (const char* status = audio.updateRadio(current && !current->wrecked, a.radioPressed, radioCar != 0))
         showToast(status, 2.5f);
     vec3 ear(cam.pos), fwd = cam.forward, pp = current ? current->position() : player.position();
     vec3 right = glm::cross(fwd, vec3(0, 1, 0));
@@ -53,7 +53,11 @@ void Game::updateAudio(float dt) {
     }
 
     AudioScene s;
-    s.ear = ear; s.right = right;
+    s.ear = ear; s.right = right; s.forward = fwd; s.indoors = indoors; s.tunnel = tunnelDeep;
+    // the radio of the car one has just got out of plays on behind its doors, until one is far off, it is wrecked or somebody takes it
+    if (current && !flight.active) radioCar = current->wrecked ? 0 : current->bodyId().GetIndexAndSequenceNumber();
+    if (!current && radioCar) { const Vehicle* from = nullptr; for (auto& e : vehicles) if (e.v->bodyId().GetIndexAndSequenceNumber() == radioCar && !e.v->wrecked && !(e.ai && e.ai->enabled)) from = e.v.get();
+        if (from && glm::length(from->position() - ear) < 45.f) { s.radioOut = 1; s.radioPos = from->position() + from->rotation() * vec3(0.7f, 0.5f, 0.3f); s.radioVel = from->velocity(); } else { radioCar = 0; s.radioOut = 0; } }
     s.vel = current ? current->velocity() : player.velocity;
     bool inCar = current && firstPerson;
     s.muffle = inCar ? 0.8f : indoors ? 0.7f : 0.f;
@@ -66,6 +70,9 @@ void Game::updateAudio(float dt) {
     // ---- walls around: one ray a frame, so the echo of a street, an alley or a field is roughly right
     {
         int k = echoRay++ & 7;
+        if (const int o = echoRay % 5; true) { // five more go up, one a frame: a bridge deck, an arcade, a tunnel
+            static const vec3 UP[5] = {{0, 1, 0}, {0.5f, 0.8f, 0}, {-0.5f, 0.8f, 0}, {0, 0.8f, 0.5f}, {0, 0.8f, -0.5f}}; const RayHit h = physics.castRay(ear, glm::normalize(UP[o]), 22.f, true); overhead[o] = h.hit ? 1.f - h.fraction * 0.6f : 0.f;
+            float sum = 0; for (float q : overhead) sum += q; s.overhead = sum / 5.f; }
         float ang = k * PI / 4 + 0.2f;
         RayHit h = physics.castRay(ear, glm::normalize(vec3(std::cos(ang), 0.12f, std::sin(ang))), 70.f, true);
         echoDist[k] = h.hit ? std::max(2.f, h.fraction * 70.f) : 0.f;

@@ -36,7 +36,7 @@ void Settings::load() {
     levels.set(0, j.value("sfxVolume", levels.sfx));
     levels.set(1, j.value("musicVolume", levels.music));
     levels.set(2, j.value("carVolume", levels.cars));
-    radioEnabled = j.value("radioEnabled", radioEnabled);
+    radioEnabled = j.value("radioEnabled", radioEnabled); hrtf = std::min(std::max(j.value("hrtf", hrtf), 0), 2);
     perfOverlay = j.value("perfOverlay", perfOverlay);
     vsync = j.value("vsync", vsync);
     pacing = j.value("pacing", pacing);
@@ -62,7 +62,7 @@ void Settings::load() {
 
 void Settings::save() const {
     nlohmann::json j = {{"sfxVolume", levels.sfx}, {"musicVolume", levels.music}, {"carVolume", levels.cars},
-                       {"radioEnabled", radioEnabled}, {"perfOverlay", perfOverlay}, {"vsync", vsync}, {"pacing", pacing}, {"fpsLimit", fpsLimit},
+                       {"radioEnabled", radioEnabled}, {"hrtf", hrtf}, {"perfOverlay", perfOverlay}, {"vsync", vsync}, {"pacing", pacing}, {"fpsLimit", fpsLimit},
                        {"antiAliasing", antiAliasing}, {"sharpness", sharpness}, {"renderScale", renderScale}, {"shadows", shadows}, {"phoneShadows", 1},
                        {"viewDistance", viewDistance}, {"streets", streets}, {"fovOffset", fovOffset}, {"carCamera", carCamera}, {"minimap", minimap}, {"aimAssist", aimAssist}, {"fuel", fuel}, {"cineBars", cineBars}, {"esc", esc}, {"bloom", bloom}, {"vignette", vignette},
                        {"hdr", hdr}, {"hdrPeak", hdrPeak}, {"hdrPaper", hdrPaper}};

@@ -47,6 +47,7 @@ android {
     sourceSets {
         main {
             assets.srcDirs = ['../../data']
+            jniLibs.srcDirs = ['../../third_party/openal-soft/android'] // libopenal.so, by ABI
         }
     }
     packaging {

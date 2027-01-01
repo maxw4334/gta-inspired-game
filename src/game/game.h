@@ -706,10 +706,10 @@ private:
     void drawPerfGraph(float x, float y, float w, float h);
     void drawPerfOverlay(float x, float y);
     int menuIndex = 0, menuPage = 0; // page 0: main, 1: graphics, 2: save, 3: load, 4: audio, 5: a job gone wrong
-    bool isSetting(int i) const { return menuPage == 4 ? i < 4 : menuPage == 6 ? i < 8 : menuPage == 1 ? i < GRAPHICS_ITEMS - 2 && (i > 0 || mobileDevice) : (menuPage == 0 && i >= 5 && i <= 14); } // has values to step through
-    float menuStep() const { return menuPage == 6 ? 72.f : menuPage == 1 ? 51.f : menuPage == 0 ? 42.f : menuPage == 4 ? 92.f : 64.f; } // between rows, at 1080 lines
-    float menuTop() const { return menuPage == 1 ? 0.215f : menuPage == 6 ? 0.235f : menuPage >= 2 ? 0.3f : 0.205f; }
-    int pageItems() const { return menuPage == 5 ? 3 : menuPage == 6 ? 9 : menuPage == 4 ? 5 : menuPage == 1 ? GRAPHICS_ITEMS : menuPage == 2 ? SAVE_SLOTS : menuPage == 3 ? SAVE_SLOTS + 1 : PAUSE_ITEMS; }
+    bool isSetting(int i) const { return menuPage == 4 ? i < 5 : menuPage == 6 ? i < 8 : menuPage == 1 ? i < GRAPHICS_ITEMS - 2 && (i > 0 || mobileDevice) : (menuPage == 0 && i >= 5 && i <= 14); } // has values to step through
+    float menuStep() const { return menuPage == 6 ? 72.f : menuPage == 1 ? 51.f : menuPage == 0 ? 42.f : menuPage == 4 ? 70.f : 64.f; } // between rows, at 1080 lines
+    float menuTop() const { return menuPage == 1 ? 0.215f : menuPage == 6 ? 0.235f : menuPage == 4 ? 0.26f : menuPage >= 2 ? 0.3f : 0.205f; }
+    int pageItems() const { return menuPage == 5 ? 3 : menuPage == 6 ? 9 : menuPage == 4 ? 7 : menuPage == 1 ? GRAPHICS_ITEMS : menuPage == 2 ? SAVE_SLOTS : menuPage == 3 ? SAVE_SLOTS + 1 : PAUSE_ITEMS; }
     void openMenuPage(int page); // 0 goes back to the row it was opened from
     int money = 2500;
     float fps = 0, fpsTimer = 0; int fpsFrames = 0;
@@ -719,6 +719,7 @@ private:
     int lastStep = 0;
     struct PendingSound { float t; Sfx s; vec3 pos; float vol, pitch; };
     std::vector<PendingSound> pendingSounds;
+    float overhead[5]{}; uint32_t radioCar = 0;
     float echoDist[8]{}, waveTimer = 0, engineDelay = 0; float passTimer = 0; int echoRay = 0;
     uint64_t carSlots[AUDIO_CARS]{};
     bool wasReloading = false, wasHandbrake = false;

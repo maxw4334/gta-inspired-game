@@ -147,7 +147,7 @@ float EngineSound::tick() {
         float v = saturate(speed / 45.f), w = rng.n();
         road1 += (w - road1) * (0.035f + 0.10f * v); road2 += (road1 - road2) * 0.010f; road3 += (w - road3) * 0.35f;
         roadLp += (road1 - road2 - roadLp) * (0.05f + 0.10f * v + 0.3f * rough); // a hum on tarmac; the hiss only comes with dirt
-        out += roadLp * v * std::sqrt(v) * 1.05f * (1.f + rough * 0.8f);
+        out += roadLp * v * std::sqrt(v) * 1.05f * (1.f + rough * 0.8f) * (1.f + 0.35f * motorOn * (1.f - on)); // with no engine running there is nothing to cover the tyres
         if (wet > 0.05f) out += (w - road3) * wet * v * 0.10f; // spray
         if (rough > 0.02f) { // stones and dirt flicked up
             if (rng.f() < (40.f + 900.f * v) / sr) grit = rng.range(0.2f, 1.f) * (rng.f() < 0.5f ? 1.f : -1.f);

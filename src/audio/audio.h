@@ -5,7 +5,9 @@
 #include <atomic>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <thread>
+#include <vector>
 
 enum class Sfx : uint8_t {
     Pistol, Smg, Shotgun, Rifle, Click, ReloadMag, ReloadPistol, ReloadShell, Rack, Whiz, Explosion, ThunderNear, ThunderMid, ThunderFar,
@@ -43,10 +45,12 @@ struct AudioScene {
     float muffle = 0;              // 0..1 sat inside a car or a building
     float enclosure = 0;           // 0 open country .. 1 walls all around (drives the echo)
     float roomSize = 40;           // metres to those walls
+    vec3 forward{0, 0, 1}; float overhead = 0, tunnel = 0; bool indoors = false; // overhead 0..1: how much of the sky is shut off
+    vec3 radioPos{0}, radioVel{0}; float radioOut = 0; // 1: the music comes out of a car standing there, not from around the listener
     bool horn = false; float hornPitch = 1;
 };
 
-class AudioMixer;
+class AudioMixer; class Spatial;
 
 class Audio {
 public:
@@ -55,16 +59,21 @@ public:
     bool init();
     void shutdown();
     void pause(bool p);
-    const char* updateRadio(bool driving, bool toggle);
+    const char* updateRadio(bool driving, bool toggle, bool left = false); // left: a car one has got out of still plays it
     const char* radioStatus() const;
     bool radioTitle(std::string& title) const; // false: it is off; the song that plays, or nothing when there is none
     void setScene(const AudioScene& s);
     // Something happens at a place. vol 1 = as loud as it naturally is; it fades, dulls and arrives later with distance.
     void play(Sfx s, vec3 pos, float vol = 1.f, float pitch = 1.f);
     void playUI(Sfx s, float vol = 1.f, float pitch = 1.f, float pan = 0.f);
+    // A message over the police radio: names of recordings under data/sounds without .ogg, spoken one after the other through one set.
+    void dispatch(const std::vector<std::string>& words, float vol = 1.f);
+    bool spatialOn() const; const char* hrtfStatus() const; // what the device really does now
+    void setHrtf(int mode);        // 0 off, 1 as the device says, 2 on whatever it says
+    void testSpeakers(); const char* testing() const; // left, right, front, behind, above; which one sounds just now
     static int soundTest(const char* outDir); // renders set scenes to WAV files without a sound device
 private:
-    std::unique_ptr<AudioMixer> mixer;
+    std::unique_ptr<AudioMixer> mixer; std::unique_ptr<Spatial> spatial; // spatial goes first: it plays from the mixer
     int lastRadioStatus = -1;
     void* device = nullptr;
 };

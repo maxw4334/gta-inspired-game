@@ -2173,7 +2173,9 @@ std::string Game::pauseItemText(int i) const {
     if (menuPage == 5) return i == 0 ? (retry.stage >= 2 && jobStart.type == MissionType::Steal ? "Try again from the stolen car" : "Try again near the job") : i == 1 ? "Start the job over" : "Leave it";
     if (menuPage == 4) {
         if (i == 3) return g_settings.radioEnabled ? "Car radio: On" : "Car radio: Off";
-        if (i == 4) return "Back";
+        if (i == 4) { static const char* H[] = {"Off", "Auto", "On"}; return std::string("HRTF: ") + H[g_settings.hrtf] + (g_settings.hrtf == 1 || !audio.spatialOn() ? std::string("  (") + audio.hrtfStatus() + ")" : ""); }
+        if (i == 5) { const char* t = audioOk ? audio.testing() : nullptr; return std::string("Speaker test") + (t ? std::string(": ") + t : ""); }
+        if (i == 6) return "Back";
         static const char* names[] = {"Sound effects", "Music", "Cars"};
         return std::string(names[i]) + "   " + std::to_string(g_settings.levels.slider(i)) + "%";
     }
@@ -2261,8 +2263,10 @@ void Game::pauseActivate(int i, int dir) {
     }
     if (menuPage == 5) { if (dir < 0) return; paused = false; menuPage = 0; if (i < 2) retryJob(i == 0); return; }
     if (menuPage == 4) {
-        if (i == 4) { openMenuPage(0); return; }
-        if (i == 3) g_settings.radioEnabled = !g_settings.radioEnabled;
+        if (i == 6) { openMenuPage(0); return; }
+        if (i == 5) { if (audioOk) audio.testSpeakers(); return; }
+        if (i == 4) { g_settings.hrtf = (g_settings.hrtf + (dir < 0 ? 2 : 1)) % 3; if (audioOk) audio.setHrtf(g_settings.hrtf); }
+        else if (i == 3) g_settings.radioEnabled = !g_settings.radioEnabled;
         else g_settings.levels.set(i, g_settings.levels.slider(i) + 5*dir);
         g_settings.save();
         return;
@@ -2358,6 +2362,8 @@ void Game::drawPause() {
     }
     if (menuPage == 4) ui::text(sc.x*0.5f, sc.y*0.79f, audio.radioStatus(), 24*s, vec4(0.55f,0.95f,0.88f,1),1);
     const char* hint = menuPage == 5 ? "The checkpoint puts you in a car close to the job."
+                     : menuPage == 4 && menuIndex == 4 ? "Auto lets Windows or the headset decide. On: for headphones it does not recognize. Off: for speakers."
+                     : menuPage == 4 && menuIndex == 5 ? "A chime from the left, the right, in front, behind and above."
                      : menuPage == 4 ? "Tap a slider or use left/right. Radio plays WAV, MP3 and FLAC in the Radio folder."
                      : menuPage == 1 && menuIndex >= 7 && menuIndex <= 9 ? (renderer->context()->hdrOffered ? "HDR makes lamps, neon and the sun brighter than white. Peak: what your screen can reach. White level: menus and daylight."
                                                                              : "HDR needs a screen that offers it. On Windows, switch on HDR in the display settings first.")

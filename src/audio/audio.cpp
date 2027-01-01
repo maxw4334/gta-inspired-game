@@ -3,6 +3,7 @@
 #include "audio/vorbis.h"
 #include "miniaudio.h"
 #include "audio/radio.h"
+#include "audio/radio_chain.h"
 #include "core/settings.h"
 #include <SDL3/SDL.h>
 #include <cstdlib>
@@ -112,6 +113,8 @@ public:
     std::mutex lock;
     AudioScene next, sc;
     struct Event { Sfx s; vec3 pos; float vol, pitch, pan; bool ui; };
+    std::shared_ptr<Sample> call; double callAt = 0; // a message over the police radio
+    bool spatial = false; std::atomic<float> duckAsk{0}; // spatial: things with a place are played by OpenAL (spatial.inl), this mixes only what surrounds the listener
     std::vector<Event> queue, work;
     Sample bank[(int)Sfx::COUNT][6], loops[LOOPS];
     Sample carLoops[CARLOOPS];
@@ -143,6 +146,7 @@ public:
     }
 
 private:
+    friend class Spatial;
     struct Place { float gl = 0, gr = 0, cut = 1; }; // loudness in each ear and how much air dulls it
     struct CarSlot { EngineSound synth; uint64_t key = 0; CarSound c; float fade = 0, doppler = 1; Place now, to; float lpL = 0, lpR = 0; };
     struct SirenSlot { uint64_t key = 0; SirenSound c; float fade = 0, doppler = 1, lfo = 0, phase = 0, yelp = 0, b1 = 0, b2 = 0; Place now, to; float lpL = 0, lpR = 0; };
@@ -158,7 +162,9 @@ private:
     float enclosure = 0, room = 40, duck = 0, duckTo = 0, muffle = 0, airSm = 0, windSm = 0, gust = 0.5f, gustTo = 0.5f, limit = 1;
     float air1 = 0, air2 = 0, w1L = 0, w1R = 0, w2L = 0, w2R = 0, howl1 = 0, howl2 = 0, bedL = 0, bedR = 0, dcL = 0, dcR = 0, pcL = 0, pcR = 0;
     double time = 0;
+    static constexpr unsigned DOOR = 16384; std::vector<float> door = std::vector<float>(DOOR); unsigned doorAt = 0, doorRead = 0; float radioOut = 0;
 
+public:
     static bool loadOne(Sample& s, const std::string& name) {
         std::string data; short* pcm = nullptr; int ch = 0, rate = 0;
         if (!loadGameFile(("data/sounds/" + name + ".ogg").c_str(), data)) { LOGE("Missing sound %s", name.c_str()); return false; }
@@ -178,6 +184,7 @@ private:
         if (s.channels == 1) l = r = (s.pcm[i] + (s.pcm[j] - s.pcm[i]) * f) * K;
         else { l = (s.pcm[i * 2] + (s.pcm[j * 2] - s.pcm[i * 2]) * f) * K; r = (s.pcm[i * 2 + 1] + (s.pcm[j * 2 + 1] - s.pcm[i * 2 + 1]) * f) * K; }
     }
+private:
     Place place(vec3 pos, float ref) const {
         vec3 d = pos - sc.ear;
         float dist = glm::length(d);
@@ -232,6 +239,62 @@ private:
         l += st.lpL * st.vol * gl; r += st.lpR * st.vol * gr;
     }
 
+    void carControl(int i, float bt) {
+            CarSlot& s = cars[i]; const CarSound& c = sc.cars[i];
+            if (s.key != c.key && s.fade < 0.004f) { s.key = c.key; s.c = c; if (c.key) s.synth.setKind(c.kind, c.key); s.now = place(c.pos, 4.5f); }
+            bool live = s.key && s.key == c.key;
+            if (live) { s.c = c; s.to = place(c.pos, i == 0 ? 7.f : 4.5f); s.doppler = i == 0 ? 1.f : (spatial ? 1.f : dopplerFor(c.pos, c.vel)); }
+            s.fade += ((live ? 1.f : 0.f) - s.fade) * (1.f - std::exp(-bt * 9.f));
+            if (s.fade < 0.002f && !live) s.fade = 0;
+            s.synth.control(s.c.engineOn ? s.c.rpm : 0.f, s.c.load, s.c.speed, s.c.slip, s.c.brake, s.c.wet, s.c.offRoad, s.c.scrape, s.doppler, bt, s.c.engineOn ? s.c.motor : -1.f);
+    }
+    void sirenControl(int i, float bt) {
+            SirenSlot& s = sirens[i]; const SirenSound& c = sc.sirens[i];
+            if (s.key != c.key && s.fade < 0.004f) { s.key = c.key; s.now = place(c.pos, 16.f); s.lfo = rng.f(); }
+            bool live = s.key && s.key == c.key;
+            if (live) { s.c = c; s.to = place(c.pos, 16.f); s.doppler = (spatial ? 1.f : dopplerFor(c.pos, c.vel)); }
+            s.yelp += ((s.c.yelp ? 1.f : 0.f) - s.yelp) * (1.f - std::exp(-bt * 2.f));
+            s.fade += ((live ? 1.f : 0.f) - s.fade) * (1.f - std::exp(-bt * 5.f));
+            if (s.fade < 0.002f && !live) s.fade = 0;
+    }
+    void planeControl(float bt) {
+        { const bool same = sc.plane > 0 && (planeKey == sc.planeKey || planeFade < 0.02f); if (same) { planeKey = sc.planeKey; planeTo = place(sc.planePos, 26.f); planeDoppler = (spatial ? 1.f : dopplerFor(sc.planePos, sc.planeVel)); planePower += (sc.plane - planePower) * (1.f - std::exp(-bt * 2.f)); } planeFade += ((same ? 1.f : 0.f) - planeFade) * (1.f - std::exp(-bt * 2.5f)); }
+    }
+    void heliControl(float bt) {
+        if (sc.heli) { heliTo = place(sc.heliPos, 32.f); }
+        heliFade += ((sc.heli ? 1.f : 0.f) - heliFade) * (1.f - std::exp(-bt * 2.f));
+    }
+    float carRaw(CarSlot& s) {
+                float x = s.synth.tick() * s.fade * 0.72f;
+                if (&s == &cars[0]) {
+                    // Emphasize low exhaust harmonics under load and soften upper buzz.
+                    bodyBass += (x - bodyBass) * 0.036f;
+                    bodyMid += (x - bodyMid) * 0.29f;
+                    x = x * 0.63f + bodyMid * 0.29f + bodyBass * (0.10f + 0.19f * s.c.load);
+                }
+                return x;
+    }
+    float sirenRaw(SirenSlot& s) {
+                s.lfo += (0.21f + s.yelp * 3.0f) / sr;
+                if (s.lfo >= 1.f) s.lfo -= 1.f;
+                float up = s.lfo < 0.42f ? 1.f - std::exp(-s.lfo * 7.f) : 0.947f * std::exp(-(s.lfo - 0.42f) * 5.2f);
+                s.phase += (560.f + 960.f * up) * s.doppler / sr;
+                if (s.phase >= 1.f) s.phase -= 1.f;
+                float q = std::sin(s.phase * 2 * PI), x = std::tanh(q * 3.5f) + 0.18f * std::sin(s.phase * 4 * PI + 0.6f);
+                float f = 2.f * std::sin(PI * 1500.f / sr); // the horn's own ring; nothing much below 500 Hz comes out
+                s.b1 += f * s.b2; s.b2 += f * (x - s.b1 - 0.9f * s.b2);
+                float y = (s.b2 * 0.8f + (x - s.b1) * 0.25f) * s.fade * 0.34f;
+                return y;
+    }
+    float planeRaw() {
+                const double f = (34.0 + 58.0 * planePower) * planeDoppler / 48000.0; planeA += f; planeA -= std::floor(planeA); planeB += f * 0.503; planeB -= std::floor(planeB);
+                planeSeed = planeSeed * 1664525u + 1013904223u; const float hiss = ((planeSeed >> 9) / 4194304.f - 1.f), p1 = (float)planeA, p2 = (float)planeB; const float blade = std::exp(-p1 * 7.f) * 1.6f - 0.23f, saw = p2 * 2.f - 1.f;
+                planeLp += ((blade * 0.8f + saw * 0.34f + hiss * 0.20f * (0.4f + planePower) * (0.5f + 0.5f * (1.f - p1))) - planeLp) * 0.16f; float x = planeLp * planeFade * (0.22f + 0.42f * planePower);
+                if (sc.planeJet) { // no blades to hear: a rush of air, and the turbine singing over it
+                    jetA += (900.0 + 2300.0 * planePower) * planeDoppler / 48000.0; jetA -= std::floor(jetA); jetLp += (hiss - jetLp) * (0.05f + 0.12f * planePower); x = (jetLp * (0.7f + 1.5f * planePower) + std::sin((float)jetA * 6.2831853f) * 0.05f * (1.2f - planePower)) * planeFade * (0.25f + 0.45f * planePower); }
+                return x;
+    }
+
     void block(float* out, int n) {
         float music[64 * 2]; // mix() splits the callback into at most 64 frames
         radio.read(music, unsigned(n));
@@ -244,27 +307,8 @@ private:
         echo.set(enclosure, room, sr);
         if ((gustTo - gust) * (gustTo - gust) < 0.002f) gustTo = rng.range(0.15f, 1.f);
         gust += (gustTo - gust) * bt * 0.7f;
-        for (int i = 0; i < AUDIO_CARS; i++) {
-            CarSlot& s = cars[i]; const CarSound& c = sc.cars[i];
-            if (s.key != c.key && s.fade < 0.004f) { s.key = c.key; s.c = c; if (c.key) s.synth.setKind(c.kind, c.key); s.now = place(c.pos, 4.5f); }
-            bool live = s.key && s.key == c.key;
-            if (live) { s.c = c; s.to = place(c.pos, i == 0 ? 7.f : 4.5f); s.doppler = i == 0 ? 1.f : dopplerFor(c.pos, c.vel); }
-            s.fade += ((live ? 1.f : 0.f) - s.fade) * (1.f - std::exp(-bt * 9.f));
-            if (s.fade < 0.002f && !live) s.fade = 0;
-            s.synth.control(s.c.engineOn ? s.c.rpm : 0.f, s.c.load, s.c.speed, s.c.slip, s.c.brake, s.c.wet, s.c.offRoad, s.c.scrape, s.doppler, bt, s.c.engineOn ? s.c.motor : -1.f);
-        }
-        for (int i = 0; i < AUDIO_SIRENS; i++) {
-            SirenSlot& s = sirens[i]; const SirenSound& c = sc.sirens[i];
-            if (s.key != c.key && s.fade < 0.004f) { s.key = c.key; s.now = place(c.pos, 16.f); s.lfo = rng.f(); }
-            bool live = s.key && s.key == c.key;
-            if (live) { s.c = c; s.to = place(c.pos, 16.f); s.doppler = dopplerFor(c.pos, c.vel); }
-            s.yelp += ((s.c.yelp ? 1.f : 0.f) - s.yelp) * (1.f - std::exp(-bt * 2.f));
-            s.fade += ((live ? 1.f : 0.f) - s.fade) * (1.f - std::exp(-bt * 5.f));
-            if (s.fade < 0.002f && !live) s.fade = 0;
-        }
-        { const bool same = sc.plane > 0 && (planeKey == sc.planeKey || planeFade < 0.02f); if (same) { planeKey = sc.planeKey; planeTo = place(sc.planePos, 26.f); planeDoppler = dopplerFor(sc.planePos, sc.planeVel); planePower += (sc.plane - planePower) * (1.f - std::exp(-bt * 2.f)); } planeFade += ((same ? 1.f : 0.f) - planeFade) * (1.f - std::exp(-bt * 2.5f)); }
-        if (sc.heli) { heliTo = place(sc.heliPos, 32.f); }
-        heliFade += ((sc.heli ? 1.f : 0.f) - heliFade) * (1.f - std::exp(-bt * 2.f));
+        if (!spatial) { for (int i = 0; i < AUDIO_CARS; i++) carControl(i, bt); for (int i = 0; i < AUDIO_SIRENS; i++) sirenControl(i, bt); planeControl(bt); heliControl(bt); }
+        if (const float ask = duckAsk.exchange(0); ask > 0) duckTo = std::max(duckTo, ask);
         duckTo *= std::exp(-bt * 3.5f);
         const float glide = 1.f / n * 0.25f;
         const float bedCut = lerpf(1.f, 0.09f, muffle), bedVol = lerpf(1.f, 0.55f, muffle);
@@ -288,47 +332,29 @@ private:
             bedL += (bl - bedL) * bedCut; bedR += (br - bedR) * bedCut;
 
             // ---- engines and tyres
-            for (auto& s : cars) {
+            if (!spatial) for (auto& s : cars) {
                 if (s.fade <= 0.f) continue;
                 step(s.now, s.to);
-                float x = s.synth.tick() * s.fade * 0.72f;
-                if (&s == &cars[0]) {
-                    // Emphasize low exhaust harmonics under load and soften upper buzz.
-                    bodyBass += (x - bodyBass) * 0.036f;
-                    bodyMid += (x - bodyMid) * 0.29f;
-                    x = x * 0.63f + bodyMid * 0.29f + bodyBass * (0.10f + 0.19f * s.c.load);
-                }
+                const float x = carRaw(s);
                 s.lpL += (x - s.lpL) * s.now.cut; // one filter is enough: both ears hear the same distance
                 l += s.lpL * s.now.gl; r += s.lpL * s.now.gr;
                 send += s.lpL * (s.now.gl + s.now.gr) * 0.10f;
             }
             l *= carsGain; r *= carsGain; send *= carsGain;
             // ---- sirens: an amplifier driving a horn speaker, sweeping slowly or yelping up close
-            for (auto& s : sirens) {
+            if (!spatial) for (auto& s : sirens) {
                 if (s.fade <= 0.f) continue;
                 step(s.now, s.to);
-                s.lfo += (0.21f + s.yelp * 3.0f) / sr;
-                if (s.lfo >= 1.f) s.lfo -= 1.f;
-                float up = s.lfo < 0.42f ? 1.f - std::exp(-s.lfo * 7.f) : 0.947f * std::exp(-(s.lfo - 0.42f) * 5.2f);
-                s.phase += (560.f + 960.f * up) * s.doppler / sr;
-                if (s.phase >= 1.f) s.phase -= 1.f;
-                float q = std::sin(s.phase * 2 * PI), x = std::tanh(q * 3.5f) + 0.18f * std::sin(s.phase * 4 * PI + 0.6f);
-                float f = 2.f * std::sin(PI * 1500.f / sr); // the horn's own ring; nothing much below 500 Hz comes out
-                s.b1 += f * s.b2; s.b2 += f * (x - s.b1 - 0.9f * s.b2);
-                float y = (s.b2 * 0.8f + (x - s.b1) * 0.25f) * s.fade * 0.34f * fx;
+                const float y = sirenRaw(s) * fx;
                 s.lpL += (y - s.lpL) * s.now.cut;
                 l += s.lpL * s.now.gl; r += s.lpL * s.now.gr;
                 send += s.lpL * (s.now.gl + s.now.gr) * 0.35f;
             }
-            if (planeFade > 0.003f) { // a propeller: the beat of its blades, rich in overtones, over the engine's lower note and a wash of air
-                step(planeNow, planeTo); const double f = (34.0 + 58.0 * planePower) * planeDoppler / 48000.0; planeA += f; planeA -= std::floor(planeA); planeB += f * 0.503; planeB -= std::floor(planeB);
-                planeSeed = planeSeed * 1664525u + 1013904223u; const float hiss = ((planeSeed >> 9) / 4194304.f - 1.f), p1 = (float)planeA, p2 = (float)planeB; const float blade = std::exp(-p1 * 7.f) * 1.6f - 0.23f, saw = p2 * 2.f - 1.f;
-                planeLp += ((blade * 0.8f + saw * 0.34f + hiss * 0.20f * (0.4f + planePower) * (0.5f + 0.5f * (1.f - p1))) - planeLp) * 0.16f; float x = planeLp * planeFade * (0.22f + 0.42f * planePower) * fx;
-                if (sc.planeJet) { // no blades to hear: a rush of air, and the turbine singing over it
-                    jetA += (900.0 + 2300.0 * planePower) * planeDoppler / 48000.0; jetA -= std::floor(jetA); jetLp += (hiss - jetLp) * (0.05f + 0.12f * planePower); x = (jetLp * (0.7f + 1.5f * planePower) + std::sin((float)jetA * 6.2831853f) * 0.05f * (1.2f - planePower)) * planeFade * (0.25f + 0.45f * planePower) * fx; }
+            if (!spatial && planeFade > 0.003f) { // a propeller: the beat of its blades, rich in overtones, over the engine's lower note and a wash of air
+                step(planeNow, planeTo); const float x = planeRaw() * fx;
                 l += x * planeNow.gl; r += x * planeNow.gr; send += x * (planeNow.gl + planeNow.gr) * 0.12f;
             }
-            if (heliFade > 0.003f) {
+            if (!spatial && heliFade > 0.003f) {
                 step(heliNow, heliTo);
                 float a = 0, b = 0;
                 loopInto(LOOP_HELI, 0.8f, 0.9f, 1.0, a, b);
@@ -360,7 +386,7 @@ private:
                 l += v.lpL * v.gl * gain; r += v.lpR * v.gr * gain;
                 send += (v.lpL + v.lpR) * 0.5f * v.send * gain;
             }
-            echo.tick(send, l, r);
+            if (!spatial) echo.tick(send, l, r);
 
             duck += (duckTo - duck) * (duckTo > duck ? 0.004f : 0.00006f);
             float bed = fx * bedVol * (1.f - 0.6f * duck);
@@ -369,7 +395,11 @@ private:
             dcL += (l - dcL) * 0.0028f; dcR += (r - dcR) * 0.0028f;
             l = (l - dcL) * 0.85f; r = (r - dcR) * 0.85f;
             // Stereo source inside the vehicle, outside the environmental reverb.
+            radioOut += (sc.radioOut - radioOut) * 0.0002f; // the music leaves the ears and stays with the car: see Spatial
             float musicLevel = musicGain * (1.f - 0.45f * duck);
+            if (spatial) { door[doorAt % DOOR] = (music[k * 2] + music[k * 2 + 1]) * 0.5f * musicLevel * radioOut; doorAt++; }
+            musicLevel *= 1.f - radioOut;
+            if (call) { if (callAt >= call->frames - 1) call.reset(); else { float a, b; read(*call, callAt, false, a, b); callAt += call->rate / sr; l += a * fx * 0.9f; r += a * fx * 0.9f; } }
             l += music[k * 2] * musicLevel;
             r += music[k * 2 + 1] * musicLevel;
             float pk = std::max(std::fabs(l), std::fabs(r)) * limit;
@@ -384,8 +414,14 @@ private:
 Audio::Audio() = default;
 Audio::~Audio() { shutdown(); }
 
+#include "audio/spatial.inl"
+
 bool Audio::init() {
     mixer = std::make_unique<AudioMixer>();
+    unsigned rate = 0;
+    static const bool plain = getenv("BK_NO_OPENAL") || getenv("BK_AUDIO_DUMP");
+    if (auto s = std::make_unique<Spatial>(*mixer); !plain && s->open(false)) { rate = s->rate; spatial = std::move(s); }
+    else { mixer->spatial = false;
     auto* dev = new ma_device;
     ma_device_config cfg = ma_device_config_init(ma_device_type_playback);
     cfg.playback.format = ma_format_f32;
@@ -403,26 +439,28 @@ bool Audio::init() {
     if ((getenv("BK_AUDIO_DUMP") ? ma_device_init_ex(&none, 1, nullptr, &cfg, dev) : ma_device_init(nullptr, &cfg, dev)) != MA_SUCCESS) { LOGE("Audio device init failed"); delete dev; mixer.reset(); return false; }
     mixer->start((float)dev->sampleRate);
     if (ma_device_start(dev) != MA_SUCCESS) { ma_device_uninit(dev); delete dev; mixer.reset(); return false; }
-    device = dev;
+    device = dev; rate = dev->sampleRate; }
 #ifdef SDL_PLATFORM_ANDROID
     const char* radioBase = SDL_GetAndroidExternalStoragePath();
 #else
     const char* radioBase = SDL_GetBasePath();
 #endif
     if (radioBase && *radioBase)
-        mixer->radio.start(std::filesystem::u8path(radioBase) / "Radio", dev->sampleRate);
+        mixer->radio.start(std::filesystem::u8path(radioBase) / "Radio", rate);
     else mixer->radio.status = CarRadio::Unavailable;
     mixer->loader = std::thread([m = mixer.get()] { m->load(); });
-    LOGI("Audio: %u Hz", dev->sampleRate);
+    LOGI("Audio: %u Hz, %s", rate, spatial ? "OpenAL Soft" : "plain stereo");
     return true;
 }
 
 void Audio::shutdown() {
+    spatial.reset();
     if (device) { ma_device_uninit((ma_device*)device); delete (ma_device*)device; device = nullptr; }
     mixer.reset();
 }
 
 void Audio::pause(bool p) {
+    if (spatial) { spatial->pause(p); return; }
     if (!device) return;
     if (p) ma_device_stop((ma_device*)device); else ma_device_start((ma_device*)device);
 }
@@ -445,14 +483,14 @@ bool Audio::radioTitle(std::string& title) const {
     if (mixer->radio.status == CarRadio::Playing) title = mixer->radio.title();
     return true;
 }
-const char* Audio::updateRadio(bool driving, bool toggle) {
+const char* Audio::updateRadio(bool driving, bool toggle, bool left) {
     if (!mixer) return nullptr;
     if (driving && toggle) {
         g_settings.radioEnabled = !g_settings.radioEnabled;
         g_settings.save();
     }
     bool playing = driving && g_settings.radioEnabled;
-    mixer->radio.enable(playing);
+    mixer->radio.enable(playing || (left && spatial && g_settings.radioEnabled)); // left running in a car one has got out of
     int status = playing ? int(mixer->radio.status.load()) : -1;
     bool changed = status != lastRadioStatus && status > CarRadio::Scanning;
     lastRadioStatus = status;
@@ -462,14 +500,14 @@ const char* Audio::updateRadio(bool driving, bool toggle) {
 void Audio::setScene(const AudioScene& s) {
     { static bool told = false; bool ok = std::isfinite(s.ear.x + s.ear.y + s.ear.z + s.hornPitch + s.vel.x + s.vel.y + s.vel.z + s.airSpeed); int bad = -1; for (int i = 0; i < AUDIO_CARS; i++) if (!std::isfinite(s.cars[i].pos.x + s.cars[i].vel.x + s.cars[i].rpm + s.cars[i].speed + s.cars[i].slip + s.cars[i].load)) bad = i; if (!ok || bad >= 0) { if (!told) { told = true; LOGE("Sound scene refused: ear %.1f %.1f, horn %.2f, air %.1f, car %d", s.ear.x, s.ear.z, s.hornPitch, s.airSpeed, bad); } return; } }
     if (!mixer) return;
-    std::lock_guard<std::mutex> g(mixer->lock);
-    mixer->next = s;
-    mixer->targetLevels = g_settings.levels;
+    { std::lock_guard<std::mutex> g(mixer->lock); mixer->next = s; mixer->targetLevels = g_settings.levels; }
+    if (spatial) spatial->update(s);
 }
 
 void Audio::play(Sfx s, vec3 pos, float vol, float pitch) {
     if (!std::isfinite(pos.x + pos.y + pos.z + vol + pitch) || pitch <= 0.01f) { static int told = 0; if (told++ < 5) LOGE("Sound %d refused: at %.1f %.1f %.1f, volume %.2f, pitch %.2f", (int)s, pos.x, pos.y, pos.z, vol, pitch); return; } // a broken number would read outside the sample
     if (!mixer || vol <= 0.f) return;
+    if (spatial && DEFS[(int)s].ref < 1e5f) { spatial->play(s, pos, vol, pitch); return; }
     std::lock_guard<std::mutex> g(mixer->lock);
     if (mixer->queue.size() < 60) mixer->queue.push_back({s, pos, vol, pitch, 0.f, false});
 }
@@ -479,6 +517,20 @@ void Audio::playUI(Sfx s, float vol, float pitch, float pan) {
     std::lock_guard<std::mutex> g(mixer->lock);
     if (mixer->queue.size() < 60) mixer->queue.push_back({s, vec3(0), vol, pitch, pan, true});
 }
+
+void Audio::dispatch(const std::vector<std::string>& words, float vol) {
+    if (!mixer || words.empty()) return;
+    std::vector<std::vector<float>> in; constexpr float RATE = 24000;
+    for (auto& w : words) { Sample t; if (!AudioMixer::loadOne(t, w)) continue; std::vector<float> x; const double inc = t.rate / RATE; for (double at = 0; at < t.frames - 1; at += inc) { float a, b; AudioMixer::read(t, at, false, a, b); x.push_back((a + b) * 0.5f * vol); } in.push_back(std::move(x)); }
+    if (in.empty()) return;
+    const auto out = RadioChain::message(in, RATE); auto s = std::make_shared<Sample>(); s->rate = RATE; s->frames = (int)out.size(); s->pcm.reserve(out.size()); for (float x : out) s->pcm.push_back((int16_t)(x * 32000.f));
+    std::lock_guard<std::mutex> g(mixer->lock); mixer->call = s; mixer->callAt = 0;
+}
+bool Audio::spatialOn() const { return spatial != nullptr; }
+const char* Audio::hrtfStatus() const { return spatial ? spatial->status() : "needs OpenAL"; }
+void Audio::setHrtf(int mode) { if (spatial) spatial->reset(mode); }
+void Audio::testSpeakers() { if (spatial) spatial->chime(); else for (float p : {-1.f, 1.f}) playUI(Sfx::Chime, 1, 1, p); }
+const char* Audio::testing() const { return spatial ? spatial->said() : nullptr; }
 
 // ---- offline renders for checking the mix without a sound card
 int Audio::soundTest(const char* outDir) {
@@ -572,6 +624,29 @@ int Audio::soundTest(const char* outDir) {
         if (f < 150 && f % 30 == 0) fire(Sfx::Step, vec3(0, 0, 3)); if (f >= 150 && f < 240 && f % 22 == 0) fire(Sfx::StepSoft, vec3(0, 0, 3));
         if (f == 260) fire(Sfx::DoorOpen, vec3(0, 0, 3)); if (f == 300) fire(Sfx::DoorClose, vec3(0, 0, 3)); if (f == 330) fire(Sfx::Punch, vec3(0, 0, 3));
     });
+    // ---- the same sounds put in their places by OpenAL, rendered without a device: what reaches each ear
+    for (int mode : {0, 2}) {
+        g_settings.hrtf = mode; AudioMixer mm; Spatial sp(mm); if (!sp.open(true)) { std::printf("OpenAL: not here\n"); return 1; } mm.load(); int bad = 0;
+        auto rendered = [&](const char* name, float secs, auto&& fn) { const int frames = (int)(secs * 60); std::vector<float> b((size_t)frames * STEP * 2); for (int f = 0; f < frames; f++) { AudioScene s; fn(f / 60.f, f, s); { std::lock_guard<std::mutex> g(mm.lock); mm.next = s; } sp.update(s); sp.render(b.data() + (size_t)f * STEP * 2, STEP); SDL_Delay(1); }
+            for (float x : b) bad += !std::isfinite(x); std::vector<int16_t> pcm(b.size()); for (size_t i = 0; i < b.size(); i++) pcm[i] = (int16_t)(clampf(b[i], -1.f, 1.f) * 32767.f);
+            if (FILE* fp = std::fopen((std::string(outDir) + "/al_" + (mode ? "hrtf_" : "") + name + ".wav").c_str(), "wb")) { uint32_t bytes = (uint32_t)pcm.size() * 2, h[11] = {0x46464952, 36 + bytes, 0x45564157, 0x20746d66, 16, 1 | (2 << 16), (uint32_t)SR, (uint32_t)SR * 4, 4 | (16 << 16), 0x61746164, bytes}; std::fwrite(h, 4, 11, fp); std::fwrite(pcm.data(), 2, pcm.size(), fp); std::fclose(fp); } return b; };
+        auto ears = [](const std::vector<float>& b, size_t from, size_t to) { double l = 0, r = 0; for (size_t i = from; i < to; i++) { l += b[i * 2] * b[i * 2]; r += b[i * 2 + 1] * b[i * 2 + 1]; } const double n = (double)(to - from); return std::pair{20 * std::log10(std::sqrt(l / n) + 1e-7), 20 * std::log10(std::sqrt(r / n) + 1e-7)}; };
+        auto siren = [](AudioScene& s, vec3 p, vec3 v = vec3(0)) { s.forward = vec3(0, 0, -1); s.sirens[0] = {5, p, v, true}; };
+        std::printf("%s\n", mode ? "HRTF on" : "HRTF off"); const struct { const char* n; vec3 p; } W[] = {{"left", {-15, 0, 0}}, {"right", {15, 0, 0}}, {"front", {0, 0, -15}}, {"behind", {0, 0, 15}}, {"above", {0, 15, 0}}};
+        for (auto& w : W) { const auto b = rendered(w.n, 2.5f, [&](float, int, AudioScene& s) { siren(s, w.p); }); const auto [l, r] = ears(b, SR, SR * 2); std::printf("  siren %-7s L %6.1f R %6.1f dB\n", w.n, l, r); }
+        for (float d : {10.f, 40.f, 160.f}) { const auto b = rendered(("far" + std::to_string((int)d)).c_str(), 2.5f, [&](float, int, AudioScene& s) { siren(s, vec3(0, 0, -d)); }); const auto [l, r] = ears(b, SR, SR * 2); std::printf("  siren at %3.0f m: %6.1f dB\n", d, (l + r) / 2); }
+        for (float k : {0.f, 0.8f}) { const auto b = rendered(k > 0 ? "windows_up" : "windows_down", 2.5f, [&](float, int, AudioScene& s) { siren(s, vec3(0, 0, -15)); s.muffle = k; }); const auto [l, r] = ears(b, SR, SR * 2); std::printf("  siren, muffle %.1f: %6.1f dB\n", k, (l + r) / 2); }
+        for (float k : {0.f, 1.f}) { const auto b = rendered(k > 0 ? "shot_tunnel" : "shot_open", 5.f, [&](float, int f, AudioScene& s) { s.forward = vec3(0, 0, -1); s.tunnel = k; s.enclosure = k; if (f == 150) sp.play(Sfx::Pistol, vec3(0, 0, -3), 1, 1); }); const auto [l, r] = ears(b, (size_t)(SR * 3.5f), SR * 4); std::printf("  pistol %s, one second later: %6.1f dB\n", k > 0 ? "in the tunnel" : "in the open", (l + r) / 2); }
+        rendered("passby", 8.f, [&](float t, int, AudioScene& s) { siren(s, vec3(-120 + 30 * t, 0, -6), vec3(30, 0, 0)); CarSound& c = s.cars[1]; c.key = 9; c.kind = EngineKind::V8; c.pos = s.sirens[0].pos; c.vel = s.sirens[0].vel; c.rpm = 3800; c.load = .8f; c.speed = 30; });
+        { std::error_code ec; const auto folder = std::filesystem::path(outDir) / "Radio"; std::filesystem::create_directories(folder, ec); const int N = SR * 20; std::vector<int16_t> tone((size_t)N * 2); for (int i = 0; i < N; i++) tone[i * 2] = tone[i * 2 + 1] = (int16_t)(9000 * std::sin(i * 0.0576f) + 6000 * std::sin(i * 0.31f));
+          if (FILE* fp = std::fopen((folder / "tone.wav").string().c_str(), "wb")) { uint32_t bytes = N * 4, h[11] = {0x46464952, 36 + bytes, 0x45564157, 0x20746d66, 16, 1 | (2 << 16), (uint32_t)SR, (uint32_t)SR * 4, 4 | (16 << 16), 0x61746164, bytes}; std::fwrite(h, 4, 11, fp); std::fwrite(tone.data(), 4, N, fp); std::fclose(fp); }
+          mm.radio.start(folder, SR); mm.radio.enable(true); const auto b = rendered("radio", 9.f, [&](float t, int, AudioScene& s) { SDL_Delay(4); s.forward = vec3(0, 0, -1); if (t > 4.5f) { s.radioOut = 1; s.radioPos = vec3(-4, 0, 0); } });
+          const auto [l, r] = ears(b, (size_t)(SR * 3.f), (size_t)(SR * 4.f)); const auto [l2, r2] = ears(b, SR * 7, SR * 8); std::printf("  radio in the car L %6.1f R %6.1f dB; out of it, car on the left L %6.1f R %6.1f dB\n", l, r, l2, r2); mm.radio.enable(false); }
+        rendered("broken_numbers", 1.f, [&](float, int f, AudioScene& s) { const float nan = std::nanf(""); siren(s, vec3(nan, 0, 1), vec3(nan, 1e30f, 0)); s.forward = vec3(nan); s.vel = vec3(1e20f); s.enclosure = nan; s.cars[1].key = 3; s.cars[1].pos = vec3(nan); if (f == 5) sp.play(Sfx::Pistol, vec3(1, 0, 0), 1, 1); });
+        std::printf("  broken samples: %d, library error: %x\n", bad, sp.error());
+    }
+    { Sample t[3]; std::vector<std::vector<float>> in; for (int i = 0; i < 3; i++) { static const char* N[] = {"door_close", "honk", "punch_1"}; AudioMixer::loadOne(t[i], N[i]); std::vector<float> x; for (double at = 0; at < t[i].frames - 1; at += t[i].rate / 24000.0) { float a, b; AudioMixer::read(t[i], at, false, a, b); x.push_back((a + b) * .5f); } in.push_back(x); }
+      const auto o = RadioChain::message(in, 24000); double e = 0; for (float x : o) e += x * x; std::printf("radio chain: %zu words, %.2f s, %.1f dB\n", in.size(), o.size() / 24000.0, 10 * std::log10(e / o.size() + 1e-12)); }
     std::printf("mixing took %.2f%% of real time\n", cpu / total * 100);
     return 0;
 }
