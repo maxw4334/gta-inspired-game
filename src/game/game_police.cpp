@@ -43,6 +43,9 @@ std::string Game::dispatchStreet(vec3 at){
     auto s=streetIndex().nearest({at.x,at.y,at.z});
     return s?s->id:"";
 }
+int Game::dispatchGround(vec3 at){ // whose it is: by district, but the airport's roads are the airport's to their last metre, also where they come ashore in Neon Beach
+    return dispatchStreet(at).rfind("psia",0)==0?int(District::Port):int(world.data.districtAt(at.x,at.z));
+}
 const dispatch::Call* Game::beginDispatch(){
     return policeRadio.begin([&]{
         if(!wantedStars)return false;
@@ -659,7 +662,7 @@ bool Game::spawnRoadblock(vec3 pp, vec3 vel) {
         vec3 c = q - fwd * 9.f + rt * (off * e.width);
         spikes.push_back({c - rt * (e.width * 0.36f), c + rt * (e.width * 0.36f), 90.f});
     }
-    policeRadio.roadblock(int(world.data.districtAt(q.x,q.z)),dispatchStreet(q));
+    policeRadio.roadblock(dispatchGround(q),dispatchStreet(q));
     LOGI("roadblock at %.0f,%.0f (%.0f m ahead)", q.x, q.z, glm::length(q2 - p2));
     return true;
 }
@@ -1133,7 +1136,7 @@ void Game::updatePolice(float dt) {
     }
     if(bustedTimer>=0||wastedTimer>=0)policeRadio.reset();
     else policeRadio.observe(wantedStars>0,officerSees,current?current->speed()*2.236936f:0.f,dt,
-        int(world.data.districtAt(pp.x,pp.z)),[&]{return dispatchStreet(pp);});
+        dispatchGround(pp),[&]{return dispatchStreet(pp);});
     copsSeePlayer = officerSees || (heli.active && heli.crash < 0 && heli.sees && wantedStars > 0);
     if (copsSeePlayer) sightHold = 1.5f;
     else if (sightHold > 0) { sightHold -= dt; copsSeePlayer = wantedStars > 0 && wantedSpotted; }

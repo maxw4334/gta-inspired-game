@@ -11,6 +11,20 @@ static float engineSpeed(const Vehicle& v) {
     return e.idle + clampf((r - 900.f) / (v.def.maxRpm - 900.f), 0.f, 1.02f) * (e.redline - e.idle);
 }
 
+// What the tyres roll on, by GPT's table of surfaces.
+Surface Game::surfaceUnder(const Vehicle& v, float wet) const {
+    const vec3 p = v.position(); const District d = world.data.districtAt(p.x, p.z);
+    if (v.offRoad) { for (auto& e : world.data.edges) if (e.type == RoadType::Dirt) { const vec2 a = world.data.nodes[e.a].pos, n = world.data.nodes[e.b].pos - a, q = vec2(p.x, p.z) - a; const float t = saturate(glm::dot(q, n) / std::max(glm::dot(n, n), 1.f)); if (glm::length(q - n * t) < e.width * 0.5f + 1.f) return SURF_GRAVEL; } return SURF_SAND; }
+    const float y = world.data.heightAt(p.x, p.z); const bool deck = p.y - y > 3.f || tunnelDeep > 0.3f; // bridges, the tunnel and the airport are poured, streets are rolled
+    return wet > 0.35f && tunnelDeep < 0.2f ? SURF_WET : deck || (d == District::Port && p.z < -500) ? SURF_CONCRETE : SURF_ASPHALT;
+}
+// What stands between the ear and something: a ray, and what houses are made of there.
+Barrier Game::wallBetween(vec3 ear, vec3 p) {
+    const int in = interiorAt(ear), there = interiorAt(p); if (in >= 0 && in == there) return WALL_NONE; if (in >= 0 || there >= 0) { const auto& l = world.data.landmarks[in >= 0 ? in : there]; return (in >= 0 ? p : ear).z > l.inMx.y - 0.5f ? WALL_GLASS : WALL_DRYWALL; } // shops are glass to the street
+    const vec3 d = p - ear; const float l = glm::length(d); if (l < 3.f) return WALL_NONE; const RayHit h = physics.castRay(ear, d / l, l - 1.6f, true); if (!h.hit) return WALL_NONE; if (p.y < ear.y - 2.f && h.point.y < ear.y && std::fabs(h.point.y - world.data.heightAt(h.point.x, h.point.z)) < 0.4f) return WALL_NONE; // a rise in the ground, not a wall
+    switch (world.data.districtAt(h.point.x, h.point.z)) { case District::Downtown: case District::Meridian: case District::Port: case District::Industrial: return WALL_CONCRETE; case District::Residential: case District::Glades: case District::Keys: case District::Islet: return WALL_WOOD; default: return WALL_BRICK; }
+}
+
 void Game::later(float delay, Sfx s, vec3 pos, float vol, float pitch) {
     if (audioOk && pendingSounds.size() < 32) pendingSounds.push_back({delay, s, pos, vol, pitch});
 }
@@ -86,7 +100,7 @@ void Game::updateAudio(float dt) {
         if (tunnelDeep > 0) { // a long hard pipe: loud, close echoes and a tail that goes on
             const float k = saturate(tunnelDeep * 1.6f);
             s.enclosure = lerpf(s.enclosure, 1.f, k); s.roomSize = lerpf(s.roomSize, 34.f, k);
-            s.wind *= 1.f - 0.8f * k; s.rain *= 1.f - k; s.airSpeed *= 1.f + 0.25f * k; // the walls throw the car's own wind back
+            s.wind *= 1.f - 0.8f * k; s.rain *= 1.f - k; s.airSpeed *= 1.f - 0.42f * k; // what is heard in there is the car and its echo, not a storm
         }
     }
 
@@ -137,7 +151,7 @@ void Game::updateAudio(float dt) {
         c.slip = v.speed() > 1.5f || v.throttleAmount() > 0.6f ? saturate(v.tireSlip()) : 0.f;
         c.brake = v.brakeWork();
         c.wet = saturate(weather.wetnessAt(vec2(c.pos.x, c.pos.z)));
-        c.kind = (EngineKind)v.def.engine; c.offRoad = v.offRoad; c.scrape = v.scraping;
+        c.kind = (EngineKind)v.def.engine; c.offRoad = v.offRoad; c.scrape = v.scraping; c.surface = surfaceUnder(v, c.wet);
     };
     engineDelay = std::max(0.f, engineDelay - dt); passTimer = std::max(0.f, passTimer - dt);
     static const bool trace = getenv("BK_ENGINE_TRACE") != nullptr; // debug: what the player's car sounds like, twice a second
@@ -152,9 +166,9 @@ void Game::updateAudio(float dt) {
         bool running = (e.ai && e.ai->enabled) || (e.police && e.v->occupied) || e.v->speed() > 3.f;
         float dist = glm::length(e.v->position() - ear);
         if (running && dist < 110.f) nearby.push_back({dist, e.v.get()});
-        if (inTunnel && dist < 16.f && passTimer <= 0) { // the slap of air as something goes by between the walls
+        if (inTunnel && dist < 8.f && passTimer <= 0) { // the slap of air as something goes by between the walls
             const vec3 to = e.v->position() - ear, rel = e.v->velocity() - s.vel; const float v = glm::length(rel), now = glm::dot(to, rel);
-            if (v > 9.f && now < 0 && now + v * v * 0.12f > 0) { audio.playUI(Sfx::Wave, saturate((v - 6.f) / 34.f) * (1.f - dist / 22.f) * (inCar ? 0.5f : 0.9f), 2.5f, clampf(glm::dot(to, right) / 6.f, -0.8f, 0.8f)); passTimer = 0.35f; }
+            if (v > 9.f && now < 0 && now + v * v * 0.12f > 0) { audio.playUI(Sfx::Wave, saturate((v - 9.f) / 40.f) * (1.f - dist / 10.f) * (inCar ? 0.13f : 0.24f), 1.7f, clampf(glm::dot(to, right) / 6.f, -0.8f, 0.8f)); passTimer = 0.35f; }
         }
     }
     std::sort(nearby.begin(), nearby.end(), [](auto& x, auto& y) { return x.first < y.first; });
@@ -190,6 +204,11 @@ void Game::updateAudio(float dt) {
     for (size_t i = 0; i < air.fleet.size(); i++) { const Vehicle& v = *air.fleet[i].v; if (v.air.power < .02f && &v != current) continue; const float d = glm::length(v.position() - ear); if (&v != current && (d > 900.f || (s.plane > 0 && d > glm::length(s.planePos - ear)))) continue;
         s.planePos = v.position() + v.rotation() * vec3(0, 0, v.def.plane == 3 ? -3.f : 3.f); s.planeVel = v.velocity(); s.plane = std::max(.14f, v.air.power) * (&v == current && firstPerson ? .8f : 1.f); s.planeKey = 100 + (int)i; s.planeJet = v.def.plane == 3; if (&v == current) break; }
     s.heli = heli.active; s.heliPos = heli.pos;
+    { // who is behind a house: two rays a frame, one after the other, and none for traffic far off
+        static std::map<uint64_t, std::pair<Barrier, int>> known; static int frame = 0, turn = 0; frame++; struct Ask { uint64_t key; vec3 at; Barrier* to; }; std::vector<Ask> ask; for (int i = 1; i < AUDIO_CARS; i++) if (s.cars[i].key && glm::length(s.cars[i].pos - ear) < 75.f) ask.push_back({s.cars[i].key, s.cars[i].pos + vec3(0, 0.6f, 0), &s.cars[i].wall}); for (auto& c : s.sirens) if (c.key) ask.push_back({c.key ^ 1, c.pos + vec3(0, 1.4f, 0), &c.wall}); if (s.heli) ask.push_back({3, s.heliPos, &s.heliWall});
+        for (int k = 0; k < 2 && !ask.empty(); k++) { const Ask& a = ask[turn++ % ask.size()]; known[a.key] = {wallBetween(ear, a.at), frame}; } for (auto& a : ask) if (auto it = known.find(a.key); it != known.end()) *a.to = it->second.first; if (frame % 600 == 0) std::erase_if(known, [&](auto& q) { return frame - q.second.second > 600; });
+        if (!audio.wallTo) audio.wallTo = [this](vec3 p) { return wallBetween(vec3(cam.pos), p); };
+    }
     audio.setScene(s);
 
     // ---- knocks and crashes, anyone's

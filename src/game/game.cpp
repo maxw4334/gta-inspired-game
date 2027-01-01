@@ -1,3 +1,4 @@
+#include "game/passability.h"
 #include "builder/port.h"
 #include "game/road_guidance.h"
 #include <cstring>
@@ -407,6 +408,82 @@ void Game::onFocusLost() {
     input->setRelativeMouse(window, false);
 }
 
+// Keep the map, chimes and driver on the same vehicle-specific route.
+void Game::checkRoadRoute(float dt){
+    vec2 goal;
+    auto& drive=traffic.autoDrive;
+    if(!current||flight.active||racing()||!navTarget(goal)){
+        nav.checkedCar=nullptr;drive.recovery=-1;
+        if(drive.active)drive.stop("Cancelled");
+        return;
+    }
+    bool changed=nav.checkedCar!=current||glm::length(goal-nav.checkedGoal)>1.f;
+    bool replanned=nav.timer>=.9999f||drive.replan; drive.replan=false;
+    if(!changed&&!replanned&&drive.recovery>=0&&drive.active)return;
+    if(!changed&&!replanned&&(nav.checkIn-=dt)>0)return;
+    nav.checkedCar=current;nav.checkedGoal=goal;nav.checkIn=.8f;
+    routing::Graph graph(world.data);
+    graph.solid=traffic.solidLines;
+    auto profile=routing::profile(current->def);
+    for(auto& u:units)if(u.block&&u.car)graph.obstacle(u.blockPos,2,true);
+    for(auto& e:vehicles){
+        if(e.v.get()==current||e.v->speed()>.5f)continue;
+        if(e.v->wrecked||(!e.ai&&!e.v->occupied))
+            graph.obstacle(e.v->position(),e.v->def.size.x*.5f,e.v->wrecked);
+    }
+    for(int edge:traffic.blockedRoads)graph.mask[edge].blocked=true;
+    for(auto [edge,height]:traffic.overhead)graph.mask[edge].clearance=height;
+    if(!changed&&!replanned&&!nav.path.empty()&&!wrongWay()){
+        bool open=true;
+        for(size_t j=nav.at;j<nav.directed.size();++j){
+            if(j>=traffic.gpsLanes.size()||!graph.laneFits(nav.directed[j],traffic.gpsLanes[j],profile)){open=false;break;}
+        }
+        if(open)return;
+    }
+    vec3 f=current->forward();
+    auto result=graph.route(current->position(),{f.x,f.z},goal,profile);
+    // Probe only candidate roads. Failed headroom checks survive subsequent
+    // searches in this world, without multiplying ray casts by the entire graph.
+    while(!result.edges.empty()){
+        bool blocked=false;
+        for(int state:result.edges){
+            int i=state/2;
+            if(traffic.overhead.count(i))continue;
+            auto& edge=world.data.edges[i];
+            auto& a=world.data.nodes[edge.a];auto& b=world.data.nodes[edge.b];
+            float span=glm::length(b.pos-a.pos);
+            int samples=std::max(1,int(std::ceil(span/8.f)));
+            float clearance=100.f;
+            for(int k=0;k<samples;k++){
+                float t=(k+.5f)/samples;
+                vec2 p=a.pos+(b.pos-a.pos)*t;
+                vec3 at(p.x,std::lerp(a.y,b.y,t)+.55f,p.y);
+                auto hit=physics.castRay(at,vec3(0,1,0),8.f,true);
+                if(hit.hit)clearance=std::min(clearance,.55f+hit.fraction*8.f);
+            }
+            traffic.overhead[i]=clearance;
+            graph.mask[i].clearance=clearance;
+            if(clearance<profile.height+.25f)blocked=true;
+        }
+        if(!blocked)break;
+        result=graph.route(current->position(),{f.x,f.z},goal,profile);
+    }
+    traffic.gpsEdges=result.edges;traffic.gpsLanes=std::move(result.lanes);
+    nav.directed=std::move(result.edges);
+    nav.path=std::move(result.points);nav.at=0;nav.turns.clear();
+    nav.here=nav.path.empty()?vec2(current->position().x,current->position().z):nav.path.front();
+    nav.plannedTo=goal;nav.timer=1.f;
+    drive.recovery=result.recovery;drive.legs=0;drive.settle=0;
+    if(nav.path.empty()){
+        if(nav.routeStatus!="no_passable_route"||changed)showToast("No passable route",2.f);
+        drive.stop("no_passable_route");
+    }else{
+        findTurns();
+        if(drive.active)drive.joining=true;
+    }
+    nav.routeStatus=result.status;
+}
+
 void Game::fixedStep(float dt) {
     const Actions& a = input->a;
     if (current && current==flight.active) flight.step(*current,a,dt);
@@ -685,6 +762,7 @@ void Game::fixedStep(float dt) {
         for (auto& e : vehicles) e.v->traceBefore = e.v->velocity();
     }
     stepPlanes(dt, false);
+    if(current)for(auto& e:vehicles)if(e.ai)e.preImpact=e.v->velocity();
     world.minute = hour * 60; world.sail(physics, dt); physics.step(dt);
     stepPlanes(dt, true);
     if (recorder.active) for (auto& e : vehicles)
@@ -695,6 +773,34 @@ void Game::fixedStep(float dt) {
     ragdolls.postStep(dt);
     g_prof.physics += (float)(nowMs() - tp); g_prof.physSteps++;
     updateCrashes(dt);
+    // Only a square, level rear impact with a sudden longitudinal momentum transfer.
+    if(current&&!flight.active&&current->forwardSpeed()>8.f){
+        vec3 nose=current->forward();
+        for(auto& e:vehicles){
+            auto& car=*e.v;
+            if(!e.ai||&car==current||car.wrecked||glm::dot(nose,car.forward())<.88f)continue;
+            if(std::none_of(touches.begin(),touches.end(),[&](const auto& hit){
+                return hit.fresh&&((hit.a==car.bodyId()&&hit.b==current->bodyId())||
+                       (hit.b==car.bodyId()&&hit.a==current->bodyId()));
+            }))continue;
+            vec3 delta=car.position()-current->position();
+            float gap=glm::dot(delta,nose)-.5f*(car.def.size.z+current->def.size.z);
+            if(gap<-.9f||gap>1.f||std::abs(delta.y)>.55f||std::abs(nose.y)>.1f||
+               std::abs(delta.x*nose.z-delta.z*nose.x)>.72f)continue;
+            auto& bi=physics.bodies();
+            auto id=car.bodyId();
+            vec3 after=fromJ(bi.GetLinearVelocity(id));
+            vec3 before=e.preImpact;
+            if(glm::dot(after-before,nose)<2.f||std::abs(before.y)>1.f)continue;
+            if(after.y>1.6f){after.y=1.6f;bi.SetLinearVelocity(id,toJ(after));}
+            vec3 axis=glm::normalize(vec3(-nose.z,0,nose.x));
+            vec3 spin=fromJ(bi.GetAngularVelocity(id));
+            float pitch=glm::dot(spin,axis);
+            if(std::abs(pitch)>1.1f)bi.SetAngularVelocity(id,toJ(spin-axis*(pitch-std::clamp(pitch,-1.1f,1.1f))));
+        }
+    }
+
+
     if (static bool dented = false; !dented && current && gameTime > 0.3) { // debug: BK_CRASH="x,z,dirx,dirz,speed,halfwidth;..." dents the player's car
         dented = true;
         if (const char* c = getenv("BK_AHEAD")) { // debug: "police" or a car id, stood 16 m in front with someone in it
@@ -839,7 +945,7 @@ void Game::update(float dt) {
         showToast(devCommand(input->consoleCommand),3.f);
         input->consoleCommand.clear();
     }
-    if (!paused) updateNav(dt);
+    if (!paused) { updateNav(dt); checkRoadRoute(dt); }
     input->setRelativeMouse(window, !paused && !showMap && !dev.open);
     if (audioOk) audio.pause(paused);
     if (paused) {
@@ -878,6 +984,7 @@ void Game::update(float dt) {
     if (wastedTimer >= 0 || bustedTimer >= 0 || (transfer.entering != bool(current) && !tumble.leaving)) transfer.remaining = 0;
     if (transfer.remaining > 0) {
         transfer.tick(dt);
+        if (!transfer.entering && !transfer.pulled && transfer.remaining < 0.42f * transfer.quick && glm::length(input->a.move) > 0.5f) transfer.remaining = 0; // he is out and wants to be off: the door is pushed shut in passing
         if (transfer.entering) {
             exitCar = current; // still rolling: keep up with the door
             vec3 door = SeatTransfer::make(*current, transfer.side, transfer.path[0], transfer.startYaw, true).threshold; door.y = transfer.threshold.y;
@@ -966,7 +1073,7 @@ void Game::update(float dt) {
         if (std::fmod(clock, 1.f) < dt) LOGI("seq . at %.1f: %.1f %.1f %.1f in %s $%d hp %.0f tumble %d transfer %.1f", clock, player.position().x, player.position().y, player.position().z, current ? current->def.id.c_str() : "-", money, playerHealth, (int)tumble.down, transfer.remaining);
     }
     frameDt = dt; updateGarageMenu(dt);
-    updateCarCard(dt); updateCine(dt);
+    updateCarCard(dt); traffic.autoDrive.setCard(carCard.open); updateCine(dt);
     if (afloat() && !current) {
         auto& action = input->a;
         action.aim = action.fire = action.firePressed = action.coverPressed = false;
@@ -1671,7 +1778,7 @@ void Game::render() {
         }
         transfer.hasHandle = exitCar != nullptr;
         if (exitCar) transfer.handle = exitCar->doorHandle(transfer.side, alpha);
-        transfer.draw(*renderer, player.outfit, cam.pos, 1.f, firstPerson);
+        transfer.draw(*renderer, player.outfit, cam.pos, 1.f, firstPerson, &outPose); outBlend = transfer.entering ? 0.f : 1.f; outAt = gameTime;
     } else if (!opts.lineup && !current && (!firstPerson || wastedTimer >= 0 || tumble.down)) {
         vec3 p = player.interpPosition(alpha);
         if (swimCorrected && swim.active) p = glm::mix(swimPrevious,player.position(),alpha);
@@ -1686,7 +1793,10 @@ void Game::render() {
         } else if (tumble.lying) {
             HumanPose up = player.pose; solveHuman(skeleton(player.outfit.female), up, bp); riseBlend(*tumble.lying, tumble.fall, bp);
             drawHumanPosed(*renderer, glm::rotate(glm::translate(mat4(1.f), player.position()), player.yaw, vec3(0, 1, 0)), bp, up, player.outfit, cam.pos);
-        } else { HumanPose now = player.poseAt(alpha); theftPose(now, root); heistPose(now, root); paydayPose(now, root); talkPose(now); climbPose(now); mat4 at_ = root; gymPose(now, at_); drawHuman(*renderer, at_, now, player.outfit, cam.pos); if (take > 0 || goodsHeld() > 0 || marked > 0) { BonePose bag; solveHuman(skeleton(player.outfit.female), now, bag); drawDuffel(bag, root); } }
+        } else { HumanPose now = player.poseAt(alpha); theftPose(now, root); heistPose(now, root); paydayPose(now, root); talkPose(now); climbPose(now); mat4 at_ = root; gymPose(now, at_);
+            if (outBlend > 0) { outBlend = 1.f - (float)(gameTime - outAt) / 0.30f; if (outBlend > 1) outBlend = 0; }
+            if (outBlend > 0) { BonePose to; solveHuman(skeleton(player.outfit.female), now, to); const float k = smoothstepf(0.f, 1.f, outBlend); for (int i = 0; i < BONE_COUNT; i++) { quat q = outPose.b[i].q; if (glm::dot(q, to.b[i].q) < 0) q = -q; to.b[i].p = glm::mix(to.b[i].p, outPose.b[i].p, k); to.b[i].q = glm::slerp(to.b[i].q, q, k); } drawHumanPosed(*renderer, at_, to, now, player.outfit, cam.pos); }
+            else drawHuman(*renderer, at_, now, player.outfit, cam.pos); if (take > 0 || goodsHeld() > 0 || marked > 0) { BonePose bag; solveHuman(skeleton(player.outfit.female), now, bag); drawDuffel(bag, root); } }
     }
     drawLightning();
     Headlight head;

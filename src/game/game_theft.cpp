@@ -294,7 +294,7 @@ void Game::drawCarCard(float W, float H, float s) {
     const auto& drive = traffic.autoDrive; const bool ready = drive.active || (nav.picked && !wantedStars && !racing());
     c.toggle = vec4(x + pad, ry, w - 2 * pad, 50 * s);
     ui::rect(c.toggle.x, c.toggle.y, c.toggle.z, c.toggle.w, drive.active ? vec4(0.16f, 0.55f, 0.32f, 0.9f * k) : vec4(1, 1, 1, (ready ? 0.14f : 0.06f) * k));
-    ui::text(x + pad + 14 * s, ry + 16 * s, drive.active ? "Auto Drive on" : ready ? "Enable Auto Drive" : "Auto Drive needs a waypoint", 19 * s, ready ? white : soft);
+    ui::text(x + pad + 14 * s, ry + 16 * s, drive.active ? "Auto Drive on" : ready ? "Enable Auto Drive" : "Auto Drive needs a waypoint", (ready ? 19 : 17) * s, ready ? white : soft);
     const bool gp = input->lastDevice == InputDevice::Gamepad;
     if (!touch && ready) ui::text(x + w - pad - 14 * s, ry + 17 * s, gp ? "D-Pad Up" : "R", 16 * s, soft, 2);
     ry += 62 * s; const float bs = 44 * s;

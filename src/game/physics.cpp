@@ -150,7 +150,7 @@ BodyID Physics::addPost(vec3 center, vec3 half) {
 }
 
 BodyID Physics::addFallingPost(vec3 foot, float height, vec3 vel, vec3 spin, bool light) {
-    BodyCreationSettings bs(new CapsuleShape(height * 0.5f - 0.12f, light ? 0.05f : 0.11f), toJR(foot + vec3(0, height * 0.5f, 0)), Quat::sIdentity(), EMotionType::Dynamic, light ? Layers::LITTER : Layers::RAGDOLL);
+    BodyCreationSettings bs(new CapsuleShape(height * 0.5f - 0.12f, light ? 0.05f : 0.11f), toJR(foot + vec3(0, height * 0.5f, 0)), Quat::sIdentity(), EMotionType::Dynamic, Layers::LITTER); // the ground stops it and nothing else: a traffic light rode along on a roof
     bs.mOverrideMassProperties = EOverrideMassProperties::CalculateInertia; bs.mMassPropertiesOverride.mMass = light ? 18.f : 110.f;
     bs.mFriction = 0.7f; bs.mRestitution = 0.15f; bs.mAngularDamping = 0.35f;
     BodyID id = bodies().CreateAndAddBody(bs, EActivation::Activate);

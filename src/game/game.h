@@ -283,7 +283,7 @@ private:
     struct Cine {
         enum Shot { Hero, Windscreen, Flank, Kerb, Crane, Shoulder, Wide, SHOTS };
         bool driving = false, on = false, showing = false, slow = false, manual = false; int shot = -1, last = -1, tries = 0;
-        float left = 0, age = 0, away = 0, bars = 0, side = 1, hidden = 0, crowd = 0, pace = 0, seed = 0, clock = 0; vec3 spot{0}, lag{0}, lastVel{0};
+        float left = 0, age = 0, away = 0, bars = 0, side = 1, hidden = 0, crowd = 0, pole = 0, pace = 0, seed = 0, clock = 0; vec3 spot{0}, lag{0}, lastVel{0};
     } cine;
     bool cineBegin(int shot); float cineShare(int shot) const;
     Vehicle* carById(uint32_t id);
@@ -417,7 +417,8 @@ private:
     const dispatch::Call* beginDispatch();
     std::shared_ptr<builder::StreetIndex> streetNames;
     builder::StreetIndex& streetIndex();
-    std::string dispatchStreet(vec3 at);
+    std::string dispatchStreet(vec3 at); int dispatchGround(vec3 at);
+    Surface surfaceUnder(const Vehicle& v, float wet) const; Barrier wallBetween(vec3 ear, vec3 p); // game_audio.cpp
     std::string turnOnto(bool here) const; // game_nav.cpp
     void updateDispatch(float dt); struct Line { float left = 0; bool on = false; dispatch::Call call; int count = 0; } radioLine; std::string lastStreet; // game_dispatch.cpp
 
@@ -512,6 +513,7 @@ private:
     } event;
     float eventRest = 35.f; int lastEvent = 0, eventCount = 0;
     std::string speech; float speechTimer = 0;
+    BonePose outPose; float outBlend = 0; double outAt = 0; // how he stood when he had got out of the car, fading into how he moves
     // talking to strangers (game_talk.cpp)
     struct Talk { uint32_t who = 0, past = 0; float t = 0, heat = 0, due = -1, leaving = 0, rest = 0, quiet = 0, mine = 99, theirs = 99; int said = 0, asked = 0, how = 0; uint8_t myHands = 0, theirHands = 0; float near_ = 0; } talk;
     const std::string& line(const char* kind);
@@ -679,7 +681,7 @@ private:
 
     struct ParkedSlot { bool spawned = false, shut = false; };
     std::vector<ParkedSlot> slots;
-    struct VehicleEntry { std::unique_ptr<Vehicle> v; int slot = -1; std::unique_ptr<DriverAI> ai; bool police = false; bool mission = false; float crashQuiet = 0; float ramQuiet = 0, confront = 0; vec3 was{0}; /* velocity a step ago */ bool gunpoint = false; bool stolen = false; bool shaken = false; Outfit crew[2]; int seats = -1; /* people aboard, decided when first seen */ int airportRole=-1; bool airportDriver=false; };
+    struct VehicleEntry { std::unique_ptr<Vehicle> v; int slot = -1; std::unique_ptr<DriverAI> ai; bool police = false; bool mission = false; float crashQuiet = 0; float ramQuiet = 0, confront = 0; vec3 was{0}; /* velocity a step ago */ bool gunpoint = false; bool stolen = false; bool shaken = false; Outfit crew[2]; int seats = -1; /* people aboard, decided when first seen */ int airportRole=-1; bool airportDriver=false; vec3 preImpact{0}; };
     std::vector<VehicleEntry> vehicles;
     SeatTransfer transfer;
     street::Jack jack;
@@ -786,7 +788,13 @@ private:
     bool onMap(const Landmark& l) const;
     void drawMapList(const MapPage& m) const;
     // finding the way (game_nav.cpp)
+    void checkRoadRoute(float dt);
     struct Nav {
+        Vehicle* checkedCar=nullptr;
+        vec2 checkedGoal{0};
+        float checkIn=0;
+        std::string routeStatus;
+        std::vector<int> directed;
         bool picked = false, wasPicked = false; vec2 dest{0};      // chosen on the map
         std::vector<vec2> path; std::vector<int> turns; // the way by road; at each point -3..3: round, turn, keep left | right, 0 straight on
         size_t at = 0; vec2 here{0}, plannedTo{1e9f}; float timer = 0;

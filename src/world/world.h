@@ -37,6 +37,7 @@ public:
     std::vector<uint32_t> nightBase; // lamplight on the ground without what was placed by hand
     std::vector<Lamp> lamps;
     std::vector<FallenLamp> fallen;
+    float poleAcross(vec3 from, vec3 to, float room) const; // how far along (0..1) the first street lamp, signal or sign stands in the way, with so much room round it; 2: none
     int lampHit(vec3 at, quat rot, vec3 half, vec3 step) const; // a standing lamp that a box moving by step would run into, or -1
     void nightLamps(vec3 focus, std::vector<Lighting::Lamp>& out) const; // the street lamps round here
     void knockLamp(Physics& p, int i, vec3 vel);

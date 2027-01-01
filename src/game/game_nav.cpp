@@ -166,7 +166,7 @@ void Game::updateNav(float dt) {
     nav.at = leg;
     bool moved = glm::length(to - nav.plannedTo) > 15.f, lost = nav.path.size() < 2 || off > 28.f;
     if (nav.timer <= 0 && (moved || lost)) { if (moved) nav.fresh(); nav.plannedTo = to; planRoute(p, to); nav.here = nav.path.empty() ? p : nav.path[0]; nav.timer = 1.f; }
-    if (!current || wrongWay()) return; // the panel says to turn round: the turn ahead is not the next thing to do
+    if (!current) return;
     // a chime for each turn, from the side it goes to: once in good time for the speed, once just before it
     float d = 0; vec2 from = nav.here;
     for (size_t i = nav.at + 1; i < nav.path.size(); i++) {
@@ -232,7 +232,7 @@ int Game::nextTurn(float& d, float& all) const {
     int turn = 0; bool found = false; vec2 from = nav.here;
     for (size_t i = nav.at + 1; i < nav.path.size(); i++) { all += glm::length(nav.path[i] - from); from = nav.path[i]; if (!found && nav.turns[i]) { turn = nav.turns[i]; d = all; found = true; } }
     if (!found) d = all;
-    return current && wrongWay() ? 3 : found && d > 420.f ? 9 : turn;
+    return found && d > 420.f ? 9 : turn; // the route goes round the block by itself (routing::Graph): nobody is told to turn in the street
 }
 // The street the next turn leads into, or the one being driven on when there is none to take. Empty: it has no name.
 std::string Game::turnOnto(bool here) const {
@@ -249,7 +249,6 @@ void Game::drawTurnPanel(float x, float y, float w) const {
     for (size_t i = nav.at + 1; i < nav.path.size(); i++) { d += glm::length(nav.path[i] - from); from = nav.path[i]; if (nav.turns[i]) { turn = nav.turns[i]; break; } }
     const char* say = turn == 0 ? racing() ? "Finish" : "Arrive" : std::abs(turn) == 1 ? (turn > 0 ? "Keep right" : "Keep left") : std::abs(turn) == 2 ? (turn > 0 ? "Turn right" : "Turn left") : "Turn around";
     if (turn && d > 420.f) { say = "Straight on"; turn = 0; }
-    if (wrongWay()) { say = "Turn around"; turn = 3; }
     float all = 0; { vec2 q = nav.here; for (size_t i = nav.at + 1; i < nav.path.size(); i++) { all += glm::length(nav.path[i] - q); q = nav.path[i]; } }
     float h = 62 * s, box = h;
     ui::rect(x, y, w - box, h, vec4(0.05f, 0.05f, 0.13f, 0.86f));

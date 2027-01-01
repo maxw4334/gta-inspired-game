@@ -133,9 +133,10 @@ vec3 skyColor(vec3 dir, bool withSun) {
         if (y > 0.0) {
             vec3 sp = dir * 300.0;
             vec2 cell = floor(sp.xz / (sp.y + 60.0) * 200.0);
-            float h = hash12(cell);
-            float star = step(0.9965, h) * (0.5 + 0.5 * sin(g.camPos.w * 3.0 + h * 100.0));
-            col += vec3(star) * night * clamp(y * 4.0, 0.0, 1.0) * (1.0 - g.skyZenith.w);
+            vec2 within = fract(sp.xz / (sp.y + 60.0) * 200.0) - 0.5;
+            float h = hash12(cell), size = (h - 0.9982) / 0.0018; // one cell in 550
+            float star = step(0.9982, h) * mix(0.10, 0.62, size * size * size) * smoothstep(0.50, 0.12, length(within)) * (0.88 + 0.12 * sin(g.camPos.w * 1.3 + h * 9000.0)); // most are faint, few bright, and they hardly twinkle
+            col += mix(vec3(0.80, 0.88, 1.0), vec3(1.0, 0.92, 0.80), fract(h * 7919.0)) * star * night * clamp(y * 3.0, 0.0, 1.0) * (1.0 - g.skyZenith.w);
         }
     }
     return col;

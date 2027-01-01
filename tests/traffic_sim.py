@@ -5,7 +5,7 @@ import subprocess, tempfile, sys
 vehicle = r"""#pragma once
 #include "core/common.h"
 struct Vehicle{
- struct {vec3 size{2,1.5,4};float wheelbase=2.5;} def;
+ struct {vec3 size{2,1.5,4};float wheelbase=2.5,maxSteer=.6f;} def;
  struct Id{unsigned GetIndexAndSequenceNumber()const{return 123;}};
  Id bodyId()const{return {};}
  vec3 pos{0},dir{1,0,0};float speedValue=0;
@@ -70,6 +70,22 @@ int main(){
  assert(t.routed(route)==1);
  t.view.add(1,1,2,1,0,10,60,"Exit blocked");
  t.assignTrip(route,0);assert(t.routed(route)==2);
+ // K-turn commands, including refusal to back into a pedestrian.
+ v.pos={-50,0,1.75f};v.dir={1,0,0};v.speedValue=0;
+ t.autoDrive.start(2);t.autoDrive.recovery=0;
+ std::vector<vec2> behind={{-50,0},{-100,0}};
+ bool hold=false;
+ auto pilot=[&](){power=brake=steer=0;hold=false;t.pilot(v,bodies,.05f,rng,behind,0,0,power,brake,steer,hold);};
+ bodies.clear();map.chunkAt(-55,0).boxes.clear();
+ pilot();assert(steer==-1&&power>0&&!hold);
+ t.autoDrive.legs=1;bodies.push_back({{-54,0,1.75f},{},.45f,&t});
+ pilot();assert(hold&&brake==0);
+ bodies.clear();pilot();assert(steer==1&&brake>0&&!hold);
+ t.autoDrive.recovery=-1;t.autoDrive.joining=true;
+ v.speedValue=8;v.pos={-11,0,1.75f};
+ behind={{-50,0},{0,0},{0,100}};
+ pilot();assert(power==0&&brake>0);
+ std::cout<<"Forward lock, pedestrian veto, reverse lock and corner braking passed\n";
  std::cout<<"Detour and occupied crossing passed\n";
  std::cout<<"Signal sweep, stop dwell, vehicle/ped/wall and open reverse passed\n";
 }
