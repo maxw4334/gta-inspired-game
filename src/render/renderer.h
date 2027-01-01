@@ -146,6 +146,9 @@ public:
     int addSkin(const SkinInstance& s, vec3 relCenter, float radius); // -1 when full
     void drawSkin(GpuMesh* mesh, GpuMesh* shadowMesh, int skin);
     std::vector<UIVertex>& ui() { return uiVerts; }
+    // The picture on the screens of cars (MAT_EMISSIVE 40): drawn with the same brush, redrawn whenever anything is put in here.
+    static constexpr uint32_t SCREEN_W = 1024, SCREEN_H = 768;
+    std::vector<UIVertex>& carScreen() { return screenVerts; }
     void (*overlay)(VkCommandBuffer) = nullptr; // drawn last, straight onto the screen (the World Builder's windows)
 
     // Records and presents a frame. Returns false if nothing was drawn.
@@ -177,7 +180,7 @@ private:
     VkPipelineLayout meshLayout = VK_NULL_HANDLE, shadowLayout = VK_NULL_HANDLE, waterLayout = VK_NULL_HANDLE,
                      postLayout = VK_NULL_HANDLE, uiLayout = VK_NULL_HANDLE;
     VkPipeline meshPipe = VK_NULL_HANDLE, skinPipe = VK_NULL_HANDLE, skinShadowPipe = VK_NULL_HANDLE, shadowPipe = VK_NULL_HANDLE, skyPipe = VK_NULL_HANDLE,
-               waterPipe = VK_NULL_HANDLE, waterCutPipe = VK_NULL_HANDLE, tonemapPipe = VK_NULL_HANDLE, uiPipe = VK_NULL_HANDLE,
+               waterPipe = VK_NULL_HANDLE, waterCutPipe = VK_NULL_HANDLE, tonemapPipe = VK_NULL_HANDLE, uiPipe = VK_NULL_HANDLE, screenPipe = VK_NULL_HANDLE,
                rainPipe = VK_NULL_HANDLE, transPipe = VK_NULL_HANDLE, meshSolidPipe = VK_NULL_HANDLE, skinSolidPipe = VK_NULL_HANDLE,
                cloudPipe = VK_NULL_HANDLE, domePipe = VK_NULL_HANDLE, bloomPrePipe = VK_NULL_HANDLE, bloomXPipe = VK_NULL_HANDLE, bloomYPipe = VK_NULL_HANDLE;
     VkPipelineLayout rainLayout = VK_NULL_HANDLE, skinShadowLayout = VK_NULL_HANDLE;
@@ -185,7 +188,7 @@ private:
 
     Buffer ubo[FRAMES_IN_FLIGHT];
     Buffer instanceBuf[FRAMES_IN_FLIGHT];
-    Buffer uiBuf[FRAMES_IN_FLIGHT];
+    Buffer uiBuf[FRAMES_IN_FLIGHT], screenBuf[FRAMES_IN_FLIGHT]; size_t screenCapacity = 0;
     Buffer skinBuf[FRAMES_IN_FLIGHT];      // SkinInstance[MAX_SKINS]
     Buffer skinIndexBuf[FRAMES_IN_FLIGHT]; // per-instance vertex data: which skin
     uint32_t skinIndexCapacity = 0;
@@ -195,7 +198,7 @@ private:
     std::vector<SkinItem> skinItems, skinShadowItems;
     size_t instanceCapacity = 0, uiCapacity = 0;
 
-    Image hdr, hdrMsaa, depth, shadowMap, localMap, heightTex, nightTex, mapTex, weatherTex, noiseTex, cloudTex, domeTex, bloomTex[2];
+    Image hdr, hdrMsaa, depth, shadowMap, localMap, heightTex, nightTex, mapTex, weatherTex, noiseTex, cloudTex, domeTex, screenTex, bloomTex[2];
     struct { dvec3 from[2]{}; int half = 0, strip = -1; vec3 sun{0}; float cover = -1; bool drawn = false; } dome; // which picture of the clouds is shown, and how far the next one has got
     float liveScale = 1.f, scaleTimer = 0; double scaleGpu = 0, scaleFrame = 0; int scaleFrames = 0;
     VkQueryPool queries = VK_NULL_HANDLE; bool queryUsed[FRAMES_IN_FLIGHT]{};
@@ -243,7 +246,7 @@ private:
     void richReflect(VkCommandBuffer cmd, VkExtent2D ext, float nearZ); // between the solid world and what can be seen through
     void richPass(VkCommandBuffer cmd, std::initializer_list<Image*> out, uint32_t w, uint32_t h, VkPipeline pipe, const void* push, uint32_t bytes, bool keep = false);
     std::vector<DrawItem> items, transItems;
-    std::vector<UIVertex> uiVerts;
+    std::vector<UIVertex> uiVerts, screenVerts;
     std::string screenshotPath;
 
     bool createTargets();

@@ -207,6 +207,7 @@ private:
     city::Order meal;
     city::Training gym;
     bool visitVenue(float dt,bool use);
+    void gymPose(HumanPose& p, mat4& root); void renderGym(); struct GymLook { float swing = 0, rate = 0, turn = 0; int blow = 0, station = 0; double at = 0; GpuMesh* bag = nullptr; } gymLook; // game_gym.cpp
     float foodTrip=-1,foodDelay=25,foodWait=0;
     struct AirportState {
         psia::Security security;
@@ -773,6 +774,7 @@ private:
     void updateNav(float dt);
     void updateMapPointer(float dt);
     void drawRoute(const std::function<vec2(vec2)>& place, vec2 c, float r, float width) const;
+    int nextTurn(float& toIt, float& toEnd) const; void drawCarScreens(float night); // game_screens.cpp: what the glass on the dashboard shows
     void drawTurnPanel(float x, float y, float w) const;
     void drawLightning();
     void drawPause();

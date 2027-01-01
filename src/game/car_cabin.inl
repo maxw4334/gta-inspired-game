@@ -55,11 +55,29 @@ vec3 doorP(float z, float y, float lift) const {
 }
 float waistY(float z) const { return topAt(clampf(z, ringR, ringF)); }
 
-bool modern() const { return (d.ev || form("dart") || form("touring") || form("commuter")) && !is("police") && !is("taxi") && !is("van"); } // glass instead of dials, and next to no knobs
+// What tells the driver things. Cheap electric cars have two screens side by side in one housing, dear ones a single bent pane from door
+// to passenger, some nothing but a tablet; ordinary new cars a tablet over real dials; older ones a small map in the console or a radio.
+enum Look { RADIO, NAV, TABLET, LONE, TWIN, PAIR, WRAP };
+int look() const {
+    if (is("police") || is("taxi") || is("van") || is("muscle") || form("nineties") || form("barge") || form("classic") || form("station") || form("avant") || form("box") || form("dune") || d.id == "quat") return RADIO;
+    if (form("lakeland")) return TWIN;
+    if (d.id == "exec" || d.id == "grand" || d.id == "slope" || d.id == "ix") return WRAP;
+    if (d.id == "lift" || d.id == "facet") return LONE;
+    return d.ev ? PAIR : modern() ? TABLET : NAV;
+}
+// A lit page on a face. Each car has up to three: the large one, the one behind the wheel and a strip on the radio, each at its own place in the picture.
+void page(const Face& f, float x, float y, float hw, float hh, float lift, int which) const {
+    vec2 size, at; if (which == 0) { size = hw / hh > 1024.f / 336 ? vec2(1024, 1024 * hh / hw) : vec2(336 * hw / hh, 336); at = vec2(0); out.wide = size; } else if (which == 1) { size = vec2(240 * hw / hh, 240); at = vec2(0, 344); out.dial = size; } else { size = vec2(400, 400 * hh / hw); at = vec2(620, 344); out.strip = size; }
+    const vec2 k(1024, 768), a = at / k, b = (at + size) / k; auto p = [&](float u, float v) { return f.o + f.X * (x + u * hw) + f.U * (y + v * hh) + f.N * lift; };
+    out.screen.addQuad(p(-1, -1), p(1, -1), p(1, 1), p(-1, 1), vec3(1), MatParams(MAT_EMISSIVE, 40), {a.x, b.y}, {b.x, b.y}, {b.x, a.y}, {a.x, a.y});
+}
+bool dear() const { return d.id == "exec" || d.id == "grand" || d.id == "slope" || d.id == "ix"; }
+bool modern() const { return (dear() || d.ev || form("dart") || form("touring") || form("commuter")) && !is("police") && !is("taxi") && !is("van"); } // glass instead of dials, and next to no knobs
 struct Style { vec3 seat, insert, dash, trim, stitch; Grain seatG, insertG, trimG; };
 Style cabinStyle() const {
     vec3 dash = rgb(0x484a4f);
     if (form("lakeland")) return {rgb(0x25272b), rgb(0xb4b1aa), rgb(0x26282c), rgb(0x6f86a8), rgb(0x8f98a6), LEATHER, LEATHER, METAL};
+    if (dear()) return {rgb(0x2a2a2c), rgb(0x3a3937), rgb(0x1d1e20), rgb(0x4a4038), rgb(0x9a958c), LEATHER, LEATHER, WOOD};
     if (modern()) return d.ev ? Style{rgb(0x2c2f34), rgb(0x565a60), rgb(0x3c3f45), rgb(0x24272c), rgb(0x8a9098), LEATHER, LEATHER, PLASTIC} : Style{rgb(0x34363a), rgb(0x4a4d52), dash, rgb(0x2a2c30), rgb(0x707478), CLOTH, CLOTH, PLASTIC};
     if (is("sports")) return {rgb(0x2a2a2d), rgb(0x8e2a22), dash, rgb(0x2a2c30), rgb(0xc03428), LEATHER, LEATHER, CARBON};
     if (is("muscle")) return {rgb(0x4a2c1c), rgb(0x5e3a24), rgb(0x423e3c), rgb(0x7a4a26), rgb(0xd0a070), LEATHER, LEATHER, WOOD};
@@ -135,15 +153,11 @@ void bucketSeat(MeshBuilder& t, vec3 h, float wide, const Style& c, int sides) c
 // One pane of glass from behind the wheel to past the middle, standing on the dashboard: dials for the driver, then the map, the
 // music and the heater as pictures. A short row of switches under it.
 void glassPanel(MeshBuilder& t, float sx, float dy, float dz, const Style& c) {
-    const MatParams LIT(MAT_EMISSIVE, 1); const vec3 n = glm::normalize(vec3(0, 0.34f, -1.f)), u = glm::normalize(vec3(0, 1.f, 0.34f)), X(-1, 0, 0); const float half = 0.076f, a = sx + 0.168f, b = d.ev ? -0.215f : -0.150f; const vec3 o((a + b) * 0.5f, dy + 0.020f, dz - 0.19f); Face f{o, X, u, n}; const float w = (a - b) * 0.5f;
-    const vec3 ink = rgb(0xdfe8f2), road = rgb(0x8aa4b8) * 0.5f, blue = rgb(0x3a8cff); auto at = [&](float x) { return -(x - o.x); }; // across the glass, by where it is in the car
+    const vec3 n = glm::normalize(vec3(0, 0.34f, -1.f)), u = glm::normalize(vec3(0, 1.f, 0.34f)), X(-1, 0, 0); const float half = 0.076f, a = sx + 0.168f, b = d.ev ? -0.215f : -0.150f; const vec3 o((a + b) * 0.5f, dy + 0.020f, dz - 0.19f); Face f{o, X, u, n}; const float w = (a - b) * 0.5f;
+    auto at = [&](float x) { return -(x - o.x); }; // across the glass, by where it is in the car
     if (d.ev) { slab(t, {o - n * 0.016f, X, u, n}, 0, -0.002f, w + 0.006f, half + 0.007f, 0.014f, rgb(0x22252a), in(PLASTIC)); slab(t, f, 0, 0, w, half, 0.0035f, rgb(0x08090c), MatParams(MAT_DEFAULT, 0, 78, 0)); }
     else for (int k = 0; k < 2; k++) { const float m = k ? 0.005f : sx, h = k ? 0.145f : 0.160f; slab(t, {o - n * 0.016f, X, u, n}, at(m), k ? 0.012f : -0.004f, h + 0.005f, half + (k ? 0.012f : 0.003f), 0.014f, rgb(0x22252a), in(PLASTIC)); slab(t, f, at(m), k ? 0.012f : -0.004f, h, half + (k ? 0.006f : -0.003f), 0.0035f, rgb(0x08090c), MatParams(MAT_DEFAULT, 0, 78, 0)); } // two of them in the plainer cars
-    Face s_{o + n * 0.0040f, X, u, n}; const float mx = at(d.ev ? 0.055f : 0.045f), mw = d.ev ? 0.112f : 0.084f, my = 0.014f, mh = 0.046f;
-    slab(t, s_, mx, my, mw, mh, 0.0003f, rgb(0x16242e) * 0.55f, LIT); for (float k : {-0.72f, -0.30f, 0.22f, 0.68f}) slab(t, s_, mx + k * mw, my, 0.0018f, mh, 0.0006f, road, LIT); for (float k : {-0.62f, 0.05f, 0.60f}) slab(t, s_, mx, my + k * mh, mw, 0.0016f, 0.0006f, road, LIT);
-    slab(t, s_, mx - 0.30f * mw + 0.26f * mw, my + 0.05f * mh, 0.26f * mw, 0.0026f, 0.0009f, blue * 0.9f, LIT); slab(t, s_, mx + 0.22f * mw, my + 0.325f * mh, 0.0026f, 0.275f * mh, 0.0009f, blue * 0.9f, LIT); disc(t, s_, mx - 0.30f * mw, my + 0.05f * mh, 0, 0.0055f, 0, 2 * PI, 0.0012f, WHITE * 0.8f, LIT);
-    const float tx = at(d.ev ? -0.135f : -0.088f), tw = d.ev ? 0.062f : 0.036f; slab(t, s_, tx, my, tw, mh, 0.0003f, rgb(0x14181e) * 0.55f, LIT); slab(t, s_, tx - tw * 0.42f, my + 0.012f, 0.020f, 0.020f, 0.0007f, glm::mix(c.stitch, rgb(0xb05a80), 0.5f) * 0.55f, LIT); for (int i = 0; i < 3; i++) slab(t, s_, tx + tw * 0.40f, my + 0.024f - i * 0.012f, tw * (i ? 0.30f : 0.42f), 0.0024f, 0.0007f, ink * (i ? 0.22f : 0.5f), LIT); slab(t, s_, tx, my - 0.026f, tw * 0.82f, 0.0012f, 0.0006f, ink * 0.25f, LIT); slab(t, s_, tx - tw * 0.40f, my - 0.026f, tw * 0.42f, 0.0016f, 0.0008f, blue * 0.8f, LIT);
-    for (int i = 0; i < (d.ev ? 9 : 6); i++) { const float x = at(d.ev ? 0.155f - i * 0.042f : 0.105f - i * 0.040f); if (i % 4 == 1) disc(t, s_, x, -0.052f, 0.0050f, 0.0072f, 0, 2 * PI, 0.0005f, ink * 0.40f, LIT); else slab(t, s_, x, -0.052f, i % 4 == 3 ? 0.011f : 0.0065f, 0.0030f, 0.0005f, ink * 0.32f, LIT); }
+    { const Face s_{o + n * 0.0036f, X, u, n}; if (d.ev) { page(s_, at(sx), -0.001f, 0.148f, half - 0.010f, 0.0004f, 1); page(s_, at(-0.022f), -0.001f, 0.180f, half - 0.008f, 0.0004f, 0); } else page(s_, at(0.005f), 0.012f, 0.138f, half - 0.001f, 0.0004f, 0); }
     // what there is left to take hold of
     Face low{vec3(0, dy - 0.128f, dz - 0.125f), X, glm::normalize(vec3(0, 1, 0.12f)), glm::normalize(vec3(0, 0.12f, -1.f))}; slab(t, low, 0, 0, 0.135f, 0.017f, 0.014f, rgb(0x1a1c1f), in(PLASTIC)); for (int i = 0; i < 6; i++) slab(t, {low.o + low.N * 0.0142f, X, low.U, low.N}, -0.095f + i * 0.030f, 0, 0.0115f, 0.0085f, 0.004f, rgb(0x3a3d42), in(PLASTIC)); knob(t, {low.o + low.N * 0.014f, X, low.U, low.N}, 0.105f, 0, 0.0145f, 0.020f, CHROME * 0.55f, in(METAL));
 }
@@ -151,19 +165,10 @@ void glassPanel(MeshBuilder& t, float sx, float dy, float dz, const Style& c) {
 // volume knob standing on the glass between them. Slim vents and a heater bar with a knob at each end hang under it.
 void twinGlass(MeshBuilder& t, float sx, float dy, float dz) {
     const MatParams LIT(MAT_EMISSIVE, 1), MATT(MAT_DEFAULT, 0, 78, 0); const vec3 n = glm::normalize(vec3(0, 0.30f, -1.f)), u = glm::normalize(vec3(0, 1.f, 0.30f)), X(-1, 0, 0); const float a = sx + 0.176f, b = -0.262f, w = (a - b) * 0.5f, H = 0.084f; const vec3 o((a + b) * 0.5f, dy + 0.030f, dz - 0.19f); auto at = [&](float x) { return o.x - x; };
-    const vec3 ink = rgb(0xdfe6f4), page = rgb(0x0c1026) * 0.7f, blue = rgb(0x2f74ff), line = rgb(0x6a78a0) * 0.5f;
+    const vec3 blue = rgb(0x2f74ff);
     for (int k = 0; k < 2; k++) { const float g = k ? 0.f : 0.006f; const Face f{o - n * (0.018f - k * 0.003f), X, u, n}; slab(t, f, 0, 0, w + g - 0.018f, H + g, 0.014f, k ? rgb(0x07080b) : rgb(0x2a2c31), MATT); slab(t, f, 0, 0, w + g, H + g - 0.018f, 0.014f, k ? rgb(0x07080b) : rgb(0x2a2c31), MATT); for (float cx : {-1.f, 1.f}) for (float cy : {-1.f, 1.f}) disc(t, f, cx * (w - 0.018f), cy * (H - 0.018f), 0, 0.018f + g, 0, 2 * PI, 0.0138f, k ? rgb(0x07080b) : rgb(0x2a2c31), MATT); } // round corners
     slab(t, {o + n * 0.0005f - u * (H + 0.004f), X, u, n}, 0, 0, w - 0.01f, 0.0022f, 0.004f, rgb(0x6f86a8), in(METAL));
-    const Face s_{o + n * 0.0002f, X, u, n}; const float dx = at(sx), dw_ = 0.150f, dh = 0.062f, cx = at(-0.035f), cw = 0.205f, ch = 0.076f; slab(t, s_, dx, 0, dw_, dh, 0.0003f, page, LIT); slab(t, s_, cx, 0, cw, ch, 0.0003f, page, LIT);
-    // behind the wheel: a big ring with what is left in blue on one side and what is asked for in red on the other
-    disc(t, s_, dx, 0.004f, 0.0500f, 0.0512f, 0, 2 * PI, 0.0007f, line, LIT); disc(t, s_, dx, 0.004f, 0.0415f, 0.0490f, -2.3f, -0.85f, 0.0008f, blue * 0.8f, LIT); disc(t, s_, dx, 0.004f, 0.0415f, 0.0490f, 0.85f, 1.35f, 0.0008f, rgb(0xff3020) * 0.7f, LIT); for (int i = 0; i <= 16; i++) { const float q = -2.2f + 4.4f * i / 16; disc(t, s_, dx, 0.004f, i % 4 ? 0.0455f : 0.0425f, 0.0495f, q - 0.012f, q + 0.012f, 0.0010f, ink * 0.6f, LIT); }
-    for (float m : {-1.f, 1.f}) { slab(t, s_, dx + m * 0.104f, 0.004f, 0.036f, 0.046f, 0.0006f, rgb(0x121836) * 0.7f, LIT); slab(t, s_, dx + m * 0.104f, 0.0495f, 0.036f, 0.0006f, 0.0009f, line, LIT); } for (int i = 0; i < 5; i++) slab(t, s_, dx - 0.104f, 0.036f - i * 0.014f, i & 1 ? 0.014f : 0.022f, i & 1 ? 0.0030f : 0.0018f, 0.0010f, ink * (i & 1 ? 0.6f : 0.28f), LIT); slab(t, s_, dx + 0.104f, 0.016f, 0.016f, 0.016f, 0.0010f, rgb(0x3a2f7a) * 0.7f, LIT); slab(t, s_, dx + 0.104f, -0.016f, 0.022f, 0.0020f, 0.0010f, ink * 0.4f, LIT);
-    for (int i = 0; i < 4; i++) slab(t, s_, dx + 0.056f + i * 0.015f, -0.054f, 0.0036f, 0.0036f, 0.0010f, i == 3 ? blue : ink * 0.3f, LIT); slab(t, s_, dx - 0.105f, -0.054f, 0.030f, 0.0024f, 0.0010f, rgb(0x30d070) * 0.6f, LIT);
-    // the big one: a row of pictures along the top, a map beside two cards, the heater along the bottom
-    for (int i = 0; i < 6; i++) slab(t, s_, cx - 0.135f + i * 0.024f, 0.064f, 0.0048f, 0.0042f, 0.0008f, i == 4 ? blue : ink * 0.5f, LIT); for (int i = 0; i < 3; i++) slab(t, s_, cx + 0.140f + i * 0.020f, 0.064f, 0.006f, 0.0020f, 0.0008f, ink * 0.4f, LIT);
-    const float mx = cx - 0.060f, mw = 0.088f, my = 0.003f, mh = 0.046f; slab(t, s_, mx, my, mw, mh, 0.0006f, rgb(0x16242e) * 0.6f, LIT); for (float k : {-0.72f, -0.30f, 0.22f, 0.68f}) slab(t, s_, mx + k * mw, my, 0.0015f, mh, 0.0009f, rgb(0x8aa4b8) * 0.45f, LIT); for (float k : {-0.62f, 0.05f, 0.60f}) slab(t, s_, mx, my + k * mh, mw, 0.0014f, 0.0009f, rgb(0x8aa4b8) * 0.45f, LIT); slab(t, s_, mx - 0.04f * mw, my + 0.05f * mh, 0.26f * mw, 0.0026f, 0.0012f, blue, LIT); slab(t, s_, mx + 0.22f * mw, my + 0.325f * mh, 0.0026f, 0.275f * mh, 0.0012f, blue, LIT); disc(t, s_, mx - 0.30f * mw, my + 0.05f * mh, 0, 0.0052f, 0, 2 * PI, 0.0015f, WHITE * 0.8f, LIT);
-    for (int k = 0; k < 2; k++) { const float x = cx + 0.066f + k * 0.082f; slab(t, s_, x, my, 0.036f, mh, 0.0006f, line, LIT); slab(t, s_, x, my, 0.0350f, mh - 0.001f, 0.0009f, page * 1.3f, LIT); slab(t, s_, x, my + 0.036f, 0.022f, 0.0022f, 0.0012f, ink * 0.5f, LIT); if (k) { slab(t, s_, x, my - 0.004f, 0.020f, 0.0016f, 0.0012f, ink * 0.3f, LIT); slab(t, s_, x, my - 0.026f, 0.015f, 0.0036f, 0.0012f, ink * 0.65f, LIT); } else for (int i = 0; i < 4; i++) disc(t, s_, x + (i & 1 ? 0.015f : -0.015f), my + (i & 2 ? 0.014f : -0.020f), 0.0055f, 0.0074f, 0, 2 * PI, 0.0012f, ink * 0.5f, LIT); }
-    for (int i = 0; i < 11; i++) slab(t, s_, cx - 0.150f + i * 0.030f, -0.063f, i == 0 || i == 10 ? 0.0085f : 0.0045f, i == 5 ? 0.0052f : 0.0032f, 0.0008f, i == 5 ? blue : ink * (i == 0 || i == 10 ? 0.7f : 0.35f), LIT); slab(t, s_, cx, -0.0535f, cw * 0.96f, 0.0005f, 0.0008f, line, LIT);
+    const Face s_{o + n * 0.0002f, X, u, n}; const float cx = at(-0.035f); page(s_, at(sx), 0, 0.150f, 0.062f, 0.0006f, 1); page(s_, cx, 0, 0.205f, 0.076f, 0.0006f, 0);
     { const vec3 k = s_.o + X * (cx - 0.180f) + u * 0.044f; t.addTube(k, k + n * 0.014f, 0.0165f, 0.0150f, 18, rgb(0x17181b), in(METAL)); const Face q{k, X, u, n}; disc(t, q, 0, 0, 0.0118f, 0.0150f, 0, 2 * PI, 0.0143f, CHROME * 0.8f, in(METAL)); disc(t, q, 0, 0, 0, 0.0118f, 0, 2 * PI, 0.0142f, rgb(0x0a0b0d), in(PLASTIC)); }
     // vents, the light lip under them, then the bar with its two knobs
     const vec3 n2 = glm::normalize(vec3(0, 0.05f, -1.f)), u2 = glm::normalize(vec3(0, 1.f, 0.05f)); const Face v{vec3(-0.035f, dy - 0.083f, dz - 0.168f), X, u2, n2}; slab(t, v, 0, 0, 0.178f, 0.0190f, 0.016f, rgb(0x0b0c0e), in(PLASTIC)); for (int i = 0; i < 4; i++) slab(t, v, 0, -0.0115f + i * 0.0077f, 0.170f, 0.0012f, 0.0185f, rgb(0x2a2d31), in(PLASTIC)); for (float m : {-1.f, 1.f}) slab(t, v, m * 0.088f, 0, 0.016f, 0.0034f, 0.023f, CHROME * 0.6f, in(METAL)); slab(t, v, 0, 0, 0.0045f, 0.018f, 0.020f, rgb(0x1a1c1f), in(PLASTIC)); slab(t, v, 0, -0.0205f, 0.182f, 0.0018f, 0.021f, CHROME * 0.8f, in(METAL));
@@ -171,12 +176,33 @@ void twinGlass(MeshBuilder& t, float sx, float dy, float dz) {
     const Face h{vec3(-0.035f, dy - 0.146f, dz - 0.150f), X, glm::normalize(vec3(0, 1, 0.35f)), glm::normalize(vec3(0, 0.35f, -1.f))}; slab(t, h, 0, 0, 0.118f, 0.0100f, 0.014f, rgb(0x141518), in(PLASTIC)); for (int i = 0; i < 7; i++) slab(t, {h.o + h.N * 0.014f, X, h.U, h.N}, -0.066f + i * 0.022f, 0, 0.0080f, 0.0066f, 0.005f, CHROME * 0.45f, in(METAL)); slab(t, {h.o + h.N * 0.019f, X, h.U, h.N}, -0.066f, 0.0045f, 0.003f, 0.0010f, 0.0006f, rgb(0xff8a20) * 0.8f, LIT);
     for (float m : {-1.f, 1.f}) { const vec3 k = h.o + X * (m * 0.112f); t.addTube(k - h.N * 0.006f, k + h.N * 0.024f, 0.0195f, 0.0180f, 18, rgb(0x1b1c1f), in(METAL)); const Face q{k, X, h.U, h.N}; disc(t, q, 0, 0, 0.0150f, 0.0180f, 0, 2 * PI, 0.0244f, CHROME * 0.7f, in(METAL)); disc(t, q, 0, 0, 0, 0.0150f, 0, 2 * PI, 0.0242f, rgb(0x0a0b0d), in(PLASTIC)); disc(t, q, 0, 0, 0.0098f, 0.0125f, -2.2f, -0.1f, 0.0248f, blue * 0.8f, LIT); disc(t, q, 0, 0, 0.0098f, 0.0125f, 0.1f, 2.2f, 0.0248f, rgb(0xff3020) * 0.7f, LIT); }
 }
+// One pane that bends round the driver, pointed at its far end; dark wood under it, a slit of bright metal for the air, touch keys below.
+void wrapGlass(MeshBuilder& t, float sx, float dy, float dz, const Style& c) {
+    const vec3 u = glm::normalize(vec3(0, 1.f, 0.24f)), X(-1, 0, 0); const float a = sx + 0.215f, b = -0.315f, turn = sx - 0.17f, yc = dy + 0.026f, zc = dz - 0.185f; const MatParams gloss(MAT_DEFAULT, 0, 78, PLASTIC);
+    auto back = [&](float x) { const float k = std::max(0.f, turn - x); return k * k * 0.30f / (k + 0.12f); }; // how far it has come round toward him
+    auto at = [&](float x, float y, float lift) { const float e = 0.004f; const vec3 d_ = glm::normalize(vec3(-2 * e, 0, back(x + e) - back(x - e))), n = glm::normalize(glm::cross(d_, u)); return vec3(x, yc, zc - back(x)) + u * y + n * lift; };
+    auto top = [&](float x) { const float q = smoothstepf(a, a - 0.10f, x), w = smoothstepf(b, b + 0.065f, x); return lerpf(0.020f, 0.080f + 0.008f * smoothstepf(sx - 0.1f, 0.0f, x), std::min(q, w)); }; auto low = [&](float x) { return -lerpf(0.030f, 0.088f, std::min(smoothstepf(a, a - 0.06f, x), smoothstepf(b - 0.01f, b + 0.05f, x))); };
+    for (int k = 0; k < 2; k++) { const float g = k ? 0.f : 0.0035f, lift = k ? 0.f : -0.004f; surf(t, 56, 2, [&](float q, float v) { const float x = lerpf(a + g, b - g, q); return at(x, lerpf(low(x) - g, top(x) + g, v), lift); }, [&](vec3 p) { return p + vec3(0, 0, 0.5f); }, k ? rgb(0x07080a) : CHROME * 0.55f, k ? gloss : in(METAL)); }
+    surf(t, 56, 2, [&](float q, float v) { const float x = lerpf(a, b, q); return at(x, v < 0.5f ? top(x) + 0.0035f : top(x) + 0.0035f, lerpf(-0.004f, -0.075f, v)); }, [&](vec3 p) { return p - vec3(0, 0.5f, 0); }, c.dash, in(LEATHER)); surf(t, 56, 1, [&](float q, float v) { const float x = lerpf(a, b, q); return at(x, low(x) - 0.0035f, lerpf(-0.004f, -0.075f, v)); }, [&](vec3 p) { return p + vec3(0, 0.5f, 0); }, c.dash, in(PLASTIC));
+    auto lit = [&](float x0, float x1, float y0, float y1, int which) { const float aspect = (x0 - x1) / (y1 - y0); vec2 size = which ? vec2(240 * aspect, 240) : aspect > 1024.f / 336 ? vec2(1024, 1024 / aspect) : vec2(336 * aspect, 336), from = which ? vec2(0, 344) : vec2(0); (which ? out.dial : out.wide) = size; const int N = which ? 2 : 14;
+        for (int i = 0; i < N; i++) { const float q0 = (float)i / N, q1 = (float)(i + 1) / N, xa = lerpf(x0, x1, q0), xb = lerpf(x0, x1, q1); const vec2 k(1024, 768); auto uv = [&](float q, float v) { return (from + size * vec2(q, v)) / k; }; out.screen.addQuad(at(xa, y0, 0.0012f), at(xb, y0, 0.0012f), at(xb, y1, 0.0012f), at(xa, y1, 0.0012f), vec3(1), MatParams(MAT_EMISSIVE, 40), uv(q0, 1), uv(q1, 1), uv(q1, 0), uv(q0, 0)); } };
+    lit(sx + 0.150f, sx - 0.150f, -0.072f, 0.060f, 1); lit(sx - 0.172f, -0.268f, -0.078f, 0.072f, 0);
+    surf(t, 40, 4, [&](float q, float v) { const float x = lerpf(a - 0.02f, b + 0.02f, q); return at(x, low(x) - 0.010f - v * 0.030f, -0.006f + 0.012f * std::sin(v * PI)); }, [&](vec3 p) { return p + vec3(0, 0, 0.3f); }, c.trim, in(c.trimG, TRIM)); // wood
+    for (float m : {-1.f, 1.f}) { const Face f{at(-0.015f - m * 0.085f, -0.158f, -0.012f), X, u, glm::normalize(glm::cross(X, u))}; slab(t, f, 0, 0, 0.080f, 0.0085f, 0.008f, rgb(0x0a0b0c), in(PLASTIC)); slab(t, f, 0, 0.0095f, 0.081f, 0.0012f, 0.012f, CHROME * 0.8f, in(METAL)); slab(t, f, 0, 0, 0.078f, 0.0010f, 0.011f, rgb(0x303338), in(PLASTIC)); slab(t, f, 0, 0, 0.010f, 0.0030f, 0.016f, CHROME * 0.55f, in(METAL)); }
+    const Face k{vec3(-0.015f, dy - 0.168f, dz - 0.150f), X, glm::normalize(vec3(0, 1, 0.5f)), glm::normalize(vec3(0, 0.5f, -1.f))}; slab(t, k, 0, 0, 0.130f, 0.020f, 0.012f, rgb(0x0b0c0e), in(SCREEN)); slab(t, k, 0, 0.0208f, 0.131f, 0.0010f, 0.014f, CHROME * 0.8f, in(METAL)); knob(t, {k.o + k.N * 0.012f, k.X, k.U, k.N}, 0.098f, 0, 0.0150f, 0.014f, rgb(0x1a1b1d), in(METAL)); for (int i = 0; i < 6; i++) slab(t, k, -0.105f + i * 0.030f, 0, 0.0055f, 0.0016f, 0.0126f, i == 3 ? rgb(0xe03020) : rgb(0xb8bcc2), in(PLASTIC));
+}
+// Nothing on the dashboard but a tablet on its foot.
+void loneGlass(MeshBuilder& t, float sx, float dy, float dz) {
+    const vec3 n = glm::normalize(vec3(sx * 0.30f, 0.22f, -1.f)), r_ = glm::normalize(glm::cross(n, vec3(0, 1, 0))), X = glm::dot(r_, vec3(-1, 0, 0)) > 0 ? r_ : -r_, u = glm::normalize(glm::cross(n, X)) * (glm::dot(glm::cross(n, X), vec3(0, 1, 0)) > 0 ? 1.f : -1.f); const Face f{vec3(0, dy - 0.020f, dz - 0.215f), X, u, n}; const float w = 0.196f, h = 0.112f, q = 0.012f;
+    for (int k = 0; k < 2; k++) { const float g = k ? 0.f : 0.0025f, th = k ? 0.0105f : 0.0095f; const vec3 col = k ? rgb(0x07080a) : rgb(0x8a9096); const MatParams m = k ? in(SCREEN) : in(METAL); slab(t, {f.o - n * th, X, u, n}, 0, 0, w + g - q, h + g, th, col, m); slab(t, {f.o - n * th, X, u, n}, 0, 0, w + g, h + g - q, th, col, m); for (float a : {-1.f, 1.f}) for (float b : {-1.f, 1.f}) disc(t, {f.o - n * th, X, u, n}, a * (w - q), b * (h - q), 0, q + g, 0, 2 * PI, th - 0.0002f, col, m); }
+    page(f, 0, 0, w - 0.007f, h - 0.007f, 0.0008f, 0); t.addTube(f.o - n * 0.012f - u * 0.03f, f.o - n * 0.10f - vec3(0, 0.05f, 0), 0.030f, 0.040f, 12, rgb(0x1c1e21), in(PLASTIC));
+}
 void fineCabin() {
     MeshBuilder& t = out.fine;
     const Style c = cabinStyle();
     const bool cargo = is("van"), pickup = is("pickup"), swat = d.id == "swat", cop = is("police") || swat, rear = sedanLike() || is("suv"), sporty = is("sports"), muscle = is("muscle");
     const float floor = Y(s.sill) + 0.05f, hw = W * 0.5f;
-    const float sx = seatPos.x, hip = seatPos.y, zs = seatPos.z, dz = ringF - 0.12f, dy = topAt(ringF) - 0.03f;
+    const float sx = seatPos.x, hip = seatPos.y, zs = seatPos.z, dz = dashZ(), dy = topAt(ringF) - 0.03f;
     const bool glassy_ = modern(); const vec3 soft = c.dash, dark = rgb(0x2e3034), carpet = glassy_ ? rgb(0x1e2023) : is("suv") ? rgb(0x5a4c3c) : rgb(0x26272a), btn = rgb(0x17181b), glow = rgb(0x9fd4ff);
 
     // ---- floor and doors
@@ -196,6 +222,7 @@ void fineCabin() {
         patch(0.02f, 0.98f, 0.845f, 0.872f, 0.014f, c.trim, in(c.trimG, TRIM));           // trim strip
         patch(0.14f, 0.80f, 0.42f, 0.53f, 0.010f, form("lakeland") ? c.insert : c.seat, in(c.seatG, SEAT), 0.060f);     // armrest
         if (form("lakeland")) { patch(0.04f, 0.52f, 0.66f, 0.845f, 0.022f, c.trim, in(METAL, TRIM), 0.010f); patch(0.05f, 0.13f, 0.70f, 0.80f, 0.036f, rgb(0x6a38e0) * 0.16f, MatParams(MAT_EMISSIVE, 1)); }
+        if (dear()) for (float m : {1.f, -1.f}) { vec3 was(0); for (int i = 0; i <= 14; i++) { const float k = i / 14.f; const vec3 q = doorP(lerpf(z0, z1, lerpf(0.16f, 0.52f, k)), floor + w * (0.56f + 0.24f * std::pow(1.f - k, 1.6f)), 0.045f + 0.030f * std::sin(k * PI)) * vec3(m, 1, 1); if (i) t.addTube(was, q, 0.0115f, 0.0115f, 8, rgb(0xb4b8bc), in(METAL)); was = q; } } // a bow of brushed metal to pull it shut by
         patch(0.12f, 0.88f, 0.05f, 0.24f, 0.010f, dark, in(PLASTIC), 0.040f);       // pocket
         patch(0.13f, 0.87f, 0.235f, 0.250f, 0.052f, soft * 1.3f, in(PLASTIC));
         for (int side = 0; side < 2; side++) {
@@ -262,6 +289,7 @@ void fineCabin() {
     auto core = [&](vec3 p) { return vec3(p.x, dy - 0.16f, dz + 0.06f); };
     surf(t, 36, 39, [&](float u, float v) { return dashP(lerpf(-dw, dw, u), v, 0.f); }, core, soft, in(c.seatG == CLOTH ? PLASTIC : LEATHER));
     auto onDash = [&](float x0, float x1, float v0, float v1, float lift, vec3 col, MatParams m) { surf(t, std::max(2, (int)(std::fabs(x1 - x0) / 0.06f)), std::max(1, (int)((v1 - v0) * 26)), [&](float u, float v) { return dashP(lerpf(x0, x1, u), lerpf(v0, v1, v), lift); }, core, col, m); };
+    if (ringF - dz > 0.14f) grid(t, 12, 4, [&](float u, float v) { const float z = lerpf(dz + 0.30f, ringF + 0.10f, v), x = lerpf(-1.f, 1.f, u) * (doorP(std::min(z, ringF - 0.04f), dy - 0.05f, -0.01f).x); return Pt{vec3(x, dy - 0.040f + 0.01f * v, z), vec3(0, 1, 0)}; }, soft * 0.8f, in(PLASTIC), 1); // the deep shelf behind it
     auto V = [&](float i) { return i / (PN - 1); }; // by profile point
     if (form("lakeland")) { // a light pad across the whole front, and out of it toward the passenger a blade of brushed blue with a glow under its edge
         const vec3 pad = rgb(0xb4b1aa), blade = rgb(0x6f86a8), violet = rgb(0x7a3cff); onDash(-dw + 0.02f, dw - 0.02f, V(4.1f), V(7.9f), 0.004f, pad, in(LEATHER)); onDash(-dw + 0.03f, dw - 0.03f, V(7.55f), V(7.60f), 0.0055f, rgb(0x8f98a6), in(CLOTH, STITCH));
@@ -293,7 +321,8 @@ void fineCabin() {
     }
     // ---- centre stack
     const vec3 N = glm::normalize(vec3(0, 0.20f, -1)), U = glm::normalize(vec3(0, 1, 0.20f)), X(-1, 0, 0);
-    if (form("lakeland")) twinGlass(t, sx, dy, dz); else if (glassy) glassPanel(t, sx, dy, dz, c);
+    out.look = look();
+    if (out.look == TWIN) twinGlass(t, sx, dy, dz); else if (out.look == WRAP) wrapGlass(t, sx, dy, dz, c); else if (out.look == LONE) loneGlass(t, sx, dy, dz); else if (glassy) glassPanel(t, sx, dy, dz, c);
     else {
     Face st{vec3(0, dy - 0.135f, dz - 0.200f), X, U, N};
     pod(t, st.o - N * 0.035f + U * -0.03f, vec3(0.150f, 0.195f, 0.055f), soft, in(PLASTIC), 0.25f, 1, mat3(-X, U, -N), 16);
@@ -308,19 +337,14 @@ void fineCabin() {
             for (int k = 0; k <= 6; k++) { float a = -1.8f + k * 0.6f; disc(t, sf, x, y, 0.023f, 0.028f, a - 0.05f, a + 0.05f, 0.005f, rgb(0xd8c8a0), MatParams(MAT_EMISSIVE, 1)); }
             float a = -0.6f + i * 0.5f; disc(t, sf, x, y, 0.002f, 0.024f, a - 0.05f, a + 0.05f, 0.006f, rgb(0xe06020), MatParams(MAT_EMISSIVE, 1));
         }
-    } else { // screen with a map on it
-        slab(t, sf, 0, 0.016f, 0.098f, 0.044f, 0.006f, rgb(0x050607), in(SCREEN));
-        Face m{sf.o + N * 0.0065f, X, U, N};
-        slab(t, m, 0, 0.018f, 0.088f, 0.034f, 0.0004f, rgb(0x1c3444) * 0.55f, MatParams(MAT_EMISSIVE, 1));
-        for (float x : {-0.062f, -0.022f, 0.030f, 0.066f}) slab(t, m, x, 0.018f, 0.0016f, 0.034f, 0.0008f, rgb(0x6a8494) * 0.5f, MatParams(MAT_EMISSIVE, 1));
-        for (float y : {-0.004f, 0.022f, 0.040f}) slab(t, m, 0, y, 0.088f, 0.0014f, 0.0008f, rgb(0x6a8494) * 0.5f, MatParams(MAT_EMISSIVE, 1));
-        slab(t, m, 0.004f, 0.022f, 0.026f, 0.0022f, 0.0012f, rgb(0xd050c0) * 0.8f, MatParams(MAT_EMISSIVE, 1)); slab(t, m, 0.030f, 0.008f, 0.0022f, 0.0145f, 0.0012f, rgb(0xd050c0) * 0.8f, MatParams(MAT_EMISSIVE, 1));
-        disc(t, m, -0.022f, 0.022f, 0, 0.005f, 0, 2 * PI, 0.0016f, rgb(0xffffff) * 0.7f, MatParams(MAT_EMISSIVE, 1));
-        for (int i = 0; i < 5; i++) slab(t, m, -0.072f + i * 0.036f, -0.0225f, 0.010f, 0.0028f, 0.0005f, glow * 0.35f, MatParams(MAT_EMISSIVE, 1));
+    } else if (out.look == NAV) { // a small screen with a map on it
+        slab(t, sf, 0, 0.016f, 0.098f, 0.044f, 0.006f, rgb(0x050607), in(SCREEN)); page(sf, 0, 0.016f, 0.090f, 0.038f, 0.0066f, 0);
+    } else { // a radio of its time: a flap for the cassette with its label behind it, two rows of keys
+        slab(t, sf, 0, 0.018f, 0.098f, 0.042f, 0.007f, rgb(0x121315), in(PLASTIC)); const Face m{sf.o + N * 0.007f, X, U, N}; slab(t, m, 0, 0.026f, 0.055f, 0.012f, 0.0012f, rgb(0x050506), in(SCREEN)); slab(t, m, 0, 0.0375f, 0.055f, 0.0008f, 0.002f, CHROME * 0.5f, in(METAL)); slab(t, m, 0, 0.022f, 0.040f, 0.0035f, 0.0016f, rgb(0xb8a888), in(PLASTIC));
+        for (int i = 0; i < 6; i++) slab(t, m, -0.0625f + i * 0.025f, -0.006f, 0.0105f, 0.0060f, 0.005f, rgb(0x2b2d31), in(PLASTIC)); for (float q : {-1.f, 1.f}) knob(t, m, q * 0.080f, 0.026f, 0.0125f, 0.014f, btn, in(PLASTIC)); for (int i = 0; i < 6; i++) slab(t, m, -0.0625f + i * 0.025f, -0.006f, 0.0008f, 0.0024f, 0.0056f, rgb(0xd8b060) * 0.7f, MatParams(MAT_EMISSIVE, 1));
     }
-    // radio: a display, a row of buttons, two knobs; then the heater
-    slab(t, sf, 0, -0.052f, 0.052f, 0.010f, 0.002f, rgb(0x04070a), in(SCREEN));
-    for (int i = 0; i < 7; i++) if (i != 3) slab(t, {sf.o + N * 0.0024f, X, U, N}, -0.036f + i * 0.012f, -0.052f, 0.0035f, 0.0055f, 0.0004f, rgb(0x46d0c0) * 0.6f, MatParams(MAT_EMISSIVE, 1));
+    // the radio's display, a row of buttons, two knobs; then the heater
+    slab(t, sf, 0, -0.052f, 0.066f, 0.0115f, 0.002f, rgb(0x04070a), in(SCREEN)); page(sf, 0, -0.052f, 0.063f, 0.0100f, 0.0024f, 2);
     for (int i = 0; i < 6; i++) slab(t, sf, -0.0475f + i * 0.019f, -0.075f, 0.0080f, 0.0058f, 0.005f, rgb(0x3c3f44), in(PLASTIC));
     knob(t, sf, -0.088f, -0.060f, 0.015f, 0.018f, btn, in(PLASTIC)); knob(t, sf, 0.088f, -0.060f, 0.015f, 0.018f, btn, in(PLASTIC));
     for (int i = -1; i <= 1; i++) {
@@ -343,7 +367,7 @@ void fineCabin() {
     }
     vec3 face = sporty ? rgb(0x14100e) : muscle ? rgb(0x1a1612) : rgb(0x0b0c0e), ink = muscle ? rgb(0xffd890) : rgb(0xdce8f0);
     const MatParams LIT(MAT_EMISSIVE, 1);
-    if (form("lakeland")) { const vec3 n = glm::normalize(vec3(0, 0.30f, -1.f)), u = glm::normalize(vec3(0, 1.f, 0.30f)); out.dialAt[0] = vec3(sx, dy + 0.030f, dz - 0.19f) + u * 0.004f + n * 0.0030f; out.dialAt[1] = out.dialAt[2] = out.dialAt[0] - n * 0.06f; out.dialX = X; out.dialU = u; out.dialN = n; } // the other two are numbers on the glass
+    if (out.look >= LONE) { const vec3 n = glm::normalize(vec3(0, 0.30f, -1.f)), u = glm::normalize(vec3(0, 1.f, 0.30f)); out.dialAt[0] = vec3(sx, dy + 0.030f, dz - 0.19f) - n * 0.07f - vec3(0, 0.05f, 0); out.dialAt[1] = out.dialAt[2] = out.dialAt[0]; out.dialX = X; out.dialU = u; out.dialN = n; } // no needles: all of it is on the glass
     else {
     for (int k = 0; k < 2; k++) { // speed on the left, revs on the right
         float x = k ? 0.062f : -0.062f; int ticks = k ? 14 : 32;
@@ -520,10 +544,10 @@ void fineCabin() {
 // Its own mesh, centred on the hub: x across, y toward the driver, z up the rim.
 void steeringWheel(const Style& c, bool sporty, bool muscle) {
     MeshBuilder& t = out.steering;
-    if (form("lakeland")) { // flat at the bottom, a six-sided boss, switches framed in bright metal, the lowest spoke split
+    if (form("lakeland") || dear()) { // flat at the bottom, a six-sided boss, switches framed in bright metal, the lowest spoke split
         const vec3 black = rgb(0x1d1e21), satin = rgb(0xaab0b8); const Face f{vec3(0), vec3(-1, 0, 0), vec3(0, 0, 1), vec3(0, 1, 0)}; constexpr float R = 0.180f, r0 = 0.0160f; auto rim = [&](float a) { vec3 p(std::cos(a) * R, 0, std::sin(a) * R * 0.97f); p.z = p.z < -0.148f ? -0.148f - (-0.148f - p.z) * 0.22f : p.z; return p; };
         auto ring = [&](float a0, float a1, int n, float grow, vec3 col, MatParams m) { grid(t, n, 10, [&](float u, float v) { const float a = lerpf(a0, a1, u), b = v * 2 * PI; const vec3 p = rim(a), q = glm::normalize(rim(a + 0.02f) - rim(a - 0.02f)), k = glm::normalize(glm::cross(q, vec3(0, 1, 0))), out_ = glm::dot(k, p) < 0 ? -k : k; const vec3 nn = out_ * std::cos(b) + vec3(0, std::sin(b), 0); return Pt{p + nn * (r0 + grow), nn}; }, col, m, 1); };
-        ring(0, 2 * PI, 56, 0, black, in(LEATHER)); ring(PI * 0.5f - 0.62f, PI * 0.5f + 0.62f, 18, 0.0008f, rgb(0x08090b), MatParams(MAT_PAINT)); slab(t, f, 0, R * 0.97f, 0.011f, 0.0022f, r0 + 0.0022f, rgb(0x8a40ff) * 0.8f, MatParams(MAT_EMISSIVE, 1));
+        ring(0, 2 * PI, 56, 0, black, in(LEATHER)); ring(PI * 0.5f - 0.62f, PI * 0.5f + 0.62f, 18, 0.0008f, rgb(0x08090b), MatParams(MAT_PAINT)); if (!dear()) slab(t, f, 0, R * 0.97f, 0.011f, 0.0022f, r0 + 0.0022f, rgb(0x8a40ff) * 0.8f, MatParams(MAT_EMISSIVE, 1));
         auto plate = [&](std::vector<vec2> p, float y0, float y1, vec3 col, MatParams m) { const int n = (int)p.size(); for (int i = 0; i < n; i++) { const vec2 a = p[i], b = p[(i + 1) % n]; const vec3 A(-a.x, y1, a.y), B(-b.x, y1, b.y), dn(0, y1 - y0, 0); t.addQuad(A, B, B - dn, A - dn, col, m); t.addQuad(B, A, A - dn, B - dn, col, m); const uint32_t o = t.vertex({0, y1, 0}, {0, 1, 0}, col, {0, 0}, m), q = t.vertex(A, {0, 1, 0}, col, {0, 0}, m), w = t.vertex(B, {0, 1, 0}, col, {0, 0}, m); t.tri(o, q, w); t.tri(o, w, q); } }; // about the middle, seen by the driver
         plate({{-0.066f, 0.012f}, {-0.046f, 0.044f}, {0.046f, 0.044f}, {0.066f, 0.012f}, {0.048f, -0.046f}, {-0.048f, -0.046f}}, -0.012f, 0.026f, rgb(0x242629), in(LEATHER)); plate({{-0.052f, 0.010f}, {-0.037f, 0.034f}, {0.037f, 0.034f}, {0.052f, 0.010f}, {0.038f, -0.036f}, {-0.038f, -0.036f}}, 0.020f, 0.031f, rgb(0x2b2d31), in(LEATHER)); slab(t, f, 0, 0.002f, 0.0160f, 0.0060f, 0.0325f, satin, in(METAL)); slab(t, f, 0, 0.002f, 0.0130f, 0.0036f, 0.0330f, rgb(0x1b2c58), in(METAL));
         for (float m : {-1.f, 1.f}) { const Face g_{vec3(0, 0.004f, 0), f.X, f.U, f.N}; slab(t, g_, m * 0.112f, 0.004f, 0.056f, 0.0270f, 0.0060f, satin, in(METAL)); slab(t, g_, m * 0.110f, 0.004f, 0.0480f, 0.0215f, 0.0085f, rgb(0x17181b), in(PLASTIC)); for (int i = 0; i < 2; i++) for (int k = -1; k < 2; k += 2) slab(t, g_, m * (0.092f + i * 0.036f), 0.004f + k * 0.0140f, 0.0160f, 0.0062f, 0.0100f, rgb(0x2a2c30), in(PLASTIC)); slab(t, g_, m * 0.110f, 0.004f, 0.0300f, 0.0034f, 0.0120f, satin * 0.9f, in(METAL));

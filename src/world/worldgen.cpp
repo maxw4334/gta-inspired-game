@@ -1,5 +1,6 @@
 #include "airport/layout.h"
 #include "world/worldgen.h"
+#include <nlohmann/json.hpp>
 #include "builder/district.h"
 #include "world/kit_weights.h"
 #include "world/terrain_edit.h"
@@ -540,6 +541,7 @@ void cashSign(BuildCtx& b, const Wall& w, float u, float v, float out) {
     w.box(b.c.main, u, v, out, 1.5f, 0.18f, 0.04f, rgb(0x14201a)); letters(b.c.main, w, "$  CASH ONLY  $", u, v - 0.10f, out + 0.05f, 0.20f, rgb(0x30e070), MatParams(MAT_NEON, 0, 0, 7));
 }
 
+#include "world/venues.inl"
 // Furniture for walk-in landmarks. Front (door) is +z; the counter stands near the back wall.
 void furnish(BuildCtx& b, const Interior& in, LandmarkType t, Landmark& lm) {
     MeshBuilder& m = b.c.main;
@@ -670,6 +672,7 @@ for (float sz : {-0.255f, 0.255f}) for (float up : {0.03f, 0.222f}) m.addBox(vec
         break;
     }
     case LandmarkType::Store: case LandmarkType::Pharmacy: {
+        if (lm.garage == 1) { counterCol = rgb(0x20464a); gymRoom(b, in, cx, cw, cz); break; } // kind 1: a gym
         bool store = t == LandmarkType::Store;
         counterCol = store ? rgb(0x8f4436) : rgb(0xe8f0ec);
         for (float x : {cx - 3.4f, cx + 3.4f}) // two islands of shelves
@@ -1177,7 +1180,7 @@ bool buildPlace(BuildCtx& b, vec2 a, vec2 z, LandmarkType t, Landmark& lm) {
 }
 
 const char* const GARAGE_NAMES[] = {"Fresh Coat Auto", "Apex Motorworks", "Afterglow Customs", "Low Tide Salvage"}; // the catalogue in data/garages.json says the same
-void buildLandmark(BuildCtx& b, vec2 mn, vec2 mx, LandmarkType t, vec2& outMn, vec2& outMx, int kind = 0) {
+void buildLandmark(BuildCtx& b, vec2 mn, vec2 mx, LandmarkType t, vec2& outMn, vec2& outMx, int kind = 0, const char* title = nullptr) {
     if (t >= LandmarkType::GasStation) {
         // outdoor places fill more of the block, against the street (+z) edge
         bool big = t == LandmarkType::Construction || t == LandmarkType::Docks || t == LandmarkType::Mansion;
@@ -1208,7 +1211,7 @@ void buildLandmark(BuildCtx& b, vec2 mn, vec2 mx, LandmarkType t, vec2& outMn, v
     case LandmarkType::CarDealer: col = rgb(0xd8dde2); sign = rgb(0x30e0ff); hgt = 8; break;
     case LandmarkType::Garage: { static const uint32_t WALL[] = {0xc8c0a8, 0x3a4048, 0x4a3a5c, 0x7a5a44}, LIT[] = {0x40ff60, 0xff3a2a, 0xff40d0, 0xffa030}; col = rgb(WALL[kind]); sign = rgb(LIT[kind]); hgt = 7; break; }
     case LandmarkType::Bar: col = rgb(0x9a7a50); sign = rgb(0xffb030); hgt = 5; break;
-    case LandmarkType::Store: col = rgb(0xe8e2d4); sign = rgb(0xff5030); hgt = 5; break;
+    case LandmarkType::Store: col = kind == 1 ? rgb(0x38464c) : rgb(0xe8e2d4); sign = kind == 1 ? rgb(0x30d8e0) : rgb(0xff5030); hgt = 5; break;
     case LandmarkType::Barber: col = rgb(0xb8c4c8); sign = rgb(0xff4050); hgt = 5; break;
     case LandmarkType::Pharmacy: col = rgb(0xe8f0ea); sign = rgb(0x30e070); hgt = 5; break;
     case LandmarkType::Burger: col = rgb(0xf0d8a8); sign = rgb(0xffb820); hgt = 5; break;
@@ -1245,9 +1248,10 @@ void buildLandmark(BuildCtx& b, vec2 mn, vec2 mx, LandmarkType t, vec2& outMn, v
     } else {
         top = facadeBox(b, a, z, b.y + 0.15f, hgt, col, t == LandmarkType::Hospital ? 1 : 0, (uint8_t)b.r.next());
     }
+    const bool gym = t == LandmarkType::Store && kind == 1;
     if (small) { // its name over the door, and windows either side
         Wall w = wallOf(a, z, b.y + 0.15f, 0);
-        std::string name = LANDMARK_NAMES[(int)t]; for (char& ch : name) ch = (char)toupper(ch);
+        std::string name = title ? title : LANDMARK_NAMES[(int)t]; for (char& ch : name) ch = (char)toupper(ch);
         float cap = std::min(0.62f, w.len * 0.80f / (name.size() * 0.93f));
         w.box(b.c.front, w.len * 0.5f, 4.35f, 0.14f, w.len * 0.46f, 0.55f, 0.12f, rgb(0x1a1c20));
         letters(b.c.main, w, name.c_str(), w.len * 0.5f, 4.35f - cap * 0.5f, 0.275f, cap, sign, MatParams(MAT_NEON, 0, 0, 7));
@@ -1257,7 +1261,7 @@ void buildLandmark(BuildCtx& b, vec2 mn, vec2 mx, LandmarkType t, vec2& outMn, v
             w.box(b.c.trim, u, 2.45f, 0.09f, w.len * 0.12f, 0.05f, 0.012f, sign, MatParams(MAT_NEON, 0, 0, 7));
             letters(b.c.main, w, u < w.len * 0.5f ? "OPEN" : "24 HRS", u, 1.65f, 0.085f, 0.42f, sign, MatParams(MAT_NEON, 0, 0, 3));
         }
-        if (t == LandmarkType::Store || t == LandmarkType::Sneakers || t == LandmarkType::Electronics) cashSign(b, w, w.len * 0.5f, 2.93f, 1.98f); // money in the till: worth robbing
+        if ((t == LandmarkType::Store && !gym) || t == LandmarkType::Sneakers || t == LandmarkType::Electronics) cashSign(b, w, w.len * 0.5f, 2.93f, 1.98f); // money in the till: worth robbing
     } else {
     // big emissive sign bars on all four faces near the top
     b.c.main.addBox(vec3(c.x, top - 1.2f, a.y - 0.15f), vec3(h.x * 0.6f, 0.07f, 0.12f), sign, MatParams(MAT_NEON, 0, 0, 7));
@@ -1277,7 +1281,7 @@ void buildLandmark(BuildCtx& b, vec2 mn, vec2 mx, LandmarkType t, vec2& outMn, v
     }
     // door position: middle of the face nearest the block's south edge
     vec3 door(c.x, b.y + 0.2f, z.y + 1.5f);
-    Landmark lm{t, t == LandmarkType::Garage ? GARAGE_NAMES[kind] : LANDMARK_NAMES[(int)t], door, sign};
+    Landmark lm{t, title ? title : t == LandmarkType::Garage ? GARAGE_NAMES[kind] : LANDMARK_NAMES[(int)t], door, sign};
     lm.garage = kind;
     if (walkIn) {
         furnish(b, interior, t, lm);

@@ -690,7 +690,7 @@ private:
         float zs = lerpf(s.za1, s.zc1, is("van") ? 0.10f : is("suv") ? 0.22f : is("pickup") ? 0.26f : 0.36f) * L * 0.5f;
         if (is("van")) zs = s.za1 * L * 0.5f - 0.35f;
         // high enough to see over the dash, and far enough back for the wheel to clear it
-        float dz = ringF - 0.12f, dy = topAt(ringF) - 0.03f;
+        float dz = dashZ(), dy = topAt(ringF) - 0.03f;
         hip = std::max(hip, std::min(dy - 0.40f, roofY - 0.93f));
         zs = std::min(std::max(zs, doorB + (is("sports") || is("muscle") ? 0.30f : 0.22f)), std::min(dz - 0.24f - 0.50f, doorF - 0.22f)); // beside the door, ahead of its pillar
         if (form("dart") || form("arch")) zs = std::min(zs, s.za1 * L * .5f - .20f); // his head under the roof, not in the slope of the screen
@@ -741,6 +741,7 @@ private:
         vec3 mr = houseP(0, 0.86f); pod(t, vec3(0, mr.y, mr.z - 0.10f), vec3(0.11f, 0.032f, 0.016f), BLACK, MatParams(MAT_PAINT), 0.5f, 1);
         fineCabin();
     }
+    float dashZ() const { const float far_ = ringF - 0.12f; if (static const bool tell = getenv("BK_DASH"); tell) printf("dash %s %.2f\n", d.id.c_str(), far_ - seatPos.z); return std::min(far_, seatPos.z + 1.06f); } // where the windscreen reaches far forward, the dashboard does not go with it
     vec3 wheelCentre() const { return seatPos + vec3(0, 0.30f, 0.44f); }
 #include "game/car_cabin.inl"
 #include "game/car_faces.inl"

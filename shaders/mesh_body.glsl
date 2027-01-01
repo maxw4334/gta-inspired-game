@@ -35,6 +35,7 @@ const uint MAT_DEFAULT = 0u, MAT_FACADE = 1u, MAT_ROAD = 2u, MAT_TERRAIN = 3u, M
 #endif
 
 #ifndef CHARACTER
+layout(set = 0, binding = 14) uniform sampler2D screenMap; // what the screens in the car show (Game::drawCarScreens)
 // ---- shops seen through their windows: clothes, goods, food, screens, pictures, services
 vec3 shopWall(int trade, float k) {
     if (trade == 0) return mix(vec3(0.80, 0.74, 0.66), vec3(0.74, 0.60, 0.58), k);
@@ -507,6 +508,9 @@ void main() {
         } else { // painted sheet metal: ribs, rust at the edge
             float r = vUV.x / 0.11, f = abs(fract(r) - 0.5) * 2.0; albedo *= (0.80 + 0.24 * mix(0.5, f, k)) * (0.80 + 0.28 * dirt); albedo = mix(albedo, vec3(0.24, 0.11, 0.05), 0.55 * smoothstep(0.70, 0.86, dirt)); spec = 0.18; gloss = 30.0;
         }
+    } else if (mat == MAT_EMISSIVE && vParams.y == 40u) { // a screen in a car
+        vec2 a = dFdx(vUV) * 0.25, b = dFdy(vUV) * 0.25; vec3 c = (texture(screenMap, vUV + a + b).rgb + texture(screenMap, vUV + a - b).rgb + texture(screenMap, vUV - a + b).rgb + texture(screenMap, vUV - a - b).rgb) * 0.25;
+        emissive += pow(c, vec3(2.2)) * mix(2.3, 0.62, night); albedo = vec3(0.012); spec = 0.03; gloss = 140.0;
     } else if (mat == MAT_EMISSIVE) {
         // vParams.y: 1 = always on, 2 = only at night, 3 = brake/tail (instance driven)
         float on = vParams.y == 2u ? night : 1.0;
@@ -680,7 +684,7 @@ void main() {
         hall = (mix(vec3(0.16, 0.15, 0.13), vec3(0.40, 0.37, 0.32), smoothstep(-0.1, 0.6, R.y)) + vec3(1.0, 0.94, 0.84) * tubes * 0.5) / max(g.ambientSky.w, 0.2);
         if (mat != MAT_PAINT && spec > 0.0) refl = hall * min(spec, 0.8) * (0.10 + 0.6 * fres);
     }
-    if (cabin) refl = mix(refl, vec3(dot(refl, vec3(0.30, 0.59, 0.11))), 0.55) * (indoor ? 0.45 : 1.0); // through the windows, not straight from the sky
+    if (cabin) refl = mix(refl, vec3(dot(refl, vec3(0.30, 0.59, 0.11))), 0.55) * (indoor ? 0.45 : 1.0) * (vParams.w == 5u ? 0.8 : 0.35); // through the windows, not straight from the sky
     if (room && mat == MAT_SIDEWALK && n.y > 0.5) refl += lampsHere * (0.035 + fres * 0.5);
     bool burnt = (uint(max(vInst.w, 0.0) + 0.5) & 16u) != 0u;
     if (mat == MAT_PAINT && burnt) { refl *= 0.15; specular *= 0.1; }

@@ -40,7 +40,8 @@ void build(Gen& g,uint32_t seed){
             w.parking.push_back({vec3(x,2.08f,z+n*3.4f),x<1590?PI*.5f:-PI*.5f,District::Port});
     for(int k:{0,2,3}){
         auto p=psia::pads[k];
-        w.air.stands.push_back({p.kind,{p.x,2.1f,p.z},PI*.5f,rgb(0xf6f6ef),rgb(0x245081)});
+        const bool gate=p.kind==4; // at the gate with its nose to the building, the left door under the bridge
+        w.air.stands.push_back({p.kind,{gate?1711.8f:p.x,2.1f,p.z},gate?-PI*.5f:PI*.5f,rgb(0xf6f6ef),rgb(0x245081)});
     }
     w.sidewalks.push_back({{1635,-1015},{1639,-765},2.06f,District::Port});
     w.landmarks.push_back({LandmarkType::Airstrip,"PSIA Arrivals",{1637,2.1f,-920},rgb(0x20baca)});
@@ -49,8 +50,12 @@ void build(Gen& g,uint32_t seed){
     for(float x:{1555.f,1605.f}){
         BuildCtx b{g,w.chunkAt(x,-1085),1.85f,District::Port,r};
         vec2 a,z;
-        buildLandmark(b,{x-10,-1096},{x+10,-1073},x==1555?LandmarkType::Burger:LandmarkType::Store,a,z);
-        w.landmarks.back().name=x==1555?"Redeye Burgers":"Jetstream Fitness";
+        buildLandmark(b,{x-10,-1096},{x+10,-1073},x==1555?LandmarkType::Burger:LandmarkType::Store,a,z,x==1555?0:1,x==1555?"Redeye Burgers":"Jetstream Fitness");
     }
+    venueLot(g,1536,1617,-1074.5f,-1060,1570);
+    // Which way round the lane goes is in data/venues.json: west side first, or, with the driver next to the building, east side first.
+    bool eastFirst=false; { std::string doc; if(loadGameFile("data/venues.json",doc))if(auto j=nlohmann::json::parse(doc,nullptr,false);!j.is_discarded())try{eastFirst=j.at("drive_thru").at("spline").at(1).at(0).get<float>()>1555;}catch(...){} }
+    if(eastFirst)driveThru(g,{1565.4f,2,-1085},1,{1546,2,-1085},-1,1570,1540,-1107,-1064);
+    else driveThru(g,{1543.4f,2,-1085},-1,{1564,2,-1085},1,1540,1570,-1107,-1064);
 }
 }

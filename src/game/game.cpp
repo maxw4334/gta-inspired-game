@@ -958,6 +958,7 @@ void Game::update(float dt) {
         if (t > v[5] && t < v[6]) input->a.move = vec2(v[3], v[4]);
     }
     if (!afloat() && a.coverPressed && !current && wastedTimer < 0 && bustedTimer < 0 && transfer.remaining <= 0 && !tumble.down) { takeCover(); if (getenv("BK_COVER")) LOGI("cover %d kind high=%d car=%d at %.1f %.1f", cover.on, cover.high, cover.car != nullptr, cover.home.x, cover.home.z); }
+    if (static const char* e = getenv("BK_USE"); e) { static float t = (float)atof(e); if (gameTime > t) { input->a.enterExitPressed = true; t = 1e9f; } } // debug: the use key, at this second
     if (a.jumpPressed) jumpQueued = true;
     const bool usedVenue=visitVenue(dt,a.enterExitPressed && !flight.active && wastedTimer<0);
     if (!usedVenue && a.enterExitPressed && !flight.active && wastedTimer < 0) {
@@ -1595,7 +1596,7 @@ void Game::render() {
     lap("cars"); renderDebris();
     renderCrews(); lap("crews");
     peds.render(*renderer, cube, cam.pos, alpha); lap("peds");
-    renderClerks(); renderHeist(); renderPayday();
+    renderClerks(); renderHeist(); renderPayday(); renderGym();
     if (opts.lineup > 0) renderLineup();
     effects.render(*renderer, cube, cam.pos);
     for (auto& g : grenades) {
@@ -1634,7 +1635,7 @@ void Game::render() {
         } else if (tumble.lying) {
             HumanPose up = player.pose; solveHuman(skeleton(player.outfit.female), up, bp); riseBlend(*tumble.lying, tumble.fall, bp);
             drawHumanPosed(*renderer, glm::rotate(glm::translate(mat4(1.f), player.position()), player.yaw, vec3(0, 1, 0)), bp, up, player.outfit, cam.pos);
-        } else { HumanPose now = player.poseAt(alpha); theftPose(now, root); heistPose(now, root); paydayPose(now, root); talkPose(now); climbPose(now); drawHuman(*renderer, root, now, player.outfit, cam.pos); if (take > 0 || goodsHeld() > 0 || marked > 0) { BonePose bag; solveHuman(skeleton(player.outfit.female), now, bag); drawDuffel(bag, root); } }
+        } else { HumanPose now = player.poseAt(alpha); theftPose(now, root); heistPose(now, root); paydayPose(now, root); talkPose(now); climbPose(now); mat4 at_ = root; gymPose(now, at_); drawHuman(*renderer, at_, now, player.outfit, cam.pos); if (take > 0 || goodsHeld() > 0 || marked > 0) { BonePose bag; solveHuman(skeleton(player.outfit.female), now, bag); drawDuffel(bag, root); } }
     }
     drawLightning();
     Headlight head;
@@ -1656,6 +1657,7 @@ void Game::render() {
         L.ambientSky += vec3(0.018f, 0.022f, 0.034f) * darkEye; L.ambientGround += vec3(0.009f, 0.0105f, 0.0145f) * darkEye; L.moonIntensity += 0.20f * darkEye;
         nightCars(L, lights);
     }
+    drawCarScreens(L.night);
     lap("lamps"); ui::begin(&renderer->ui(), W, H, H / 1080.f);
     if (!bare) drawHud(L); lap("hud");
     CameraView shown = cam;
@@ -1746,6 +1748,11 @@ void Game::drawHud(const Lighting& L) {
         drawGarage(W, H, s);
         if (current && garage.open) {}
         else if (flight.active && current) drawPlaneHud(W, H, s);
+        else if (current && firstPerson && !rearView && input->lastDevice != InputDevice::Touch) { // at the wheel the dashboard says it: nothing in front of its map
+            const int look = current->def.nearSource->look; const float x = W - 24 * s, y = H - 34 * s; // 3 and up have the speed in figures
+            if (look < 3) { const int g = current->gear(); snprintf(buf, sizeof buf, "%d MPH   %s", (int)std::lround(current->speed() * 2.23694f), g < 0 ? "R" : g == 0 ? "N" : current->def.ev ? "D" : std::to_string(g).c_str()); ui::text(x, y, buf, 20 * s, vec4(1, 1, 1, 0.9f), 2); }
+            if (const Vehicle& v = *current; v.def.esc && v.escWork > 0.12f && std::fmod(gameTime, 0.16) < 0.10) ui::text(x - 200 * s, y + 3 * s, "ESC", 15 * s, vec4(1, 0.72f, 0.15f, 1), 2);
+        }
         else if (current) {
             float mph = current->speed() * 2.23694f;
             snprintf(buf, sizeof(buf), "%d", (int)std::lround(mph));
@@ -1787,6 +1794,7 @@ void Game::drawHud(const Lighting& L) {
         if (districtTimer > 0 && !garage.open) {
             float al = saturate(districtTimer);
             if (touchHud) ui::text(W * 0.5f, H * 0.14f, districtName(lastDistrict), 30 * s, vec4(1, 0.85f, 0.4f, al), 1);
+            else if (current && firstPerson && !rearView) ui::text(W * 0.5f, 34 * s, districtName(lastDistrict), 24 * s, vec4(1, 0.85f, 0.4f, al), 1); // above the road, not over the dashboard
             else ui::text(W - 40 * s, H - (current ? 230 : 90) * s, districtName(lastDistrict), 30 * s, vec4(1, 0.85f, 0.4f, al), 2);
         }
         if (savedMark > 0 && !garage.open) ui::text(touchHud ? W * 0.5f : W - 40 * s, H - 40 * s, "Saved", 18 * s, vec4(0.8f, 0.9f, 1.f, 0.8f * saturate(savedMark)), touchHud ? 1 : 2);
@@ -2372,7 +2380,7 @@ void Game::shutdown() {
     vehicleLib.destroy(*renderer);
     for (auto* m : ownMeshes) renderer->destroyMesh(m); ownMeshes.clear();
     shutdownAir();
-    renderer->destroyMesh(cube); renderer->destroyMesh(helmetMesh); for (auto*& m : pumpMesh) { renderer->destroyMesh(m); m = nullptr; }
+    renderer->destroyMesh(gymLook.bag); gymLook.bag = nullptr; renderer->destroyMesh(cube); renderer->destroyMesh(helmetMesh); for (auto*& m : pumpMesh) { renderer->destroyMesh(m); m = nullptr; }
     world.destroy(*renderer);
     physics.shutdown();
 }

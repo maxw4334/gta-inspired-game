@@ -4,6 +4,8 @@
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <mutex>
+#include <string>
 #include <random>
 #include <thread>
 #include <vector>
@@ -17,6 +19,7 @@ class CarRadio {
     std::atomic<bool> quit{false}, active{false};
     std::thread worker;
     float gain = 0;
+    std::mutex naming; std::string name; // of the song that plays
 
     void stream(Path folder, unsigned rate) {
         using namespace std::chrono_literals;
@@ -46,6 +49,7 @@ class CarRadio {
 #else
                 if (ma_decoder_init_file(file.c_str(), &cfg, &decoder) != MA_SUCCESS) continue;
 #endif
+                bool fresh = true;
                 while (!quit) {
                     unsigned h = head.load(std::memory_order_relaxed), pos = h % capacity;
                     unsigned freeFrames = capacity - (h - tail.load(std::memory_order_acquire));
@@ -57,6 +61,7 @@ class CarRadio {
                         head.store(h + unsigned(count), std::memory_order_release);
                         if (last != file) last = file;
                         if (!played) status = Playing;
+                        if (fresh) { fresh = false; auto n = file.stem().u8string(); std::lock_guard<std::mutex> l(naming); name.assign(reinterpret_cast<const char*>(n.data()), n.size()); }
                         played = true;
                     }
                     if (!count || result != MA_SUCCESS) break;
@@ -75,6 +80,8 @@ public:
     }
     ~CarRadio() { quit = true; if (worker.joinable()) worker.join(); }
     void enable(bool on) { active = on; }
+    bool on() const { return active; }
+    std::string title() { std::lock_guard<std::mutex> l(naming); return name; }
     void read(float* dst, unsigned frames) {
         unsigned t = tail.load(std::memory_order_relaxed);
         unsigned available = head.load(std::memory_order_acquire) - t;

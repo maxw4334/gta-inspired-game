@@ -7,6 +7,7 @@ enum class CarPart : uint8_t { MirrorL, MirrorR, PlateF, PlateR, Wing, SillL, Si
 struct CarMeshes {
     MeshBuilder paint, trim, glass;
     MeshBuilder cabin, fine;          // the cabin as seen from a distance, and up close
+    MeshBuilder screen; int look = 0; vec2 wide{0}, dial{0}, strip{0}; // glass that shows the live picture (Game::drawCarScreens): which pages, and how large in it
     MeshBuilder steering, needle;     // the parts that move: centred on themselves
     vec3 dialAt[3]{}, dialX{0}, dialU{0}, dialN{0}; // speed and revs: middle of the dials; right, up and toward the driver
     // for crash damage: which vertices belong to what

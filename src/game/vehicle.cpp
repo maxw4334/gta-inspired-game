@@ -146,7 +146,7 @@ bool VehicleLibrary::load(Renderer& r) {
         CarMeshes &full = *d.nearSource, &cheap = *d.farSource;
         buildCar(d, full, cheap, d.seat, d.seatDrop, d.lightBar, d.eye);
         d.paintMesh = r.createMesh(full.paint); d.trimMesh = r.createMesh(full.trim); d.glassMesh = r.createMesh(full.glass);
-        d.cabinMesh = r.createMesh(full.cabin); d.fineMesh = r.createMesh(full.fine); d.steerMesh = r.createMesh(full.steering); d.needleMesh = r.createMesh(full.needle); fineTris += full.fine.idx.size() / 3;
+        d.cabinMesh = r.createMesh(full.cabin); d.fineMesh = r.createMesh(full.fine); d.screenMesh = full.screen.empty() ? nullptr : r.createMesh(full.screen); d.steerMesh = r.createMesh(full.steering); d.needleMesh = r.createMesh(full.needle); fineTris += full.fine.idx.size() / 3;
         d.farPaint = r.createMesh(cheap.paint); d.farTrim = r.createMesh(cheap.trim);
         d.spoilerAt = full.spoilerAt; d.spoilerHalf = full.spoilerHalf; d.wingEnd = full.wingEnd; d.farWingEnd = cheap.wingEnd;
         d.cabinF = full.cabinF; d.cabinR = full.cabinR; d.deckLow = -(d.size.y - d.clearance) * 0.5f + 0.12f;
@@ -170,7 +170,7 @@ bool VehicleLibrary::load(Renderer& r) {
 }
 
 void VehicleLibrary::destroy(Renderer& r) {
-    for (auto& d : defs) for (GpuMesh* m : {d.paintMesh, d.trimMesh, d.glassMesh, d.farPaint, d.farTrim, d.cabinMesh, d.fineMesh, d.steerMesh, d.needleMesh}) r.destroyMesh(m);
+    for (auto& d : defs) for (GpuMesh* m : {d.paintMesh, d.trimMesh, d.glassMesh, d.farPaint, d.farTrim, d.cabinMesh, d.fineMesh, d.screenMesh, d.steerMesh, d.needleMesh}) r.destroyMesh(m);
     for (auto& d : defs) for (GpuMesh* m : d.partMesh) r.destroyMesh(m);
     for (auto& w : wheelMesh) for (auto& l : w) for (auto*& m : l) { r.destroyMesh(m); m = nullptr; }
     for (auto*& m : roofLoad) { r.destroyMesh(m); m = nullptr; }
@@ -1065,7 +1065,8 @@ void Vehicle::render(Renderer& r, const VehicleLibrary& lib, dvec3 cam, float al
             mat4 hub = bodyM * glm::translate(mat4(1.f), def.seat + vec3(0, 0.30f, 0.44f)) * glm::mat4_cast(glm::angleAxis(-1.12f, vec3(1, 0, 0)) * glm::angleAxis(-clampf(steerAmount(), -1.f, 1.f) * 0.75f, vec3(0, 1, 0)));
             InstanceData si = makeInstance(hub, cam); si.color = ci.color; si.params = ci.params;
             r.draw(def.steerMesh, si, false);
-            if (inside || dist < 6.f) {
+            if (def.screenMesh && screensOf && !wrecked && occupied && (this == screensOf || c.look == screensOf->def.nearSource->look)) r.draw(def.screenMesh, ci, false);
+            if ((inside || dist < 6.f) && c.look < 3) { // the others have it all on the glass
                 float turn[3] = {saturate(std::fabs(forwardSpeed()) * 2.237f / 160.f), !occupied ? 0.f : def.ev ? 0.28f + 0.70f * appliedThrottle - 0.26f * saturate(regen() / 1.15f) : saturate(revsShown / (def.maxRpm * 1.12f)), saturate(fuel)};
                 static_cast<void>(turn[2]); if (def.ev) { static float shown = 0.28f; if (playerDriving) { shown += (turn[1] - shown) * 0.18f; turn[1] = shown; } }
                 for (int k = 0; k < 2; k++) {

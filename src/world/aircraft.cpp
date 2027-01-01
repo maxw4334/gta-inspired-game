@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <functional>
+#include "stb_easy_font.h"
 
 namespace aircraft {
 namespace {
@@ -79,6 +80,46 @@ void engine(MeshBuilder& m, vec3 c, float len, float r, vec3 paint, vec3 trim) {
     for (float s : {-1.f, 1.f}) m.addOrientedBox(c + vec3(s * r * 0.48f, 0.02f, -0.052f), vec3(r * 0.2f, r * 0.22f, 0.03f), mat3(1.f), DARK, M); // air intakes
     m.addTube(c + vec3(r * 0.5f, -r * 0.95f, -len * 0.3f), c + vec3(r * 0.56f, -r * 1.25f, -len * 0.42f), 0.05f, 0.05f, 8, rgb(0x5a4a40), M);
 }
+// A twin with its engines under the wings, for about eighty people. Thirty meters long and as wide; the wheels stand where the physics has them.
+void airliner(MeshBuilder& m, vec3 paint, vec3 trim, bool gear) {
+    const vec3 Y(0, 1, 0), flap = glm::mix(paint, vec3(0.5f), 0.20f), metal = rgb(0xaab0b6), wingCol = rgb(0xb4babf), red = rgb(0xff2010), green = rgb(0x18ff50);
+    const std::vector<Ring> R = {{-14.5f, 5.02f, 0.14f, 0.16f, 0.18f, 2}, {-12.f, 4.72f, 0.74f, 0.76f, 0.86f, 2}, {-9.f, 4.34f, 1.24f, 1.30f, 1.36f, 2}, {-6.f, 4.06f, 1.50f, 1.58f, 1.60f, 2}, {-3.f, 4.f, 1.54f, 1.62f, 1.64f, 2}, {6.f, 4.f, 1.54f, 1.62f, 1.64f, 2}, {9.f, 3.98f, 1.52f, 1.58f, 1.62f, 2}, {11.f, 3.86f, 1.38f, 1.32f, 1.48f, 2}, {12.6f, 3.62f, 1.04f, 0.86f, 1.12f, 2}, {13.7f, 3.40f, 0.60f, 0.48f, 0.68f, 2}, {14.3f, 3.28f, 0.12f, 0.10f, 0.14f, 2}};
+    auto ring = [&](float z) { int i = 0; while (i + 2 < (int)R.size() && R[i + 1].z < z) i++; return blend(R, i + saturate((z - R[i].z) / (R[i + 1].z - R[i].z))); };
+    const float line = -15.f; // below the cabin windows: the color comes up from the belly toward the tail
+    loft(m, R, vec3(0), [&](float z, float deg, vec3& c, MatParams& mp) { c = deg < line - 12.f || z < -13.4f ? trim : paint; if (deg < -52.f && z > -9.f) c = rgb(0x9aa0a6); mp = P; }, 36, 6);
+    // A piece of something lying on the skin: z from, to; angle from, to (0 the left side, 90 the top, 180 the right)
+    auto patch = [&](float z0, float z1, float a0, float a1, float lift, vec3 col, MatParams mp, int nz = 2, int na = 3) { auto at = [&](float u, float v) { const Ring r = ring(lerpf(z0, z1, u)); const float a = glm::radians(lerpf(a0, a1, v)); const vec3 q = on(r, a), o(0, r.y, r.z); return q + glm::normalize(q - o) * lift; }; for (int i = 0; i < nz; i++) for (int k = 0; k < na; k++) { const vec3 a = at((float)i / nz, (float)k / na), c = at((i + 1.f) / nz, (k + 1.f) / na); face(m, a, at((float)i / nz, (k + 1.f) / na), c, at((i + 1.f) / nz, (float)k / na), (a + c) * .5f - vec3(0, 4.f, (a.z + c.z) * .5f), col, mp); } };
+    { // the color along the side, its edge a smooth curve that climbs to the fin; a thin bright line over it
+        auto edge = [&](float z) { return line - 8.f + 112.f * smoothstepf(-5.f, -13.4f, z); }; auto at = [&](float z, float d, bool r, float lift) { const Ring q = ring(z); const float a = glm::radians(r ? 180.f - d : d); const vec3 p = on(q, a), o(0, q.y, q.z); return p + glm::normalize(p - o) * lift; };
+        const int N = 60; for (bool r : {false, true}) for (int i = 0; i < N; i++) { const float a = lerpf(-13.5f, 13.2f, i / (float)N), b = lerpf(-13.5f, 13.2f, (i + 1.f) / N), ea = edge(a), eb = edge(b); for (int k = 0; k < 8; k++) { const float u = k / 8.f, v = (k + 1) / 8.f; const vec3 p = at(a, lerpf(-34.f, ea, u), r, .012f); face(m, p, at(a, lerpf(-34.f, ea, v), r, .012f), at(b, lerpf(-34.f, eb, v), r, .012f), at(b, lerpf(-34.f, eb, u), r, .012f), p - vec3(0, 4.f, p.z), trim, P); } const vec3 p = at(a, ea, r, .014f); face(m, p, at(a, ea + 3.5f, r, .014f), at(b, eb + 3.5f, r, .014f), at(b, eb, r, .014f), p - vec3(0, 4.f, p.z), metal, P); }
+    }
+    for (float z = -9.4f; z < 7.9f; z += 0.53f) for (bool r : {false, true}) { if (std::fabs(z - 0.7f) < 0.3f) continue; const float a = r ? 180 - 20.f : 20.f, h = r ? -5.6f : 5.6f; patch(z - 0.15f, z + 0.15f, a - h * 1.25f, a + h * 1.25f, 0.016f, rgb(0xd2d6d8), P, 1, 2); patch(z - 0.11f, z + 0.11f, a - h, a + h, 0.022f, GLASS, G, 1, 2); }
+    for (auto& w : {vec4(11.85f, 12.52f, 54, 88), vec4(11.85f, 12.52f, 92, 126), vec4(11.45f, 12.32f, 29, 51), vec4(11.45f, 12.32f, 129, 151), vec4(10.86f, 11.38f, 25, 46), vec4(10.86f, 11.38f, 134, 155)}) { patch(w.x - .05f, w.y + .05f, w.z - 2.f, w.w + 2.f, 0.008f, DARK, M, 3, 4); patch(w.x, w.y, w.z, w.w, 0.016f, GLASS, G, 3, 4); }
+    for (float z : {8.75f, -10.2f}) for (bool r : {false, true}) { const float s = r ? -1.f : 1.f, mid = r ? 180.f : 0.f; auto A = [&](float d) { return mid + s * d; }; for (float e : {-0.44f, 0.44f}) patch(z + e - 0.018f, z + e + 0.018f, A(-32), A(36), 0.017f, DARK, M, 1, 6); for (float d : {-32.f, 36.f}) patch(z - 0.44f, z + 0.44f, A(d - .6f), A(d + .6f), 0.017f, DARK, M, 1, 1); patch(z - 0.08f, z + 0.08f, A(16), A(25), 0.012f, GLASS, G, 1, 2); patch(z - 0.30f, z - 0.14f, A(-3), A(1), 0.02f, metal, P, 1, 1); } // doors
+    for (float z : {3.9f, -6.2f}) patch(z - 0.7f, z + 0.7f, 218, 246, 0.008f, rgb(0x868c92), P, 2, 3); // holds
+    { // the name along the cabin, over the windows
+        static char buf[20000]; const char* name = "SOLACE"; const int n = stb_easy_font_print(0, 0, const_cast<char*>(name), nullptr, buf, sizeof buf); struct V { float x, y, z; unsigned char c[4]; }; const V* v = (const V*)buf; const float k = 0.115f;
+        for (bool r : {false, true}) for (int q = 0; q < n; q++) { const V& a = v[q * 4]; const V& b = v[q * 4 + 2]; const float w = (float)stb_easy_font_width(const_cast<char*>(name)); auto Z = [&](float x) { return r ? 3.0f - w * k * .5f + x * k : 3.0f + w * k * .5f - x * k; }; auto D = [&](float y) { const float d = 62.f - y * 3.2f; return r ? 180.f - d : d; }; patch(std::min(Z(a.x), Z(b.x)), std::max(Z(a.x), Z(b.x)), D(a.y), D(b.y), 0.010f, trim, P, 1, 2); } }
+    loft(m, {{-4.6f, 2.62f, 0.30f, 0.3f, 0.10f, 2.4f}, {-3.f, 2.60f, 1.30f, 0.5f, 0.42f, 2.6f}, {1.f, 2.60f, 1.52f, 0.5f, 0.50f, 2.6f}, {3.4f, 2.62f, 1.30f, 0.5f, 0.42f, 2.6f}, {4.8f, 2.66f, 0.30f, 0.3f, 0.12f, 2.4f}}, vec3(0), [&](float, float, vec3& c, MatParams& mp) { c = rgb(0x9aa0a6); mp = P; }, 24, 4); // where the wings go through
+    for (float s : {-1.f, 1.f}) {
+        wing(m, vec3(s * 1.1f, 2.72f, 3.5f), vec3(s * 4.9f, 3.08f, 1.15f), 5.9f, 3.55f, 0.125f, Y, wingCol, wingCol, flap); wing(m, vec3(s * 4.9f, 3.08f, 1.15f), vec3(s * 14.5f, 3.98f, -3.9f), 3.55f, 1.45f, 0.105f, Y, wingCol, wingCol, flap);
+        wing(m, vec3(s * 14.5f, 3.98f, -3.9f), vec3(s * 15.15f, 5.75f, -5.25f), 1.42f, 0.55f, 0.07f, glm::normalize(vec3(-s, 0.35f, 0)), trim, trim, trim); lamp(m, vec3(s * 14.62f, 4.02f, -4.0f), s > 0 ? red : green);
+        for (float k : {0.10f, 0.42f, 0.70f}) { const float x = lerpf(4.9f, 14.5f, k), y = lerpf(3.08f, 3.98f, k) - 0.12f, z = lerpf(1.15f, -3.9f, k) - lerpf(3.55f, 1.45f, k); loft(m, {{-0.55f, 0.02f, 0.02f, 0.03f, 0.03f, 2}, {-0.1f, -0.03f, 0.09f, 0.10f, 0.12f, 2}, {0.8f, -0.02f, 0.10f, 0.10f, 0.13f, 2}, {1.3f, 0.04f, 0.02f, 0.03f, 0.03f, 2}}, vec3(s * x, y, z), [&](float, float, vec3& c, MatParams& mp) { c = wingCol; mp = P; }, 10, 3); }
+        // the engine: a bright lip, the fan behind it, the hot end and its cone
+        const vec3 e(s * 4.9f, 1.82f, 2.6f);
+        loft(m, {{-2.05f, 0, 0.66f, 0.66f, 0.66f, 2}, {-1.2f, 0, 0.84f, 0.84f, 0.84f, 2}, {0.3f, 0, 0.93f, 0.93f, 0.95f, 2}, {1.2f, 0, 0.91f, 0.91f, 0.90f, 2}, {1.62f, 0, 0.80f, 0.80f, 0.79f, 2}}, e, [&](float z, float, vec3& c, MatParams& mp) { c = z > 1.28f ? rgb(0xd6dade) : z > 0.95f ? paint : trim; mp = P; }, 28, 5);
+        m.addTube(e + vec3(0, 0, 1.615f), e + vec3(0, 0, 1.635f), 0.72f, 0.72f, 26, rgb(0x101214), M); for (int k = 0; k < 18; k++) { const float a = 2 * PI * k / 18; m.addOrientedBox(e + vec3(std::cos(a), std::sin(a), 0) * 0.45f + vec3(0, 0, 1.645f), vec3(0.25f, 0.055f, 0.005f), glm::mat3_cast(glm::angleAxis(a, vec3(0, 0, 1)) * glm::angleAxis(0.55f, vec3(1, 0, 0))), rgb(0x6c7278), P); } m.addTube(e + vec3(0, 0, 1.64f), e + vec3(0, 0, 1.90f), 0.20f, 0.02f, 14, rgb(0x2a2d31), P); m.addOrientedBox(e + vec3(0.07f, 0.06f, 1.75f), vec3(0.035f, 0.012f, 0.05f), mat3(1.f), rgb(0xf0f0f0), M);
+        m.addTube(e + vec3(0, 0, -2.0f), e + vec3(0, 0, -2.55f), 0.46f, 0.36f, 20, rgb(0x5a5650), P); m.addTube(e + vec3(0, 0, -2.5f), e + vec3(0, 0, -3.0f), 0.24f, 0.03f, 14, rgb(0x3a3733), P);
+        for (int k = 0; k < 6; k++) { const float u = k / 6.f, z = lerpf(0.9f, -2.6f, u); m.addOrientedBox(e + vec3(0, lerpf(0.92f, 1.02f, u), z), vec3(0.10f, lerpf(0.10f, 0.26f, std::min(1.f, u * 2)), 0.32f), mat3(1.f), paint, P); } // what it hangs from
+        wing(m, vec3(s * 0.45f, 5.15f, -10.3f), vec3(s * 5.1f, 5.55f, -12.75f), 2.9f, 1.25f, 0.095f, Y, wingCol, wingCol, flap);
+        if (gear) { leg(m, vec3(s * 3.15f, 2.85f, -1.55f), vec3(s * 3.41f, 0.70f, -1.76f), 0.12f); m.addTube(vec3(s * 1.7f, 2.45f, -1.7f), vec3(s * 3.35f, 1.35f, -1.72f), 0.06f, 0.06f, 8, STEEL, P); for (float k : {-0.26f, 0.26f}) wheel(m, vec3(s * 3.41f + k, 0.66f, -1.76f), 0.66f, 0.15f); m.addOrientedBox(vec3(s * 3.72f, 1.85f, -1.65f), vec3(0.02f, 0.72f, 0.42f), mat3(1.f), rgb(0x9aa0a6), P); }
+        m.addSphere(vec3(s * 1.5f, 2.78f, 3.55f), 0.11f, 8, rgb(0xfff6e0), MatParams(MAT_EMISSIVE, 2)); // landing lights in the roots
+    }
+    wing(m, vec3(0, 5.35f, -8.6f), vec3(0, 9.42f, -12.55f), 4.5f, 1.85f, 0.095f, vec3(1, 0, 0), trim, trim, glm::mix(trim, vec3(0.1f), 0.25f)); wing(m, vec3(0, 5.35f, -6.6f), vec3(0, 6.45f, -9.55f), 3.2f, 0.9f, 0.05f, vec3(1, 0, 0), trim, trim, trim);
+    for (float s : {-1.f, 1.f}) for (int k = 0; k < 3; k++) { const float y = 6.7f + k * 0.42f, z = -10.9f - k * 0.42f; m.addOrientedBox(vec3(s * 0.155f - s * k * 0.008f, y, z), vec3(0.008f, 0.10f, 0.95f - k * 0.16f), glm::mat3_cast(glm::angleAxis(0.35f, vec3(1, 0, 0))), paint, P); } // three waves on the fin
+    if (gear) { leg(m, vec3(0, 2.5f, 9.55f), vec3(0, 0.52f, 9.72f), 0.085f); for (float k : {-0.17f, 0.17f}) wheel(m, vec3(k, 0.46f, 9.72f), 0.46f, 0.10f); for (float s : {-1.f, 1.f}) m.addOrientedBox(vec3(s * 0.34f, 2.1f, 9.9f), vec3(0.015f, 0.35f, 0.7f), mat3(1.f), rgb(0x9aa0a6), P); m.addSphere(vec3(0, 1.35f, 9.78f), 0.09f, 8, rgb(0xfff6e0), MatParams(MAT_EMISSIVE, 2)); }
+    lamp(m, vec3(0, 5.68f, 0.5f), red); lamp(m, vec3(0, 2.02f, 0.5f), red); lamp(m, vec3(0, 5.05f, -14.62f), rgb(0xffffff)); m.addOrientedBox(vec3(0, 5.78f, 3.2f), vec3(0.02f, 0.16f, 0.16f), mat3(1.f), paint, P);
+}
 }
 
 const Spec& spec(int k) {
@@ -94,17 +135,7 @@ const Spec& spec(int k) {
 void build(int kind, MeshBuilder& m, vec3 paint, vec3 trim, bool gear) {
     const vec3 Y(0, 1, 0), flap = glm::mix(paint, vec3(0.5f), 0.16f), red = rgb(0xff2010), green = rgb(0x18ff50);
     if(kind==Airliner){
-        // Temporary uniform proxy. Build is called with a fresh builder for each aircraft.
-        size_t first=m.verts.size();
-        build(Jet,m,paint,trim,gear);
-        for(size_t i=first;i<m.verts.size();i++){
-            auto& v=m.verts[i];
-            for(int k=0;k<3;k++){
-                v.pos[k]*=2.2f;
-                m.bmin[k]=std::min(m.bmin[k],v.pos[k]);
-                m.bmax[k]=std::max(m.bmax[k],v.pos[k]);
-            }
-        }
+        airliner(m,paint,trim,gear);
         return;
     }
     switch (kind) {

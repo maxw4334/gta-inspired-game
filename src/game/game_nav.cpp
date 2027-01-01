@@ -225,6 +225,14 @@ void Game::drawRoute(const std::function<vec2(vec2)>& place, vec2 c, float r, fl
     }
 }
 
+// The next thing to do on the route: 0 arrive, 1..3 keep, turn, turn around (left is less than 0), 9 straight on; -99 when there is none.
+int Game::nextTurn(float& d, float& all) const {
+    d = all = 0; if (nav.at + 1 >= nav.path.size()) return -99;
+    int turn = 0; bool found = false; vec2 from = nav.here;
+    for (size_t i = nav.at + 1; i < nav.path.size(); i++) { all += glm::length(nav.path[i] - from); from = nav.path[i]; if (!found && nav.turns[i]) { turn = nav.turns[i]; d = all; found = true; } }
+    if (!found) d = all;
+    return current && wrongWay() ? 3 : found && d > 420.f ? 9 : turn;
+}
 // The next turn and how far to it.
 void Game::drawTurnPanel(float x, float y, float w) const {
     if (!current || nav.at + 1 >= nav.path.size()) return;

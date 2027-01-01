@@ -57,6 +57,7 @@ public:
     void pause(bool p);
     const char* updateRadio(bool driving, bool toggle);
     const char* radioStatus() const;
+    bool radioTitle(std::string& title) const; // false: it is off; the song that plays, or nothing when there is none
     void setScene(const AudioScene& s);
     // Something happens at a place. vol 1 = as loud as it naturally is; it fades, dulls and arrives later with distance.
     void play(Sfx s, vec3 pos, float vol = 1.f, float pitch = 1.f);

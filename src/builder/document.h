@@ -9,18 +9,28 @@
 #include <optional>
 #include <map>
 #include <set>
+#include <memory>
 
 namespace builder {
 using Id=std::string;
 using V3=std::array<float,3>; // metres, +Y up
 using Rect=std::array<float,4>; // minX,minZ,maxX,maxZ
-struct Node { Id id; V3 position; int control=0; std::string junction; float radius=16; };
+struct Node { Id id; V3 position; int control=0; std::string junction; float radius=16; bool operator==(const Node&)const=default; };
 struct Road {
     Id id,a,b;
     V3 c1,c2; // absolute cubic Bezier handles
     int tier=4, surface=0;
     float width=7;
     bool bridge=false,tunnel=false;
+    Id kind;
+    bool operator==(const Road&)const=default;
+};
+struct Network { std::vector<Node> nodes; std::vector<Road> roads; };
+struct Entrance { Id segment; float t; };
+struct PolygonArea {
+    Id id,kind;
+    Entrance entrance;
+    std::vector<std::array<float,2>> boundary;
 };
 struct DistrictRow {
     Id id; std::string name; int index;
@@ -77,6 +87,8 @@ struct Overlay {
 };
 struct Document {
     Overlay overlay;
+    std::vector<PolygonArea> polygon_areas;
+    std::string psia;
     std::string name="port_solace";
     uint32_t seed=1337;
     int side=1024;
@@ -96,10 +108,11 @@ void validate(const Document&,const Catalog&);
 Document load(const Path&,const Catalog&);
 void save(const Path&,const Document&,const Catalog&);
 
-using Record=std::variant<Node,Road,DistrictRow,Parcel,Object,Poi,Overlay>;
+using Record=std::variant<Node,Road,DistrictRow,Parcel,Object,Poi,Overlay,Network,PolygonArea>;
 struct Change { std::optional<Record> before,after; size_t index=size_t(-1); };
 enum Dirty : unsigned { Visual=1, Collision=2, Parking=4, Navigation=8, Traffic=16, Gameplay=32 };
-struct Rebuild { unsigned dirty; Change change; };
+namespace planning { struct Bake; }
+struct Rebuild { unsigned dirty; Change change; std::shared_ptr<const planning::Bake> plan; };
 // Callback runs at a simulation safe point. On rejection leave the running scene intact.
 using Apply=std::function<bool(const Document&,const Rebuild&)>;
 class History {
@@ -112,6 +125,8 @@ class History {
 public:
     History(Document& d,const Catalog& c,Apply a):doc(d),assets(c),apply(std::move(a)){}
     bool edit(Change);
+    bool ReplaceRoadSegment(const Id&,const Id&);
+    bool Stamp(const Path& table,const Id& type,const Id& prefix,V3 center,Id snap={},float scale=1,float degrees=0);
     bool DeleteObject(const Id&);
     bool MoveObject(const Id&,V3 position,V3 rotation);
     bool BulldozeRegion(Rect bounds,unsigned filterMask=7);

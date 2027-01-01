@@ -16,6 +16,8 @@ float textWidth(const char* s, float size);
 void minimap(float cx, float cy, float r, vec2 centerUV, float uvRadius, float rotation, float alpha);
 // Axis-aligned textured map quad.
 void mapRect(float x, float y, float w, float h, vec2 uv0, vec2 uv1, float alpha);
+// The map in a rectangle, turned about a point of it: at (ax, ay) lies centerUV, uvPerPixel says how much of the map a pixel is.
+void mapTurned(float x, float y, float w, float h, float ax, float ay, vec2 centerUV, float uvPerPixel, float rotation, vec4 tint);
 // Arbitrary triangle (for arrows).
 void triangle(vec2 a, vec2 b, vec2 c, vec4 color);
 }
