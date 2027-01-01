@@ -63,3 +63,16 @@ inline float followLimit(float otherSpeed, float distance, float length, float g
     return std::sqrt(otherSpeed*otherSpeed+12.f*std::clamp(grip,.45f,1.f)*free);
 }
 }
+
+namespace pursuit {
+// Apply before traffic, grip and obstacle caps. Speeds are m/s.
+inline float interceptSpeed(float normal,int stars,bool active,bool fastRoad,float gap,
+                            float bend,float grip,float vehicleMax){
+    if(!active||!fastRoad||stars<2||gap<=25)return normal;
+    float top=std::min(vehicleMax,stars==2?38.f:stars==3?48.f:51.f);
+    return std::min(cornerLimit(bend,grip,top),normal+std::min(16.f,(gap-25)*.22f));
+}
+inline bool requestTurnaround(float headingDot,float behind,float lateral,bool legalAndClear){
+    return legalAndClear&&headingDot<-.65f&&behind>4&&behind<95&&std::abs(lateral)<16;
+}
+}

@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "impact_basis": "normal_speed_mps",
+  "apply_once_per_panel": true,
+  "materials": {
+    "picket_wood": {"breakable":true,"break_mps":2.5,"speed_bleed_pct":9,"damage_scale":0.16},
+    "chain_link": {"breakable":true,"break_mps":3.5,"speed_bleed_pct":14,"damage_scale":0.24},
+    "ranch_rail": {"breakable":true,"break_mps":4.0,"speed_bleed_pct":18,"damage_scale":0.32},
+    "concrete": {"breakable":false},
+    "brick": {"breakable":false},
+    "bollard": {"breakable":false}
+  }
+}

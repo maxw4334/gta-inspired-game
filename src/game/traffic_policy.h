@@ -88,3 +88,36 @@ struct View {
     }
 };
 }
+
+namespace commute {
+// Preserve arrival across brief creep or a blocked exit. Reset on node change.
+// Submit only eligible heads. Never preempt a granted movement.
+struct StopTicket {
+    int node=-1;
+    float stopped=0,arrival=0;
+    void update(int junction,float now,float dt,float rem,float speed){
+        if(node!=junction||rem>2.2f||rem<-.25f||std::abs(speed)>.4f)*this={junction};
+        if(rem>1.8f||rem<-.25f||std::abs(speed)>.18f||dt<=0)return;
+        if(stopped==0)arrival=now;
+        stopped+=dt;
+    }
+    bool eligible(bool greenOrUncontrolled,bool crosswalkClear,bool exitClear,bool stopRequired)const{
+        return greenOrUncontrolled&&crosswalkClear&&exitClear&&(!stopRequired||stopped>=1.2f);
+    }
+};
+inline unsigned winner(const std::vector<Arrival>& eligible,float now){
+    if(eligible.empty())return UINT32_MAX;
+    auto first=*std::min_element(eligible.begin(),eligible.end(),[](auto a,auto b){
+        return std::tie(a.time,a.serial)<std::tie(b.time,b.serial);
+    });
+    if(now-first.time>=6)return first.serial;
+    unsigned best=UINT32_MAX;
+    for(auto a:eligible){
+        if(a.time-first.time>.18f)continue;
+        bool wait=false;
+        for(auto b:eligible)if(b.time-first.time<=.18f&&precedes(b,a)){wait=true;break;}
+        if(!wait)best=std::min(best,a.serial);
+    }
+    return best==UINT32_MAX?first.serial:best;
+}
+}
