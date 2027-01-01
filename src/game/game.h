@@ -150,8 +150,10 @@ private:
     float bloom = 0;        // the crosshair spreading with each shot
     float aimBlend = 0, fireHold = 0, shake = 0, hitMarker = 0, hurtFlash = 0, playerHitCooldown = 0;
     float wastedTimer = -1;
-    struct Grenade { vec3 pos, vel; float fuse, spin; };
+    struct Grenade { vec3 pos, vel; float fuse, spin; int weapon=W_GRENADE; };
     std::vector<Grenade> grenades;
+    struct FirePatch { vec3 pos; float life=6.f, tick=0; };
+    std::vector<FirePatch> incendiaries;
     bool aimingNow() const;
     bool swimEntry = true; float fallSpeed = 0; // for the splash going in
     struct AimLock { uint32_t id = 0, last = 0; float age = 0, held = 0, gone = 0, hidden = 0; vec2 turning{0}, was{0}, going{0}; float letGo = 0; vec2 nudge{0}; bool flicked = false; } aimLock; // game_aim.cpp
@@ -161,7 +163,7 @@ private:
     void updateCombat(float dt);
     void fireWeapon();
     vec3 muzzlePos() const;
-    void explode(vec3 pos, float power, Vehicle* source);
+    void explode(vec3 pos, float power, Vehicle* source, float damage=-1);
     // game_driveby.cpp: a gun out of the car window
     struct DriveBy { bool on = false; float blend = 0, rise = 0, side = 1, calm = 0; Vehicle* broke = nullptr; int brokeSide = 0; } lean;
     void updateDriveBy(float dt); vec3 windowMuzzle() const; void leanPose(HumanPose& pose, vec3& seat) const; void leanGun(HumanPose& pose, BonePose& bp, const mat4& root) const;
@@ -396,7 +398,7 @@ private:
     bool officerSees = false; float sightHold = 0; // what the last look found; a blink of cover is not losing them
     bool copsSeePlayer = false;
     vec3 lastSeenPos{0};
-    void reportCrime(float heat, int minStars, vec3 at, bool copMustSee = false);
+    void reportCrime(float heat, int minStars, vec3 at, bool copMustSee = false, float hearing = 1e6f);
     void updatePolice(float dt);
     void chaseBot(float dt); // debug
     void policeDrive(PoliceUnit& u, float dt, VehicleInput& vi);

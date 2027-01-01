@@ -64,9 +64,10 @@ bool Game::saveProgress(int slot) {
     for(auto& a:home.bought) if(a.second) j["wardrobe"].push_back(a.first);
     j["missionsPassed"] = missionsPassed;
     json w = json::array();
-    for (int i = 1; i < W_COUNT; i++) w.push_back({{"owned", arsenal.owned[i]}, {"clip", arsenal.clip[i]}, {"reserve", arsenal.reserve[i]}});
+    for (int i = 1; i < W_COUNT; i++) w.push_back({{"owned", arsenal.owned[i]}, {"clip", arsenal.clip[i]}, {"reserve", arsenal.reserve[i]}, {"mods",arsenal.mods[i]}, {"unlocked",arsenal.unlocked[i]}});
     j["weapons"] = w;
-    j["held"] = arsenal.current;
+    j["held"] = arsenal.stowed>=0 ? arsenal.stowed : arsenal.current;
+    j["belt"]=arsenal.belt; j["shoulder"]=arsenal.shoulder; j["pouch"]=arsenal.pouch;
     j["outfit"] = {{"shirt", col(player.outfit.shirt)}, {"pants", col(player.outfit.pants)}, {"shoes", col(player.outfit.shoes)}, {"shirt2", col(player.outfit.shirt2)},
                    {"top", player.outfit.top}, {"bottom", player.outfit.bottom}, {"shoe", player.outfit.shoe},
                    {"pattern", player.outfit.looks.pattern}, {"loose", player.outfit.looks.loose}, {"hairStyle", player.outfit.hairStyle}, {"hair", col(player.outfit.hair)}, {"beard", player.outfit.beard}, {"beardKind", player.outfit.looks.beard},
@@ -161,9 +162,20 @@ bool Game::loadProgress(int slot) {
             for (int i = 1; i < W_COUNT && i - 1 < (int)j["weapons"].size(); i++) {
                 const json& w = j["weapons"][i - 1];
                 arsenal.owned[i] = w.value("owned", false);
-                arsenal.clip[i] = std::clamp(w.value("clip", 0), 0, WEAPONS[i].mag);
+                arsenal.unlocked[i]=arsenal.owned[i]?(w.value("unlocked",0u)&WEAPONS[i].compatible()):0u;
+                arsenal.mods[i]=w.value("mods",0u)&arsenal.unlocked[i];
+                arsenal.clip[i] = std::clamp(w.value("clip", 0), 0, arsenal.capacity(i));
                 arsenal.reserve[i] = std::clamp(w.value("reserve", 0), 0, 9999);
             }
+        auto stored=[&](const char* key,armory::Slot slot){
+            int w=j.value(key,0);
+            if(w<=0 || w>=W_COUNT || !arsenal.owned[w])return 0;
+            auto got=WEAPONS[w].slot;
+            return got==slot || (slot==armory::Slot::Longarm && got==armory::Slot::Heavy)?w:0;
+        };
+        arsenal.belt=stored("belt",armory::Slot::Sidearm);
+        arsenal.shoulder=stored("shoulder",armory::Slot::Longarm);
+        arsenal.pouch=stored("pouch",armory::Slot::Throwable);
         arsenal.sidearm(); // an old save may have none, or not a bullet left
         { int h = std::clamp(j.value("held", (int)W_PISTOL), 0, W_COUNT - 1); arsenal.select(h == W_FIST || arsenal.total(h) > 0 ? h : W_PISTOL); }
         if (j.contains("outfit")) {

@@ -39,7 +39,7 @@ bool Game::steerAim(float dt) {
     static const char* test = getenv("BK_LOCK"); // debug: people ahead to either side, the gun comes up after this many seconds
     AimLock& A = aimLock; Actions a = input->a;
     if (test) { const float t = (float)gameTime - (float)atof(test); if (t > 1.6f && t < 1.75f) a.lookStick = vec2(1, 0); else if (t > 2.6f && t < 2.75f) a.lookStick = vec2(-1, 0); else if (t > 3.2f && t < 3.6f) a.lookStick = vec2(0, -0.5f); } // a flick right, one left, then up to the head
-    const bool gun = arsenal.current >= W_PISTOL && arsenal.current <= W_RIFLE;
+    const bool gun = arsenal.def().projectile.path==armory::Path::Hitscan;
     if (current || rearView || afloat() || tumble.down || !gun || !aimingNow() || g_settings.aimAssist == 0 || (input->lastDevice == InputDevice::KeyboardMouse && !test)) { A = {}; return false; }
     A.held += dt; A.letGo = std::max(0.f, A.letGo - dt);
     Ped* p = A.id ? peds.find(A.id) : nullptr;

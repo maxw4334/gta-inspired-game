@@ -339,7 +339,7 @@ void Game::enterVehicle(Vehicle* v) {
                 jack.car = v->bodyId().GetIndexAndSequenceNumber();
                 jack.side = boardTime > 0 ? transfer.side : 0;
                 jack.roll = aiRng.f();
-                const bool armed = !gunAway && arsenal.current != W_FIST && arsenal.current != W_GRENADE && aimBlend > .35f;
+                const bool armed = !gunAway && arsenal.current != W_FIST && arsenal.def().slot != armory::Slot::Throwable && aimBlend > .35f;
                 jack.intent = street::reaction(jack.roll,armed,false);
                 driver.temper = jack.intent == street::Intent::Fight ? Ped::Brave : Ped::Timid;
                 if (boardTime > 0) jackOut(*v, driver);
@@ -358,6 +358,7 @@ void Game::enterVehicle(Vehicle* v) {
     }
     if (!v->occupied && !v->wrecked)
         for (auto& e : vehicles) if (e.v.get() == v && e.slot >= 0 && !e.stolen) { e.stolen = true; reportCrime(8.f, 1, v->position(), true); } // breaking into a parked car in front of an officer
+    arsenal.enterCar(); heldShot=false;
     current = v; v->driven = true;
     v->occupied = true;
     v->playerDriving = true; v->gentle = false;
@@ -388,6 +389,7 @@ void Game::exitVehicle(int side) {
     current->playerDriving = false;
     current->setInput({0, 0, 0, true}, FIXED_DT);
     current = nullptr;
+    arsenal.leaveCar(); heldShot=false;
     player.setEnabled(true);
     player.teleport(door, yaw);
     camDist = 4.2f;
@@ -1660,6 +1662,10 @@ void Game::render() {
     if (!bare) drawHud(L); lap("hud");
     CameraView shown = cam;
     shown.fovY = clampf(cam.fovY + g_settings.fovOffset * PI / 180.f, 0.5f, 2.2f);
+    if(!current && !gunAway && !cine.showing && aimBlend>0 && arsenal.optic()>1){
+        const float zoom=lerpf(1.f,arsenal.optic(),saturate(aimBlend));
+        shown.fovY=2.f*std::atan(std::tan(shown.fovY*.5f)/zoom);
+    }
     renderer->renderFrame(shown, L, head, (float)gameTime);
 }
 
@@ -2354,6 +2360,7 @@ void Game::drawPerfGraph(float x, float y, float w, float h) {
 }
 
 void Game::shutdown() {
+    grenades.clear();incendiaries.clear();
     airport={};
     flight={};
     saveProgress();

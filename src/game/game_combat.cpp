@@ -20,7 +20,7 @@ Vehicle* Game::vehicleForBody(JPH::BodyID id) {
 vec3 Game::muzzlePos() const {
     if (current && lean.on) return windowMuzzle();
     HumanPose pose = player.pose;
-    pose.aim = 1; pose.weapon = arsenal.current; pose.aimPitch = camPitch; pose.reload = -1;
+    pose.aim = 1; pose.weapon = arsenal.def().proxy; pose.aimPitch = camPitch; pose.reload = -1;
     mat4 root = glm::rotate(glm::translate(mat4(1.f), player.position()), player.yaw, vec3(0, 1, 0));
     return humanMuzzle(root, skeleton(player.outfit.female), pose);
 }
@@ -118,7 +118,7 @@ void Game::explodeVehicle(Vehicle* v) {
     if (wasDriving) hurtPlayer(1000.f);
 }
 
-void Game::explode(vec3 pos, float power, Vehicle* source) {
+void Game::explode(vec3 pos, float power, Vehicle* source, float damage) {
     effects.explosion(pos, power);
     vec3 listener = current ? current->position() : player.position();
     float d = glm::length(pos - listener);
@@ -127,7 +127,7 @@ void Game::explode(vec3 pos, float power, Vehicle* source) {
     if (d < 60.f) input->rumble(0.9f * saturate(1.f - d / 60.f), 0.7f * saturate(1.f - d / 60.f), 500);
     const float r = 10.f * power;
     const auto sheltered = [&](vec3 at) { const vec3 from = pos + vec3(0, 0.35f, 0), d = at - from; const float l = glm::length(d); return l > 1.f && physics.castRay(from, d / l, l - 0.4f, true).hit; };
-    peds.explosion(pos, r, 260.f * power, sheltered);
+    peds.explosion(pos, r, damage>=0?damage:260.f * power, sheltered);
     for (auto& e : vehicles) {
         Vehicle* v = e.v.get();
         if (v == source) continue;
@@ -135,18 +135,18 @@ void Game::explode(vec3 pos, float power, Vehicle* source) {
         const float dist = glm::length(dv);
         if (dist > r + 3.f) continue;
         const vec3 local = glm::conjugate(v->rotation()) * -dv, half = v->def.size * 0.5f, off = local - glm::clamp(local, -half, half);
-        const float gap = glm::length(off), k = saturate(1.f - gap / r); // from the bodywork, not from the middle of the car
+        const float gap = glm::length(off), k = armory::blast(gap,power); // from the bodywork, not from the middle of the car
         if (k <= 0) continue;
         const vec3 dir = dist > 0.1f ? dv / dist : vec3(0, 1, 0); const float m = v->def.mass, kept = sheltered(v->position()) ? 0.15f : 1.f;
         physics.bodies().ActivateBody(v->bodyId());
-        v->applyImpulse((dir * m * 7.f * k * k + vec3(0, m * 5.f * k * k, 0)) * std::min(1.5f, power) * kept, v->position() + vec3(0, -0.3f, 0));
+        v->applyImpulse((dir * m * 7.f + vec3(0, m * 5.f, 0)) * armory::impulseScale(k,power,kept), v->position() + vec3(0, -0.3f, 0));
         if (gap < 2.2f * power && kept > 0.5f) for (int i = 0; i < 4; i++) if (glm::length(v->wheelAt(i) - pos) < 3.2f * power) v->popTyre(i);
         // a grenade under it or beside it is the end of a car; one car going up batters the next and sets it alight
-        const float harm = Vehicle::HEALTH * std::max(0.f, 1.5f - gap / (4.2f * power)) * (source ? 0.62f : 1.f) * kept;
+        const float harm = Vehicle::HEALTH * armory::carDamage(gap,power,source!=nullptr,kept);
         if (harm <= 0 || v->wrecked) continue;
         v->damage().engineWear = std::min(1.f, v->damage().engineWear + harm / Vehicle::HEALTH * 0.6f);
         const bool prize = mission.active && mission.type == MissionType::Steal && v == mission.car;
-        if (harm >= v->health && !prize) { const float fuse = aiRng.range(0.12f, 0.5f); damageVehicle(v, std::max(0.f, v->health - 5.f), pos, dir); if (!v->wrecked) v->burnTimer = fuse; } // a beat later, so they go one after the other
+        if (armory::ignite(harm,v->health,prize,v->wrecked)) { const float fuse = aiRng.range(0.12f, 0.5f); damageVehicle(v, std::max(0.f, v->health - 5.f), pos, dir); if (!v->wrecked) v->burnTimer = v->burnTimer<0?fuse:std::min(v->burnTimer,fuse); } // a beat later, so they go one after the other
         else damageVehicle(v, prize ? std::min(harm * 0.4f, v->health * 0.5f) : harm, pos, dir);
     }
     for (auto& g : gasPumps) if (!g.blown && g.fuse < 0 && glm::length(g.at - pos) < 4.5f * power + 1.f) g.fuse = aiRng.range(0.15f, 0.55f);
@@ -173,7 +173,8 @@ void Game::fireWeapon() {
         else if (input->a.firePressed && audioOk) { shotSound(5, muzzlePos()); arsenal.cooldown = 0.25f; }
         return;
     }
-    if(mission.active)mission.visit.noisy=true;
+    if(current && !d.driveBy)return;
+    if(mission.active && w!=W_FIST && !arsenal.suppressed())mission.visit.noisy=true;
     arsenal.cooldown = d.interval;
     fireHold = 0.8f;
     violence = 5.f;
@@ -187,12 +188,21 @@ void Game::fireWeapon() {
         throwBlow();
         return;
     }
-    if (w == W_GRENADE) {
+    if (d.slot==armory::Slot::Throwable || d.slot==armory::Slot::Heavy) {
         arsenal.clip[w]--;
-        player.pose.punch = 0.001f; player.pose.punchArm = 0;
-        vec3 start = ppos + vec3(0, 1.6f, 0) + vec3(fwd.x, 0, fwd.z) * 0.4f;
-        vec3 vel = fwd * 15.f + vec3(0, 4.f, 0) + player.velocity * 0.5f;
-        grenades.push_back({start, vel, 2.6f, 0});
+        bool thrown=d.slot==armory::Slot::Throwable;
+        vec3 start=ppos+vec3(0,1.5f,0);
+        vec3 vel=fwd*d.projectile.speed;
+        if(thrown){
+            player.pose.punch=.001f;player.pose.punchArm=0;
+            vel+=vec3(0,4,0)+player.velocity*.5f;
+        }else{
+            shotSound(d.sound,muzzlePos());
+            player.pose.kick.shoot(d.proxy,0);
+            input->rumble(.85f,.65f,180);
+        }
+        grenades.push_back({start,vel,d.projectile.fuse,0,w});
+        peds.alarm(ppos,thrown?12.f:65.f);
         reportCrime(10.f, 1, ppos);
         if (arsenal.clip[w] <= 0 && arsenal.reserve[w] > 0) arsenal.startReload();
         if (arsenal.total(w) <= 0) arsenal.cycle(-1);
@@ -200,9 +210,9 @@ void Game::fireWeapon() {
     }
 
     arsenal.clip[w]--;
-    bloom = std::min(1.6f, bloom + (w == W_SHOTGUN ? 1.2f : w == W_PISTOL ? 0.55f : 0.30f) * (gadgets.laser ? 0.6f : 1.f));
+    bloom = std::min(1.6f, bloom + (d.pellets>1 ? 1.2f : d.proxy == W_PISTOL ? 0.55f : 0.30f) * (gadgets.laser ? 0.6f : 1.f));
     bool moving = glm::length(vec2(player.velocity.x, player.velocity.z)) > 1.f;
-    float spread = d.spread * (gadgets.laser ? 0.65f : 1.f) * (aimBlend > 0.6f ? 1.f : w == W_SHOTGUN ? 1.6f : 2.5f) * (moving ? w == W_SHOTGUN ? 1.15f : 1.6f : 1.f);
+    float spread = d.spread * (gadgets.laser ? 0.65f : 1.f) * (aimBlend > 0.6f ? 1.f : d.pellets>1 ? 1.6f : 2.5f) * (moving ? d.pellets>1 ? 1.15f : 1.6f : 1.f);
     std::vector<std::pair<uint32_t, int>> struckBy; // who took how many pellets
     vec3 camP(cam.pos);
     // start the ray level with the player so nothing between the camera and the player gets shot
@@ -230,7 +240,7 @@ void Game::fireWeapon() {
             bool cop = peds.peds[pi].cop;
             if (vec3 dp, dn; doorRay(rayStart, dir, pd, dp, dn) && !aiRng.chance(0.3f)) { bulletHit(dp, dn, true); if (k == 0) firstPoint = dp; effects.tracer(muzzle, dp); continue; } // into the car door they are behind
             peds.damage(pi, d.damage * carry(w, pd), dir * street_motion::bullet(d.impulse), &hitAt);
-            if (w == W_SHOTGUN) { const uint32_t id = peds.peds[pi].id; auto it = std::find_if(struckBy.begin(), struckBy.end(), [&](auto& q) { return q.first == id; }); if (it == struckBy.end()) struckBy.push_back({id, pd < 20.f ? 1 : 0}); else if (pd < 20.f) it->second++; }
+            if (d.pellets>1) { const uint32_t id = peds.peds[pi].id; auto it = std::find_if(struckBy.begin(), struckBy.end(), [&](auto& q) { return q.first == id; }); if (it == struckBy.end()) struckBy.push_back({id, pd < 20.f ? 1 : 0}); else if (pd < 20.f) it->second++; }
             bool killed = peds.peds[pi].state == Ped::Dead;
             if (cop) reportCrime(killed ? 140.f : 60.f, killed ? 3 : 2, ppos);
             else if (!peds.peds[pi].gang) { reportCrime(killed ? 45.f : 15.f, 1, ppos); peds.peds[pi].witness = true; }
@@ -253,7 +263,7 @@ void Game::fireWeapon() {
                 for (auto& e : vehicles) if (e.v.get() == v && e.police) copCar = true;
                 if (copCar) reportCrime(12.f, 2, ppos);
                 bool prize = mission.active && mission.type == MissionType::Steal && v == mission.car; // the guards hide behind it
-                damageVehicle(v, d.damage * (prize ? 0.3f : 0.8f), point, dir);
+                damageVehicle(v, d.damage * carry(w,hd) * (prize ? 0.3f : 0.8f), point, dir);
                 physics.bodies().ActivateBody(v->bodyId());
                 v->applyImpulse(dir * d.damage * 6.f, point);
                 hitMarker = 0.12f;
@@ -264,21 +274,25 @@ void Game::fireWeapon() {
         if (k == 0 || aiRng.chance(0.4f)) effects.tracer(muzzle, point);
     }
     for (auto& [id, n] : struckBy) if (Ped* p = n >= 3 ? peds.find(id) : nullptr; p && p->state != Ped::Down && !(p->swat && p->health > 0) && (p->state != Ped::Dead || p->upright)) peds.topple(*p, vec3(fwd.x, 0, fwd.z) * 2.2f); // nobody stays on their feet through that
-    if (static const bool tell = getenv("BK_PED_TRACE") != nullptr; tell && w == W_SHOTGUN) for (auto& [id, n] : struckBy) if (Ped* p = peds.find(id)) LOGI("shotgun: %u took %d close pellets at %.1f m, health %.0f, state %d", id, n, glm::length(p->pos - ppos), p->health, (int)p->state);
-    effects.muzzle(muzzle, glm::normalize(firstPoint - muzzle), w == W_SHOTGUN ? 1.6f : (w == W_PISTOL ? 0.8f : 1.1f));
-    effects.casing(muzzle - fwd * muzzleLength(w), sx, player.velocity, w == W_SHOTGUN);
-    player.pose.kick.shoot(w, aiRng.range(-1.f, 1.f)); // through the hands, the shoulders and the knees
-    if (crimeCooldown <= 0) { reportCrime(4.f, 1, ppos); crimeCooldown = 1.5f; } // shots fired
-    peds.alarm(ppos, 45.f);
+    if (static const bool tell = getenv("BK_PED_TRACE") != nullptr; tell && d.pellets>1) for (auto& [id, n] : struckBy) if (Ped* p = peds.find(id)) LOGI("shotgun: %u took %d close pellets at %.1f m, health %.0f, state %d", id, n, glm::length(p->pos - ppos), p->health, (int)p->state);
+    effects.muzzle(muzzle, glm::normalize(firstPoint - muzzle), d.pellets>1 ? 1.6f : (d.proxy == W_PISTOL ? 0.8f : 1.1f));
+    effects.casing(muzzle - fwd * muzzleLength(d.proxy), sx, player.velocity, d.pellets>1);
+    player.pose.kick.shoot(d.proxy, aiRng.range(-1.f, 1.f)); // through the hands, the shoulders and the knees
+    const float alertRadius=armory::alert(arsenal.suppressed());
+    if (crimeCooldown <= 0 || arsenal.suppressed()) {
+        reportCrime(4.f,1,ppos,false,alertRadius);
+        if(!arsenal.suppressed())crimeCooldown=1.5f;
+    } // shots fired
+    peds.alarm(ppos, alertRadius);
     for (auto& e : vehicles)
-        if (e.ai && e.ai->enabled && glm::length(e.v->position() - ppos) < 22.f) { e.ai->panic = true; e.ai->panicTimer = 5.f; }
+        if (e.ai && e.ai->enabled && glm::length(e.v->position() - ppos) < alertRadius*.49f) { e.ai->panic = true; e.ai->panicTimer = 5.f; }
     shotSound(d.sound, muzzle);
-    if (w == W_SHOTGUN && arsenal.clip[w] > 0) later(0.32f, Sfx::Rack, muzzle, 0.8f); // pump the next one in
+    if (w==W_SHOTGUN && arsenal.clip[w] > 0) later(0.32f, Sfx::Rack, muzzle, 0.8f); // pump the next one in
     // Peak elevation (radians), recovery rate and grip feedback per shot.
     struct Response { float peak, rate, low, high; int ms; };
-    const Response response = w == W_SHOTGUN ? Response{0.115f, 13.f, 0.72f, 0.46f, 130} :
-                              w == W_RIFLE   ? Response{0.038f, 19.f, 0.34f, 0.42f, 65} :
-                              w == W_SMG     ? Response{0.021f, 24.f, 0.18f, 0.31f, 42} :
+    const Response response = d.pellets>1 ? Response{0.115f, 13.f, 0.72f, 0.46f, 130} :
+                              d.proxy == W_RIFLE ? Response{0.038f, 19.f, 0.34f, 0.42f, 65} :
+                              d.proxy == W_SMG ? Response{0.021f, 24.f, 0.18f, 0.31f, 42} :
                                                Response{0.060f, 17.f, 0.42f, 0.55f, 80};
     float peak = response.peak * lerpf(1.f, 0.74f, aimBlend) * (moving ? 1.12f : 1.f);
     arsenal.recoil.fire(peak, response.rate, aiRng.range(-0.18f, 0.18f));
@@ -359,20 +373,20 @@ void Game::updateCombat(float dt) {
             if (a.firePressed && throwBlow(ST_WHIP)) trigger = false; else if (player.pose.strike == ST_WHIP) trigger = false;
         } else if (player.pose.strike == ST_WHIP) trigger = false;
         // From the hip the gun comes up first, and the shot goes off as it arrives.
-        const bool gun = arsenal.current != W_FIST && arsenal.current != W_GRENADE;
+        const bool gun = arsenal.current != W_FIST && arsenal.def().slot != armory::Slot::Throwable;
         if (gun && aimBlend < 0.62f && (trigger || heldShot) && arsenal.reloadTimer <= 0) { heldShot = true; fireHold = std::max(fireHold, 0.8f); }
         else if (trigger || heldShot) { heldShot = false; fireWeapon(); }
     }
     static const bool reloads = getenv("BK_RELOAD") != nullptr; if (reloads && gameTime > 2.5 && gameTime - dt <= 2.5) { arsenal.clip[arsenal.current] = 1; arsenal.startReload(); } // debug
     bool aiming = aimingNow() && arsenal.current != W_FIST; // bare hands go up in front of the face instead
     pace::ease(aimBlend, aimRise, aiming ? 1.f : 0.f, heldShot ? 15.f : aiming ? 9.5f : 7.f, dt); aimBlend = saturate(aimBlend); // the gun and the view come up together, from rest and into rest
-    player.pose.aim = (arsenal.current == W_FIST || arsenal.current == W_GRENADE) ? 0.f : aimBlend;
+    player.pose.aim = (arsenal.current == W_FIST || arsenal.def().slot == armory::Slot::Throwable) ? 0.f : aimBlend;
     player.pose.aimPitch = camPitch - arsenal.recoil.pitch.offset; // the muzzle's own jump is in the pose
-    player.pose.weapon = afloat() || gunAway ? (int)W_FIST : arsenal.current;
+    player.pose.weapon = afloat() || gunAway ? (int)W_FIST : arsenal.def().proxy;
     { // too close to something for the length of the barrel
         float want = 0;
         if (player.pose.aim > 0.05f && !cover.on) {
-            const vec3 way(std::sin(player.yaw), 0, std::cos(player.yaw)); const float need = 0.50f + muzzleLength(arsenal.current);
+            const vec3 way(std::sin(player.yaw), 0, std::cos(player.yaw)); const float need = 0.50f + muzzleLength(arsenal.def().proxy);
             const RayHit h = physics.castRay(player.position() + vec3(0, 1.4f, 0), way, need, false, player.innerBody());
             if (h.hit && (physics.bodies().GetMotionType(h.body) == JPH::EMotionType::Static || vehicleForBody(h.body))) want = saturate((1.f - h.fraction) * 2.2f);
         }
@@ -428,33 +442,67 @@ void Game::updateCombat(float dt) {
 
     // grenades
     for (auto& g : grenades) {
-        g.fuse -= dt;
+        auto& profile=WEAPONS[g.weapon].projectile;
+        float travel=profile.tick(g.fuse,dt);
         g.spin += dt * 10.f;
-        g.vel.y -= 9.81f * dt;
-        vec3 step = g.vel * dt;
+        vec3 step=profile.step(g.vel,travel);
         float len = glm::length(step);
         if (len > 1e-4f) {
             RayHit h = physics.castRay(g.pos, step / len, len + 0.08f, false, player.innerBody());
+            body_hit::Hit body;
+            if(profile.impact() && peds.raycast(g.pos,step/len,len,body)>=0 &&
+               (!h.hit || body.dist<h.fraction*(len+.08f))){
+                g.pos+=step*(body.dist/len);g.fuse=0;continue;
+            }
             if (h.hit) {
+                if(profile.impact())g.fuse=0;
                 g.pos = h.point + h.normal * 0.08f;
                 g.vel = glm::reflect(g.vel, h.normal) * 0.35f;
                 if (glm::length(g.vel) < 0.6f) g.vel = vec3(0);
             } else g.pos += step;
         }
         float ground = world.data.heightAt(g.pos.x, g.pos.z);
-        if (g.pos.y < ground + 0.06f) { g.pos.y = ground + 0.06f; g.vel = glm::reflect(g.vel, vec3(0, 1, 0)) * 0.35f; }
+        if (g.pos.y < ground + 0.06f) { if(profile.impact())g.fuse=0;g.pos.y = ground + 0.06f; g.vel = glm::reflect(g.vel, vec3(0, 1, 0)) * 0.35f; }
     }
     for (size_t i = 0; i < grenades.size();) {
         if (grenades[i].fuse <= 0) {
             vec3 p = grenades[i].pos;
+            const auto& d=WEAPONS[grenades[i].weapon];
             grenades[i] = grenades.back(); grenades.pop_back();
             int before = peds.killedThisFrame;
-            explode(p, 1.f, nullptr);
+            if(d.projectile.path==armory::Path::Fire){
+                if(p.y>WATER_LEVEL){
+                    incendiaries.push_back({p});effects.fire(p,6.f,1.2f);peds.alarm(p,24.f);
+                }
+            }else{
+                explode(p,d.projectile.power,nullptr,d.damage);
+                reportCrime(20.f,1,p);
+            }
             int kills = peds.killedThisFrame - before;
             if (kills > 0) reportCrime(45.f * kills, 1, p);
         } else i++;
     }
 
+    for(size_t i=0;i<incendiaries.size();){
+        auto& f=incendiaries[i]; f.life-=dt; f.tick-=dt;
+        if(f.life<=0){f=incendiaries.back();incendiaries.pop_back();continue;}
+        if(f.tick<=0){
+            f.tick+=.5f;
+            const auto& fire=WEAPONS[W_MOLOTOV];
+            auto burn=[&](vec3 at){
+                float dist=glm::length(at-f.pos);
+                if(dist>fire.projectile.power*10 || (dist>1 && !lineOfSight(f.pos+vec3(0,.5f,0),at)))return 0.f;
+                return fire.damage*armory::blast(dist,fire.projectile.power);
+            };
+            for(int j=0;j<int(peds.peds.size());j++){
+                auto& p=peds.peds[j];
+                if(p.alive())if(float harm=burn(p.pos+vec3(0,.7f,0)))peds.damage(j,harm,vec3(0));
+            }
+            if(!current)if(float harm=burn(player.position()+vec3(0,.7f,0)))hurtPlayer(harm,vec3(0));
+            for(auto& e:vehicles)if(float harm=burn(e.v->position()))damageVehicle(e.v.get(),harm*4,f.pos,vec3(0));
+        }
+        ++i;
+    }
     // vehicle damage from crashes, burning engines
     for (auto& e : vehicles) {
         Vehicle* v = e.v.get();
