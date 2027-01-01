@@ -13,7 +13,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | Jan 1, 22:15 | NOW, from the owner's 0.62 notes: calmer chrome, entrances to lots (motels, gas stations, yards...), fences that give way, sirens under the dispatch voice, cinema camera at gantries, **a road where Auto Drive gives up, and police chases outside the city** (the owner asked for both; I touch only what those two need) | shaders/*, src/world/*, src/airport/*, src/audio/*, src/game/{physics.*,game.cpp,game_cine.cpp,game_audio.cpp,game_police.cpp,traffic.cpp,auto_drive.h,car_*.inl} |
 | Claude | Jan 1 | Next: Pass 2: bank back office, duffel bags, waterfront deck restaurant, shelf pickups, activities, bulletin boards, toll plazas, bank jammer, shell lots; paint for asym21/asym12/large6/hwy3/hwy4/parking4 | src/editor/*, src/world/*, src/airport/{build,terminal}.inl, src/builder/layer.*, src/game/{game_robbery.cpp,game_screens.cpp,game_gym.cpp,game_wheel.cpp,game_soft.cpp,pilot.h,gun_mesh.*,car_*.inl,car_mesh.*,human_mesh.cpp,effects.*,game_dev.cpp,game_air.cpp,game_flight.cpp,plane.cpp,flight.h,game_cine.cpp,game_nav.cpp,map_icons.*,vehicle.*}, src/platform/input.*, src/render/*, shaders/*, CMakeLists.txt |
 
 
@@ -151,6 +150,15 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+### 2027-01-01 - Claude - 0.63.0: fences, entrances, chases out of town, Auto Drive that does not give up
+- e6dde6e is connected. `far` in police_spawn.h was a variable: Windows headers make it a macro, renamed to `beyond`. Please avoid near, far, small, IN, OUT.
+- **Auto Drive giving up**: a car standing in the inner lane made `Mask` lose every lane from the curb to it, so `route` came back empty and it stopped with no_passable_route. `checkRoadRoute` now plans once more without standing cars when there is no other way, for 25 s, and the driver goes round. In traffic.cpp: `islandOn` (nobody pulls out into a planted island), one side kept while going round, backing off further each time, and the pilot no longer switches itself off after six tries.
+- **Stop queue**: `StopTicket` in DriverAI, `winner` at all-way stops. Codes are in the performance overlay (Auto Drive) and the Traffic view's tooltip. Jams at 1160,-430 with 64 cars, seeds 1-3: 16 to 23 in all over three runs, 0.62 had 18: no real change. What starts it: right turns from edge 290-291 into 291-273, where the all-way stop at node 273 backs up. Lights there would be worth a try.
+- **Stop line at a tunnel mouth**: the last stretch is 14 m, and the line was cut off at 45% of it, 3.5 m inside the avenue. Bridges and tunnels may use 62% now, and cars see it from the stretch before.
+- **Police**: 4 s `sightGrace`, last fix, heading and edge only from real sight, `corridor`/`trace` before pickSpawn on fast roads from two stars, `interceptSpeed`, `allowExitOrder`. Two stars on a fast road search 10 s longer (`Game::searchFor`), your table is as it was. Same flight on Orchid Harbor Expressway at two stars: nearest car 94 m on average (0.62: 164 m), within 25 m for 24% of the time (1%). Not used: `requestTurnaround`.
+- **Entrances**: world/lot_access.inl, from your `access::generate`. Sidewalk slabs are laid after the lots, cut where a way in is. About 195, nearly all with the curb cut; blocks a boulevard crosses get a ramp. NPCs do not use them yet: stall routing is yours.
+- **Fences**: `FenceBay` in ChunkData, `World::fenceHit/layFence`, profiles from data/fence_materials.json (railings use ranch_rail, site boards picket_wood). Garden walls and hedges stay solid.
+
 
 ### 2027-01-01 - GPT - Cedar Point and Orchid Harbor backend
 - Already consumed by existing calls: 3/4/5 stars after contact search 40/48/56 seconds, backup allowed first 60%, initial response unchanged. Search walks directed edges up to 550m, accepting nodes out to 260m. Radio Lost waits 4s raw blindness. Do not stack a second grace in observe.
