@@ -5,6 +5,8 @@
 #include "world/kit_weights.h"
 #include "world/terrain_edit.h"
 #include "world/edits.h"
+#include "world/street_names.h"
+#include "builder/streets.h"
 #include "builder/coupling.h"
 #include <memory>
 #include <functional>
@@ -1552,7 +1554,11 @@ void buildBlock(Gen& g, Gen::Block& blk, int landmark) {
             else (what = "Tower"), buildTower(b, a, z, b.r.range(55, 150) * lerpf(0.6f, 1.f, saturate((800.f - c.y) / 350.f)));
             break;
         case District::Industrial: case District::Port:
-            if (b.r.chance(blk.d == District::Port ? 0.55f : 0.35f)) (what = "Container yard"), buildContainerYard(b, a, z);
+            if (b.r.chance(blk.d == District::Port ? 0.55f : 0.35f)) {
+                Rng keep(hash2i((int)c.x, (int)c.y, 2207)); // a good half of the yards gave way to sheds and truck parking: too many crates for one harbor
+                if (blk.d != District::Port || keep.chance(0.4f)) (what = "Container yard"), buildContainerYard(b, a, z);
+                else if (keep.chance(0.3f)) (what = "Parking lot", buildParkingLot(b, a, z)); else (what = "Warehouse"), buildWarehouse(b, a, z);
+            }
             else if (b.r.chance(0.2f)) (what = "Parking lot", buildParkingLot(b, a, z));
             else (what = "Warehouse"), buildWarehouse(b, a, z);
             break;
@@ -1856,7 +1862,7 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
                     ch.boxes.push_back({vec3(q.x, y + 2.f, q.y), vec3(0.2f, 2.f, 0.2f)});
                 }
         }
-        if (e.tier > 2 && hasSidewalk && !e.ring && (!e.drawn || e.walk)) { // nobody parks on a highway or an avenue
+        if (e.tier > 2 && hasSidewalk && !e.ring && (!e.drawn || e.walk) && e.width >= 12.f) { // nobody parks on a highway or an avenue, nor in a street so narrow that one lane would be gone: there they have driveways
             float bay = -99.f, baySide = 0; tiers::busBay(g, e, segLen, bay, baySide);
             Rng r(hash2i((int)pa.x * 7, (int)pb.y * 3, 55));
             for (float s = 18.f; s < segLen - 16.f; s += 7.f) {

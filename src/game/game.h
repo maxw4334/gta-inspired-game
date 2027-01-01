@@ -1,5 +1,8 @@
 #include "game/pilot.h"
 #pragma once
+#include "game/dispatch_radio.h"
+namespace builder { struct StreetIndex; }
+#include "game/interaction.h"
 #include "airport/operations.h"
 #include "game/city.h"
 #include <map>
@@ -85,6 +88,11 @@ public:
 
 private:
     friend class Editor; // src/editor: the World Builder, a program of its own
+    interaction::TapHold contextButton;
+    int workoutZone() const;
+    bool pumpShortcut=false;
+    bool canPumpShortcut() const;
+    std::string zonePrompt(const char* verb);
     bool bare = false;   // nothing drawn over the picture
     Renderer* renderer = nullptr;
     Input* input = nullptr;
@@ -211,6 +219,8 @@ private:
     neighborhood::Player hood; struct Wheel { bool open = false; float show = 0; int tab = 0, pick = -1, item = 0; vec2 point{0}; int gun[7] = {-1, -1, -1, -1, -1, -1, -1}; } wheel; struct Closet { bool ready = false; Outfit other; uint8_t hat = 0; vec3 hatColor{.1f}; int glasses = 0; float armor = 0; } closet;
     float updateWheel(float dt); void wheelTake(); void drawWheel(float W, float H, float s) const; void consume(const std::string& id); float focus() const; std::vector<std::string> pockets() const; static std::string itemName(const std::string& id);
     void gymPose(HumanPose& p, mat4& root); void renderGym(); struct GymLook { float swing = 0, rate = 0, turn = 0; int blow = 0, station = 0; double at = 0; GpuMesh* bag = nullptr; } gymLook; // game_gym.cpp
+    void renderBeach(); std::vector<uint8_t> bathers; std::vector<double> bathersBack; int bathersHour = -1; // game_beach.cpp: 0 nobody, 1 somebody; until when the place stays empty after a fright
+
     float foodTrip=-1,foodDelay=25,foodWait=0;
     struct AirportState {
         psia::Security security;
@@ -403,6 +413,14 @@ private:
     float wantedHeat = 0, unseenTime = 0, unitSpawnTimer = 0, losTimer = 0, crimeCooldown = 0, ramCooldown = 0; bool wantedSpotted = false;
     float bustTimer = 0, bustedTimer = -1;
     bool officerSees = false; float sightHold = 0; // what the last look found; a blink of cover is not losing them
+    dispatch::Radio policeRadio;
+    const dispatch::Call* beginDispatch();
+    std::shared_ptr<builder::StreetIndex> streetNames;
+    builder::StreetIndex& streetIndex();
+    std::string dispatchStreet(vec3 at);
+    std::string turnOnto(bool here) const; // game_nav.cpp
+    void updateDispatch(float dt); struct Line { float left = 0; bool on = false; dispatch::Call call; int count = 0; } radioLine; std::string lastStreet; // game_dispatch.cpp
+
     bool copsSeePlayer = false;
     vec3 lastSeenPos{0};
     void reportCrime(float heat, int minStars, vec3 at, bool copMustSee = false, float hearing = 1e6f);
@@ -698,10 +716,10 @@ private:
     void drawPerfGraph(float x, float y, float w, float h);
     void drawPerfOverlay(float x, float y);
     int menuIndex = 0, menuPage = 0; // page 0: main, 1: graphics, 2: save, 3: load, 4: audio, 5: a job gone wrong
-    bool isSetting(int i) const { return menuPage == 4 ? i < 4 : menuPage == 6 ? i < 8 : menuPage == 1 ? i < GRAPHICS_ITEMS - 2 && (i > 0 || mobileDevice) : (menuPage == 0 && i >= 5 && i <= 14); } // has values to step through
-    float menuStep() const { return menuPage == 6 ? 72.f : menuPage == 1 ? 51.f : menuPage == 0 ? 42.f : menuPage == 4 ? 92.f : 64.f; } // between rows, at 1080 lines
-    float menuTop() const { return menuPage == 1 ? 0.215f : menuPage == 6 ? 0.235f : menuPage >= 2 ? 0.3f : 0.205f; }
-    int pageItems() const { return menuPage == 5 ? 3 : menuPage == 6 ? 9 : menuPage == 4 ? 5 : menuPage == 1 ? GRAPHICS_ITEMS : menuPage == 2 ? SAVE_SLOTS : menuPage == 3 ? SAVE_SLOTS + 1 : PAUSE_ITEMS; }
+    bool isSetting(int i) const { return menuPage == 4 ? i < 5 : menuPage == 6 ? i < 8 : menuPage == 1 ? i < GRAPHICS_ITEMS - 2 && (i > 0 || mobileDevice) : (menuPage == 0 && i >= 5 && i <= 14); } // has values to step through
+    float menuStep() const { return menuPage == 6 ? 72.f : menuPage == 1 ? 51.f : menuPage == 0 ? 42.f : menuPage == 4 ? 70.f : 64.f; } // between rows, at 1080 lines
+    float menuTop() const { return menuPage == 1 ? 0.215f : menuPage == 6 ? 0.235f : menuPage == 4 ? 0.26f : menuPage >= 2 ? 0.3f : 0.205f; }
+    int pageItems() const { return menuPage == 5 ? 3 : menuPage == 6 ? 9 : menuPage == 4 ? 7 : menuPage == 1 ? GRAPHICS_ITEMS : menuPage == 2 ? SAVE_SLOTS : menuPage == 3 ? SAVE_SLOTS + 1 : PAUSE_ITEMS; }
     void openMenuPage(int page); // 0 goes back to the row it was opened from
     int money = 2500;
     float fps = 0, fpsTimer = 0; int fpsFrames = 0;
@@ -711,6 +729,7 @@ private:
     int lastStep = 0;
     struct PendingSound { float t; Sfx s; vec3 pos; float vol, pitch; };
     std::vector<PendingSound> pendingSounds;
+    float overhead[5]{}; uint32_t radioCar = 0;
     float echoDist[8]{}, waveTimer = 0, engineDelay = 0; float passTimer = 0; int echoRay = 0;
     uint64_t carSlots[AUDIO_CARS]{};
     bool wasReloading = false, wasHandbrake = false;

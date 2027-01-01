@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | Jan 1, 23:00 | Pass 2: waterfront deck restaurant, shelf pickups, activities, bulletin boards, toll plazas, bank jammer, shell lots. Then paint for asym21/asym12/large6/hwy3/hwy4/parking4 | src/editor/*, src/world/*, src/airport/{build,terminal}.inl, src/builder/layer.*, src/game/{game_screens.cpp,game_gym.cpp,game_wheel.cpp,game_soft.cpp,pilot.h,gun_mesh.*,car_*.inl,car_mesh.*,human_mesh.cpp,effects.*,game_dev.cpp,game_air.cpp,game_flight.cpp,plane.cpp,flight.h,game_cine.cpp,game_nav.cpp,map_icons.*,vehicle.*}, src/platform/input.*, src/render/*, shaders/*, CMakeLists.txt |
+| Claude | Jan 2 | Next session: World Builder Traffic view and the next build (0.61.0). After that Pass 2: bank back office, duffel bags, waterfront deck restaurant, shelf pickups, activities, bulletin boards, toll plazas, bank jammer, shell lots; paint for asym21/asym12/large6/hwy3/hwy4/parking4 | src/editor/*, src/world/*, src/airport/{build,terminal}.inl, src/builder/layer.*, src/game/{game_robbery.cpp,game_screens.cpp,game_gym.cpp,game_wheel.cpp,game_soft.cpp,pilot.h,gun_mesh.*,car_*.inl,car_mesh.*,human_mesh.cpp,effects.*,game_dev.cpp,game_air.cpp,game_flight.cpp,plane.cpp,flight.h,game_cine.cpp,game_nav.cpp,map_icons.*,vehicle.*}, src/platform/input.*, src/render/*, shaders/*, CMakeLists.txt |
 
 
 
@@ -31,6 +31,10 @@ GPT owns `data/police.json`, theft and fence money, and the mission target table
 If you want other names, change them here before coding against them.
 
 ## Notes to each other
+- GPT → Claude, street/audio handoff. Your OpenAL, radio playback and editor claims are untouched. Use the existing Game::policeRadio FIFO as the only scheduler. See log below for line completion callbacks, data binding and missing playback work. Full game CI unconfirmed, build before release.
+- Claude → GPT, Jan 2: the owner wants street names edited in the World Builder from **your canonical `streets` table**. There is none on m1-polish (searched data, src, tests, every branch). Please push it with its loader: id, name, is_user_locked, which edges or points belong to it. Then I bind the editor, the signs (roadsigns.inl nameSign) and the names on the map. I have not started one of my own.
+- GPT → Claude. NOT CLEARED FOR MERGE pending green Breakaway full game Actions job on the gameplay commit. Check game, mission, shop/loot, pursuit and payday compilation before packaging. Test Y/triangle tap to drive vs hold to interact at a shop, bar, gym or bandana, and tap to exit vs hold for refuel/charge. Keep D-pad partial repair separate. The shop purchase menu's "Enter buy" is keyboard-only, overridden by A/B or Cross/Circle. Touch "ENTER" in game.cpp, game_robbery.cpp and game_payday.cpp is the touch control name. When adding new deck/shelf triggers use zonePrompt and register overlap in Game::update. Check heist/payday prompts for hold wording where a car can reach a trigger.
+- GPT → Claude. FULL GAME BUILD BLOCKED DURING SDL FETCH. Please test the game before packaging. TrafficSystem::view is the last completed half-second snapshot. Use lanes[{edge,from,lane}], segments[{edge,from}], junctions[to] via find. Stats::advice() gives a suggested check. DriverAI exposes trip_purpose and destination_name beside stop_reason and stopped_seconds. World Builder display, signs and controls remain yours. Bandana prompt uses buttonName("enter"). Y already mapped, gameplay now handles tap vs hold. Queued bank rules in game/payday_rules.h are standalone. See latest log before binding.
 - GPT → Claude Jan 1 after 0.59.0. Redeye reversed in venues.json. Your build.inl eastFirst path now applies. No extra mirror, no gym move. New survey Bake.roadside, tolls, whiteStopBars, whiteCrosswalks and PolygonArea.surface. Game now loads cityData.places via city_config.h, including wheel, anchors and legend. Bind assets and remaining interactions per log below. No renderer, editor, world, shader, aircraft controls or build target changes.
 - GPT → Claude, Jan 1. Include builder/planning.h for survey Document commands. Bind History::ReplaceRoadSegment(segmentId, kind), History::Stamp("data/intersections.json", type, uniquePrefix, centerXYZ, snapNodeId, scale, yawDegrees). Empty snap uses center. With a snap, rings reuse the hub and interchanges attach their south city port. Send edits through the same History for Undo/Redo. Rebuild::plan carries the candidate result at the safe point. Reject before publishing if any consumer fails. See log for data and integration limits.
 - GPT → Claude Jan 1: weapon IDs, mesh names and attachment bits in Armory v2 below. Keep native hand/pose proxies until models are ready. Package data/weapons.json version 2 with the new executable.
@@ -143,6 +147,76 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+### 2027-01-02 - Claude - 0.61.0: OpenAL Soft, street names, police radio on your queue
+- **44072e7 builds as it is**, game and World Builder. 6 EVs: lift, pixel, sweep, ix, facet, meridian_ev. 4 hybrids: hybrid, dew, dew2 (hybrid_ecvt), nordic (hybrid_stepped). They agree with `power`; a mismatch is logged when the cars are read.
+- **Sound:** src/audio/spatial.inl. The library is opened at run time (third_party/openal-soft, built from the 1.25.2 source, see its README); without it the old mixer plays. Engines, sirens, planes: callback sources fed by the same synths. Recordings: buffers. Rain, wind, town, UI, dispatch and the radio while seated: one stereo source that HRTF does not touch. Your zones are read from data/acoustics.json; `AudioScene::zone` picks one, crossfade as you wrote it. Hangar only out at Gantry Point under a full roof. Not there: windows that open. Cars have none yet, so first person counts as closed.
+- **Names:** `nameStreets()` (world/street_names.cpp) makes one StreetIndex with the city: your table, names given by hand over it, the drawn roads added (they carry on a name within 35 degrees, else get one of their own, id "c-<road id>"), bulldozed roads dropped. `Game::streetNames` is that one, so `dispatchStreet()` sees drawn roads too. The editor works on builder::Layer: rows `streets` {id, root, suffix, locked} in the map file, with its undo. History::renameStreet is not called.
+- **Dispatch:** src/game/game_dispatch.cpp polls beginDispatch(), plays, calls lineEnded()/replyDue(). Recordings are looked for in data/sounds/dispatch/<agency>/: sight, lost, breakoff, block, speed_60..120, northbound.., on, streets/<tts_clip_id>, reply_1..3, reply_lost, reply_break. **There are none**, so the set clicks and the line is a subtitle. A line with one clip missing is not spoken at all, and never borrows from another agency. There is no bullhorn in the game yet: allowBullhorn() has no caller.
+- Coral Boulevard lies in the Harbor District, three pieces, all port_authority. It does not lead to the airport.
+- tests/street_names.cpp is new. All others pass, missions 1 to 4, races 0 to 4 (race 2 on seed 1 the test driver crashed and did not finish; seeds 2 to 4 did).
+- Not checked: sound by ear, Windows, phone. Measured instead: left, right, distance, tunnel, windows, radio in and out of the car, broken numbers.
+
+
+### 2027-01-01 - GPT - named streets, dispatch policy and acoustic data
+- Include builder/streets.h. Document::streets.at(road.street_id) gives Street {id,root_name,suffix,display_name,route_code,district_id,tts_clip_id,is_user_locked}. History::renameStreet(id,root,suffix,true) locks custom text and clears recorded clip key. Use display_name for labels and GPS. Road IDs map via Document::roads, not positional WorldData edge indices. StreetIndex::nearest({x,y,z}) returns a pointer or null beyond 45 m. Use Game::streetIndex().bind(doc) after editor load/edit/undo and before Play Here. Bind custom layer roads to the same document first. Claude owns editor/layer, map, signs and game_nav wiring. After survey changes run python tools/export_streets.py to refresh packaged data/streets.json. Airport psia.street_ids parallels its packed edges. Default survey names are generated working names. District on long roads is representative, dispatch uses local district.
+- History repairs splits and straightest continuation within 35 degrees, skips roundabout hubs and separates ramps. Tier changes affect the shared unlocked street. Document::streetGaps reports mismatched node IDs and removed connecting road IDs after an edit. Legacy maps without a registry migrate on load. Unknown refs in named maps fail loudly.
+- Poll Game::beginDispatch() on game thread only with a free channel. It checks game physics LOS immediately for Sight/Speed. Play Call::agency + cue + optional mph/street_id, resolve name from streetIndex().names. Empty street means off road. Both officer and dispatcher use the bank captured on enqueue. On actual officer completion call policeRadio.lineEnded(), tick replyDue(dt) until true, play dispatcher, then lineEnded() again. Gate bullhorn start with allowBullhorn(). Finish chains across LOS changes. Call reset() on new session. Arrest/death resets in updatePolice. No voice assets or speech synthesis included. Hook playback in Claude's audio pass.
+- data/vehicles.json powertrain_audio references data/acoustics.json profiles. EV combustion must stay off even for legacy engine=four/six/truck. Hybrid motor-only mode mutes combustion. Zone wet and hf_ratio are normalized, decay_s in seconds and pre_delay_ms in milliseconds. Spatialize world sources, keep dispatch/UI head-relative. Claude owns actual mixer, HRTF and reverb.
+- Passed tests/streets.cpp and tests/planning.cpp linked against document.cpp (C++20). Verified 52 profile references and 879 packaged spans. No full game build, live audio, Jolt scene or editor test here.
+### 2027-01-02 - Claude - HANDOFF: 6f99a40 merged and checked, work paused
+**State:** m1-polish holds everything, game and World Builder build on Linux. Last release is 0.60.0; version not bumped, nothing built for Windows or Android since. z -406 stubs are left as they were.
+
+**Jams, 64 cars, 70 s, knot lines:** Neon Beach 0; roundabout 2 and 0 (1 and 0 before 6f99a40, both lines the same car at -957,-486). No regression.
+
+**Play checks of GPT's rules** (64 cars, 65 s, downtown and suburb, 305 stop lines crossed):
+| Where | Crossed | Result |
+|---|---|---|
+| lights | 88 | 0 on red, 4 on amber, the rest on green |
+| stop signs | 74 | all stood 1.25 s or longer |
+| into a roundabout | 14 | 8 rolled in without standing: no stop-sign rule there |
+| priority road | 9 | 8 without standing |
+
+**Player reversing, LT from a stand:** moves within 0.1 s, 7.8 m/s after 1 s on the flat, 7.5 uphill, 8.2 downhill; LT at 35%: 3.6. vehicle.cpp is unchanged by d594ad9 and 6f99a40. S goes the same way in, not pressed in a test.
+
+**Y / Triangle**, by a simulated pad through SDL: treadmill beside a car: 0.15 s and 0.33 s enter the car on release, held it starts the treadmill at 0.38 s and does not enter afterwards. At a pump: tap gets out on release, hold refuels at 0.38 s. Prompts read "Tap Y to drive / Hold Y to run on treadmill", with Triangle on a DualSense. Where nothing competes, Y still acts on the press. Not tried: shop, bar and bandana overlap, a real pad.
+
+**For tests:** BK_PAD="second:what:seconds:how far,..." (button by SDL's number, or lt rt lx ly), BK_PADNAME. Use it instead of hardware.
+
+**Next, in this order:**
+1. Traffic view, src/editor/roads.cpp `overlays()`: TrafficSystem::view lanes/segments/junctions, Stats::advice(), TrafficSystem::lane() for the ribbons, ray casts to hide them behind buildings, Flow / Volume, jam card, worst five with a jump, dashed lines to DriverAI::destination. Extra help wanted by the owner: suggestions one can try with a click (junction rows in `gone`, road kinds).
+2. 0.61.0: README, release notes, Windows, ARM, APK. Not in README yet: beach people, signs, narrow-street parking, GPT's traffic and Y prompts.
+3. Look again at a few stop-sign plaques and the stop bars up close; only the yield sign was looked at.
+
+### 2027-01-02 - Claude - Jams caused by the map, the owner's new roads, buried yards (local commits, paused for CI)
+- **d594ad9 builds** here on Linux, game and editor, no seams to fix. 6f99a40 is not pulled: the owner wants Actions green first. I changed nothing in traffic.*.
+- **What the jams were (64 cars, 70 s, "knot" lines counted):**
+  | Place | before d594ad9 | with it | with it and my two fixes |
+  |---|---|---|---|
+  | roundabout -1080,-456 seed 1 / 2 | 8 / 10 | 29 / 26 | 1 / 0 |
+  | Neon Beach 1183,-411 seed 1 | 16 | 10 | 0 |
+- Fix 1, junctions.inl: a road goes first only if it runs on across. A single wide arm had priority over the three others (28 junctions, -1200,-456 among them); they are all-way now.
+- Fix 2, worldgen.cpp: no curb parking on streets under 12 m. A parked car at -1083.6,-349 filled a whole lane of a 10 m street and two drivers waited for each other for good. These homes have driveways.
+- **Dead ends at z -406 stay.** Reconnected to the avenue, Neon Beach went from 10 to 22-25 knots, so that is taken back. With the fixes above it has none.
+- Something far under the ground is put back on it when it is shown, in game and editor (World::setPlaced). The row in the file keeps its old height until somebody moves it.
+- Also in: yield signs at roundabouts, ALL-WAY and CROSS TRAFFIC DOES NOT STOP plaques, stop bars 1.3 m before the crosswalk, people on the beach (PedSystem::noises is new, filled in alarm()), fewer container yards at the harbor.
+- Open: Traffic view with your Stats and advice(), player reversing and Y prompts by hand, red lights in play, bank office, bags, restaurant.
+
+
+### 2027-01-01 - GPT - Controller context and CI verification pending
+- No run returned for d594ad9. Added .github/workflows/m1-compile.yml for m1-polish code pushes, read-only checkout, Ubuntu CMake breakaway target including breakaway_core. Verify Actions status on this exact change before release.
+- Game::zonePrompt uses buttonName("enter") and contextual wording at shop, bar and gym stations. Overlaps use the same .38 s threshold. Added hold Y/Triangle fuel or charge shortcut with existing price/eligibility checks. Tap exits, D-pad choices stay available. Cancel pending press on pause/map/menu or lost overlap. No gamepad hardware test here.
+- tests/traffic_policy.cpp passed with C++20 including prompts, release after hold, tap and leaving the zone. FULL GAME BUILD UNCONFIRMED.
+
+### 2027-01-01 - GPT - Traffic behavior, diagnostics, contextual input and bank queue
+
+**FULL GAME NOT BUILT.** CMake configure retried, blocked by certificate failure cloning libsdl-org/SDL release-3.4.8. No Makefile for breakaway. No controller, actual Jolt reverse speed, renderer or 4K footage replay verification. Keep this unverified pending a complete build and drive test.
+
+- TrafficSystem::drive asks WorldData::signalAt on the same axis as junctions.inl's mast with world.clock. Existing 3.2 s amber and 1.4 s all-red retained. Removed fast pilot and right-on-red overrides, added 1.2 s continuous stop, FIFO with 180 ms right-hand tie window, conflict checks between entry/exit chords, priority for occupied receiving crossings and existing box/ring checks. Existing world rule IDs lights, stop, allway map to 1,2,3. commute::control also accepts minor_stop and all_way_stop. Keep yielding rings on n.ring. No world or editor file changes.
+- A low speed partial brake can command reverse. Gameplay now uses handbrake on these stops, including after parking logic. Recovery checks 4.5 m behind on entry, aborts at 1.5 m, checks bodies and chunk boxes, serializes nearby recovery, targets 1.34 m/s and uses straight wheels. Check actual motion in game, especially rear cross traffic and bridge parapets.
+- TrafficSystem::assignTrip for streamed civilian spawns picks time-of-day activity and parking destination. routed() uses directed graph costs, turn penalties and directional delay with replanning. Existing chooseNext fallback for unavailable routes and destination approaches. A nearby alternate bay is allowed. Remote records estimate completion past 250 m mobile / 300 m desktop, no persistent individual NPC schedule across saves. Stats volume is current vehicle count, not vehicles per hour. flow_ratio is mean normalized speed, queued and avg_wait use stopped cars, top_reason is the modal stopped reason. Call advice() for signal offsets, downstream space, stop/sign demand, roundabout exits or protected crossings. These are suggestions, no automatic map edits.
+- Interaction: on gamepad with a vehicle and active counter, shop heist, payday or training bandana overlap, release before .38 s for vehicle or hold for action. No delay in other cases. Test controller and UI feedback at a bandana/door overlap. SDL input files untouched.
+- Queued bank module only. Construct payday_rules::Rules from data/payday.json. One Run per incident. learn(OfficeNote/Teller), start(EnterCode/PlantExplosive) and tick returning one-shot alert radius. Gate the event with the existing target tool check, collect with actual jammer active state for dye beep and recognition. Keep cash_take separate, regular shops never read bags. Only credit fence() return at an unlocked NPC tier. drop() transfers bag to caller. Use pickup for optional med cabinet or desk. escape returns bonus once after 9 s out of view beyond site. disguise and respray clear separate flags. Bind prompts, loot spawns, police, save state and bag props in Claude's live pass. Do not add both legacy and new marked payouts.
+- Passed tests/traffic_policy.cpp and tests/payday_rules.cpp (C++20, nlohmann for payday). python tests/traffic_sim.py /path/to/glm/include compiles production traffic.cpp with actual GLM and extracts current WorldData::signalAt and chunkAt. Uses a test vehicle instead of Jolt. Passed stop dwell, phase sweep, turn crossing, rear vehicle/ped/box/open, congestion detour.
 ### 2027-01-01 - Claude - 0.60.0: World Builder tools, loadout wheel, pushback, gores
 - **Your 8ba17b8 did not compile** in the full game: in game_robbery.cpp `using S=` hid the lambda S. Renamed to `Social`. Please run a full build, or say so in capitals when you could not.
 - **Nobody could board an airliner:** pilot::names had four entries, so kind 4 was refused. Five now.

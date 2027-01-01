@@ -4,6 +4,8 @@
 // a barrier-island beach strip, glades to the west and a chain of keys to the south-east.
 #include "world/foliage.h"
 #include "render/mesh.h"
+#include <memory>
+namespace builder { struct StreetIndex; }
 
 constexpr float WORLD_HALF = 2048.f;
 constexpr int HM_N = 1024;             // heightmap samples per side
@@ -93,6 +95,8 @@ struct WorldData {
     std::vector<RoadEdge> edges;
     std::vector<Landmark> landmarks;
     std::vector<ParkingSpot> parking;
+    std::shared_ptr<builder::StreetIndex> streetNames; // street_names.h
+    struct Bather { vec3 pos; float yaw; enum Kind : uint8_t { Lounger, Flat, Towel, Sat, Shore } kind; }; std::vector<Bather> bathers; // where people lie, sit and stand about on the beach (game_beach.cpp)
     std::vector<vec3> chargers;      // foot of each charging post for electric cars
     std::vector<MeshBuilder> signs;  // every kind of road sign on a post, looking along +x
     std::vector<SidewalkLoop> sidewalks;

@@ -13,6 +13,7 @@ struct Settings {
 #endif
     AudioLevels levels;
     bool radioEnabled = true;
+    int hrtf = 1; // sound made for headphones: 0 off, 1 as the device says, 2 on
     int perfOverlay = 2;    // 0 off, 1 FPS counter, 2 FPS + frame-time graph
     bool vsync = true;
     bool pacing = true;     // present-wait frame pacing (when the driver supports it)

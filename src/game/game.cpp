@@ -49,6 +49,7 @@ bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& o
     physics.init();
     world.editable = opts.editor;
     if (!world.init(*renderer, physics, 1337)) return false;
+    streetNames = world.data.streetNames; // one table for signs, GPS and police radio
     placedMarks();
     if (!vehicleLib.load(*renderer)) return false;
     {
@@ -181,7 +182,14 @@ void Game::streamVehicles() {
         bool unseen = cd > 45.f && glm::dot(rel / std::max(cd, 0.1f), cam.forward) < 0.35f;
         // hopelessly stuck or abandoned traffic is quietly tidied away once nobody is looking
         bool stale = vehicles[i].ai && unseen && (!vehicles[i].ai->enabled || vehicles[i].ai->blocked > 40.f);
-        if (v != current && !vehicles[i].police && !vehicles[i].mission && (stale || glm::length(v->position() - pp) > (vehicles[i].ai ? 235.f : despawnR))) { // moving traffic is kept close, where it can be seen
+        if (v != current && !vehicles[i].police && !vehicles[i].mission && (stale || glm::length(v->position() - pp) > (vehicles[i].ai ? (mobileDevice?250.f:300.f) : despawnR))) { // moving traffic is kept close, where it can be seen
+            if(!stale&&vehicles[i].ai&&vehicles[i].ai->enabled){
+                auto& ai=*vehicles[i].ai;
+                if(ai.destination>=0&&ai.destination<int(world.data.parking.size())){
+                    float metres=glm::length(v->position()-world.data.parking[ai.destination].pos);
+                    traffic.remote.push_back({ai.tripId,ai.destination,metres/11.f+traffic.view.delay(ai.edge,ai.from)});
+                }
+            }
             if (vehicles[i].slot >= 0) slots[vehicles[i].slot].spawned = false;
             vehicles.erase(vehicles.begin() + i);
         } else i++;
@@ -265,10 +273,7 @@ void Game::fillTraffic(vec3 pp) {
     if (static vec3 last(1e9f); true) { traffic.filling = !racing() && glm::length(pp - last) > 120.f; last = pp; } // a new place, all at once: the streets are already full
     for (int i = 0; i < (racing() ? 1 : traffic.filling ? 260 : traffic.maxCars < 24 ? 2 : 4); i++) spawnTraffic(pp);
     traffic.filling = false;
-    static int sweep = 0; if (++sweep % 30 == 0 && !racing()) // those driving off out of sight make room for others coming
-        for (size_t i = 0; i < vehicles.size(); i++) { auto& e = vehicles[i]; if (!e.ai || !e.ai->enabled || e.slot >= 0 || e.police || e.mission || e.v.get() == current || e.v.get() == event.car || e.v.get() == event.other || e.v->driven || e.v->kept) continue;
-            const vec3 r = e.v->position() - pp, c = e.v->position() - vec3(cam.pos); const float d = glm::length(r);
-            if (d > 135.f && glm::dot(r, e.v->velocity()) > 0 && glm::dot(c / std::max(glm::length(c), 1.f), cam.forward) < 0.3f) { vehicles.erase(vehicles.begin() + i); break; } }
+
 }
 
 void Game::spawnTraffic(vec3 pp) {
@@ -309,6 +314,7 @@ void Game::spawnTraffic(vec3 pp) {
     Vehicle* v = spawnVehicle(*d, pos + vec3(0, 0.15f, 0), yaw, col, -1);
     v->dress(aiRng);
     v->occupied = true; // someone is driving it (headlights at night, steering assist)
+    traffic.assignTrip(ai,v->bodyId().GetIndexAndSequenceNumber());
     vehicles.back().ai = std::make_unique<DriverAI>(ai);
 }
 
@@ -434,7 +440,7 @@ void Game::fixedStep(float dt) {
     }
     for (auto& p : air.fleet) if (p.v->position().y < 6.f) { const vec3 f = p.v->forward(); trafficBodies.push_back({p.v->position(), p.v->velocity(), p.v->def.size.z * .5f, p.v.get(), glm::normalize(vec2(f.x, f.z) + vec2(1e-5f, 0)), 2.5f, p.v->speed() < .4f}); }
     traffic.newStep(dt); traffic.clock = world.clock;
-    for (auto& p : peds.peds) if (p.state != Ped::Dead) { trafficBodies.push_back({p.pos, p.vel, 0.45f, &p}); trafficBodies.back().kerb = p.state == Ped::Walk || (p.state == Ped::Cross && glm::length(vec2(p.vel.x, p.vel.z)) < 0.25f); }
+    for (auto& p : peds.peds) if (p.state != Ped::Dead) { trafficBodies.push_back({p.pos, p.vel, 0.45f, &p}); trafficBodies.back().kerb = p.state == Ped::Walk; }
     traffic.sirens.clear();
     if (wantedStars > 0)
         for (auto& u : units)
@@ -453,7 +459,7 @@ void Game::fixedStep(float dt) {
                         if (u->lane.edge < 0) traffic.join(*v, u->lane);
                         traffic.drive(u->lane, *v, trafficBodies, dt, aiRng, vi.throttle, vi.brake, vi.steer);
                         vi.handbrake = false;
-                        if (vi.brake >= 1.f && v->speed() < 1.2f) { vi.brake = 0; vi.handbrake = true; } // the pedal would start to reverse
+                        if (vi.brake > .02f && !u->lane.reversingNow && glm::dot(v->velocity(),v->forward()) < 1.2f) { vi.brake = 0; vi.handbrake = true; } // the pedal would start to reverse
                         u->lane.enabled = true; u->lane.stuck = 0;
                         v->signal = traffic.turnSignal(u->lane, vec2(v->position().x, v->position().z));
                     } else { u->lane = DriverAI{}; policeDrive(*u, dt, vi); }
@@ -480,7 +486,7 @@ void Game::fixedStep(float dt) {
                 VehicleInput vi;
                 if (e.ai->edge >= 0) traffic.drive(*e.ai, *v, trafficBodies, dt, aiRng, vi.throttle, vi.brake, vi.steer);
                 else vi = {0,0,0,true};
-                if (vi.brake >= 1.f && v->speed() < 1.2f) { vi.brake = 0; vi.handbrake = true; } // the pedal would start to reverse
+                if (vi.brake > .02f && !e.ai->reversingNow && glm::dot(v->velocity(),v->forward()) < 1.2f) { vi.brake = 0; vi.handbrake = true; } // the pedal would start to reverse
                 v->signal = traffic.turnSignal(*e.ai, vec2(v->position().x, v->position().z));
                 // Occasional, forward-only parking. Keep normal road behaviour
                 // until a free space has a clear approach on this side.
@@ -493,11 +499,12 @@ void Game::fixedStep(float dt) {
                     v->def.size.z > 5.4f || v->def.size.x > 2.3f || event.car == v || event.other == v)
                     motor.bay = -1;
                 else if (motor.bay < 0 && (motor.bayScan -= dt) <= 0) {
-                    motor.bayScan = 6.f + float(v->bodyId().GetIndexAndSequenceNumber() % 7);
+                    motor.bayScan = motor.destination>=0?.55f:6.f + float(v->bodyId().GetIndexAndSequenceNumber() % 7);
                     if (v->speed() > 2.f && v->speed() < 12.f && motor.edge >= 0 && world.data.edges[motor.edge].type != RoadType::Highway && !motor.waiting && !motor.backing) {
                         for (size_t j = 0; j < slots.size(); ++j) {
                             if (!slots[j].spawned || slots[j].shut || world.data.parking[j].lot) continue;
                             const auto& bay = world.data.parking[j];
+                            if(motor.destination>=0&&motor.destination<int(world.data.parking.size())&&glm::length(bay.pos-world.data.parking[motor.destination].pos)>65.f)continue;
                             const vec3 r = bay.pos - pos;
                             if (std::fabs(r.y)>1.6f || std::fabs(r.x)>24.f || std::fabs(r.z)>24.f) continue;
                             const vec2 delta(r.x,r.z), axis(std::sin(bay.yaw),std::cos(bay.yaw));
@@ -550,6 +557,11 @@ void Game::fixedStep(float dt) {
                             } else if (!motor.waiting) motor.bay = -1;
                         }
                     }
+                }
+                // Recheck after the parking controller. A partial brake selects
+                // reverse at low forward speed on the AI powertrain.
+                if(!motor.reversingNow&&vi.brake>.02f&&glm::dot(v->velocity(),v->forward())<1.2f){
+                    vi.throttle=vi.brake=0;vi.handbrake=true;
                 }
                 v->gentle = !e.ai->panic;
                 v->setInput(vi, dt);
@@ -769,6 +781,21 @@ void Game::fixedStep(float dt) {
     if (race.stage == Race::Running || race.stage == Race::Over) stepRaceClock(dt);
 }
 
+int Game::workoutZone() const {
+    auto& site=cityData.venue;
+    if(current||!airport.ready||!site.enabled||wastedTimer>=0||bustedTimer>=0||
+       flight.active||shopOpen>=0)return 0;
+    auto at=playerTargetPos();
+    if(at.y<=0||at.y>=6)return 0;
+    city::Point here{at.x,at.z};
+    return city::distance(here,site.cardio)<1.55f?1:city::distance(here,site.bag)<1.55f?2:0;
+}
+
+std::string Game::zonePrompt(const char* verb){
+    return interaction::prompt(buttonName("enter"),verb,input->lastDevice==InputDevice::Touch,
+        input->lastDevice==InputDevice::Gamepad&&nearestEnterable(4.5f));
+}
+
 void Game::update(float dt) {
     if (static int testFrames = 0; getenv("BK_TEST_QUALITY") && ++testFrames % 5 == 0 && testFrames <= 90) {
         const int k = testFrames / 5; // debug: anti-aliasing, shadows and the desktop's light, changed while running
@@ -807,6 +834,7 @@ void Game::update(float dt) {
         vec3 at = current ? current->position() : player.position(); nav.pointer = vec2(at.x + WORLD_HALF, at.z + WORLD_HALF) / (2 * WORLD_HALF); nav.pointing = false;
     } else if (showMap && !paused) updateMapPointer(dt);
     input->mapOpen = showMap;
+    if(paused||showMap||dev.open||garage.open||shopOpen>=0)contextButton={};
     if (!paused && !input->consoleCommand.empty() && input->consoleCommand!="traffic") {
         showToast(devCommand(input->consoleCommand),3.f);
         input->consoleCommand.clear();
@@ -943,6 +971,28 @@ void Game::update(float dt) {
         auto& action = input->a;
         action.aim = action.fire = action.firePressed = action.coverPressed = false;
     }
+    bool doorTap=false,zoneHold=false;
+    pumpShortcut=false;
+    if(input->lastDevice==InputDevice::Gamepad&&!flight.active&&!paused&&!showMap&&shopOpen<0&&!garage.open&&
+       (a.enterExitPressed||contextButton.pending)){
+        vec3 at{};
+        const bool maskZone=training()&&mission.stage<2&&!player.outfit.mask&&
+            glm::length(player.position()-world.data.landmarks[mission.place].pos)<18.f;
+        bool pumpZone=current&&canPumpShortcut();
+        bool overlap=current?pumpZone:nearestEnterable(4.5f)&&(maskZone||workoutZone()||counterNear(player.position())>=0||
+            heistChoice(at)!=0||paydayChoice(at)!=0);
+        if(overlap||contextButton.pending){
+            int count=0;auto ids=SDL_GetGamepads(&count);bool down=false;
+            for(int i=0;i<count;i++)if(auto pad=SDL_GetGamepadFromID(ids[i]))
+                down|=SDL_GetGamepadButton(pad,SDL_GAMEPAD_BUTTON_NORTH);
+            SDL_free(ids);
+            auto action=contextButton.tick(a.enterExitPressed,down,overlap,dt);
+            zoneHold=action==interaction::Action::Use;
+            pumpShortcut=zoneHold&&pumpZone;
+            input->a.enterExitPressed=zoneHold&&!pumpShortcut;
+            doorTap=action==interaction::Action::Door;
+        }
+    }else contextButton={};
     heistInput(dt); paydayInput(dt); chaseBot(dt);
     if(pilotInput()) input->a.enterExitPressed=false;
     updateShop(); // strips movement / combat input while the shop menu is open
@@ -962,11 +1012,11 @@ void Game::update(float dt) {
     if (static const char* e = getenv("BK_USE"); e) { static float t = (float)atof(e); if (gameTime > t) { input->a.enterExitPressed = true; t = 1e9f; } } // debug: the use key, at this second
     if (a.jumpPressed) jumpQueued = true;
     const bool usedVenue=visitVenue(dt,a.enterExitPressed && !flight.active && wastedTimer<0);
-    if (!usedVenue && a.enterExitPressed && !flight.active && wastedTimer < 0) {
-        int shop = current ? -1 : counterNear(player.position());
+    if (!usedVenue && (a.enterExitPressed||doorTap) && !flight.active && wastedTimer < 0 && bustedTimer<0 && transfer.remaining<=0 && !tumble.down) {
+        int shop = current||doorTap ? -1 : counterNear(player.position());
         Vehicle* v = current ? current : nearestEnterable(4.5f);
         if (!current && shop >= 0) openShop(shop);
-        else if (v) {
+        else if (v&&!zoneHold) {
             bool entering = !current;
             vec3 from = player.position();
             float facing = player.yaw;
@@ -1775,6 +1825,9 @@ void Game::drawHud(const Lighting& L) {
                 const char* what = !v.def.esc || !v.esc ? "ESC OFF" : v.escWork > 0.12f ? "ESC" : "ESC SPORT"; const bool on = v.escWork > 0.12f;
                 if (!on || std::fmod(gameTime, 0.16) < 0.10) ui::text(bx - 220 * s, by + 78 * s, what, 15 * s, on ? vec4(1, 0.72f, 0.15f, 1) : vec4(1, 0.72f, 0.15f, 0.6f));
             }
+        } else if (int station=workoutZone();station&&gym.remaining<=0&&gym.cooldown<=0) {
+            auto hint=zonePrompt(station==1?"run on treadmill":"train on heavy bag");
+            ui::text(W*.5f,H*.7f,hint.c_str(),22*s,vec4(1),1);
         } else if (counterNear(player.position()) >= 0 || shopOpen >= 0) {
             drawShopPrompt(W, H, s);
         } else if (Vehicle* v = heist.act.what == 0 && payday.act.what == 0 && wastedTimer < 0 && bustedTimer < 0 && transfer.remaining <= 0 && !traffic.security.attempt.active && !cover.on && !grapple.on && !(aimBlend > 0.4f) ? nearestEnterable(inFight() ? 2.2f : 4.5f) : nullptr; v && [&] {
@@ -2121,7 +2174,9 @@ std::string Game::pauseItemText(int i) const {
     if (menuPage == 5) return i == 0 ? (retry.stage >= 2 && jobStart.type == MissionType::Steal ? "Try again from the stolen car" : "Try again near the job") : i == 1 ? "Start the job over" : "Leave it";
     if (menuPage == 4) {
         if (i == 3) return g_settings.radioEnabled ? "Car radio: On" : "Car radio: Off";
-        if (i == 4) return "Back";
+        if (i == 4) { static const char* H[] = {"Off", "Auto", "On"}; return std::string("HRTF: ") + H[g_settings.hrtf] + (g_settings.hrtf == 1 || !audio.spatialOn() ? std::string("  (") + audio.hrtfStatus() + ")" : ""); }
+        if (i == 5) { const char* t = audioOk ? audio.testing() : nullptr; return std::string("Speaker test") + (t ? std::string(": ") + t : ""); }
+        if (i == 6) return "Back";
         static const char* names[] = {"Sound effects", "Music", "Cars"};
         return std::string(names[i]) + "   " + std::to_string(g_settings.levels.slider(i)) + "%";
     }
@@ -2209,8 +2264,10 @@ void Game::pauseActivate(int i, int dir) {
     }
     if (menuPage == 5) { if (dir < 0) return; paused = false; menuPage = 0; if (i < 2) retryJob(i == 0); return; }
     if (menuPage == 4) {
-        if (i == 4) { openMenuPage(0); return; }
-        if (i == 3) g_settings.radioEnabled = !g_settings.radioEnabled;
+        if (i == 6) { openMenuPage(0); return; }
+        if (i == 5) { if (audioOk) audio.testSpeakers(); return; }
+        if (i == 4) { g_settings.hrtf = (g_settings.hrtf + (dir < 0 ? 2 : 1)) % 3; if (audioOk) audio.setHrtf(g_settings.hrtf); }
+        else if (i == 3) g_settings.radioEnabled = !g_settings.radioEnabled;
         else g_settings.levels.set(i, g_settings.levels.slider(i) + 5*dir);
         g_settings.save();
         return;
@@ -2306,6 +2363,8 @@ void Game::drawPause() {
     }
     if (menuPage == 4) ui::text(sc.x*0.5f, sc.y*0.79f, audio.radioStatus(), 24*s, vec4(0.55f,0.95f,0.88f,1),1);
     const char* hint = menuPage == 5 ? "The checkpoint puts you in a car close to the job."
+                     : menuPage == 4 && menuIndex == 4 ? "Auto lets Windows or the headset decide. On: for headphones it does not recognize. Off: for speakers."
+                     : menuPage == 4 && menuIndex == 5 ? "A chime from the left, the right, in front, behind and above."
                      : menuPage == 4 ? "Tap a slider or use left/right. Radio plays WAV, MP3 and FLAC in the Radio folder."
                      : menuPage == 1 && menuIndex >= 7 && menuIndex <= 9 ? (renderer->context()->hdrOffered ? "HDR makes lamps, neon and the sun brighter than white. Peak: what your screen can reach. White level: menus and daylight."
                                                                              : "HDR needs a screen that offers it. On Windows, switch on HDR in the display settings first.")

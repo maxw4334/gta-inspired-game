@@ -82,7 +82,7 @@ void buildBeach(Gen& g, uint64_t seed) {
             if (tower) continue;
             ChunkData& ch = w.chunkAt(x, zz);
             parasol(ch, put(x - 0.3f, zz), cloth, alt, r.range(-0.4f, 0.4f), !r.chance(0.12f));
-            for (float s : {-1.f, 1.f}) if (!r.chance(0.08f)) lounger(ch, put(x + 0.3f, zz + s * 0.85f), r.range(-0.07f, 0.07f), white, r.chance(0.25f) ? 0.12f : r.range(0.6f, 0.95f));
+            for (float s : {-1.f, 1.f}) if (!r.chance(0.08f)) { const vec3 at = put(x + 0.3f, zz + s * 0.85f); const float back = r.chance(0.25f) ? 0.12f : r.range(0.6f, 0.95f), yaw = r.range(-0.07f, 0.07f); lounger(ch, at, yaw, white, back); w.bathers.push_back({at, yaw + PI * 0.5f, back < 0.3f ? WorldData::Bather::Flat : WorldData::Bather::Lounger}); }
             if (r.chance(0.35f)) ch.detail.addCylinder(put(x - 0.7f, zz + 0.1f), 0.2f, 0.42f, 7, rgb(0xd9c7a2), MatParams()); // a small table
         }
         // beside it: the kiosk that hires them out, or towels on the sand
@@ -101,12 +101,14 @@ void buildBeach(Gen& g, uint64_t seed) {
             ChunkData& ch = w.chunkAt(x, zz); const vec3 c = put(x, zz); const float yaw = r.range(-0.5f, 0.5f); const vec3 k = rgb(CLOTH[r.irange(0, 5)]);
             ch.detail.addBox(c + vec3(0, 0.03f, 0), vec3(0.9f, 0.012f, 0.42f), k, MatParams(), yaw);
             for (float b : {-0.6f, 0.f, 0.6f}) ch.detail.addBox(c + vec3(std::cos(yaw) * b, 0.045f, -std::sin(yaw) * b), vec3(0.12f, 0.003f, 0.42f), white, MatParams(), yaw);
+            w.bathers.push_back({c + vec3(0, 0.04f, 0), yaw + PI * 0.5f, set % 2 ? WorldData::Bather::Towel : WorldData::Bather::Sat});
             if (r.chance(0.6f)) { const vec3 e = c + vec3(-1.25f, 0.17f, 0.3f); ch.detail.addBox(e, vec3(0.24f, 0.17f, 0.17f), rgb(CLOTH[r.irange(0, 5)]), MatParams(MAT_PAINT)); ch.detail.addBox(e + vec3(0, 0.19f, 0), vec3(0.25f, 0.025f, 0.18f), white, MatParams(MAT_PAINT)); }
         }
     }
     // people stroll between the palms and the parasols, and along the water's edge
     for (float z = BEACH_Z0; z < BEACH_Z1 - 60.f; z += 126.f) {
         float shore = 1322.f; while (shore < 1345.f && w.heightAt(shore + 1.f, z + 60.f) > 0.45f) shore += 1.f;
+        for (int k = 0; k < 7; k++) { Rng q(hash2i((int)z, k, 611)); const float zz = z + q.range(4.f, 122.f); float x = 1310.f; while (x < 1365.f && w.heightAt(x, zz) > q.range(-0.7f, 0.25f)) x += 0.5f; w.bathers.push_back({vec3(x, w.heightAt(x, zz), zz), q.range(-PI, PI), WorldData::Bather::Shore}); } // in the shallows and along them
         if (w.heightAt(1300, z + 60) < 0.8f) continue;
         w.sidewalks.push_back({{1299.f, z + 2.f}, {shore, z + 124.f}, w.heightAt(1300, z + 60), District::Beach, true});
     }

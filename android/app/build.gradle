@@ -17,8 +17,8 @@ android {
         applicationId "com.breakaway.game"
         minSdk 29          // Vulkan 1.3 devices are all well past this
         targetSdk 35
-        versionCode 73
-        versionName "0.60.0"
+        versionCode 74
+        versionName "0.61.0"
         externalNativeBuild {
             cmake {
                 arguments(*cmakeArgs)
@@ -47,6 +47,7 @@ android {
     sourceSets {
         main {
             assets.srcDirs = ['../../data']
+            jniLibs.srcDirs = ['../../third_party/openal-soft/android'] // libopenal.so, by ABI
         }
     }
     packaging {

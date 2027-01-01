@@ -1,4 +1,5 @@
 #include "builder/planning.h"
+#include "streets.h"
 #include "builder/district_json.h"
 #include <nlohmann/json.hpp>
 #include <fstream>
@@ -40,10 +41,12 @@ void from_json(const J& j,PolygonArea& a){
 }
 void to_json(J& j,const Road& r){
     j=J{{"id",r.id},{"a",r.a},{"b",r.b},{"c1",r.c1},{"c2",r.c2},{"tier",r.tier},{"surface",r.surface},{"width",r.width},{"bridge",r.bridge},{"tunnel",r.tunnel}};
+    j["street_id"]=r.street_id;
     if(r.toll>=0)j["plaza"]=J{{"fee",r.toll},{"gate",r.gate},{"divider_offset",r.divider}};
     if(!r.kind.empty())j["kind"]=r.kind;
 }
 void from_json(const J& j,Road& r){
+    r.street_id=j.value("street_id","");
     j.at("id").get_to(r.id);
     j.at("a").get_to(r.a);
     j.at("b").get_to(r.b);
@@ -188,7 +191,16 @@ Document load(const Path& p,const Catalog& c){
     require(stbi_info_from_memory(buf.data(),int(buf.size()),&w,&h,&ch)&&w==d.side&&h==w&&ch==4,"Bad splatmap dimensions or channels");
     std::unique_ptr<unsigned char,decltype(&stbi_image_free)> image(stbi_load_from_memory(buf.data(),int(buf.size()),&w,&h,&ch,4),stbi_image_free);
     require(bool(image),"Invalid PNG");d.rgba.assign(image.get(),image.get()+4*n);
-    validate(d,c);return d;
+    validate(d,c);
+    if(roads.contains("streets")){
+        for(auto& row:roads.at("streets")){
+            auto s=row.get<Street>();
+            require(!s.id.empty()&&!s.display_name.empty()&&d.streets.emplace(s.id,s).second,"Invalid street "+s.id);
+        }
+        for(auto& r:d.roads)streetFor(d,r);
+    }
+    repairStreets(d);
+    return d;
 }
 static std::ofstream output(const Path& file){
     std::ofstream f; f.exceptions(std::ios::badbit|std::ios::failbit); f.open(file,std::ios::binary);return f;
@@ -198,8 +210,9 @@ static void rows(std::ostream& f,const auto& v){
     for(auto& r:v){if(comma) f<<",\n";f<<"  "<<J(r).dump();comma=true;}
     f<<"\n]\n";
 }
-void save(const Path& root,const Document& d,const Catalog& c){
-    validate(d,c);
+void save(const Path& root,const Document& source,const Catalog& c){
+    validate(source,c);
+    Document d=source;repairStreets(d);
     Path p=root; p+=".writing";
     Path backup=root;backup+=".previous";
     fs::create_directories(root.parent_path().empty()?Path("."):root.parent_path());
@@ -221,7 +234,11 @@ void save(const Path& root,const Document& d,const Catalog& c){
             f.close();
         }
         file("pois.json",d.pois);
-        auto r=output(p/"roads.json");r<<"{\"nodes\":";rows(r,d.nodes);r<<",\"edges\":";rows(r,d.roads);if(!d.psia.empty())r<<",\"psia\":"<<d.psia;r<<"}\n";r.close();
+        auto r=output(p/"roads.json");r<<"{\"nodes\":";rows(r,d.nodes);r<<",\"edges\":";rows(r,d.roads);
+        std::vector<Street> names;
+        for(auto& [id,name]:d.streets)names.push_back(name);
+        r<<",\"streets\":";rows(r,names);
+        if(!d.psia.empty())r<<",\"psia\":"<<d.psia;r<<"}\n";r.close();
         auto raw=output(p/"terrain.r16");
         for(auto h:d.height){raw.put(char(h&255));raw.put(char(h>>8));}raw.close();
         auto png=output(p/"splatmap.png");
@@ -255,6 +272,7 @@ bool History::run(const Change& c){
             auto old=std::get_if<Network>(&*c.before);
             if(!old||old->nodes!=doc.nodes||old->roads!=doc.roads)return false;
             next.nodes=item.nodes;next.roads=item.roads;
+            if(item.names)next.streets=*item.names;
             dirty|=Collision|Parking|Navigation|Traffic;
             return true;
         }else if constexpr(std::is_same_v<T,Overlay>){
@@ -275,7 +293,15 @@ bool History::run(const Change& c){
         }
     },c.after?*c.after:*c.before);
     if(!ok)return false;
-    try{validate(next,assets);}catch(const std::invalid_argument&){return false;}
+    try{
+        validate(next,assets);
+        auto& change=c.after?*c.after:*c.before;
+        if(std::holds_alternative<Road>(change)||std::holds_alternative<Network>(change)||std::holds_alternative<Node>(change)){
+            auto net=std::get_if<Network>(&change);
+            if(!net||!net->names)repairStreets(next,&doc);
+            else if(!next.streets.empty())repairStreets(next);
+        }
+    }catch(const std::invalid_argument&){return false;}
     std::shared_ptr<const planning::Bake> plan;
     auto& rec=c.after?*c.after:*c.before;
     if(std::holds_alternative<Road>(rec)||std::holds_alternative<Node>(rec)||
@@ -293,7 +319,13 @@ bool History::edit(Change c){
         c.index=std::find_if(v.begin(),v.end(),[&](auto& a){return a.id==item.id;})-v.begin();
         }
     },*c.before);
+    if(!c.before&&!c.after)return false;
+    auto& change=c.after?*c.after:*c.before;
+    bool network=std::holds_alternative<Road>(change)||std::holds_alternative<Network>(change);
+    Network before;
+    if(network)before={doc.nodes,doc.roads,doc.streets};
     if(!run(c))return false;
+    if(network)c={Record(std::move(before)),Record(Network{doc.nodes,doc.roads,doc.streets})};
     commands.resize(cursor);commands.push_back(std::move(c));++cursor;return true;
 }
 bool History::DeleteObject(const Id& id){
@@ -469,6 +501,15 @@ Bake bake(const Document& d,const Document* previous){
     for(auto& a:d.polygon_areas)out.lots[a.id]=generate(d,a);
     return out;
 }
+}
+bool History::renameStreet(const Id& id,Id root,Id suffix,bool lock){
+    if(!doc.streets.count(id)||root.find_first_not_of(" \t\r\n")==Id::npos)return false;
+    Network before{doc.nodes,doc.roads,doc.streets},after=before;
+    auto& s=after.names->at(id);
+    s.root_name=root;s.suffix=suffix;s.is_user_locked=lock;
+    s.display_name=suffix.empty()?root:root+" "+suffix;
+    s.tts_clip_id.clear(); // custom text requires speech synthesis
+    return edit({Record(std::move(before)),Record(std::move(after))});
 }
 bool History::ReplaceRoadSegment(const Id& id,const Id& kind){
     for(auto& r:doc.roads)if(r.id==id&&r.kind!=kind){

@@ -1,4 +1,5 @@
 #pragma once
+#include "game/traffic_policy.h"
 #include "game/stop_debug.h"
 #include "game/dispatch.h"
 #include "game/car_security.h"
@@ -13,6 +14,12 @@
 class Vehicle;
 
 struct DriverAI {
+    std::string trip_purpose,destination_name;
+    int destination=-1;
+    unsigned tripId=0;
+    bool reversingNow=false;
+    float retryRoute=0;
+    std::vector<int> routeEdges;
     int from = -1, to = -1;   // current edge, travelling from node `from` to node `to`
     int edge = -1;
     int nextEdge = -1, nextTo = -1;
@@ -76,7 +83,7 @@ public:
     int reportedLender = -1; // only the address dispatch actually received
     vec2 focus{0}; bool filling = false; // where the player is; true: just arrived, so cars may stand anywhere
     mutable std::vector<int> nearEdges; mutable vec2 nearFrom{1e9f};
-    void init(const WorldData* w, bool lowEnd) { world = w; maxCars = lowEnd ? 23 : 64; }
+    void init(const WorldData* w, bool lowEnd) { view={};collect={};remote.clear();recovery.clear();turns.clear();exits.clear();world = w; maxCars = lowEnd ? 23 : 64; }
     int turnSignal(const DriverAI& ai, vec2 at) const; // 1 left, -1 right, 0 straight on
     int turnSide(const DriverAI& ai) const;            // the turn planned at the next junction, however far
     // Lane geometry of edge e travelled from node `from`; k: 0 at the left, increasing rightwards (single lane uses 1) (the same on narrow roads).
@@ -92,9 +99,24 @@ public:
     int maxCars = 20;
     // police cars running with sirens this frame (traffic pulls over for them)
     std::vector<TrafficBody> sirens;
-    struct ExitClaim { int node, edge, lane; const void* car; float ttl; uint32_t serial = traffic_debug::none; };
+    commute::View view,collect;
+    std::vector<commute::RemoteTrip> remote;
+    unsigned completedTrips=0;
+    bool surveyStep=false;
+    float surveyTime=0;
+    struct Recovery {unsigned serial; vec2 position; float ttl;};
+    std::vector<Recovery> recovery;
+    void assignTrip(DriverAI&,unsigned) const;
+    int routed(DriverAI&) const;
+    struct ExitClaim { int node, edge, lane; const void* car; float ttl; uint32_t serial = traffic_debug::none; commute::XY start{},finish{}; };
     std::vector<ExitClaim> exits;
     void newStep(float dt) {
+        for(auto& t:remote)t.remaining-=dt;
+        completedTrips+=unsigned(std::erase_if(remote,[](const auto& t){return t.remaining<=0;}));
+        surveyStep=(surveyTime-=dt)<=0;
+        if(surveyStep){view=std::move(collect);collect={};surveyTime=.5f;}
+        for(auto& r:recovery)r.ttl-=dt;
+        std::erase_if(recovery,[](const auto& r){return r.ttl<=0;});
         for (auto& x : exits) x.ttl -= dt;
         exits.erase(std::remove_if(exits.begin(), exits.end(), [](const ExitClaim& x) { return x.ttl <= 0; }), exits.end());
         clock += dt; for (auto& t : turns) t.left -= dt; turns.erase(std::remove_if(turns.begin(), turns.end(), [](const Turn& t) { return t.left <= 0; }), turns.end()); }
@@ -106,7 +128,7 @@ private:
     const WorldData* world = nullptr;
     int chooseNext(int edge, int atNode, int lane, Rng& rng) const;
     void bendLanes(TrafficLane& l, TrafficLane& n, int node) const;
-    struct Turn { int node; const void* who; float left; }; // whose turn it is where everyone stops
+    struct Turn { int node; const void* who; float left; commute::Arrival arrival{}; bool granted=false; }; // whose turn it is where everyone stops
     std::vector<Turn> turns;
     // Would going now cut someone off? within: seconds they are away; mine: my way in; turn: where I am going (1 left, -1 right)
     bool crossingClear(const Vehicle& v, int node, vec2 mine, int turn, const std::vector<TrafficBody>& bodies, float within, bool oncomingOnly, uint32_t* blocker=nullptr) const;

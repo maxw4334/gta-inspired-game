@@ -1,6 +1,7 @@
 // Finding the way: a destination picked on the big map (or the current job's), the road route to it on both maps, and
 // a panel with the next turn while driving.
 #include "game/game.h"
+#include "builder/streets.h"
 #include "game/map_icons.h"
 #include "render/ui.h"
 #include <sstream>
@@ -233,6 +234,14 @@ int Game::nextTurn(float& d, float& all) const {
     if (!found) d = all;
     return current && wrongWay() ? 3 : found && d > 420.f ? 9 : turn;
 }
+// The street the next turn leads into, or the one being driven on when there is none to take. Empty: it has no name.
+std::string Game::turnOnto(bool here) const {
+    if (!streetNames) return ""; vec2 at; float y = (current ? current->position() : player.position()).y;
+    if (here) { const vec3 p = current ? current->position() : player.position(); at = {p.x, p.z}; }
+    else { size_t i = nav.at + 1; while (i < nav.path.size() && !nav.turns[i]) i++; if (i + 1 >= nav.path.size()) return ""; const vec2 d = nav.path[i + 1] - nav.path[i]; at = nav.path[i] + d * std::min(0.5f, 34.f / std::max(glm::length(d), 1.f)); y = std::max(world.data.heightAt(at.x, at.y), 1.8f); }
+    struct Kept { vec2 at{1e9f}; const void* of = nullptr; std::string name; }; static Kept kept[2]; Kept& k = kept[here]; if (k.of == streetNames.get() && glm::length(k.at - at) < 4.f) return k.name; // it is asked every frame
+    const auto* s = streetNames->nearest({at.x, y, at.y}, here ? 16.f : 20.f); k = {at, streetNames.get(), ""}; if (s) { k.name = s->root_name; if (!s->suffix.empty()) { static const char* const S[][2] = {{"Street", "St"}, {"Avenue", "Ave"}, {"Boulevard", "Blvd"}, {"Expressway", "Expy"}, {"Causeway", "Cswy"}, {"Drive", "Dr"}, {"Road", "Rd"}, {"Lane", "Ln"}, {"Court", "Ct"}, {"Highway", "Hwy"}, {"Place", "Pl"}}; const char* e = s->suffix.c_str(); for (auto& q : S) if (s->suffix == q[0]) e = q[1]; k.name += std::string(" ") + e; } } return k.name; // short: a narrow panel
+}
 // The next turn and how far to it.
 void Game::drawTurnPanel(float x, float y, float w) const {
     if (!current || nav.at + 1 >= nav.path.size()) return;
@@ -245,7 +254,8 @@ void Game::drawTurnPanel(float x, float y, float w) const {
     float h = 62 * s, box = h;
     ui::rect(x, y, w - box, h, vec4(0.05f, 0.05f, 0.13f, 0.86f));
     ui::rect(x + w - box, y, box, h, vec4(ROUTE, 0.95f));
-    ui::text(x + 14 * s, y + 11 * s, say, 20 * s, vec4(1, 1, 1, 1));
+    const std::string onto = std::abs(turn) == 1 || std::abs(turn) == 2 ? turnOnto(false) : turn == 0 && d > 420.f ? turnOnto(true) : "", line = onto.empty() ? say : onto; /* the arrow beside it says which way */ const float room_ = w - box - 22 * s;
+    ui::text(x + 14 * s, y + 11 * s, line.c_str(), 20 * s * std::min(1.f, room_ / std::max(1.f, ui::textWidth(line.c_str(), 20 * s))), vec4(1, 1, 1, 1));
     const std::string far_ = all > d + 30 ? howFar(d) + "  of " + howFar(all) : howFar(d); ui::text(x + 14 * s, y + 37 * s, far_.c_str(), 16 * s * std::min(1.f, (w - box - 22 * s) / std::max(1.f, ui::textWidth(far_.c_str(), 16 * s))), vec4(0.85f, 0.87f, 1.f, 1));
     // the arrow: a stem, a bend, a head
     vec2 c(x + w - box * 0.5f, y + h * 0.5f); float u = h * 0.30f, t = h * 0.055f; vec4 ink(0.07f, 0.04f, 0.12f, 1);

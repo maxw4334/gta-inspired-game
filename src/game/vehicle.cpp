@@ -32,7 +32,7 @@ bool VehicleLibrary::loadDefs() {
     for (auto& v : j["vehicles"]) {
         VehicleDef d;
         d.id = v.value("id", "car"); d.name = v.value("name", d.id); d.style = v.value("style", "sedan"); d.body = v.value("body", ""); d.face = v.value("face", ""); d.rear = v.value("rear", ""); d.flare = v.value("flare", 0.f); d.wheelPick = v.value("wheels", -1); d.clad = v.value("clad", false);
-        { const std::string by = v.value("power", ""); d.ev = by == "ev"; d.hybrid = by == "hybrid"; } d.motor = v.value("motor", 0.f); d.motorForce = v.value("motorForce", 0.f);
+        { const std::string by = v.value("power", ""); d.ev = by == "ev"; d.hybrid = by == "hybrid"; const std::string sound = v.value("powertrain_audio", ""); d.combustion = sound.empty() ? !d.ev : sound != "ev"; d.ecvt = sound == "hybrid_ecvt"; if ((sound == "ev") != d.ev || (sound.rfind("hybrid", 0) == 0) != d.hybrid) LOGE("%s: sounds like %s but is driven by %s", v.value("id", "").c_str(), sound.c_str(), by.c_str()); } d.motor = v.value("motor", 0.f); d.motorForce = v.value("motorForce", 0.f);
         if (v.contains("gears")) d.gears = v["gears"].get<std::vector<float>>();
         d.downforce = v.value("downforce", 0.05f);
         d.mass = v.value("mass", 1400.f);

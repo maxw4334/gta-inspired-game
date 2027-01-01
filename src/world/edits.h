@@ -33,10 +33,11 @@ inline constexpr RuleKind RULE_KINDS[] = {{"lights", "Traffic lights", "Signals 
 inline const RuleKind* ruleKind(const std::string& id) { for (auto& k : RULE_KINDS) if (id == k.id) return &k; return nullptr; }
 
 struct MapEdits {
+    struct Name { std::string id, root, suffix; bool locked = true; }; std::vector<Name> names; // streets named by hand: id as in street_names.h
     struct Road { std::string id, kind; std::vector<vec3> points; }; // x, z along the middle; y: metres above the ground (over water a bridge comes by itself)
     struct Ring { std::string id; vec2 at{0}; float radius = 18; };   // a roundabout: takes the place of the junction it is put on
     struct Gone { enum What : uint8_t { Building, Road, Prop } what = Building; vec2 at{0}; int fill = -1; }; // fill: GROUND_KINDS, for a lot
     struct Area { int kind = 0; vec2 mn{0}, mx{0}; std::vector<vec2> ring; }; struct Upgrade { vec2 at{0}; std::string kind; bool back = false; }; std::vector<Upgrade> upgrades; /* ring: its corners, if it is not a rectangle. Upgrade: the city's own road over this spot becomes another kind */ // the middle of the lot, of the stretch of road, the foot of the thing
     std::vector<Road> roads; std::vector<Ring> rings; std::vector<Gone> gone; std::vector<Area> areas; struct Level { vec2 at; float y; }; std::vector<Level> levels; /* how high the road runs over this spot, set by hand */ struct Rule { vec2 at; int control; }; std::vector<Rule> rules; struct Stroke { std::string id, kind; std::vector<vec2> path; float radius, value; }; std::vector<Stroke> ground; // world/terrain_edit.h
-    bool empty() const { return upgrades.empty() && roads.empty() && rings.empty() && gone.empty() && areas.empty() && ground.empty() && rules.empty() && levels.empty(); }
+    bool empty() const { return names.empty() && upgrades.empty() && roads.empty() && rings.empty() && gone.empty() && areas.empty() && ground.empty() && rules.empty() && levels.empty(); }
 };

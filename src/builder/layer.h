@@ -12,9 +12,10 @@ struct RoadRow { Id id,kind; std::vector<V3> points; float radius=0; };   // a k
 //   // kind "roundabout": one point and a radius
 struct GoneRow { Id id,what; V3 at{}; std::string fill; };                                   // what: building, road, prop; at: where it stood. what "junction": who goes first there, fill one of RULE_KINDS; "height": the road over this spot runs at at[1]
 struct GroundRow { Id id,kind; std::vector<V3> path; float radius=24,value=2; }; // a stroke over the ground: world/terrain_edit.h
-struct Layer { std::vector<Object> objects; std::vector<Note> notes; std::vector<RoadRow> roads; std::vector<GoneRow> gone; std::vector<GroundRow> ground; };
+struct NameRow { Id id,root,suffix; bool locked=true; }; // a street named by hand; id: of data/streets.json, or "c-" and that of a drawn road
+struct Layer { std::vector<Object> objects; std::vector<Note> notes; std::vector<RoadRow> roads; std::vector<GoneRow> gone; std::vector<GroundRow> ground; std::vector<NameRow> names; };
 MapEdits editsOf(const Layer&);
-bool same(const RoadRow&,const RoadRow&); bool same(const GoneRow&,const GoneRow&); bool same(const GroundRow&,const GroundRow&);
+bool same(const NameRow&,const NameRow&); bool same(const RoadRow&,const RoadRow&); bool same(const GoneRow&,const GoneRow&); bool same(const GroundRow&,const GroundRow&);
 bool same(const Object&,const Object&); bool same(const Note&,const Note&);
 Layer shipped();                              // what comes with the game
 Layer current();                              // and with the player's changes over it

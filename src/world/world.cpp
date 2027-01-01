@@ -109,8 +109,10 @@ void World::setPlaced(Renderer& r, Physics& p, const std::vector<Placed>& all) {
     if (before.empty()) { if (editable) { for (auto& row : data.chunks) for (auto& c : row) before.push_back({c.boxes, c.plants}); parkingBefore = data.parking; } }
     else { size_t i = 0; for (auto& row : data.chunks) for (auto& c : row) { c.boxes = before[i].boxes; c.plants = before[i].plants; i++; } data.parking = parkingBefore; }
     for (auto id : placedBodies) p.removeBody(id); placedBodies.clear(); for (auto& v : vessels) p.removeBody(v.body); vessels.clear(); data.placed.clear();
-    for (auto& o : all) {
-        const prefabs::Model* m = prefabs::model(o.model); if (!m) continue; prefabs::settle(data, o);
+    for (Placed o : all) {
+        const prefabs::Model* m = prefabs::model(o.model); if (!m) continue;
+        if (const float land = std::max(data.heightAt(o.pos.x, o.pos.z), 0.f); o.pos.y < land - 8.f) { LOGI("%s was %.0f m under the ground: put back on it", o.id.c_str(), land - o.pos.y); o.pos.y = land; } // pulled down by a slip of the mouse
+        prefabs::settle(data, o);
         if (o.model.rfind("port.crane", 0) == 0) for (const char* part : {"moving.trolley", "moving.spreader", "moving.rope", "moving.box0", "moving.box1", "moving.box2", "moving.box3", "moving.box4", "moving.box5"}) shapeOf(r, part);
         for (size_t i = 0; i < o.slips.size(); i++) if (o.slips[i].every > 0) { for (auto* b : {"boat.white", "boat.blue", "boat.red"}) shapeOf(r, b); vessels.push_back({data.placed.size() - 1, 0, p.addMovingBoxes(prefabs::model("boat.white")->boxes, vec3(o.pos.x, -300.f - 40.f * vessels.size(), o.pos.z), quat(1, 0, 0, 0)), (int)i}); }
         if (harbor::berth(o.model)) { shapeOf(r, o.model); const char* other = o.model == "port.berth" ? "moving.ship" : "moving.coaster"; shapeOf(r, other); for (int k = 0; k < 2; k++) vessels.push_back({data.placed.size() - 1, k, p.addMovingBoxes(prefabs::model(k ? other : o.model.c_str())->boxes, vec3(o.pos.x, -300.f - 40.f * vessels.size(), o.pos.z), o.rot)}); continue; }

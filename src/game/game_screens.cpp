@@ -48,7 +48,8 @@ void Game::drawCarScreens(float night) {
     const int mph = (int)std::lround(host->speed() * 2.23694f), range = (int)(saturate(host->fuel) * (ev ? 310 : 390)), temp = 72; const float charge = saturate(host->fuel);
     float toTurn = 0, toEnd = 0; const int turn = mine ? nextTurn(toTurn, toEnd) : -99; const bool guided = mine && turn != -99;
     auto far_ = [&](float m) { char b[24]; const float ft = m * 3.28084f; if (ft < 1000) snprintf(b, sizeof b, "%d ft", std::max(0, (int)std::lround(ft / 10) * 10)); else snprintf(b, sizeof b, "%.1f mi", m / 1609.34f); return std::string(b); };
-    const char* say = turn == 0 ? "Arrive" : std::abs(turn) == 1 ? turn > 0 ? "Keep right" : "Keep left" : std::abs(turn) == 2 ? turn > 0 ? "Turn right" : "Turn left" : std::abs(turn) == 3 ? "Turn around" : "Straight on"; const int sign = turn == 9 ? 0 : turn;
+    const std::string onto = !guided ? "" : std::abs(turn) == 1 || std::abs(turn) == 2 ? turnOnto(false) : turn == 9 ? turnOnto(true) : "";
+    const char* say = !onto.empty() ? onto.c_str() : turn == 0 ? "Arrive" : std::abs(turn) == 1 ? turn > 0 ? "Keep right" : "Keep left" : std::abs(turn) == 2 ? turn > 0 ? "Turn right" : "Turn left" : std::abs(turn) == 3 ? "Turn around" : "Straight on"; const int sign = turn == 9 ? 0 : turn;
     const int gear = host->gear(); const char* lever = gear < 0 ? "R" : host->speed() < 0.3f && host->throttleAmount() < .05f ? "P" : "D";
 
     // The map, the way the car looks being up. What sticks out of its rectangle is covered by what is drawn after it.

@@ -24,9 +24,16 @@ struct Road {
     bool bridge=false,tunnel=false;
     Id kind;
     int toll=-1; bool gate=false; float divider=4.6f;
+    Id street_id;
     bool operator==(const Road&)const=default;
 };
-struct Network { std::vector<Node> nodes; std::vector<Road> roads; };
+struct Street {
+    Id id,root_name,suffix,display_name,route_code,district_id,tts_clip_id;
+    bool is_user_locked=false;
+    bool operator==(const Street&)const=default;
+};
+using Streets=std::map<Id,Street>;
+struct Network { std::vector<Node> nodes; std::vector<Road> roads; std::optional<Streets> names; };
 struct Entrance { Id segment; float t; };
 struct PolygonArea {
     Id id,kind;
@@ -97,6 +104,8 @@ struct Document {
     std::vector<Node> nodes;
     std::vector<Road> roads;
     std::vector<DistrictRow> districts;
+    Streets streets;
+    std::vector<Id> streetGaps;
     std::vector<Parcel> parcels;
     std::vector<Object> objects;
     std::vector<Poi> pois;
@@ -127,6 +136,7 @@ class History {
 public:
     History(Document& d,const Catalog& c,Apply a):doc(d),assets(c),apply(std::move(a)){}
     bool edit(Change);
+    bool renameStreet(const Id&,Id root,Id suffix,bool lock=true);
     bool ReplaceRoadSegment(const Id&,const Id&);
     bool Stamp(const Path& table,const Id& type,const Id& prefix,V3 center,Id snap={},float scale=1,float degrees=0);
     bool DeleteObject(const Id&);

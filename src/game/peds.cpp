@@ -411,6 +411,7 @@ void PedSystem::spawnFleeing(vec3 pos, vec3 from, const Outfit* who) {
 }
 
 void PedSystem::alarm(vec3 at, float radius) {
+    if (noises.size() < 32) noises.push_back({at, radius});
     for (auto& p : peds)
         if (float d = glm::length(p.pos - at); d < radius) {
             // A distant burst should not restart a call on every shot.

@@ -14,6 +14,7 @@ void Game::updateSoft(float dt) {
 }
 
 void Game::renderSoft() {
+    renderBeach();
     if (soft.empty()) return; if (!softMesh[0]) { const vec3 yellow = rgb(0xf2c418), black = rgb(0x1a1b1c), orange = rgb(0xf0641a), white = rgb(0xf4f2ea); MeshBuilder b; b.addCylinder({0, 0, 0}, .31f, .10f, 16, black, MatParams()); b.addCylinder({0, .10f, 0}, .29f, .36f, 16, yellow, MatParams(MAT_PAINT), .30f); b.addCylinder({0, .46f, 0}, .302f, .11f, 16, white, MatParams(MAT_SIGN), .302f); b.addCylinder({0, .57f, 0}, .30f, .33f, 16, yellow, MatParams(MAT_PAINT), .28f); b.addCylinder({0, .90f, 0}, .30f, .05f, 16, black, MatParams(), .27f); softMesh[0] = renderer->createMesh(b);
         MeshBuilder p; p.addCylinder({0, 0, 0}, .11f, .035f, 12, black, MatParams()); p.addCylinder({0, .03f, 0}, .042f, .92f, 10, orange, MatParams(), .042f); for (float y : {.56f, .74f}) p.addCylinder({0, y, 0}, .046f, .09f, 10, white, MatParams(MAT_SIGN), .046f); softMesh[1] = renderer->createMesh(p); }
     const vec3 me(cam.pos); for (size_t i = 0; i < soft.size() && i < world.data.soft.size(); i++) { const Soft& q = soft[i]; const int kind = world.data.soft[i].kind; const float d = glm::length(q.pos - me); if (d > 240) continue; mat4 m = glm::translate(mat4(1.f), q.pos); if (kind && std::fabs(q.bend) > .01f) m = m * glm::mat4_cast(glm::angleAxis(q.bend, vec3(q.way.z, 0, -q.way.x))); m = m * glm::mat4_cast(q.rot); renderer->draw(softMesh[kind], makeInstance(m, cam.pos), d < 70, 1, d); }

@@ -22,7 +22,7 @@ struct VehicleDef {
     float antiRoll = 6.f, topSpeed = 50.f, stability = 1.6f;
     std::string body;         // a variation on the style: hatch, wagon, coupe, classic, minivan, crossover, wedge, box, dune
     std::string face, rear;             // which front and tail it wears (car_faces.inl); none: its style's own
-    bool ev = false, hybrid = false; float motor = 0, motorForce = 0; // battery only, or engine and motor; kilowatts, and newtons at the road
+    bool ev = false, hybrid = false, combustion = true, ecvt = false; float motor = 0, motorForce = 0; // battery only, or engine and motor; kilowatts, and newtons at the road
     bool clad = false;                  // dark plastic along the bottom and round the arches
     int wheelPick = -1;                 // wheels it leaves the works on, where the style's own would not do
     float flare = 0;                    // wheel arches swollen by this much more
@@ -137,6 +137,7 @@ public:
     float yawRate() const;      // rad/s about world up, + = turning left
     float forwardSpeed() const { return glm::dot(velocity(), forward()); }
     float rpm() const;           // the engine in the physics: runs far ahead of the car whenever the tyres or clutch slip
+    bool burning() const { return engineOn && !def.ev; } // a hybrid in town runs on its motor alone
     float engineRevs() const { return revsShown; } // what a driver hears and reads off the dial
     int gear() const;
     // Front doors, 0 left 1 right. openDoor asks for it to stand open; it swings there and back by itself.
