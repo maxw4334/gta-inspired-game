@@ -181,7 +181,14 @@ void Game::streamVehicles() {
         bool unseen = cd > 45.f && glm::dot(rel / std::max(cd, 0.1f), cam.forward) < 0.35f;
         // hopelessly stuck or abandoned traffic is quietly tidied away once nobody is looking
         bool stale = vehicles[i].ai && unseen && (!vehicles[i].ai->enabled || vehicles[i].ai->blocked > 40.f);
-        if (v != current && !vehicles[i].police && !vehicles[i].mission && (stale || glm::length(v->position() - pp) > (vehicles[i].ai ? 235.f : despawnR))) { // moving traffic is kept close, where it can be seen
+        if (v != current && !vehicles[i].police && !vehicles[i].mission && (stale || glm::length(v->position() - pp) > (vehicles[i].ai ? (mobileDevice?250.f:300.f) : despawnR))) { // moving traffic is kept close, where it can be seen
+            if(!stale&&vehicles[i].ai&&vehicles[i].ai->enabled){
+                auto& ai=*vehicles[i].ai;
+                if(ai.destination>=0&&ai.destination<int(world.data.parking.size())){
+                    float metres=glm::length(v->position()-world.data.parking[ai.destination].pos);
+                    traffic.remote.push_back({ai.tripId,ai.destination,metres/11.f+traffic.view.delay(ai.edge,ai.from)});
+                }
+            }
             if (vehicles[i].slot >= 0) slots[vehicles[i].slot].spawned = false;
             vehicles.erase(vehicles.begin() + i);
         } else i++;
@@ -265,10 +272,7 @@ void Game::fillTraffic(vec3 pp) {
     if (static vec3 last(1e9f); true) { traffic.filling = !racing() && glm::length(pp - last) > 120.f; last = pp; } // a new place, all at once: the streets are already full
     for (int i = 0; i < (racing() ? 1 : traffic.filling ? 260 : traffic.maxCars < 24 ? 2 : 4); i++) spawnTraffic(pp);
     traffic.filling = false;
-    static int sweep = 0; if (++sweep % 30 == 0 && !racing()) // those driving off out of sight make room for others coming
-        for (size_t i = 0; i < vehicles.size(); i++) { auto& e = vehicles[i]; if (!e.ai || !e.ai->enabled || e.slot >= 0 || e.police || e.mission || e.v.get() == current || e.v.get() == event.car || e.v.get() == event.other || e.v->driven || e.v->kept) continue;
-            const vec3 r = e.v->position() - pp, c = e.v->position() - vec3(cam.pos); const float d = glm::length(r);
-            if (d > 135.f && glm::dot(r, e.v->velocity()) > 0 && glm::dot(c / std::max(glm::length(c), 1.f), cam.forward) < 0.3f) { vehicles.erase(vehicles.begin() + i); break; } }
+
 }
 
 void Game::spawnTraffic(vec3 pp) {
@@ -309,6 +313,7 @@ void Game::spawnTraffic(vec3 pp) {
     Vehicle* v = spawnVehicle(*d, pos + vec3(0, 0.15f, 0), yaw, col, -1);
     v->dress(aiRng);
     v->occupied = true; // someone is driving it (headlights at night, steering assist)
+    traffic.assignTrip(ai,v->bodyId().GetIndexAndSequenceNumber());
     vehicles.back().ai = std::make_unique<DriverAI>(ai);
 }
 
@@ -434,7 +439,7 @@ void Game::fixedStep(float dt) {
     }
     for (auto& p : air.fleet) if (p.v->position().y < 6.f) { const vec3 f = p.v->forward(); trafficBodies.push_back({p.v->position(), p.v->velocity(), p.v->def.size.z * .5f, p.v.get(), glm::normalize(vec2(f.x, f.z) + vec2(1e-5f, 0)), 2.5f, p.v->speed() < .4f}); }
     traffic.newStep(dt); traffic.clock = world.clock;
-    for (auto& p : peds.peds) if (p.state != Ped::Dead) { trafficBodies.push_back({p.pos, p.vel, 0.45f, &p}); trafficBodies.back().kerb = p.state == Ped::Walk || (p.state == Ped::Cross && glm::length(vec2(p.vel.x, p.vel.z)) < 0.25f); }
+    for (auto& p : peds.peds) if (p.state != Ped::Dead) { trafficBodies.push_back({p.pos, p.vel, 0.45f, &p}); trafficBodies.back().kerb = p.state == Ped::Walk; }
     traffic.sirens.clear();
     if (wantedStars > 0)
         for (auto& u : units)
@@ -453,7 +458,7 @@ void Game::fixedStep(float dt) {
                         if (u->lane.edge < 0) traffic.join(*v, u->lane);
                         traffic.drive(u->lane, *v, trafficBodies, dt, aiRng, vi.throttle, vi.brake, vi.steer);
                         vi.handbrake = false;
-                        if (vi.brake >= 1.f && v->speed() < 1.2f) { vi.brake = 0; vi.handbrake = true; } // the pedal would start to reverse
+                        if (vi.brake > .02f && !u->lane.reversingNow && glm::dot(v->velocity(),v->forward()) < 1.2f) { vi.brake = 0; vi.handbrake = true; } // the pedal would start to reverse
                         u->lane.enabled = true; u->lane.stuck = 0;
                         v->signal = traffic.turnSignal(u->lane, vec2(v->position().x, v->position().z));
                     } else { u->lane = DriverAI{}; policeDrive(*u, dt, vi); }
@@ -480,7 +485,7 @@ void Game::fixedStep(float dt) {
                 VehicleInput vi;
                 if (e.ai->edge >= 0) traffic.drive(*e.ai, *v, trafficBodies, dt, aiRng, vi.throttle, vi.brake, vi.steer);
                 else vi = {0,0,0,true};
-                if (vi.brake >= 1.f && v->speed() < 1.2f) { vi.brake = 0; vi.handbrake = true; } // the pedal would start to reverse
+                if (vi.brake > .02f && !e.ai->reversingNow && glm::dot(v->velocity(),v->forward()) < 1.2f) { vi.brake = 0; vi.handbrake = true; } // the pedal would start to reverse
                 v->signal = traffic.turnSignal(*e.ai, vec2(v->position().x, v->position().z));
                 // Occasional, forward-only parking. Keep normal road behaviour
                 // until a free space has a clear approach on this side.
@@ -493,11 +498,12 @@ void Game::fixedStep(float dt) {
                     v->def.size.z > 5.4f || v->def.size.x > 2.3f || event.car == v || event.other == v)
                     motor.bay = -1;
                 else if (motor.bay < 0 && (motor.bayScan -= dt) <= 0) {
-                    motor.bayScan = 6.f + float(v->bodyId().GetIndexAndSequenceNumber() % 7);
+                    motor.bayScan = motor.destination>=0?.55f:6.f + float(v->bodyId().GetIndexAndSequenceNumber() % 7);
                     if (v->speed() > 2.f && v->speed() < 12.f && motor.edge >= 0 && world.data.edges[motor.edge].type != RoadType::Highway && !motor.waiting && !motor.backing) {
                         for (size_t j = 0; j < slots.size(); ++j) {
                             if (!slots[j].spawned || slots[j].shut || world.data.parking[j].lot) continue;
                             const auto& bay = world.data.parking[j];
+                            if(motor.destination>=0&&motor.destination<int(world.data.parking.size())&&glm::length(bay.pos-world.data.parking[motor.destination].pos)>65.f)continue;
                             const vec3 r = bay.pos - pos;
                             if (std::fabs(r.y)>1.6f || std::fabs(r.x)>24.f || std::fabs(r.z)>24.f) continue;
                             const vec2 delta(r.x,r.z), axis(std::sin(bay.yaw),std::cos(bay.yaw));
@@ -550,6 +556,11 @@ void Game::fixedStep(float dt) {
                             } else if (!motor.waiting) motor.bay = -1;
                         }
                     }
+                }
+                // Recheck after the parking controller. A partial brake selects
+                // reverse at low forward speed on the AI powertrain.
+                if(!motor.reversingNow&&vi.brake>.02f&&glm::dot(v->velocity(),v->forward())<1.2f){
+                    vi.throttle=vi.brake=0;vi.handbrake=true;
                 }
                 v->gentle = !e.ai->panic;
                 v->setInput(vi, dt);
@@ -943,6 +954,24 @@ void Game::update(float dt) {
         auto& action = input->a;
         action.aim = action.fire = action.firePressed = action.coverPressed = false;
     }
+    bool doorTap=false;
+    if(input->lastDevice==InputDevice::Gamepad&&!current&&!paused&&!showMap&&shopOpen<0&&
+       (a.enterExitPressed||contextButton.pending)){
+        vec3 at{};
+        const bool maskZone=training()&&mission.stage<2&&!player.outfit.mask&&
+            glm::length(player.position()-world.data.landmarks[mission.place].pos)<18.f;
+        bool overlap=nearestEnterable(4.5f)&&(maskZone||counterNear(player.position())>=0||
+            heistChoice(at)!=0||paydayChoice(at)!=0);
+        if(overlap||contextButton.pending){
+            int count=0;auto ids=SDL_GetGamepads(&count);bool down=false;
+            for(int i=0;i<count;i++)if(auto pad=SDL_GetGamepadFromID(ids[i]))
+                down|=SDL_GetGamepadButton(pad,SDL_GAMEPAD_BUTTON_NORTH);
+            SDL_free(ids);
+            auto action=contextButton.tick(a.enterExitPressed,down,overlap,dt);
+            input->a.enterExitPressed=action==interaction::Action::Use;
+            doorTap=action==interaction::Action::Door;
+        }
+    }else contextButton={};
     heistInput(dt); paydayInput(dt); chaseBot(dt);
     if(pilotInput()) input->a.enterExitPressed=false;
     updateShop(); // strips movement / combat input while the shop menu is open
@@ -962,8 +991,8 @@ void Game::update(float dt) {
     if (static const char* e = getenv("BK_USE"); e) { static float t = (float)atof(e); if (gameTime > t) { input->a.enterExitPressed = true; t = 1e9f; } } // debug: the use key, at this second
     if (a.jumpPressed) jumpQueued = true;
     const bool usedVenue=visitVenue(dt,a.enterExitPressed && !flight.active && wastedTimer<0);
-    if (!usedVenue && a.enterExitPressed && !flight.active && wastedTimer < 0) {
-        int shop = current ? -1 : counterNear(player.position());
+    if (!usedVenue && (a.enterExitPressed||doorTap) && !flight.active && wastedTimer < 0 && bustedTimer<0 && transfer.remaining<=0 && !tumble.down) {
+        int shop = current||doorTap ? -1 : counterNear(player.position());
         Vehicle* v = current ? current : nearestEnterable(4.5f);
         if (!current && shop >= 0) openShop(shop);
         else if (v) {

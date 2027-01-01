@@ -1,9 +1,51 @@
 {
-  "tray": [2000, 6000],
-  "drawers": [800, 1200],
-  "safe": [5000, 22000],
-  "goods": [2000, 3000],
+  "tray": [
+    2000,
+    6000
+  ],
+  "drawers": [
+    800,
+    1200
+  ],
+  "safe": [
+    5000,
+    22000
+  ],
+  "goods": [
+    2000,
+    3000
+  ],
   "fenceRate": 0.6,
   "restockMinutes": 25,
-  "seconds": { "pickLock": 5, "panel": 3.5, "plant": 2.4, "fuse": 4.5, "safe": 10, "keeperCall": 6, "guardDraw": 1.7, "policeAfterBlast": 22, "policeAfterBlastPanelOff": 45 }
+  "seconds": {
+    "pickLock": 5,
+    "panel": 3.5,
+    "plant": 2.4,
+    "fuse": 4.5,
+    "safe": 10,
+    "keeperCall": 6,
+    "guardDraw": 1.7,
+    "policeAfterBlast": 22,
+    "policeAfterBlastPanelOff": 45
+  },
+  "backend": {
+    "enter_code": {
+      "seconds": 7,
+      "alert_radius": 0
+    },
+    "plant_explosive": {
+      "seconds": 3,
+      "alert_radius": 95
+    },
+    "fence_cut_percent": [
+      40,
+      30,
+      20
+    ],
+    "clean_delay": 9,
+    "bonus": 150,
+    "med_cabinet": "PStockIn",
+    "desk_bonus_item": "keycard",
+    "bag_count": 2
+  }
 }
