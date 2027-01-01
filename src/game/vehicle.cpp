@@ -216,8 +216,9 @@ void Vehicle::dress(Rng& r) {
     else if (b == "hatch" || b == "crossover") scheme = t < 0.28f ? 1 : t < 0.36f ? 2 : 0;
     else if (s == "sports" || s == "muscle" || b == "coupe") scheme = t < 0.20f ? 2 : t < 0.30f ? 1 : t < 0.36f ? 4 : 0;
     else if (tall) scheme = t < 0.14f ? 3 : t < 0.24f ? 1 : t < 0.32f ? 4 : 0;
+    if (b == "facet" || b == "lakeland") scheme = b == "lakeland" && t < 0.25f ? 1 : 0;
     livery |= (uint32_t)scheme | (r.next() % 8u) << 6;
-    if (r.chance(0.55f)) {
+    if (r.chance(0.55f) && def.wheelPick != (int)WheelStyle::Blade) {
         static const int8_t CAR[] = {0, 1, 2, 4}, BIG[] = {3, 3, 0, 4};
         wheelChoice = tall && def.wheelPick < 0 ? BIG[r.next() % 4] : CAR[r.next() % 4];
     }

@@ -68,7 +68,7 @@ public:
     const VehicleDef* get(const std::string& id) const;
     const VehicleDef* randomCivilian(Rng& rng) const;
     std::vector<VehicleDef> defs;
-    GpuMesh* wheelMesh[5][2][4]{}; // by WheelStyle; full, distant; from tall tyre walls to hardly any
+    GpuMesh* wheelMesh[6][2][4]{}; // by WheelStyle; full, distant; from tall tyre walls to hardly any
     GpuMesh* roofLoad[3]{};     // a box, boards, ladders
     GpuMesh *spoiler[8]{}, *dashLamp[3]{}, *glowPatch = nullptr, *glowTube = nullptr; // painted and black part of each; light on the road, and where it comes from
     static vec3 randomPaint(const VehicleDef& d, Rng& r);

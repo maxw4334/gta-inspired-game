@@ -32,7 +32,14 @@
     }
     bool faceLamps() {
         const float c = W * .5f;
-        if (face("blade")) slimLamp(c - .40f, c + .26f, .030f, .100f, 3, .014f);
+        if (face("bar")) { // a thin line from side to side under the edge of the hood, the lamps themselves low in the black
+            strip(out.trim, 0, c + .30f, .020f, .082f, .0045f, rgb(0x0e1012), GLOSS); strip(out.trim, c - .36f, c + .27f, .030f, .050f, .010f, rgb(0xf4f8ff), HEAD); strip(out.trim, c + .10f, c + .27f, .056f, .070f, .010f, rgb(0xff9018), TURN);
+            const float y = s.sill + .30f; for (int i = 0; i < 2; i++) lay(out.trim, {c - .10f + i * .10f, y}, {c - .02f + i * .10f, y}, {c - .01f + i * .10f, y + .050f}, {c - .09f + i * .10f, y + .050f}, .012f, rgb(0xfff4e0), HEAD);
+        } else if (face("edge")) { strip(out.trim, c - .02f, c + .02f, .012f, .040f, .010f, rgb(0xf4f8ff), HEAD); strip(out.trim, c + .03f, c + .12f, .012f, .034f, .010f, rgb(0xff9018), TURN); const float y = s.sill + .25f; lay(out.trim, {c - .34f, y}, {c - .06f, y}, {c - .06f, y + .045f}, {c - .34f, y + .045f}, .010f, rgb(0xfff4e0), HEAD);
+        } else if (face("slit")) { slimLamp(c - .34f, c + .30f, .034f, .092f, 4, .010f); strip(out.trim, 0, c - .33f, .034f, .062f, .0055f, rgb(0x15171a), GLOSS);
+        } else if (face("hook")) { // drawn round the corner like the head of a shark: a bright line over it and back under
+            strip(out.trim, c - .30f, c + .34f, .030f, .135f, .0045f, rgb(0x121416), GLOSS); strip(out.trim, c - .28f, c + .33f, .036f, .056f, .010f, rgb(0xf4f8ff), HEAD); strip(out.trim, c - .28f, c - .245f, .056f, .130f, .010f, rgb(0xf4f8ff), HEAD); strip(out.trim, c - .28f, c - .02f, .114f, .130f, .010f, rgb(0xf4f8ff), HEAD); strip(out.trim, c + .04f, c + .28f, .112f, .126f, .010f, rgb(0xff9018), TURN); if (!lowDetail) for (int i = 0; i < 3; i++) strip(out.trim, c - .20f + i * .12f, c - .12f + i * .12f, .068f, .100f, .009f, rgb(0xfff4e0), HEAD);
+        } else if (face("blade")) slimLamp(c - .40f, c + .26f, .030f, .100f, 3, .014f);
         else if (face("hex")) slimLamp(c - .38f, c + .30f, .022f, .120f, 2);
         else if (face("round")) {
             float x = c - .19f, y = brow(x) - .165f;
@@ -95,7 +102,14 @@
     }
     bool tailLamps() {
         const float c = W * .5f, E = total();
-        if (tailIs("blade")) slimTail(c - .38f, c + .22f, .035f, .120f);
+        if (tailIs("bar")) { // blocks of red from side to side, thicker at the corners
+            strip(out.trim, E - c - .20f, E, .030f, .112f, .0045f, rgb(0x240606), GLOSS); const int n = lowDetail ? 1 : 15; const float a = E - c + .22f, b = E - .02f; for (int i = 0; i < n; i++) strip(out.trim, lerpf(a, b, (i + .07f) / n), lerpf(a, b, (i + .93f) / n), .058f, .082f, .009f, rgb(0xd01408), TAIL);
+            strip(out.trim, E - c - .18f, E - c + .19f, .042f, .078f, .009f, rgb(0xd01408), TAIL); strip(out.trim, E - c - .18f, E - c + .06f, .084f, .104f, .009f, rgb(0xff6a10), TURN); strip(out.trim, E - c + .07f, E - c + .19f, .084f, .104f, .009f, rgb(0xf0f0ec), REV);
+        } else if (tailIs("edge")) { strip(out.trim, E - c - .03f, E, .020f, .040f, .010f, rgb(0xd01408), TAIL); strip(out.trim, E - c - .03f, E - c + .12f, .046f, .060f, .010f, rgb(0xff6a10), TURN); strip(out.trim, E - c + .14f, E - c + .24f, .046f, .060f, .010f, rgb(0xf0f0ec), REV);
+        } else if (tailIs("thin")) { strip(out.trim, E - c - .22f, E, .036f, .098f, .0045f, rgb(0x240606), GLOSS); strip(out.trim, E - c - .20f, E, .046f, .062f, .009f, rgb(0xd01408), TAIL); strip(out.trim, E - c - .20f, E - c + .14f, .066f, .078f, .009f, rgb(0xff6a10), TURN); strip(out.trim, E - c + .16f, E - c + .28f, .066f, .084f, .009f, rgb(0xf0f0ec), REV);
+        } else if (tailIs("stack")) { // tall clusters up the corners
+            strip(out.trim, E - c - .06f, E - c + .12f, .010f, .300f, .0045f, rgb(0xb8bcc0), GLOSS); strip(out.trim, E - c - .05f, E - c + .11f, .020f, .130f, .009f, rgb(0xc01008), TAIL); strip(out.trim, E - c - .05f, E - c + .11f, .145f, .205f, .009f, rgb(0xff6a10), TURN); strip(out.trim, E - c - .05f, E - c + .11f, .220f, .285f, .009f, rgb(0xf0f0ec), REV);
+        } else if (tailIs("blade")) slimTail(c - .38f, c + .22f, .035f, .120f);
         else if (tailIs("hex")) { slimTail(c - .44f, c + .22f, .030f, .150f); }
         else if (tailIs("round")) slimTail(c - .13f, c + .02f, .10f, .34f);
         else if (tailIs("crown")) {
@@ -143,10 +157,18 @@
         lay(out.trim, {0, y0}, {w0, y0}, {w1, y1}, {0, y1}, .005f, BLACK, MatParams());
         for (int i = 0; i < bars; i++) { float t = (i + .5f) / bars; band(out.trim, 0, lerpf(w0, w1, t) - .02f, lerpf(y0, y1, t) - thick * .5f, lerpf(y0, y1, t) + thick * .5f, .009f, bar, GLOSS); }
     }
+    void badge2(float d_) { if (!lowDetail) { const float E = total(); pod(out.trim, skin(E - .001f, Y(brow(E)) - d_, .012f).p, vec3(.060f, .022f, .010f), CHROME, CHROMED, .8f, 1); } }
     void badge(float y) { if (!lowDetail) pod(out.trim, skin(0, Y(y), .012f).p, vec3(.055f, .026f, .010f), CHROME, CHROMED, .8f, 1); }
     bool faceFront() {
         const float c = W * .5f, top = brow(0), sill = s.sill; const vec3 plastic = rgb(0x1f2124);
-        if (face("blade")) { // no grille to speak of: a line of light from lamp to lamp, air through the bumper
+        if (face("bar")) { // painted down to a wide black jaw
+            lay(out.trim, {0, sill + .03f}, {c - .30f, sill + .03f}, {c - .18f, sill + .24f}, {0, sill + .24f}, .005f, BLACK, GLOSS); mouth(c - .34f, c - .24f, sill + .06f, sill + .20f, 3, rgb(0x2c2f34), .008f);
+            lay(out.trim, {c - .28f, sill + .05f}, {c + .12f, sill + .07f}, {c + .14f, sill + .40f}, {c - .13f, sill + .36f}, .0055f, rgb(0x141618), GLOSS); band(out.trim, 0, c + .05f, sill, sill + .025f, .016f, rgb(0x8c9298), CHROMED); plate(sill + .24f, true); badge(top - .052f);
+        } else if (face("edge")) { // one line of light right across, and a flat plate under it
+            strip(out.trim, 0, c - .015f, .012f, .030f, .010f, rgb(0xf4f8ff), HEAD); band(out.trim, 0, c + .10f, sill, sill + .21f, .030f, rgb(0x1e2022), MatParams()); band(out.trim, 0, c - .05f, sill + .24f, sill + .30f, .006f, BLACK, GLOSS); plate(sill + .13f, true);
+        } else if (face("slit")) { mouth(c - .30f, c - .40f, sill + .15f, top - .070f, 7, rgb(0x2a2d31), .007f); lay(out.trim, {c - .10f, sill + .06f}, {c + .08f, sill + .06f}, {c + .07f, sill + .17f}, {c - .03f, sill + .15f}, .006f, BLACK, GLOSS); band(out.trim, 0, c - .16f, sill + .03f, sill + .10f, .006f, BLACK, MatParams()); badge(top - .105f);
+        } else if (face("hook")) { mouth(c - .12f, c - .26f, sill + .05f, sill + .22f, 4, rgb(0x2c2f34), .008f); strip(out.trim, 0, c - .32f, .048f, .060f, .006f, rgb(0x15171a), GLOSS); badge(top - .085f); for (int i = 0; i < 1; i++) lay(out.trim, {c - .02f, sill + .08f}, {c + .05f, sill + .09f}, {c + .07f, sill + .28f}, {c + .04f, sill + .28f}, .006f, BLACK, GLOSS);
+        } else if (face("blade")) { // no grille to speak of: a line of light from lamp to lamp, air through the bumper
             strip(out.trim, 0, c - .39f, .040f, .056f, .009f, rgb(0xf4f8ff), HEAD);
             mouth(c - .16f, c - .30f, sill + .055f, sill + .165f, 2, rgb(0x2c2f34), .008f);
             lay(out.trim, {c - .04f, sill + .08f}, {c + .03f, sill + .08f}, {c + .05f, sill + .30f}, {c + .02f, sill + .30f}, .006f, BLACK, MatParams());
@@ -260,7 +282,11 @@
     }
     bool faceRear() {
         const float c = W * .5f, E = total(), sill = s.sill;
-        if (tailIs("blade")) {
+        if (tailIs("bar")) { lay(out.trim, {E - c - .02f, sill + .01f}, {E, sill + .01f}, {E, sill + .25f}, {E - c + .16f, sill + .25f}, .006f, rgb(0x1a1c1e), MatParams()); if (!lowDetail) for (int i = 0; i < 5; i++) band(out.trim, E - c + .18f, E, sill + .07f + i * .032f, sill + .078f + i * .032f, .010f, rgb(0x3c4044), GLOSS); band(out.trim, E - c + .02f, E, sill, sill + .035f, .020f, rgb(0x8c9298), CHROMED); plate(sill + .17f, false); badge2(.070f);
+        } else if (tailIs("edge")) { band(out.trim, E - c - .08f, E, sill, sill + .22f, .030f, rgb(0x1e2022), MatParams()); plate(sill + .13f, false); if (!lowDetail) { seam(E - c + .05f, .56f, E, .56f, .006f); seam(E - c + .05f, .56f, E - c + .05f, 1.12f, .006f); }
+        } else if (tailIs("thin")) { diffuser(c - .12f, .13f); plate(sill + .25f, false);
+        } else if (tailIs("stack")) { lay(out.trim, {E - c + .16f, .70f}, {E, .70f}, {E, .845f}, {E - c + .14f, .845f}, .0055f, rgb(0x101214), MatParams(MAT_GLASS)); plate(.60f, false); // a second window under the edge of the first
+        } else if (tailIs("blade")) {
             strip(out.trim, E - c + .37f, E, .058f, .076f, .009f, rgb(0xc01008), TAIL);
             diffuser(c - .10f, .13f); plate(sill + .27f, false);
             if (form("wagon")) for (float x : {c - .30f, c - .44f}) pipe(x, sill + .055f, .042f);
