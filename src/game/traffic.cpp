@@ -632,6 +632,10 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
     if (turnCos < 0.8f) limit = std::min(limit, lerpf(4.5f, 7.5f, saturate(turnCos + 0.5f)) + std::max(0.f, toEnd - 8.f) * 0.45f);
     if (path && turnCos < .95f)
         limit = std::min(limit, guidance::approach(toEnd - 9.f, turnCos < .8f ? 4.4f : 11.f, 3.6f));
+    if (ai.nextEdge != ai.edge && world->nodes[ai.to].degree == 2 && world->nodes[ai.to].control == RoadNode::None) { // a last short stretch behind the next bend in the line: its stop line is seen from here
+        const auto& after = world->edges[ai.nextEdge]; const int on = after.a == ai.to ? after.b : after.a; const float more = glm::length(world->nodes[on].pos - world->nodes[ai.to].pos);
+        if (after.bridge && more < 20.f && after.end(on).halt) limit = std::min(limit, guidance::approach(toEnd + more - after.end(on).stop - v.def.size.z * .5f - .5f, 1.2f, 2.8f));
+    }
     // keep the lane: slow down when far off line or pointing the wrong way
     limit = std::min(limit, path ? std::max(skirting ? 1.5f : 0.f, guidance::steeringSpeed(ang, dist, cruiseLimit, v.gripScale)) : std::max(3.f, 14.f - std::fabs(ang) * 18.f));
 
@@ -1124,11 +1128,12 @@ void TrafficSystem::pilot(Vehicle& v, const std::vector<TrafficBody>& bodies, fl
     if(!gpsDriver.reversingNow){
         float speed=v.speed();
         if(a.speedGoal<0)a.speedGoal=speed;
-        a.speedGoal=std::min(speed+.65f,a.speedGoal+2.3f*dt);
+        a.speedGoal=std::min(speed+.65f+.7f*std::max(0.f,gpsDriver.stuck-1.f),a.speedGoal+2.3f*dt); // more foot when it does not move: a slope, a curb
         a.launch=std::min(throttle,a.launch+dt*.46f);
         throttle=std::min(a.launch,std::clamp((std::min(cap,a.speedGoal)-speed)*.45f,0.f,1.f));
         if(speed>cap){throttle=0;brake=std::max(brake,std::min(1.f,.16f+(speed-cap)*.3f));}
     }
+    if (static const bool tell = getenv("BK_AUTO") != nullptr; tell && v.speed() < .3f && std::fmod(clock, 2.f) < dt) LOGI("pilot: thr %.2f brk %.2f hand %d cap %.1f goal %.2f launch %.2f reversing %d recovery %d stuck %.1f tries %d v %.2f pos %.1f %.1f nearest car %.1f m", throttle, brake, handbrake, cap, a.speedGoal, a.launch, gpsDriver.reversingNow, a.recovery, gpsDriver.stuck, gpsDriver.tries, v.forwardSpeed(), p.x, p.y, [&] { float d = 99; for (auto& b : bodies) if (b.id != &v && b.dir != vec2(0)) d = std::min(d, glm::length(vec2(b.pos.x, b.pos.z) - p)); return d; }()); // debug
     a.steering += clampf(steer - a.steering, -4.f*dt, 4.f*dt);
     steer = a.steering;
     float remaining = len - along;
