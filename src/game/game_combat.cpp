@@ -1,3 +1,4 @@
+#include "game/gun_mesh.h"
 // Combat: weapons, grenades, explosions, vehicle damage, player health and death.
 #include "game/game.h"
 #include "game/pace.h"
@@ -22,7 +23,8 @@ vec3 Game::muzzlePos() const {
     HumanPose pose = player.pose;
     pose.aim = 1; pose.weapon = arsenal.def().proxy; pose.aimPitch = camPitch; pose.reload = -1;
     mat4 root = glm::rotate(glm::translate(mat4(1.f), player.position()), player.yaw, vec3(0, 1, 0));
-    return humanMuzzle(root, skeleton(player.outfit.female), pose);
+    const float more = gunFit(arsenal.current).muzzle.z + (arsenal.suppressed() ? arsenal.def().slot == armory::Slot::Sidearm ? .117f : .177f : 0.f) - muzzleLength(pose.weapon); // this one's barrel, longer or shorter than the pose's
+    const vec3 at = humanMuzzle(root, skeleton(player.outfit.female), pose), way(std::sin(player.yaw) * std::cos(camPitch), std::sin(camPitch), std::cos(player.yaw) * std::cos(camPitch)); return pose.weapon && pose.weapon != W_GRENADE ? at + way * more : at;
 }
 
 void Game::hurtPlayer(float dmg, vec3 kick, bool armoured) {
@@ -301,6 +303,7 @@ void Game::fireWeapon() {
 }
 
 void Game::updateCombat(float dt) {
+    if (static const char* e = getenv("BK_ARMS"); e && !current) { int w = 0, mods = 0; float shot = -1; sscanf(e, "%d,%d,%f", &w, &mods, &shot); if (w > 0 && w < W_COUNT) { if (arsenal.current != w) { arsenal.give(w, 60); arsenal.current = w; arsenal.mods[w] = (unsigned)mods; gunAway = false; } input->a.aim = true; static int fired = 0; if (shot >= 0 && gameTime > shot && fired < 2) { fired++; input->a.firePressed = input->a.fire = true; } } } // debug: this gun in his hands, these fittings on it, a shot at so many seconds
     static const char* aimFor = getenv("BK_AIM"); static const bool holdUp = aimFor != nullptr; // debug: point the gun at whoever is nearest until this many seconds in, don't fire
     if (holdUp && opts.testWeapon >= 0 && gameTime > atof(aimFor)) arsenal.current = W_FIST;
     if (holdUp && opts.testWeapon >= 0 && gameTime > 1.0 && gameTime < atof(aimFor) && !current) {
@@ -382,7 +385,7 @@ void Game::updateCombat(float dt) {
     pace::ease(aimBlend, aimRise, aiming ? 1.f : 0.f, heldShot ? 15.f : aiming ? 9.5f : 7.f, dt); aimBlend = saturate(aimBlend); // the gun and the view come up together, from rest and into rest
     player.pose.aim = (arsenal.current == W_FIST || arsenal.def().slot == armory::Slot::Throwable) ? 0.f : aimBlend;
     player.pose.aimPitch = camPitch - arsenal.recoil.pitch.offset; // the muzzle's own jump is in the pose
-    player.pose.weapon = afloat() || gunAway ? (int)W_FIST : arsenal.def().proxy;
+    player.pose.weapon = afloat() || gunAway ? (int)W_FIST : arsenal.def().proxy; player.pose.gunLook = player.pose.weapon ? arsenal.current : 0; player.pose.gunMods = arsenal.mods[arsenal.current] | (arsenal.clip[arsenal.current] > 0 ? 8u : 0u);
     { // too close to something for the length of the barrel
         float want = 0;
         if (player.pose.aim > 0.05f && !cover.on) {
@@ -461,6 +464,9 @@ void Game::updateCombat(float dt) {
                 if (glm::length(g.vel) < 0.6f) g.vel = vec3(0);
             } else g.pos += step;
         }
+        if (travel > 0 && profile.path != armory::Path::Bounce) { // what it leaves behind it
+            const vec3 back = len > 1e-4f ? -step / len : vec3(0, 0, -1); const int n = profile.path == armory::Path::Rocket ? std::clamp((int)(len / .45f), 1, 6) : 1;
+            for (int k = 0; k < n; k++) { const vec3 at = g.pos + back * (len * k / n + .25f); if (profile.path == armory::Path::Rocket) effects.trail(at, back, 1.f, k == 0); else if (profile.path == armory::Path::Fire) effects.trail(at, back, .35f, true); else effects.trail(at, back, .16f, false); } }
         float ground = world.data.heightAt(g.pos.x, g.pos.z);
         if (g.pos.y < ground + 0.06f) { if(profile.impact())g.fuse=0;g.pos.y = ground + 0.06f; g.vel = glm::reflect(g.vel, vec3(0, 1, 0)) * 0.35f; }
     }

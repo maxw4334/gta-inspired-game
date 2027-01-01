@@ -951,14 +951,14 @@ private:
         band(out.trim, a0, a1, s.sill, s.sill + (tall ? .10f : .045f), tall ? .012f : .005f, rgb(0x1c1d20), tall ? MatParams() : GLOSS);
         if (tall && !lowDetail) box(out.trim, vec3(W * .5f + .02f, Y(s.sill + .015f), 0), vec3(.075f, .018f, (d.wheelbase * .5f - R) * .92f), rgb(0x2a2c30), MatParams(), 3);
         });
-        const bool rugged = d.clad || tall || form("crossover") || form("wagon") || form("minivan");
+        const bool rugged = d.clad || (tall && !form("lakeland")) || form("crossover") || form("wagon") || form("minivan");
         if (rugged) { tagged(CarPart::SillL, true, [&] { band(out.trim, a0, a1, s.sill, s.sill + .16f, .021f, rgb(0x2b2d30), MatParams()); }); band(out.trim, 0, atZ(d.wheelbase * .5f + R + .05f), s.sill, s.sill + .13f, .009f, rgb(0x2b2d30), MatParams()); band(out.trim, atZ(-d.wheelbase * .5f - R - .05f), total(), s.sill, s.sill + .13f, .009f, rgb(0x2b2d30), MatParams()); }
         if (rugged) // plastic wheel-arch lips
             for (float zc : {d.wheelbase * .5f, -d.wheelbase * .5f})
                 tagged(zc > 0 ? CarPart::ArchFL : CarPart::ArchRL, true, [&] {
                 grid(out.trim, lowDetail ? 8 : 22, 1, [&](float u, float v) { float t = PI * u, r = R + .072f * v; return skin(atZ(zc + r * std::cos(t)), Y(d.wheelRadius + r * std::sin(t)), .008f); }, rgb(0x222427), MatParams());
                 });
-        if (form("lakeland")) band(out.trim, a0 + .03f, a1 - .03f, s.sill + .172f, s.sill + .188f, .019f, CHROME, CHROMED); // a bright line along the top of the plastic
+        if (form("lakeland")) lay(out.trim, {a0 + .02f, s.sill + .060f}, {a1 - .02f, s.sill + .100f}, {a1 - .02f, s.sill + .128f}, {a0 + .02f, s.sill + .078f}, .016f, CHROME, CHROMED); // a bright line along the top of the plastic
         if (form("facet")) for (float zc : {d.wheelbase * .5f, -d.wheelbase * .5f}) { // arches in straight cuts
             const float r0 = R - .01f, r1 = R + .10f; const vec2 in[5] = {{1.f, -.35f}, {.86f, .52f}, {.42f, 1.f}, {-.42f, 1.f}, {-.86f, .52f}}; vec2 was[2]; for (int k = 0; k < 6; k++) { const vec2 q = k < 5 ? in[k] : vec2(-1.f, -.35f); const vec2 p0(zc + q.x * r0, d.wheelRadius + q.y * r0), p1(zc + q.x * r1 * 1.05f, d.wheelRadius + q.y * r1); if (k) lay(out.trim, {atZ(was[0].x), std::max(was[0].y, s.sill)}, {atZ(p0.x), std::max(p0.y, s.sill)}, {atZ(p1.x), std::max(p1.y, s.sill)}, {atZ(was[1].x), std::max(was[1].y, s.sill)}, .012f, rgb(0x1e2022), MatParams()); was[0] = p0; was[1] = p1; } }
         if (lowDetail) return;
@@ -1075,13 +1075,14 @@ private:
             }
         }
         faceExtras();
-        if ((is("suv") && !form("minivan") && !form("crossover") && !form("slope") && !form("pixel") && !form("sweep") && !form("lakeland") && !form("facet")) || d.id == "trail") {
+        if ((is("suv") && !form("minivan") && !form("crossover") && !form("slope") && !form("pixel") && !form("sweep") && !form("facet")) || d.id == "trail") {
             float x = W * .5f - s.roofIn - .09f, z0 = s.za1 * L * .5f - .15f, z1 = s.zc1 * L * .5f + .2f;
-            for (float sx : {1.f, -1.f}) {
+            if (form("lakeland")) { x += .035f; for (float sx : {1.f, -1.f}) { pod(out.trim, vec3(sx * x, roofTop - .010f, (z0 + z1) * .5f), vec3(.015f, .016f, std::fabs(z0 - z1) * .5f - .16f), rgb(0xb8bcc2), CHROMED, .5f, 1); } } // rails that lie on the roof
+            else for (float sx : {1.f, -1.f}) {
                 out.trim.addTube(vec3(sx * x, roofTop + .030f, z1), vec3(sx * x, roofTop + .030f, z0), .017f, .017f, 8, STEEL, CHROMED);
                 for (float w : {0.f, .5f, 1.f}) box(out.trim, vec3(sx * x, roofTop - .010f, lerpf(z0, z1, w)), vec3(.018f, .035f, .04f), BLACK);
             }
-            if (!form("boxy") && d.id != "trail") pod(out.paint, vec3(0, roofTop - .015f, s.zc1 * L * .5f - .04f), vec3(W * .5f - s.roofIn - .09f, .018f, .12f), WHITE, GLOSS, .3f, 1); // tailgate spoiler
+            if (!form("boxy") && d.id != "trail") pod(form("lakeland") ? out.paint : out.paint, vec3(0, roofTop - .015f, s.zc1 * L * .5f - .04f), vec3(W * .5f - s.roofIn - .09f, .018f, .12f), WHITE, GLOSS, .3f, 1); // tailgate spoiler
         }
         if (is("sports") && !form("mid")) {
             float z = -L * .5f + .27f, y = topAt(z) + .20f;

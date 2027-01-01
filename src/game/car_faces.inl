@@ -33,8 +33,8 @@
     bool faceLamps() {
         const float c = W * .5f;
         if (face("bar")) { // a thin line from side to side under the edge of the hood, the lamps themselves low in the black
-            strip(out.trim, 0, c + .30f, .020f, .082f, .0045f, rgb(0x0e1012), GLOSS); strip(out.trim, c - .36f, c + .27f, .030f, .050f, .010f, rgb(0xf4f8ff), HEAD); strip(out.trim, c + .10f, c + .27f, .056f, .070f, .010f, rgb(0xff9018), TURN);
-            const float y = s.sill + .30f; for (int i = 0; i < 2; i++) lay(out.trim, {c - .10f + i * .10f, y}, {c - .02f + i * .10f, y}, {c - .01f + i * .10f, y + .050f}, {c - .09f + i * .10f, y + .050f}, .012f, rgb(0xfff4e0), HEAD);
+            strip(out.trim, 0, c + .31f, .018f, .062f, .0045f, rgb(0x0e1012), GLOSS); strip(out.trim, 0, c + .29f, .026f, .050f, .010f, rgb(0xf4f8ff), HEAD); strip(out.trim, c + .14f, c + .29f, .054f, .064f, .010f, rgb(0xff9018), TURN);
+            const float y = s.sill + .27f; lay(out.trim, {c - .24f, y + .020f}, {c + .10f, y}, {c + .13f, y + .085f}, {c - .20f, y + .078f}, .010f, rgb(0x15171a), GLOSS); lay(out.trim, {c - .22f, y + .026f}, {c + .07f, y + .010f}, {c + .09f, y + .074f}, {c - .19f, y + .070f}, .014f, rgb(0xfff8ec), HEAD); // the lamps proper, low at the corners
         } else if (face("edge")) { strip(out.trim, c - .02f, c + .02f, .012f, .040f, .010f, rgb(0xf4f8ff), HEAD); strip(out.trim, c + .03f, c + .12f, .012f, .034f, .010f, rgb(0xff9018), TURN); const float y = s.sill + .25f; lay(out.trim, {c - .34f, y}, {c - .06f, y}, {c - .06f, y + .045f}, {c - .34f, y + .045f}, .010f, rgb(0xfff4e0), HEAD);
         } else if (face("slit")) { slimLamp(c - .34f, c + .30f, .034f, .092f, 4, .010f); strip(out.trim, 0, c - .33f, .034f, .062f, .0055f, rgb(0x15171a), GLOSS);
         } else if (face("hook")) { // drawn round the corner like the head of a shark: a bright line over it and back under
@@ -162,8 +162,8 @@
     bool faceFront() {
         const float c = W * .5f, top = brow(0), sill = s.sill; const vec3 plastic = rgb(0x1f2124);
         if (face("bar")) { // painted down to a wide black jaw
-            lay(out.trim, {0, sill + .03f}, {c - .30f, sill + .03f}, {c - .18f, sill + .24f}, {0, sill + .24f}, .005f, BLACK, GLOSS); mouth(c - .34f, c - .24f, sill + .06f, sill + .20f, 3, rgb(0x2c2f34), .008f);
-            lay(out.trim, {c - .28f, sill + .05f}, {c + .12f, sill + .07f}, {c + .14f, sill + .40f}, {c - .13f, sill + .36f}, .0055f, rgb(0x141618), GLOSS); band(out.trim, 0, c + .05f, sill, sill + .025f, .016f, rgb(0x8c9298), CHROMED); plate(sill + .24f, true); badge(top - .052f);
+            mouth(c - .24f, c - .25f, sill + .290f, sill + .345f, 2, rgb(0x2c2f34), .006f); if (!lowDetail) for (float x = .03f; x < c - .26f; x += .030f) band(out.trim, x - .004f, x + .004f, sill + .293f, sill + .342f, .010f, rgb(0x3a3d42), GLOSS); // a comb of slats between the lamps
+            lay(out.trim, {0, sill + .005f}, {c + .02f, sill + .005f}, {c - .10f, sill + .085f}, {0, sill + .070f}, .007f, BLACK, GLOSS); lay(out.trim, {c + .06f, sill + .03f}, {c + .15f, sill + .05f}, {c + .17f, sill + .30f}, {c + .13f, sill + .26f}, .006f, BLACK, GLOSS); band(out.trim, 0, c - .04f, sill + .008f, sill + .040f, .022f, rgb(0x9aa0a6), CHROMED); plate(sill + .18f, true); badge(top - .075f);
         } else if (face("edge")) { // one line of light right across, and a flat plate under it
             strip(out.trim, 0, c - .015f, .012f, .030f, .010f, rgb(0xf4f8ff), HEAD); band(out.trim, 0, c + .10f, sill, sill + .21f, .030f, rgb(0x1e2022), MatParams()); band(out.trim, 0, c - .05f, sill + .24f, sill + .30f, .006f, BLACK, GLOSS); plate(sill + .13f, true);
         } else if (face("slit")) { mouth(c - .30f, c - .40f, sill + .15f, top - .070f, 7, rgb(0x2a2d31), .007f); lay(out.trim, {c - .10f, sill + .06f}, {c + .08f, sill + .06f}, {c + .07f, sill + .17f}, {c - .03f, sill + .15f}, .006f, BLACK, GLOSS); band(out.trim, 0, c - .16f, sill + .03f, sill + .10f, .006f, BLACK, MatParams()); badge(top - .105f);

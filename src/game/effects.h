@@ -22,6 +22,8 @@ public:
     void blood(vec3 pos, vec3 dir);
     void explosion(vec3 pos, float size);
     void fire(vec3 pos, float life, float size);
+    void trail(vec3 pos, vec3 back, float amount, bool flame); // behind a rocket, a burning bottle, a round in the air
+    void shockwave(vec3 pos, float size);                      // dust driven out along the ground
     void smoke(vec3 pos, float size);
     void tyreSmoke(vec3 pos, vec3 vel, float amount, bool dust); // from a tyre dragged over tarmac, or dirt thrown up
     // Tyre marks: one call per wheel per step. key tells the wheels apart; amount 0 lifts the pen.

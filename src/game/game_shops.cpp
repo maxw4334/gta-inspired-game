@@ -626,6 +626,21 @@ void Game::drawShop(float W, float H, float s) {
         bool ps = input->gamepadName.find("DualSense") != std::string::npos || input->gamepadName.find("PS") != std::string::npos;
         hint = ps ? "Cross buy   Circle leave" : "A buy   B leave";
     } else if (input->lastDevice == InputDevice::Touch) hint = total > N ? "Tap an item to buy, or here for more" : "Tap an item to buy";
+    if (shopSel >= 0 && shopSel < total) { // the card of the gun that is chosen: what it does, and what the fittings on it change
+        const ShopItem& it = shopItems[shopSel]; const int g = it.kind == K_WEAPON || it.kind == K_AMMO ? it.arg : it.kind == K_MOD ? it.arg / 8 : it.kind == K_REFILL ? it.arg : -1;
+        if (g > 0 && g < W_COUNT) {
+            const WeaponDef& d = WEAPONS[g]; const WeaponDef& h = WEAPONS[arsenal.current]; const float cw = 430 * s, cx = std::min(x0 + w + 44 * s, W - cw - 24 * s), cy = top - 20 * s; const bool beside = cx > x0 + w + 20 * s; const bool same = g == arsenal.current || arsenal.current == W_FIST;
+            if (beside) {
+                unsigned mods = arsenal.mods[g]; if (it.kind == K_MOD) mods ^= (unsigned)(it.arg % 8); // as it would be
+                auto damage = [](const WeaponDef& q) { return std::sqrt(saturate(q.damage * q.pellets / 420.f)); }; auto reach = [](const WeaponDef& q) { return std::sqrt(saturate(q.range / 550.f)); };
+                ui::rect(cx, cy, cw, 372 * s, vec4(0.02f, 0.02f, 0.05f, 0.82f)); ui::rect(cx, cy, cw, 6 * s, vec4(l.color, 1)); float ns = 27 * s; ns *= std::min(1.f, (cw - 40 * s) / ui::textWidth(d.name, ns)); ui::text(cx + 20 * s, cy + 24 * s, d.name, ns, vec4(1));
+                std::string sub = std::string(d.caliber) + (d.mag > 1 ? "   " + std::to_string(mods & armory::Extended ? d.extended : d.mag) + " rounds" : "") + (d.automatic ? "   automatic" : ""); ui::text(cx + 20 * s, cy + 60 * s, sub.c_str(), 16 * s, vec4(0.7f, 0.72f, 0.8f, 0.9f));
+                struct Bar { const char* name; float v, was; }; const Bar B[4] = {{"Damage", damage(d), damage(h)}, {"Accuracy", saturate(d.accuracy / 100.f), saturate(h.accuracy / 100.f)}, {"Handling", saturate(d.handling / 100.f), saturate(h.handling / 100.f)}, {"Range", reach(d), reach(h)}};
+                for (int k = 0; k < 4; k++) { const float y = cy + 98 * s + k * 52 * s, bw = cw - 40 * s; ui::text(cx + 20 * s, y, B[k].name, 18 * s, vec4(0.92f, 0.93f, 0.96f, 1)); ui::rect(cx + 20 * s, y + 25 * s, bw, 9 * s, vec4(1, 1, 1, 0.13f)); ui::rect(cx + 20 * s, y + 25 * s, bw * B[k].v, 9 * s, vec4(l.color, 1)); if (!same) { const float a = bw * B[k].was; ui::rect(cx + 19 * s + a, y + 21 * s, 3 * s, 17 * s, vec4(1, 1, 1, 0.9f)); } }
+                ui::text(cx + 20 * s, cy + 312 * s, same ? "" : (std::string("White mark: ") + h.name).c_str(), 14 * s, vec4(0.75f, 0.76f, 0.84f, 0.85f)); std::string fit; if (mods & armory::Suppressor) fit += "Suppressor  "; if (mods & armory::Extended) fit += "Extended mag  "; if (mods & armory::Optic) fit += d.zoom > 2 ? "Scope" : "Red dot"; ui::text(cx + 20 * s, cy + 338 * s, fit.c_str(), 16 * s, vec4(1, 0.78f, 0.4f, 1));
+            }
+        }
+    }
     if (total > N) { snprintf(buf, sizeof(buf), "%d-%d of %d", first + 1, first + N, total); ui::text(x0 + w, y0 + N * 64 * s + 14 * s, buf, 18 * s, vec4(0.75f, 0.75f, 0.85f, 0.9f), 2); }
     ui::text(x0, y0 + N * 64 * s + 14 * s, hint, 18 * s, vec4(0.75f, 0.75f, 0.85f, 0.9f));
 }

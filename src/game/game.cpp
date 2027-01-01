@@ -1599,10 +1599,8 @@ void Game::render() {
     if (opts.lineup > 0) renderLineup();
     effects.render(*renderer, cube, cam.pos);
     for (auto& g : grenades) {
-        mat4 m = glm::translate(mat4(1.f), g.pos) * glm::rotate(mat4(1.f), g.spin, glm::normalize(vec3(1, 0.3f, 0.2f))) * glm::scale(mat4(1.f), vec3(0.09f, 0.12f, 0.09f));
-        InstanceData inst = makeInstance(m, cam.pos);
-        inst.color = vec4(glm::pow(rgb(0x3a5a2a), vec3(2.2f)), 1);
-        renderer->draw(cube, inst);
+        mat4 m = glm::translate(mat4(1.f), g.pos); const float v = glm::length(g.vel); if (WEAPONS[g.weapon].slot != armory::Slot::Throwable && v > 1.f) { const vec3 f = g.vel / v, s = glm::normalize(glm::cross(std::fabs(f.y) > .95f ? vec3(1, 0, 0) : vec3(0, 1, 0), f)); m = m * mat4(vec4(s, 0), vec4(glm::cross(f, s), 0), vec4(f, 0), vec4(0, 0, 0, 1)) * glm::rotate(mat4(1.f), g.spin, vec3(0, 0, 1)); } else m = m * glm::rotate(mat4(1.f), g.spin, glm::normalize(vec3(1, 0.3f, 0.2f)));
+        if (GpuMesh* sm = shellMesh(g.weapon)) renderer->draw(sm, makeInstance(m, cam.pos));
     }
     {
         vec3 lp, lc; float lr;

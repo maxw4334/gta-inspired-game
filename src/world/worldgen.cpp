@@ -556,19 +556,23 @@ void furnish(BuildCtx& b, const Interior& in, LandmarkType t, Landmark& lm) {
     switch (t) {
     case LandmarkType::GunShop:
         counterCol = rgb(0x30343a);
-        // pegboard wall with rifles and pistols
-        box(vec3(cx, y + 2.0f, in.ia.y + 0.05f), vec3(cw + 1.f, 1.2f, 0.04f), rgb(0xb89a70), im, false);
-        for (int i = 0; i < 7; i++) {
-            float x = cx - cw + i * (2.f * cw / 6.f);
-            auto hang = [&](int w, float at, float up, float big) { // side on, muzzle to the left, on two pegs, a price tag under it
-                MeshBuilder g_; weaponShape(w, g_); for (auto& v : g_.verts) v.params[2] = 9; // lit by the shop's own lamps
-                m.append(g_, glm::translate(mat4(1.f), vec3(at, up, in.ia.y + 0.17f)) * glm::rotate(mat4(1.f), -PI * 0.5f, vec3(0, 1, 0)) * glm::scale(mat4(1.f), vec3(big)));
-                for (float peg : {-0.1f, 0.22f}) m.addBox(vec3(at - peg * big, up + 0.0f, in.ia.y + 0.13f), vec3(0.008f, 0.008f, 0.06f), rgb(0xa8acb0), ip);
-                m.addBox(vec3(at, up - 0.20f, in.ia.y + 0.10f), vec3(0.07f, 0.035f, 0.004f), rgb(0xf4f0e0), im);
-            };
-            hang(i % 3 == 0 ? 3 : i % 3 == 1 ? 4 : 2, x + 0.18f, y + 2.62f, 1.25f); // long guns above
-            hang(i % 3 == 1 ? 2 : 4 - i % 2, x + 0.18f, y + 2.08f, 1.15f);
-            for (float o : {-0.24f, 0.24f}) hang(1, x + o, y + 1.58f, 1.2f); // pistols at eye level
+        // the wall: a rack for each kind, its name over it, every gun side on with its price under it
+        box(vec3(cx, y + 1.95f, in.ia.y + 0.05f), vec3(cw + 1.f, 1.30f, 0.04f), rgb(0x3c3a38), im, false);
+        {
+            const Wall back = wallOf({cx - cw - 1.f, in.ia.y - 1.f}, {cx + cw + 1.f, in.ia.y + 0.09f}, y, 0); const float whole = 2 * cw + 2.f;
+            struct Rack { const char* name; std::initializer_list<int> guns; }; const Rack R[4] = {{"SMGS", {12, 2}}, {"SHOTGUNS", {13, 3, 14}}, {"RIFLES", {4, 7, 8, 15}}, {"HEAVY", {17, 18}}}; const float share[4] = {0.19f, 0.25f, 0.32f, 0.24f}; float u = 0.06f;
+            auto gun = [&](int w, vec3 at, float turn, float lean, float big) { MeshBuilder g_; weaponShape(w, g_); for (auto& v : g_.verts) v.params[2] = 9; /* lit by the shop's own lamps */ m.append(g_, glm::translate(mat4(1.f), at) * glm::rotate(mat4(1.f), turn, vec3(0, 1, 0)) * glm::rotate(mat4(1.f), lean, vec3(0, 0, 1)) * glm::scale(mat4(1.f), vec3(big))); };
+            for (int k = 0; k < 4; k++) {
+                const float wide = share[k] * (whole - 0.12f), x0 = back.at(u + 0.03f, 0, 0).x, x1 = back.at(u + wide - 0.03f, 0, 0).x, xm = (x0 + x1) * 0.5f, hx = std::fabs(x1 - x0) * 0.5f; u += wide;
+                box(vec3(xm, y + 1.90f, in.ia.y + 0.10f), vec3(hx, 1.02f, 0.012f), rgb(0xb89a70), im, false); for (float gx = -hx + 0.08f; gx < hx; gx += 0.16f) for (float gy = 0.96f; gy < 2.9f; gy += 0.16f) m.addBox(vec3(xm + gx, y + gy, in.ia.y + 0.1125f), vec3(0.006f, 0.006f, 0.001f), rgb(0x6a5638), im);
+                box(vec3(xm, y + 3.07f, in.ia.y + 0.12f), vec3(hx, 0.13f, 0.03f), rgb(0x1c1e20), ip, false); letters(m, back, R[k].name, u - wide * 0.5f, 3.0f, 0.07f, 0.15f, rgb(0xff9a30), MatParams(MAT_EMISSIVE, 1));
+                const int n = (int)R[k].guns.size(); int i = 0; for (int w : R[k].guns) { const float gy = y + 2.72f - i * (n > 3 ? 0.36f : n > 2 ? 0.48f : 0.62f); gun(w, vec3(xm + 0.20f, gy, in.ia.y + 0.20f), -PI * 0.5f, 0, 1.55f); i++;
+                    for (float peg : {0.02f, -0.26f}) m.addBox(vec3(xm + 0.20f + peg, gy + 0.012f, in.ia.y + 0.16f), vec3(0.006f, 0.006f, 0.05f), rgb(0xa8acb0), ip); m.addBox(vec3(x1 > x0 ? x1 - 0.14f : x0 - 0.14f, gy - 0.02f, in.ia.y + 0.125f), vec3(0.075f, 0.032f, 0.003f), rgb(0xf4f0e0), im); m.addBox(vec3(x1 > x0 ? x1 - 0.14f : x0 - 0.14f, gy - 0.02f, in.ia.y + 0.129f), vec3(0.050f, 0.006f, 0.001f), rgb(0x303234), im); }
+            }
+            // handguns under glass, along the counter's front edge, a light inside the case
+            static const int HAND[] = {9, 1, 10, 11, 6, 19}; const float top = y + 1.14f, zc = cz + 0.02f, half = cw - 0.35f; box(vec3(cx, top + 0.015f, zc), vec3(half, 0.015f, 0.26f), rgb(0x1a2a3c), im, false);
+            for (int i = 0; i < 6; i++) { const float x = cx - half + (i + 0.5f) * half / 3.f; gun(HAND[i], vec3(x - 0.10f, top + 0.060f, zc + 0.03f), PI * 0.5f, PI * 0.42f, 1.35f); m.addBox(vec3(x, top + 0.045f, zc + 0.19f), vec3(0.06f, 0.014f, 0.018f), rgb(0xf4f0e0), im); if (i) m.addBox(vec3(cx - half + i * half / 3.f, top + 0.12f, zc), vec3(0.005f, 0.09f, 0.25f), rgb(0xa8acb0), ip); }
+for (float sz : {-0.255f, 0.255f}) for (float up : {0.03f, 0.222f}) m.addBox(vec3(cx, top + up, zc + sz), vec3(half, 0.006f, 0.006f), rgb(0xa8acb0), ip); for (float sx : {-1.f, 1.f}) for (float sz : {-0.255f, 0.255f}) m.addBox(vec3(cx + sx * half, top + 0.125f, zc + sz), vec3(0.007f, 0.10f, 0.007f), rgb(0xa8acb0), ip); m.addBox(vec3(cx, top + 0.212f, zc - 0.24f), vec3(half, 0.007f, 0.010f), rgb(0xfff2d8), MatParams(MAT_EMISSIVE, 1)); // the panes themselves are so clean that one does not see them
         }
         // ammo shelves along the sides
         for (float zz = cz + 2.f; zz < in.iz.y - 3.f; zz += 2.2f)

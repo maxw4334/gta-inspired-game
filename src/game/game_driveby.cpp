@@ -47,7 +47,7 @@ void Game::leanPose(HumanPose& pose, vec3& seat) const {
 }
 
 void Game::leanGun(HumanPose& pose, BonePose& bp, const mat4& root) const { // the gun goes in that hand and points where he looks
-    pose.weapon = arsenal.def().proxy; const vec3 way = glm::normalize(glm::conjugate(glm::normalize(glm::quat_cast(mat3(glm::normalize(vec3(root[0])), glm::normalize(vec3(root[1])), glm::normalize(vec3(root[2])))))) * aimWay(camYaw, camPitch));
+    pose.weapon = arsenal.def().proxy; pose.gunLook = arsenal.current; pose.gunMods = arsenal.mods[arsenal.current]; const vec3 way = glm::normalize(glm::conjugate(glm::normalize(glm::quat_cast(mat3(glm::normalize(vec3(root[0])), glm::normalize(vec3(root[1])), glm::normalize(vec3(root[2])))))) * aimWay(camYaw, camPitch));
     const Xf& h = bp.b[lean.side > 0 ? B_HAND_L : B_HAND_R]; const vec3 x = glm::normalize(glm::cross(vec3(0, 1, 0), way)), y = glm::cross(way, x);
     bp.gun.q = glm::quat_cast(mat3(x, y, way)); bp.gun.p = h.p + h.q * vec3(0, -0.075f, 0) + y * 0.03f;
 }
