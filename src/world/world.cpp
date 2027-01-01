@@ -371,6 +371,10 @@ JPH::BodyID World::standPost(Physics& p, const Lamp& l) const {
     return p.addPost(l.pos + vec3(0, h, 0), vec3(r, h, r));
 }
 
+bool World::gantryNear(vec3 p, vec3 way, float behind, float ahead) const {
+    const vec2 f = glm::normalize(vec2(way.x, way.z) + vec2(1e-5f, 0)); for (auto& g : data.gantries) { const vec2 d(g.at.x - p.x, g.at.z - p.z); const float on = glm::dot(d, f); if (on > -behind && on < ahead && std::fabs(d.x * f.y - d.y * f.x) < g.half + 2.f && std::fabs(g.at.y - p.y) < 5.f && std::fabs(glm::dot(f, g.dir)) > 0.7f) return true; } return false;
+}
+
 float World::poleAcross(vec3 from, vec3 to, float room) const {
     float first = 2.f; const vec2 a(from.x, from.z), d(to.x - from.x, to.z - from.z); const float l2 = std::max(glm::dot(d, d), 1e-4f);
     for (auto& l : lamps) { if (l.gone || l.fallen >= 0) continue; const vec2 o(l.pos.x - a.x, l.pos.z - a.y); if (glm::dot(o, o) > 400.f) continue;

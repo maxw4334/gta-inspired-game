@@ -2,6 +2,7 @@
 // game_shops.cpp), the card held up while driving, and the camera that takes over while the car drives itself.
 #include "game/car_damage.h"
 #include "game/game.h"
+#include "game/stop_debug.h"
 #include "render/ui.h"
 #include <algorithm>
 #include <cstring>
@@ -190,7 +191,7 @@ void Game::updateCarCard(float dt) {
         }
         static int on = -1; static const bool block = getenv("BK_AUTO_PARKED") != nullptr; const auto& g = traffic.gpsDriver;
         static bool lined = getenv("BK_AUTO_KERB") != nullptr; if (!lined && set) { lined = true; DriverAI t; traffic.join(*current, t); if (t.edge >= 0) { const TrafficLane l = traffic.lane(t.edge, t.from, t.lane); const vec2 u = glm::normalize(l.b - l.a), q = l.a + u * clampf(glm::dot(vec2(current->position().x, current->position().z) - l.a, u), 2.f, glm::length(l.b - l.a) * 0.4f); current->place(vec3(q.x, world.data.heightAt(q.x, q.y) + 0.7f, q.y), std::atan2(u.x, u.y)); } } // debug: from the lane, not from wherever the test put him
-        if (static float say = 0; traffic.autoDrive.active && (say += dt) > 0.5f) { say = 0; LOGI("auto  %.1f: c%.2f %.0f,%.0f v %.1f limit %.1f thr %.2f brk %.2f steer %.2f skirt %.1f/%.1f blocked %.1f wait %d back %.1f held %.0f,%.0f edge %d", gameTime, current->condition(), current->position().x, current->position().z, current->forwardSpeed(), g.limit, a.throttle, a.brake, a.steer, g.skirt, g.skirtTo, g.blocked, g.waiting, g.backing, g.heldAt.x, g.heldAt.y, g.edge); }
+        if (static float say = 0; traffic.autoDrive.active && (say += dt) > 0.5f) { say = 0; LOGI("auto  %.1f: c%.2f %.0f,%.0f v %.1f limit %.1f thr %.2f brk %.2f steer %.2f skirt %.1f/%.1f blocked %.1f wait %d back %.1f held %.0f,%.0f edge %d why %s/%u stood %.0f line %.1f go %d", gameTime, current->condition(), current->position().x, current->position().z, current->forwardSpeed(), g.limit, a.throttle, a.brake, a.steer, g.skirt, g.skirtTo, g.blocked, g.waiting, g.backing, g.heldAt.x, g.heldAt.y, g.edge, traffic_debug::code(g.stop_reason, g.wantLane >= 0), g.stop_reason.car, g.stopped_seconds, g.lineTime, g.go); }
         if (block && traffic.autoDrive.active && g.edge >= 0 && g.edge != on) { // debug: somebody has left a car in his lane on every road
             on = g.edge; const TrafficLane l = traffic.lane(g.edge, g.from, g.lane); const vec2 d = l.b - l.a; const float len = glm::length(d), at = glm::dot(vec2(current->position().x, current->position().z) - l.a, d / std::max(len, 1.f)) + 45.f;
             if (at < len - 22.f) { const vec2 u = d / len, q = l.a + u * at; const vec3 p(q.x, world.data.heightAt(q.x, q.y) + 0.8f, q.y); spawnVehicle(*vehicleLib.get(on % 2 ? "van" : "sedan"), p, std::atan2(u.x, u.y), vec3(0.8f, 0.1f, 0.1f), -1); LOGI("auto: car left at %.1f %.1f", q.x, q.y); }

@@ -2145,8 +2145,8 @@ void buildTerrain(Gen& g) {
                     for (int a = 0; a < n; a++) {
                         uint32_t i00 = b * (n + 1) + a, i10 = i00 + 1, i01 = i00 + n + 1, i11 = i01 + 1;
                         if (std::max({hv[i00], hv[i10], hv[i01], hv[i11]}) < -0.9f) continue; // hidden under opaque water
-                        mb.tri(ids[i00], ids[i01], ids[i10]);
-                        mb.tri(ids[i10], ids[i01], ids[i11]);
+                        mb.tri(ids[i00], ids[i01], ids[i11]); // cut along the same diagonal as the ground the wheels feel (Jolt's height field), or they sink into every hollow
+                        mb.tri(ids[i00], ids[i11], ids[i10]);
                     }
                 // skirts hide LOD cracks
                 auto skirt = [&](int a0, int b0, int da, int db, bool flip) {

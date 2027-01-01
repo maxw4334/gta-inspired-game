@@ -277,6 +277,21 @@ static bool sweepFree(const WorldData* world,const Vehicle& v,vec3 p,const std::
         return true;
     }
 
+// Is there something low and solid on this strip of road, a planted island, say? Cars, lamps and the sidewalk are looked after elsewhere.
+static bool islandOn(const WorldData* world,vec2 a,vec2 u,float len,float half,float road){
+    auto cell=[](float x){return std::clamp(int((x-HM_ORIGIN)/CHUNK_SIZE),0,CHUNKS-1);};
+    const vec2 m=a+u*(len*.5f),side(-u.y,u.x);const float r=len*.5f+2.f;
+    for(int z=cell(m.y-r);z<=cell(m.y+r);++z)for(int x=cell(m.x-r);x<=cell(m.x+r);++x)
+        for(auto& b:world->chunks[z][x].boxes){
+            if(b.half.y<.1f||b.center.y+b.half.y<road+.1f||b.center.y-b.half.y>road+1.4f)continue;
+            const vec2 d(b.center.x-m.x,b.center.z-m.y);if(std::fabs(d.x)+std::fabs(d.y)>r+40.f)continue;
+            const vec3 X=b.rot*vec3(b.half.x,0,0),Z=b.rot*vec3(0,0,b.half.z);
+            auto reach=[&](vec2 n){return std::fabs(X.x*n.x+X.z*n.y)+std::fabs(Z.x*n.x+Z.z*n.y);};
+            if(std::fabs(glm::dot(d,u))<len*.5f+reach(u)&&std::fabs(glm::dot(d,side))<half+reach(side))return true;
+        }
+    return false;
+}
+
 static bool turnaround(const WorldData* world,Vehicle& v,const std::vector<TrafficBody>& bodies,float dt,
                        vec2 direction,autoDriveState& a,float& throttle,float& brake,float& steer,bool& handbrake){
     vec3 pos=v.position();vec2 p(pos.x,pos.z);
@@ -521,7 +536,8 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
         if (any) {
             const float clearance = path ? .9f : .6f;
             const float byLeft = hi + hw + clearance, byRight = lo - hw - clearance;
-            auto roomAt = [&](float o) { // nobody coming, alongside or standing where that would put us
+            auto roomAt = [&](float o) { // nobody coming, alongside or standing where that would put us, and no island
+                if (o > .5f && islandOn(world, L.a + dn * s + left * o, dn, first + hl * 2.f + 14.f, hw + .2f, lerpf(L.y0, L.y1, saturate(s / std::max(len, 1.f))))) return false;
                 for (auto& b : bodies) {
                     if (b.id == &v || std::fabs(b.pos.y - p.y) > 4.f) continue;
                     const vec2 rel(b.pos.x - L.a.x, b.pos.z - L.a.y); const float sb = glm::dot(rel, dn), lb = glm::dot(rel, left), bs = glm::length(vec2(b.vel.x, b.vel.z));
@@ -536,12 +552,16 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
             float pick = 0; bool ok = false;
             if (byRight >= -kerb && roomAt(byRight)) { pick = byRight; ok = true; }
             if ((!ok || byLeft < -pick) && byLeft < 5.2f && ((ai.skirtTo > 0.5f && first < 2.f) || roomAt(byLeft))) { pick = byLeft; ok = true; } // once out and beside it there is no going back
+            if (path && ok && ai.chosen * pick < 0) { const float other = ai.chosen > 0 ? byLeft : byRight; if ((ai.chosen > 0 ? byLeft < 5.2f : byRight >= -kerb) && roomAt(other)) pick = other; } // not one way and then the other
+            if (ok) ai.chosen = pick;
+            if (static const bool tell = getenv("BK_AUTO") != nullptr; tell && path && std::fmod(clock, 1.f) < dt) LOGI("skirt: me %.1f gap %.1f car %.1f..%.1f right %.1f (kerb %.1f) %d left %.1f %d -> %.1f lane %d of %d width %.1f back %.1f pass %.1f", me, first, lo, hi, byRight, kerb, (int)roomAt(byRight), byLeft, (int)roomAt(byLeft), ok ? pick : 0.f, ai.lane, lanes(ai.edge, ai.from), road.width, ai.backing, ai.pass); // debug
             if (ok) {
                 skirting = true; ai.skirtTo = pick;
                 const float still = std::max(0.f, (pick > 0 ? pick - me : me - pick) - (path ? .10f : .25f)); // sideways still to go before we are level with it
                 skirtMax = first <= 0.3f ? (still > 0.8f ? 1.5f : 7.5f) : clampf(first / (still / 1.7f + 0.35f), still > 0.6f ? 1.6f : 5.f, still > 0.3f ? 12.f : 9.5f);
             }
         }
+        if (!any) ai.chosen = 0;
         if (!skirting) ai.skirtTo = 0;
     } else ai.skirtTo = 0;
     ai.skirt += clampf(ai.skirtTo - ai.skirt, -2.4f * dt, 2.4f * dt);
@@ -613,7 +633,7 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
     if (path && turnCos < .95f)
         limit = std::min(limit, guidance::approach(toEnd - 9.f, turnCos < .8f ? 4.4f : 11.f, 3.6f));
     // keep the lane: slow down when far off line or pointing the wrong way
-    limit = std::min(limit, path ? guidance::steeringSpeed(ang, dist, cruiseLimit, v.gripScale) : std::max(3.f, 14.f - std::fabs(ang) * 18.f));
+    limit = std::min(limit, path ? std::max(skirting ? 1.5f : 0.f, guidance::steeringSpeed(ang, dist, cruiseLimit, v.gripScale)) : std::max(3.f, 14.f - std::fabs(ang) * 18.f));
 
     // obstacles ahead (along the car's heading and toward the pursuit target)
     vec2 tdir = glm::length(tr) > 0.1f ? glm::normalize(tr) : fwd;
@@ -678,6 +698,12 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
             if (skirting && b.parked && !b.player && (path ?
                 (gap > 1.5f || lat > v.def.size.x*.5f + across + .55f) :
                 (gap > 0.7f || lat > 0.95f + across))) continue; // on the way round it
+            if (path && skirting && b.parked && !b.player) { // nearly level with it: at a crawl as long as the sides clear; too close to turn out any more: back first
+                const float beside = std::fabs(rel.x * dn.y - rel.y * dn.x), need = v.def.size.x*.5f + across;
+                const float past = std::fabs(rel.x * fwd.y - rel.y * fwd.x); // and where it points
+                if (beside > need + .12f || (past > need + .06f && ai.chosen * (rel.x * fwd.y - rel.y * fwd.x) < 0)) { ai.pinned = 0; limit = std::min(limit, 1.6f); continue; }
+                if (spd < .3f && (ai.pinned += dt * .5f) > 1.6f && ai.backing <= 0) { ai.pinned = 0; ai.backing = 4.2f; }
+            }
             bool sameWay = b.dir != vec2(0) && glm::dot(b.dir, dn) > 0.7f;
             // two cars waiting on each other in a junction: after a few seconds one of them noses through
             if (ai.blocked > std::max(6.f,patience) && b.dir != vec2(0) && !sameWay && !b.parked && !b.queued && !b.player && b.serial>v.bodyId().GetIndexAndSequenceNumber()) { if (gap < 0.6f) capWithReason(0.f, behind(b)); else capWithReason(2.5f, behind(b)); continue; }
@@ -759,7 +785,8 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
         bool stop = false;
         traffic_debug::Reason junctionReason{"Stop sign"};
         uint32_t blocker=traffic_debug::none;
-        if (rem < 1.8f && spd < .18f) ai.lineTime += dt; else ai.lineTime=0;
+        ai.ticket.update(ai.to,clock,dt,rem,spd); // kept through a little creeping and while the way out is full
+        if (nodeTo.control != RoadNode::Lights) ai.lineTime = ai.ticket.stopped; else if (rem < 1.8f && spd < .18f) ai.lineTime += dt; else ai.lineTime=0;
         const float canStop = spd * spd / (2.f * 3.4f);
         if (nodeTo.control == RoadNode::Lights) {
             // Use the mast's node axis, never the bent lane tangent at a skewed junction.
@@ -783,17 +810,13 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
             if (rem < 2.2f && ai.lineTime>0) {
                 bool mine=true;
                 if(all){
-                    const commute::Arrival me{clock-ai.lineTime,{dn.x,dn.y},v.bodyId().GetIndexAndSequenceNumber()};
-                    bool listed=false; unsigned smallest=me.serial; float earliest=me.time;
+                    const commute::Arrival me{ai.ticket.arrival,{dn.x,dn.y},v.bodyId().GetIndexAndSequenceNumber()};
+                    bool listed=false; std::vector<commute::Arrival> line{me};
                     for(auto& t:turns)if(t.node==ai.to){
                         if(t.who==&v){listed=true;t.left=1.f;t.arrival=me;continue;}
-                        earliest=std::min(earliest,t.arrival.time);
-                        smallest=std::min(smallest,t.arrival.serial);
-                        if(t.granted||commute::precedes(t.arrival,me))mine=false;
+                        if(t.granted)mine=false; else line.push_back(t.arrival);
                     }
-                    // Resolve a simultaneous four-way cycle deterministically.
-                    if(ai.lineTime>1.35f&&me.serial==smallest&&me.time-earliest<=.18f&&
-                        std::none_of(turns.begin(),turns.end(),[&](auto& t){return t.node==ai.to&&t.granted;}))mine=true;
+                    if(mine)mine=commute::winner(line,clock)==me.serial; // in order of arrival; who has waited six seconds goes before all the rest
                     if(!listed)turns.push_back({ai.to,&v,1.f,me,false});
                 }
                 mine=mine&&ai.lineTime>=1.2f;
@@ -880,6 +903,7 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
         if (stalled) ai.passBy = std::min(3.3f,laneOffset(E,ai.lane,ai.from)+E.width*.5f-v.def.size.x*.5f-.3f);
         bool clear = stalled ? ai.passBy > v.def.size.x + .35f :
             std::fabs(laneOffset(E,ai.lane,ai.from)-ai.passBy)+v.def.size.x*.5f < E.width*.5f;
+        if (clear && islandOn(world, p2 - laneLeft * glm::dot(p2 - L.a, laneLeft) + laneLeft * ai.passBy, dn, 26.f, v.def.size.x*.5f+.2f, lerpf(L.y0, L.y1, saturate(s/std::max(len,1.f))))) clear = false;
         for (const auto& b : bodies) {
             if (b.id == &v || (stalled && b.id == ai.stalled) || std::fabs(b.pos.y-p.y)>3.f) continue;
             const vec2 rel(b.pos.x-p.x,b.pos.z-p.z);
@@ -962,7 +986,7 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
     if(ai.backing>0){
         ai.backing-=dt;steer=0;throttle=0;
         brake=commute::reversePedal(fwdSpd);
-        ai.reversingNow=brake>.02f;
+        ai.reversingNow=brake>.02f||(path&&fwdSpd<-.3f); // rolling back is going back too
         if(!ai.reversingNow||ai.backing<=0){ai.backing=0;ai.yieldTime=1;ai.reversingNow=false;brake=1;}
         return;
     }
@@ -977,7 +1001,8 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
 
     // stuck (wedged against something): give up after a while and become a parked car
     if (!inside && spd < 0.6f && limit > 3.f) ai.stuck += dt; else ai.stuck = std::max(0.f, ai.stuck - dt);
-    if (ai.stuck > 7.f) { ai.stuck = 0; if (++ai.tries > 6) ai.enabled = false; else ai.backing = 1.6f; }
+    if (path && spd < .4f && limit > 1.f && !ai.waiting && throttle > 0) ai.stuck += dt; // Auto Drive sees sooner that it is going nowhere, backs off further each time, and never just gives up
+    if (ai.stuck > 7.f) { ai.stuck = 0; if (++ai.tries > 6) { if (path) { ai.tries = 0; autoDrive.replan = true; } else ai.enabled = false; } else ai.backing = path ? 1.4f + .9f * ai.tries : 1.6f; }
     if (spd > 7.f) ai.tries = 0;
 }
 

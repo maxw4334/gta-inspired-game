@@ -426,7 +426,9 @@ void Game::checkRoadRoute(float dt){
     graph.solid=traffic.solidLines;
     auto profile=routing::profile(current->def);
     for(auto& u:units)if(u.block&&u.car)graph.obstacle(u.blockPos,2,true);
-    for(auto& e:vehicles){
+    if(changed)nav.past=0;
+    nav.past=std::max(0.f,nav.past-.8f); // seconds for which cars that stand about are no reason to look for another way
+    if(nav.past<=0)for(auto& e:vehicles){
         if(e.v.get()==current||e.v->speed()>.5f)continue;
         if(e.v->wrecked||(!e.ai&&!e.v->occupied))
             graph.obstacle(e.v->position(),e.v->def.size.x*.5f,e.v->wrecked);
@@ -442,6 +444,14 @@ void Game::checkRoadRoute(float dt){
     }
     vec3 f=current->forward();
     auto result=graph.route(current->position(),{f.x,f.z},goal,profile);
+    if(result.edges.empty()&&nav.past<=0){ // a car left in the road closes it only if there is another way: otherwise whoever drives goes round it
+        routing::Graph open(world.data);open.solid=traffic.solidLines;
+        for(auto& u:units)if(u.block&&u.car)open.obstacle(u.blockPos,2,true);
+        for(int edge:traffic.blockedRoads)open.mask[edge].blocked=true;
+        for(auto [edge,height]:traffic.overhead)open.mask[edge].clearance=height;
+        graph.mask=open.mask;nav.past=25.f;
+        result=graph.route(current->position(),{f.x,f.z},goal,profile);
+    }
     // Probe only candidate roads. Failed headroom checks survive subsequent
     // searches in this world, without multiplying ray casts by the entire graph.
     while(!result.edges.empty()){
@@ -2506,6 +2516,7 @@ void Game::drawPerfOverlay(float x, float y) {
     snprintf(t[3], sizeof t[3], "GPU %.1f ms: shadows %.1f (%s), world %.1f, finish %.1f", gp.gpu, gp.gpuShadow, SHADOW_NAMES[resolvedShadows(mobileDevice)], gp.gpuWorld, gp.gpuPost);
     if (gp.gpuRich > 0.005f) snprintf(t[3] + strlen(t[3]), sizeof t[3] - strlen(t[3]), ", light and reflections %.1f", gp.gpuRich);
     snprintf(t[4], sizeof t[4], "wait %.1f, present %.1f", wait * n, present * n);
+    if (traffic.autoDrive.active) { const DriverAI& d = traffic.gpsDriver; snprintf(t[4] + strlen(t[4]), sizeof t[4] - strlen(t[4]), d.stopped_seconds > 0 ? "   Auto Drive: %s, %.0f s" : "   Auto Drive: %s", d.stopped_seconds > 0 ? traffic_debug::code(d.stop_reason, d.wantLane >= 0) : "DRIVING", d.stopped_seconds); }
     float w = 0; for (auto& l : t) w = std::max(w, ui::textWidth(l, size));
     ui::rect(x - 8 * s, y - 6 * s, w + 16 * s, 5 * line + 8 * s, vec4(0, 0, 0, 0.42f));
     for (int i = 0; i < 5; i++) ui::text(x, y + i * line, t[i], size, col);

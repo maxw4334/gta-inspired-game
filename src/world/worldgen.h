@@ -90,6 +90,7 @@ struct WorldData {
     // Everything of the city's that stands on a lot of its own: what the bulldozer can have. fixed: the game needs it.
     struct Lot { vec3 center, half; const char* what = ""; bool fixed = false, gone = false; vec2 key{0}; }; // key: the middle of the lot as the city was laid out, whatever a road has since cut off it
     std::vector<Lot> lots;
+    struct Gantry { vec3 at; vec2 dir; float half; }; std::vector<Gantry> gantries; // signs over the road: where, which way the road runs, how far to either side
     struct Street { vec2 a, b; float y, width; bool fixed; }; std::vector<Street> streets; // the city's own roads before any edit: what the bulldozer goes by
     std::vector<Placed> placed;
     std::vector<swimming::Pool> pools;

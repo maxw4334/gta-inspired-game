@@ -33,7 +33,7 @@ struct DriverAI {
     int bay = -1;
     float bayScan = 4.f, bayTime = 0;
     float behind = 0; // seconds held up by somebody slower in this lane
-    float knot = 0, yieldTime = 0, stalledFor = 0;
+    float pinned = 0, chosen = 0, knot = 0, yieldTime = 0, stalledFor = 0;
     const void* stalled = nullptr;
     float blocked = 0;        // seconds held up by something in the way
     float hold = 0;           // seconds to stand on the brakes whatever else
@@ -58,6 +58,7 @@ struct DriverAI {
     float greenFor = 0;       // how long whoever is in front has kept them from a green light
     // at a junction
     float lineTime = 0;       // seconds stood at the line
+    commute::StopTicket ticket; // its place in the order of arrival
     bool go = false;          // has decided to go
     bool waiting = false;     // held by a light, a sign or right of way (not stuck)
     bool blockedByPlayer = false;

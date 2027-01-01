@@ -792,7 +792,7 @@ private:
     struct Nav {
         Vehicle* checkedCar=nullptr;
         vec2 checkedGoal{0};
-        float checkIn=0;
+        float checkIn=0, past=0;
         std::string routeStatus;
         std::vector<int> directed;
         bool picked = false, wasPicked = false; vec2 dest{0};      // chosen on the map
