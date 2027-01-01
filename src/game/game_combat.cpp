@@ -173,6 +173,7 @@ void Game::fireWeapon() {
         else if (input->a.firePressed && audioOk) { shotSound(5, muzzlePos()); arsenal.cooldown = 0.25f; }
         return;
     }
+    if(mission.active)mission.visit.noisy=true;
     arsenal.cooldown = d.interval;
     fireHold = 0.8f;
     violence = 5.f;

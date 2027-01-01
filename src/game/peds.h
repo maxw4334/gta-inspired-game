@@ -11,7 +11,7 @@
 #include "world/worldgen.h"
 
 // Something that can hit a pedestrian (vehicles), sampled once per frame by the game.
-struct PedObstacle { vec3 pos; quat rot; vec3 half; vec3 vel; bool driven; };
+struct PedObstacle { vec3 pos; quat rot; vec3 half; vec3 vel; bool driven; bool horn=false,rev=false,light=false; };
 
 struct Pickup { vec3 pos; int amount; float age = 0; };
 
@@ -38,6 +38,8 @@ struct Ped {
     vec3 stumble{0};              // knocked along at this speed, feet keeping up if they can
     uint32_t companion = 0;       // stable across vector growth and despawns
     ped_social::Routine social;
+    float scan=0, coverTime=0, browse=0, revisit=0;
+    vec2 shelter{0};
 
     Balance balance;              // the feet trying to stay under the body
     float unsteady = 0;           // strength gone from the legs, 0..1; comes back slowly
@@ -113,6 +115,7 @@ InjuryState injuryState(const Ped& p);
 
 class PedSystem {
 public:
+    float rain=0;bool afterDark=false;
     float clock = 0;                             // as World::clock
     void seed(uint64_t s) { rng = Rng(s); }
     void init(const WorldData* w, Physics* p, Ragdolls* r, bool lowEnd);

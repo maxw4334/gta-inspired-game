@@ -1,5 +1,7 @@
 #include "game/pilot.h"
 #pragma once
+#include "airport/operations.h"
+#include "game/city.h"
 #include <map>
 #include "game/drive_trace.h"
 #include "game/melee.h"
@@ -139,7 +141,9 @@ private:
     static bool commercial(const Landmark& l) { return watchCounter(l) || l.type==electronicsCounter(); }
     static bool counterTarget(const Landmark& l) {
         return l.enterable && l.shop.empty() && shop_loot::buyer(l.name)==shop_loot::Buyer::None &&
-            (l.type == LandmarkType::Store || l.type == LandmarkType::Sneakers || l.type == electronicsCounter());
+            ((l.type == LandmarkType::Store && city::retail.storeTill && l.name.rfind("Jetstream Fitness",0)!=0) ||
+             (l.type==LandmarkType::Clothes && city::retail.clothesTill) ||
+             (l.type==LandmarkType::Burger && city::retail.foodTill) || l.type == LandmarkType::Sneakers || l.type == electronicsCounter());
     }
     const char* robberyLabel(int index) const;
     bool heldShot = false; // the trigger is pulled, the gun still on its way up
@@ -193,10 +197,24 @@ private:
     struct Air { std::vector<Plane> planes; float clock = 0, struck = 0; GpuMesh *sockMesh = nullptr, *radarMesh = nullptr, *body[2][2] = {}, *prop[2][2] = {};
         // the player's (game_flight.cpp)
         struct Own { int kind = 0; std::unique_ptr<Vehicle> v; vec3 home{0}; float yaw = 0; vec3 paint{1}, trim{1}; GpuMesh* body[2] = {}; bool extra = false; float gone = 0, quiet = 0; };
-        std::vector<Own> fleet; GpuMesh *blades[4][2] = {}, *cabin[4] = {}; bool stocked = false, fresh = false, seen = false, tested = false; float tip = 0, boom = 0, lastYaw = 0, lastPitch = 0, testHead = 0; vec2 look{0}; vec3 viewDir{0, 0, 1}, viewUp{0, 1, 0}; } air;
+        std::vector<Own> fleet; GpuMesh *blades[5][2] = {}, *cabin[5] = {}; bool stocked = false, fresh = false, seen = false, tested = false; float tip = 0, boom = 0, lastYaw = 0, lastPitch = 0, testHead = 0; vec2 look{0}; vec3 viewDir{0, 0, 1}, viewUp{0, 1, 0}; } air;
     struct AirHold { float pitch = 0, roll = 0, yaw = 0, side = 1; bool home = false; } airHold;
     bool roomForPlane(int kind, vec3 at, float yaw); Vehicle* makePlane(int kind, vec3 at, float yaw, vec3 paint, vec3 trim, bool extra); void dropPlane(size_t i); vec3 seaMooring(float& yaw);
     void bindFlight(); void fly(Vehicle& v, const Actions& a, float dt); bool flyTest(Vehicle& v, flight::Stick& s, float dt); void stepPlanes(float dt, bool after); void updateFleet(float dt); void renderFleet(); bool planeCamera(float dt); void drawPlaneHud(float W, float H, float s);
+    city::Config cityData;
+    city::Order meal;
+    city::Training gym;
+    bool visitVenue(float dt,bool use);
+    float foodTrip=-1,foodDelay=25,foodWait=0;
+    struct AirportState {
+        psia::Security security;
+        psia::Dispatch dispatch;
+        Vehicle* scheduled=nullptr;
+        psia::Mover ground[6]{}, travelers[8]{};
+        uint32_t ids[8]{}, patrons[4]{};
+        bool ready=false, cleared=false;
+    } airport;
+    void updateAirport(float dt);
     void updateAir(float dt); void renderAir(); void shutdownAir();
     std::vector<GasPump> gasPumps; Vehicle* shootAt = nullptr; // (the second for tests only)
     GasPump* pumpNear(vec3 at, float within);
@@ -508,6 +526,8 @@ private:
     // one part of a multi-stage job
     struct JobStep { MissionType type; int place = -1, dest = -1; std::string title, brief; int reward = 0; const char* carId = nullptr; };
     struct Mission {
+        city::Run beats;
+        city::Visit visit;
         int western=0; int lesson=0, score=0, haul=0;
         uint32_t scanId=0;
         bool soldGoods=false, washed=false;
@@ -533,7 +553,7 @@ private:
         bool lastStep() const { return step + 1 >= (int)steps.size(); }
     };
     std::vector<Contact> contacts;
-    Mission mission, jobStart; // jobStart: the current part as it was given
+    Mission mission, jobStart, cargoSave; // jobStart: the current part as it was given
     std::vector<int> recentPlaces;
     MissionType lastMissionType = MissionType::Turf;
     int missionsPassed = 0, missionsFailed = 0;
@@ -630,7 +650,7 @@ private:
 
     struct ParkedSlot { bool spawned = false, shut = false; };
     std::vector<ParkedSlot> slots;
-    struct VehicleEntry { std::unique_ptr<Vehicle> v; int slot = -1; std::unique_ptr<DriverAI> ai; bool police = false; bool mission = false; float crashQuiet = 0; float ramQuiet = 0, confront = 0; vec3 was{0}; /* velocity a step ago */ bool gunpoint = false; bool stolen = false; bool shaken = false; Outfit crew[2]; int seats = -1; /* people aboard, decided when first seen */ };
+    struct VehicleEntry { std::unique_ptr<Vehicle> v; int slot = -1; std::unique_ptr<DriverAI> ai; bool police = false; bool mission = false; float crashQuiet = 0; float ramQuiet = 0, confront = 0; vec3 was{0}; /* velocity a step ago */ bool gunpoint = false; bool stolen = false; bool shaken = false; Outfit crew[2]; int seats = -1; /* people aboard, decided when first seen */ int airportRole=-1; bool airportDriver=false; };
     std::vector<VehicleEntry> vehicles;
     SeatTransfer transfer;
     street::Jack jack;

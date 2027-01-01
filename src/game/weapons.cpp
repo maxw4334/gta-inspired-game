@@ -2,7 +2,7 @@
 #include <algorithm>
 
 //                         name        dmg  intvl  spread pel range mag reload auto   price ammo$ pack impulse snd 2h
-const WeaponDef WEAPONS[W_COUNT] = {
+WeaponDef WEAPONS[W_COUNT] = {
     {"Fists",            22.f, 0.60f, 0.000f, 1,   1.8f,  0, 0.0f, false,    0,    0,  0,  3.5f, 0, false},
     {"Pistol",           47.f, 0.30f, 0.010f, 1, 120.f,  12, 1.9f, false,  300,   60, 36,  2.5f, 1, false},
     {"SMG",              26.f, 0.075f, 0.028f, 1, 90.f,  30, 2.3f, true,  1250,  120, 90,  2.0f, 2, true},

@@ -498,7 +498,7 @@ void Game::beginMission(Mission& m) {
     m.marker = world.data.landmarks[m.place].pos;
     m.markerOn = true;
     m.objective = "Go to " + world.data.landmarks[m.place].name;
-    mission = m; jobStart = m; retry.ready = false;
+    mission = m; jobStart = m; cargoSave=Mission{}; retry.ready = false;
     briefTimer = 8.f;
     LOGI("mission: %s at %s", mission.title.c_str(), world.data.landmarks[mission.place].name.c_str());
 }
@@ -519,7 +519,7 @@ void Game::startMission(int ci, int forceType) {
         Mission job; job.contact=ci;
         const auto& sites=world.data.landmarks;
         int air=-1;
-        for(int i=0;i<int(sites.size());++i) if(sites[i].type==LandmarkType::Airstrip) air=i;
+        for(int i=0;i<int(sites.size());++i) if(sites[i].type==LandmarkType::Airstrip && sites[i].pos.x<0) air=i;
         if(air<0) return;
         if(ct.regional>=20) {
             job.type=ct.regional==20?MissionType::Steal:MissionType::Takedown;
@@ -685,9 +685,17 @@ void Game::endMission(bool passed, const std::string& why) {
     Contact& ct = contacts[mission.contact];
     if (passed) {
         pay += mission.pot;
+        bool dispatch=mission.western || world.data.landmarks[mission.place].name.rfind("PSIA ",0)==0;
+        int base=pay,clean=0,quiet=0;
+        if(dispatch){
+            clean=mission.visit.clean(mission.reward);quiet=mission.visit.quiet(mission.reward);
+            pay+=clean+quiet;
+        }
         money += std::min(pay,2147483647-std::max(0,money));
         bannerSub = mission.score ? "Haul settled at the fence" : "+$" + std::to_string(pay);
         if (mission.type == MissionType::Steal && traffic.security.cleanJob) bannerSub += "  (includes $250 quiet entry)";
+        if(dispatch)bannerSub="Base $"+std::to_string(mission.reward)+"  Time $"+std::to_string(base-mission.reward)+
+            "  Clean $"+std::to_string(clean)+"  Quiet $"+std::to_string(quiet)+"  Total $"+std::to_string(pay);
         bool wasReady = ct.bigReady();
         if (!mission.steps.empty()) ct.bigDone = true;
         if(mission.lesson) lessonsDone=std::max(lessonsDone,mission.lesson);
@@ -953,6 +961,7 @@ void Game::updateMissions(float dt) {
     // failing for everyone
     if (wastedTimer >= 0) { endMission(false, "You died"); return; }
     if (bustedTimer >= 0) { endMission(false, "You got arrested"); return; }
+    mission.visit.seen|=wantedStars>0;
     mission.elapsed += dt;
     if (mission.timer >= 0) {
         mission.timer -= dt;
@@ -1295,14 +1304,16 @@ bool Game::inFight() const {
 
 // Again, from the person who gave the job, or from where it got going: near the place, in a car, patched up.
 void Game::retryJob(bool fromCheckpoint) {
-    Mission m = jobStart;
+    Mission original=jobStart;
+    Mission m = fromCheckpoint && cargoSave.visit.loaded ? cargoSave : jobStart;
     if (m.place < 0) return;
     const Retry was = retry;
     clearWanted(nullptr); contactCooldown = 0; bannerTimer = -1;
     playerHealth = 100; if (current) exitVehicle();
     beginMission(m);
     const bool gotCar = fromCheckpoint && m.type == MissionType::Steal && was.stage >= 2;
-    const vec3 goal = placeCenter(m.place);
+    const bool freight=fromCheckpoint && m.western && m.visit.loaded;
+    const vec3 goal = freight ? world.nearestRoadPoint(m.anchor) : placeCenter(m.place);
     vec3 at = contacts[m.contact].pos; float yaw = 0;
     if (fromCheckpoint && !gotCar) { // on a road, 90 to 150 m short of it
         float best = 1e9f;
@@ -1320,12 +1331,13 @@ void Game::retryJob(bool fromCheckpoint) {
     if (!fromCheckpoint) { player.teleport(at + vec3(0, 0, 3.f), PI); camYaw = PI; return; }
     if (gotCar) { const vec3 to = dropBay(m.dest) - at; yaw = std::atan2(to.x, to.z); }
     for (size_t i = 0; i < vehicles.size();) if (glm::length(vehicles[i].v->position() - at) < 7.f && !vehicles[i].police && !vehicles[i].v->kept) eraseVehicle(vehicles[i].v.get()); else i++;
-    const VehicleDef* d = vehicleLib.get(gotCar ? m.carId : was.car.c_str());
+    const VehicleDef* d = vehicleLib.get(freight ? m.visit.shipment.c_str() : gotCar ? m.carId : was.car.c_str());
     if (!d) d = vehicleLib.get("sedan");
     Vehicle* v = spawnVehicle(*d, at + vec3(0, 0.15f, 0), yaw, gotCar ? d->colors[0] : was.color, -1);
     v->driven = true;
     player.teleport(at + vec3(0, 0.5f, 0), yaw); camYaw = yaw;
     enterVehicle(v); transfer.remaining = 0;
+    if(freight){jobStart=original;cargoSave=m;vehicles.back().mission=true;mission.car=v;if(m.western==13 || m.visit.seen || m.visit.noisy)forceWanted(m.western==13?5:2,at);}
     if (gotCar) { vehicles.back().mission = true; mission.car = v; mission.stage = 2; mission.alerted = true; }
     LOGI("retry: %s at %.0f %.0f in %s, stage %d", mission.title.c_str(), at.x, at.z, d->id.c_str(), mission.stage);
 }
@@ -1336,7 +1348,7 @@ void Game::initWestern() {
     for(int i=0;i<int(sites.size());i++) {
         const auto& l=sites[i];
         auto d=world.data.districtAt(l.pos.x,l.pos.z);
-        if(l.type==LandmarkType::Airstrip) {air=i;continue;}
+        if(l.type==LandmarkType::Airstrip) {if(l.pos.x<0)air=i;continue;}
         if(l.type==LandmarkType::Docks && (port<0 || d==District::Port)) port=i;
         if(d==District::Keys && (isle<0 || l.type==LandmarkType::GasStation)) isle=i;
         if(l.name.find("Sawgrass")!=std::string::npos) landing=i;
@@ -1362,6 +1374,11 @@ void Game::initWestern() {
 void Game::updateWestern(float dt) {
     auto& m=mission;
     const bool raid=m.western==13;
+    if(m.beats.beat==city::Beat::Brief){
+        m.marker=contacts[m.contact].pos;m.markerOn=true;m.markerR=5;
+        m.objective="Meet "+contacts[m.contact].name+" for the briefing";
+        if(!m.beats.advance(dt,glm::length(playerTargetPos()-m.marker)<5,1.2f,city::Beat::Load))return;
+    }
     auto stop=[&](vec3 at,const char* task,float radius,float seconds,bool ready) {
         m.marker=at; m.markerOn=true; m.markerR=radius; m.objective=task;
         m.hold=ready && glm::length(playerTargetPos()-at)<radius ? m.hold+dt : 0.f;
@@ -1379,18 +1396,33 @@ void Game::updateWestern(float dt) {
         const auto& l=world.data.landmarks[index];
         return l.type==LandmarkType::Airstrip ? vec3(-1410,1.32f,-846) : world.nearestRoadPoint(l.pos);
     };
+    auto bay=[&](int site,bool suitable,bool pickup){
+        vec3 at=loading(site),delta=playerTargetPos()-at;
+        m.marker=at;m.markerOn=true;m.markerR=11;
+        const char* why=city::condition(suitable,current && !current->wrecked && current->health>0,
+            current?current->speed():0,glm::length(vec2(delta.x,delta.z)),delta.y,m.markerR);
+        m.objective=std::string(pickup?"Load - ":"Unload - ")+(why?std::string(why):
+            "hold "+std::to_string(int(m.beats.elapsed*50))+"%");
+        if(!m.beats.advance(dt,!why,2.f,pickup?city::Beat::Travel:city::Beat::Done))return false;
+        ++m.stage;return true;
+    };
     if(m.stage==(raid?2:0)) {
         bool truck=current && (current->def.style=="pickup" || current->def.style=="truck" ||
             current->def.style=="suv" || current->def.body=="pickup" || current->def.id=="suv");
-        if(stop(loading(m.place),"Stop a pickup or SUV at the loading point",9,2,truck && current->speed()<1)) {
+        if(bay(m.place,truck,true)) {
             m.car=current; m.timer=raid?420.f:540.f;
-            forceWanted(raid?5:2,playerTargetPos());
+            m.visit.loaded=true;m.visit.shipment=current->def.id;m.anchor=playerTargetPos();
+            for(auto& e:vehicles)if(e.v.get()==current)e.mission=true;
+            if(raid || m.visit.noisy || m.visit.seen)forceWanted(raid?5:2,playerTargetPos());
+            cargoSave=m;cargoSave.car=nullptr;showToast("Checkpoint - cargo secured",2.f);
         }
         return;
     }
     if(!missionCarAlive() || m.car->wrecked) {endMission(false,"Shipment lost");return;}
+    if(current!=m.car || wantedStars)m.beats.elapsed=0;
     if(current!=m.car) {m.markerOn=true; m.objective="Return to the shipment"; m.marker=m.car->position(); m.hold=0;return;}
     if(wantedStars) {m.objective="Lose the police"; m.markerOn=false; m.hold=0;return;}
-    if(stop(loading(m.dest),"Stop to unload the shipment",10,2,current->speed()<1)) endMission(true,"");
+    m.beats.beat=city::Beat::Deliver;
+    if(bay(m.dest,true,false))endMission(true,"");
 }
 

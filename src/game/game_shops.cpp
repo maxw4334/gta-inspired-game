@@ -115,6 +115,7 @@ void Game::buildShopItems() {
     shopItems.clear();
     if (shopOpen < 0) return;
     const Landmark& l = world.data.landmarks[shopOpen];
+    if(l.type==LandmarkType::Clothes && !city::retail.clothing)return;
     if(l.type==LandmarkType::Safehouse) {
         shopItems.push_back({"Save game","Autosave slot",0,K_HOME,0});
         shopItems.push_back({"Sleep","Advance six hours",0,K_HOME,1});
@@ -185,11 +186,14 @@ void Game::buildShopItems() {
             shopItems.push_back({"Protein shake", "+30 health", 8, K_DRINK, 30});
             break;
         }
+        if(city::retail.tools && !circuitKit)shopItems.push_back({"Circuit Kit","Ignition tools",325,K_CIRCUIT,0});
+        if(!city::retail.consumables)break;
         shopItems.push_back({"Sola Cola", "+10 health", 3, K_DRINK, 10});
         shopItems.push_back({"Plantain chips", "+15 health", 4, K_DRINK, 15});
         shopItems.push_back({"Hot sandwich", "+35 health", 9, K_DRINK, 35});
         break;
     case LandmarkType::Burger:
+        if(!city::retail.food)break;
         shopItems.push_back({"Fries", "+15 health", 4, K_DRINK, 15});
         shopItems.push_back({"Big Wave", "+45 health", 12, K_DRINK, 45});
         shopItems.push_back({"Tsunami triple", "+80 health", 22, K_DRINK, 80});
