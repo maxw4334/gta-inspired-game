@@ -13,6 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
+| GPT | Jan 1 | Road replace, stamps, polygon lots, telemetry | src/builder/{document.*,planning*,coupling.h,overlay*,port.cpp}, data/intersections.json, maps/port_solace/objects.json, tests/planning* |
 | Claude | Jan 1, 16:00 | 0.58: ground under roads, World Builder turning, cars, guns, gun shop, airport buildings. Next: airliner and business jet models, psia_order_board / psia_pickup_window / gym fittings, live map on the dashboards, paint for asym21/asym12/large6/hwy3/hwy4 | src/editor/*, src/world/*, src/airport/terminal.inl, src/builder/layer.*, src/game/{gun_mesh.*,car_*.inl,car_mesh.*,human_mesh.cpp,effects.*,game_dev.cpp,game_air.cpp,game_flight.cpp,plane.cpp,flight.h,game_cine.cpp,game_nav.cpp,map_icons.*,vehicle.*}, src/render/*, shaders/*, CMakeLists.txt |
 
 
