@@ -160,7 +160,7 @@ void street(Gen& g, const RoadEdge& e, vec2 pa, vec2 pb, float ya, float yb) {
     const float from = 7.f, to = L - 7.f;
     for (float sg : {-1.f, 1.f}) for (float s = from; s < to - 0.5f; s += 6.f) { // grass along the kerb, worn to earth here and there
         const float s1 = std::min(s + 6.f, to); const vec2 m = pa + dir * ((s + s1) * 0.5f) + side * (sg * (hw + 0.8f));
-        if (onRoad(g, m, 1.2f, &e) || q.chance(0.10f)) continue;
+        if (onRoad(g, m, 1.2f, &e) || q.chance(0.10f) || g.byEntrance(m, 1.9f)) continue;
         ChunkData& ch = g.chunk(m); const float y = lerpf(ya, yb, (s + s1) * 0.5f / L) + 0.162f; const vec2 a = pa + dir * s + side * (sg * (hw + 0.16f)), d = dir * (s1 - s), o = side * (sg * (DEPTH - 0.16f));
         const vec3 A(a.x, y, a.y), D(d.x, 0, d.y), O(o.x, 0, o.y); const vec3 c = q.chance(0.2f) ? rgb(0x7a6c4c) : rgb(0x55643a);
         if (sg > 0) ch.main.addQuad(A, A + O, A + O + D, A + D, c, MatParams(MAT_TERRAIN)); else ch.main.addQuad(A, A + D, A + D + O, A + O, c, MatParams(MAT_TERRAIN));

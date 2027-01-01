@@ -2,8 +2,8 @@
 
 // ---- things that can be taken away one by one
 struct Mark { // how far everything had got round here
-    struct Of { ChunkData* c; size_t n[20]; vec3 mn[7], mx[7]; }; std::vector<Of> at; size_t foot, yards, pools, parking, chargers;
-    Mark(Gen& g, vec2 p) : foot(g.footprints.size()), yards(g.yards.size()), pools(g.w.pools.size()), parking(g.w.parking.size()), chargers(g.w.chargers.size()) {
+    struct Of { ChunkData* c; size_t n[20]; vec3 mn[7], mx[7]; }; std::vector<Of> at; size_t foot, yards, pools, parking, chargers, ways;
+    Mark(Gen& g, vec2 p) : foot(g.footprints.size()), yards(g.yards.size()), pools(g.w.pools.size()), parking(g.w.parking.size()), chargers(g.w.chargers.size()), ways(g.entrances.size()) {
         const int cx = std::clamp((int)((p.x - HM_ORIGIN) / CHUNK_SIZE), 0, CHUNKS - 1), cz = std::clamp((int)((p.y - HM_ORIGIN) / CHUNK_SIZE), 0, CHUNKS - 1);
         for (int z = std::max(0, cz - 1); z <= std::min(CHUNKS - 1, cz + 1); z++) for (int x = std::max(0, cx - 1); x <= std::min(CHUNKS - 1, cx + 1); x++) {
             ChunkData& c = g.w.chunks[z][x]; Of o{&c, {}, {}, {}}; int k = 0; for (auto* m : {&c.main, &c.farMesh, &c.detail, &c.front, &c.trim, &c.fence[0], &c.fence[1]}) { o.mn[k / 2] = m->bmin; o.mx[k / 2] = m->bmax; o.n[k++] = m->verts.size(); o.n[k++] = m->idx.size(); }
@@ -13,7 +13,7 @@ struct Mark { // how far everything had got round here
     void back(Gen& g) const {
         for (auto& o : at) { int k = 0; for (auto* m : {&o.c->main, &o.c->farMesh, &o.c->detail, &o.c->front, &o.c->trim, &o.c->fence[0], &o.c->fence[1]}) { m->bmin = o.mn[k / 2]; m->bmax = o.mx[k / 2]; m->verts.resize(o.n[k++]); m->idx.resize(o.n[k++]); }
             o.c->boxes.resize(o.n[14]); o.c->lamps.resize(o.n[15]); o.c->plants.resize(o.n[16]); o.c->lawns.resize(o.n[17]); o.c->bays.resize(o.n[18]); }
-        g.footprints.resize(foot); g.yards.resize(yards); g.w.pools.resize(pools); g.w.parking.resize(parking); g.w.chargers.resize(chargers);
+        g.footprints.resize(foot); g.yards.resize(yards); g.w.pools.resize(pools); g.w.parking.resize(parking); g.w.chargers.resize(chargers); g.entrances.erase(g.entrances.begin() + std::min(ways, g.entrances.size()), g.entrances.end());
     }
 };
 // How near the middle line of a drawn road comes to this rectangle, less half the road (under 0: it runs through).

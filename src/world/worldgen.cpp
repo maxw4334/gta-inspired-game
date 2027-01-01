@@ -8,6 +8,7 @@
 #include "world/street_names.h"
 #include "builder/streets.h"
 #include "builder/coupling.h"
+#include "builder/lot_access.h"
 #include <memory>
 #include <functional>
 #include "world/aircraft.h"
@@ -154,6 +155,9 @@ struct Gen {
     struct Yard { vec2 pool, half, house, hh; int front; }; // a pool and the house it belongs to
     struct Square { vec2 a, b; float ya, yb; }; std::vector<Square> squares; // where a local street ends short of an avenue
     std::vector<Yard> yards;
+    struct Entrance { builder::access::Cut cut; float y; vec3 col; }; std::vector<Entrance> entrances; // from the road onto a lot: lot_access.inl
+    struct Slab { ChunkData* c; vec2 mn, mx; float y; }; std::vector<Slab> slabs; // the sidewalks of whole blocks
+    bool byEntrance(vec2 p, float r) const { for (auto& e : entrances) if (e.cut.excludes(p, r)) return true; return false; }
     bool built(vec2 q, float pad) const { for (auto& f : footprints) if (std::fabs(q.x - f.c.x) < f.half.x + pad && std::fabs(q.y - f.c.y) < f.half.y + pad) return true; return false; }
     struct Block { vec2 mn, mx; float y; District d; bool used = false; bool crossed = false; };
     std::vector<Block> blocks;
@@ -435,6 +439,8 @@ float drawnRoom(const Gen& g, vec2 a, vec2 z, bool levelOnly = false);
 void stripSlab(Gen& g, ChunkData& ch, vec2 mn, vec2 mx, float y); // edits.inl
 #include "world/glades_homes.inl"
 
+#include "world/lot_access.inl"
+
 void buildWarehouse(BuildCtx& b, vec2 mn, vec2 mx) {
     vec3 col = pick(b.r, PAL_INDUSTRIAL);
     float hgt = b.r.range(7, 13);
@@ -446,6 +452,7 @@ void buildWarehouse(BuildCtx& b, vec2 mn, vec2 mx) {
     // loading doors
     for (float x = mn.x + 6; x < mx.x - 5; x += 9)
         b.c.detail.addBox(vec3(x, b.y + 2.3f, mn.y - 0.05f), vec3(2, 2.1f, 0.08f), rgb(0x3a3d40), MatParams(MAT_PAINT));
+    std::vector<Mouth> doors; for (float x = mn.x + 6; x < mx.x - 5; x += 9) doors.push_back({{x, mn.y}, {0, -1}}); if (mn.y - b.imn.y < 9.f) askEntrance(b, doors, 6.f);
 }
 
 // Container stacks / yards fill the rest of the harbour.
@@ -475,15 +482,23 @@ void buildPark(BuildCtx& b, vec2 mn, vec2 mx) {
     }
 }
 
-void buildParkingLot(BuildCtx& b, vec2 mn, vec2 mx) {
+// side: where the way in is wanted most, as an index into the four below.
+void buildParkingLot(BuildCtx& b, vec2 mn, vec2 mx, int side = -1) {
     float y = b.y + 0.16f;
+    std::vector<Mouth> tries; { // from a lane between the rows straight out, or from the other two sides through a gap in the rows
+        std::array<std::vector<Mouth>, 4> by; for (float z = mn.y + 10.f; z < mx.y - 2.9f; z += 12.f) { const float q = std::min(z, mx.y - 3.2f); by[0].push_back({{mn.x, q}, {-1, 0}}); by[1].push_back({{mx.x, q}, {1, 0}}); }
+        if (mx.x - mn.x > 9.f) for (float t : {0.5f, 0.3f, 0.7f}) { const float x = lerpf(mn.x, mx.x, t); by[2].push_back({{x, mn.y}, {0, -1}}); by[3].push_back({{x, mx.y}, {0, 1}}); }
+        const float gap[4] = {mn.x - b.imn.x, b.imx.x - mx.x, mn.y - b.imn.y, b.imx.y - mx.y}; std::array<int, 4> order{0, 1, 2, 3}; std::stable_sort(order.begin(), order.end(), [&](int p, int q) { return (p == side ? -99.f : gap[p]) < (q == side ? -99.f : gap[q]); });
+        for (int k : order) if (gap[k] < 9.f || k == side) for (auto& m : by[k]) tries.push_back(m); }
+    const Gen::Entrance* gate = askEntrance(b, tries, 6.4f); const vec2 in = gate ? gate->cut.spline[3] : vec2(1e9f); const bool across = gate && std::fabs(gate->cut.left.x - gate->cut.right.x) > 1.f; // it comes in through the rows
+    auto lane = [&](float x) { return across && std::fabs(x - in.x) < 3.2f + 1.7f; };
     b.c.main.addQuad(vec3(mn.x, y, mx.y), vec3(mx.x, y, mx.y), vec3(mx.x, y, mn.y), vec3(mn.x, y, mn.y), rgb(0x3a3a3c), MatParams(MAT_ROAD, 0, 3, 0));
     // Keep generation draws stable so adding paint doesn't reshuffle the city.
     for (float x = mn.x + 3; x < mx.x - 2; x += 3.2f)
         for (float z = mn.y + 4; z < mx.y - 4; z += 12.f) {
             const bool spawn = b.r.chance(.55f);
             const float yaw = spawn && b.r.chance(.5f) ? 0.f : PI;
-            if (x + 1.6f > mx.x || z + 2.95f > mx.y) continue;
+            if (x + 1.6f > mx.x || z + 2.95f > mx.y || lane(x)) continue;
             const vec3 paint = rgb(0xdad7bf);
             for (float side : {-1.f,1.f})
                 b.c.main.addBox(vec3(x + side*1.54f,y+.009f,z),vec3(.045f,.006f,2.9f),paint,MatParams());
@@ -862,6 +877,7 @@ void placeGasStation(BuildCtx& b, vec2 a, vec2 z, Landmark& lm) {
     for (float x = cc.x - 6.f; x < cc.x + 7.f; x += 12.f) b.g.w.parking.push_back({vec3(x, b.y + 0.15f, cc.y + 7.5f), PI * 0.5f, b.d});
     for (float cz : {8.f, 11.4f}) placeCharger(b, vec3(z.x - 0.9f, y0, a.y + cz), -1.f); // off to the side, away from the pumps
     lm.pos = vec3(cc.x, y0, z.y - 1.f);
+    for (float t : {0.22f, 0.80f}) askEntrance(b, {{{lerpf(a.x, z.x, t), z.y}, {0, 1}}, {{lerpf(a.x, z.x, t + 0.06f), z.y}, {0, 1}}, {{lerpf(a.x, z.x, t - 0.06f), z.y}, {0, 1}}, {{t < 0.5f ? a.x : z.x, z.y - 5.f}, {t < 0.5f ? -1.f : 1.f, 0}}}, 6.5f, rgb(0x48484a)); // in by one, out by the other
 }
 
 void placeDiner(BuildCtx& b, vec2 a, vec2 z, Landmark& lm) {
@@ -994,6 +1010,15 @@ void placeMotel(BuildCtx& b, vec2 a, vec2 z, Landmark& lm) {
         // up to the first floor at the free end
         for (int k = 0; k < 11 && !alongX; k++) W.box(b.c.detail, 1.4f + k * 0.3f, 0.15f + k * 0.3f, 2.3f, 0.17f, 0.05f, 0.6f, rgb(0xc8c4ba), plain);
         W.box(b.c.detail, len * 0.5f, H - 0.12f, 0.35f, len * 0.5f, 0.12f, 0.35f, frame, plain); // eaves
+        // the sides nobody rents: small high windows of the bathrooms, a pipe down from the gutter, a stripe round it all
+        for (int side = 0; side < 4; side++) { if (side == (alongX ? 0 : 2) || (!alongX && side == 1)) continue; const Wall o = wallOf(wa, wz, y0, side); const vec3 stripe = glm::mix(col, rgb(0xfff4e0), 0.75f);
+            o.box(b.c.detail, o.len * 0.5f, 0.45f, 0.03f, o.len * 0.5f, 0.45f, 0.03f, base, plain); o.box(b.c.detail, o.len * 0.5f, 3.25f, 0.03f, o.len * 0.5f, 0.11f, 0.03f, stripe, plain); o.box(b.c.detail, o.len * 0.5f, H - 0.14f, 0.05f, o.len * 0.5f, 0.14f, 0.06f, frame, plain);
+            const bool end = o.len < 10.f; int k = 0;
+            for (float u = end ? o.len * 0.5f : 2.2f; u < o.len - 1.f; u += 4.f, k++) for (int fl = 0; fl < 2; fl++) { const float v = fl * 3.3f + 2.15f; if (end && side == 0) break;
+                o.box(b.c.detail, u, v, 0.03f, 0.48f, 0.36f, 0.05f, frame, plain); o.box(b.c.detail, u, v, 0.05f, 0.40f, 0.28f, 0.045f, (k * 5 + fl * 3 + side) % 7 == 0 ? rgb(0xffe0b0) : rgb(0x5a6a70), (k * 5 + fl * 3 + side) % 7 == 0 ? MatParams(MAT_EMISSIVE, 1) : MatParams(MAT_GLASS)); o.box(b.c.detail, u, v - 0.40f, 0.09f, 0.52f, 0.04f, 0.07f, frame, plain);
+                if (fl == 0 && k % 3 == 1) { o.box(b.c.detail, u + 1.3f, 0.95f, 0.16f, 0.34f, 0.28f, 0.15f, rgb(0xb8b4a8), plain); o.box(b.c.trim, u + 1.3f, 0.95f, 0.32f, 0.27f, 0.21f, 0.01f, rgb(0x55534c), plain); } // a fan
+                if (fl == 0 && k % 2 == 0) o.box(b.c.detail, std::min(u + 2.f, o.len - 0.2f), H * 0.5f, 0.08f, 0.05f, H * 0.5f, 0.05f, col * 0.8f, paint); }
+            if (end && side == 0) { letters(b.c.detail, o, "MOTEL", o.len * 0.5f, 4.35f, 0.03f, 0.95f, rgb(0xf08a4a), plain); letters(b.c.detail, o, "CABLE TV   A/C", o.len * 0.5f, 2.0f, 0.03f, 0.42f, stripe, plain); } }
         vec3 wc = alongX ? vec3(c.x, y0 + 3.2f, wz.y + 0.8f) : vec3(wz.x + 0.8f, y0 + 3.2f, c.y);
         vec3 wh = alongX ? vec3(h.x, 0.1f, 0.8f) : vec3(0.8f, 0.1f, h.y);
         b.c.detail.addBox(wc, wh, rgb(0xd8d4cc), MatParams());
@@ -1001,7 +1026,7 @@ void placeMotel(BuildCtx& b, vec2 a, vec2 z, Landmark& lm) {
     }
     // courtyard lot
     vec2 la(a.x + 11, a.y + 11), lz(z.x - 1, z.y - 2);
-    if (lz.x - la.x > 8 && lz.y - la.y > 8) buildParkingLot(b, la, lz);
+    if (lz.x - la.x > 8 && lz.y - la.y > 8) buildParkingLot(b, la, lz, 3);
     for (float cz : {2.2f, 5.4f, 8.6f}) placeCharger(b, vec3(z.x - 0.5f, y0, la.y + cz), -1.f);
     // pole sign
     vec3 pole(z.x - 2.f, y0, z.y - 1.5f);
@@ -1103,6 +1128,7 @@ void placeConstruction(BuildCtx& b, vec2 a, vec2 z, Landmark& lm) {
     lm.spots.push_back(vec3(z.x - 5.f, y0, a.y + 6.5f));
     lm.spots.push_back(vec3(sc.x, y0, sc.y));
     lm.spots.push_back(vec3(sa.x + 3.f, y0, sz.y + 3.f));
+    askEntrance(b, {{{c.x, z.y}, {0, 1}}}, 8.f, rgb(0x6a5f50));
     lm.pos = vec3(c.x, y0, z.y - 2.f);
 }
 
@@ -1142,6 +1168,7 @@ void placeDocks(BuildCtx& b, vec2 a, vec2 z, Landmark& lm) {
     lm.spots.push_back(vec3(z.x - 5.f, y0, z.y - 2.5f));
     lm.spots.push_back(vec3(c.x, y0, c.y + 6.f));
     for (float x = c.x - 8.f; x <= c.x + 8.f; x += 8.f) b.g.w.parking.push_back({vec3(x, b.y + 0.15f, z.y - 7.f), PI * 0.5f, b.d});
+    askEntrance(b, {{{c.x, z.y}, {0, 1}}, {{c.x - 7.f, z.y}, {0, 1}}}, 8.f, rgb(0x6c6a66));
     lm.pos = vec3(c.x, y0, z.y - 2.f);
 }
 
@@ -1275,6 +1302,7 @@ void buildLandmark(BuildCtx& b, vec2 mn, vec2 mx, LandmarkType t, vec2& outMn, v
     } else {
         top = facadeBox(b, a, z, b.y + 0.15f, hgt, col, t == LandmarkType::Hospital ? 1 : 0, (uint8_t)b.r.next());
     }
+    if (t == LandmarkType::Garage || t == LandmarkType::CarDealer) askEntrance(b, {{{c.x, z.y}, {0, 1}}}, 7.2f);
     const bool gym = t == LandmarkType::Store && kind == 1;
     if (small) { // its name over the door, and windows either side
         Wall w = wallOf(a, z, b.y + 0.15f, 0);
@@ -1423,9 +1451,7 @@ void buildBlock(Gen& g, Gen::Block& blk, int landmark) {
     const bool driven = drawnRoom(g, mn, mx, true) < 0.f; // somebody drew a road through it
     if (driven && !blk.crossed) stripSlab(g, ch, mn, mx, y);
     else if (!blk.crossed) {
-        ch.main.addBoxSides(vec3(c.x, y + 0.075f, c.y), vec3(h.x, 0.075f, h.y), rgb(0xb0aca4), MatParams(MAT_DEFAULT), rgb(0xc8c4bc), MatParams(MAT_SIDEWALK));
-        ch.farMesh.addQuad(vec3(mn.x, y + 0.15f, mx.y), vec3(mx.x, y + 0.15f, mx.y), vec3(mx.x, y + 0.15f, mn.y), vec3(mn.x, y + 0.15f, mn.y), rgb(0xc8c4bc), MatParams(MAT_SIDEWALK));
-        ch.boxes.push_back({vec3(c.x, y + 0.075f, c.y), vec3(h.x, 0.075f, h.y)});
+        g.slabs.push_back({&ch, mn, mx, y}); // laid by layEntrances, cut where there is a way in
         g.w.sidewalks.push_back({mn + vec2(2.f), mx - vec2(2.f), y + 0.15f, blk.d});
     } else {
         buildClippedSlab(g, ch, mn, mx, y);
@@ -1849,7 +1875,7 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
             vec2 p = pa + dir * s;
             float sideSign = (idx & 1) ? 1.f : -1.f;
             float off = hw + (hasSidewalk ? 1.0f : 1.5f);
-            vec2 lp = p + side * (sideSign * off);
+            vec2 lp = p + side * (sideSign * off); for (float d : {5.5f, -5.5f}) if (g.byEntrance(lp, 1.9f) && !g.byEntrance(lp + dir * d, 1.9f)) lp += dir * d; // beside a way in, not in it
             if (onRoad(g, lp, 0.3f, &e) || g.built(lp, 0.45f)) continue;
             float y = lerpf(ya, yb, s / segLen) + (hasSidewalk ? 0.15f : 0.f);
             ChunkData& ch = g.chunk(lp);
@@ -1871,7 +1897,7 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
                 for (float sg : {-1.f, 1.f}) {
                     float at = s + r.range(-1.5f, 1.5f), h = r.range(7.2f, 9.6f); bool here = r.chance(fill);
                     vec2 q = pa + dir * at + side * (sg * (hw + 1.05f));
-                    if (!here || onRoad(g, q, 1.f, &e) || g.built(q, 0.7f)) continue;
+                    if (!here || onRoad(g, q, 1.f, &e) || g.built(q, 0.7f) || g.byEntrance(q, 0.9f)) continue;
                     ChunkData& ch = g.chunk(q);
                     bool clear = true;
                     for (auto& p : ch.plants) clear &= glm::length(vec2(p.pos.x, p.pos.z) - q) > 5.f;
@@ -1895,6 +1921,7 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
                 float sideSign = r.chance(0.5f) ? 1.f : -1.f;
                 if (baySide == sideSign && std::fabs(s - bay) < 12.f) continue;
                 vec2 p = pa + dir * s + side * (sideSign * (hw - 1.4f));
+                if (g.byEntrance(p, 2.8f)) continue;
                 float yaw = std::atan2(dir.x, dir.y) + (sideSign > 0 ? 0.f : PI);
                 const float py = lerpf(ya, yb, s / segLen) + lift;
                 g.w.parking.push_back({vec3(p.x, py, p.y), yaw, dd});
@@ -2220,20 +2247,13 @@ ChunkData& WorldData::chunkAt(float x, float z) {
     return chunks[cz][cx];
 }
 
-// Cars go in and out of a workshop: between its door and the road nothing may stand, lamp, tree, sign or parked car.
-void clearGarageEntrances(Gen& g) {
-    WorldData& w = g.w; const bool tell = getenv("BK_GARAGE_CLEAR") != nullptr;
-    for (auto& l : w.landmarks) {
-        if (l.type != LandmarkType::Garage) continue;
-        const float z0 = l.pos.z - 1.6f; float z1 = z0 + 4.f;
-        while (z1 < z0 + 26.f && !onRoad(g, vec2(l.pos.x, z1), 0.f)) z1 += 0.5f;
-        const bool street = z1 < z0 + 26.f; const float kerb = z1; z1 += 3.f; // and the lane beside the kerb, where cars park
-        auto in = [&](float x, float z, float pad = 0.f) { return z > z0 && z < z1 + pad && std::fabs(x - l.pos.x) < lerpf(5.5f, 9.f, saturate((z - z0) / std::max(kerb - z0, 1.f))) + pad; };
-        int trees = 0, posts = 0, other = 0, cars = 0;
+struct Cleared { int trees = 0, posts = 0, cars = 0; };
+template <class In> Cleared clearWay(WorldData& w, In in) {
+    Cleared n; int &trees = n.trees, &posts = n.posts, &cars = n.cars;
         for (auto& row : w.chunks) for (auto& ch : row) {
             for (size_t i = 0; i < ch.plants.size();) {
                 const vec3 p = ch.plants[i].pos;
-                if (!in(p.x, p.z)) { i++; continue; }
+                if (!in(p.x, p.z, 0.f)) { i++; continue; }
                 ch.plants.erase(ch.plants.begin() + i); trees++;
                 std::erase_if(ch.boxes, [&](const CollisionBox& b) { return std::fabs(b.center.x - p.x) < 0.05f && std::fabs(b.center.z - p.z) < 0.05f; });
                 auto& ix = ch.detail.idx; // and the pit it stood in
@@ -2244,18 +2264,37 @@ void clearGarageEntrances(Gen& g) {
             }
             for (size_t i = 0; i < ch.lamps.size();) {
                 const vec3 p = ch.lamps[i].pos;
-                if (ch.lamps[i].node >= 0 || !in(p.x, p.z)) { i++; continue; }
+                if (ch.lamps[i].node >= 0 || !in(p.x, p.z, 0.f)) { i++; continue; }
                 ch.lamps.erase(ch.lamps.begin() + i); posts++;
                 std::erase_if(ch.boxes, [&](const CollisionBox& b) { return b.half.x < 0.4f && b.half.z < 0.4f && std::fabs(b.center.x - p.x) < 0.25f && std::fabs(b.center.z - p.z) < 0.25f; });
             }
+        }
+        for (size_t i = 0; i < w.parking.size();) if (in(w.parking[i].pos.x, w.parking[i].pos.z, 1.5f)) { w.parking.erase(w.parking.begin() + i); cars++; } else i++;
+    return n;
+}
+
+// Cars go in and out of a workshop: between its door and the road nothing may stand, lamp, tree, sign or parked car.
+void clearGarageEntrances(Gen& g) {
+    WorldData& w = g.w; const bool tell = getenv("BK_GARAGE_CLEAR") != nullptr;
+    for (auto& l : w.landmarks) {
+        if (l.type != LandmarkType::Garage) continue;
+        const float z0 = l.pos.z - 1.6f; float z1 = z0 + 4.f;
+        while (z1 < z0 + 26.f && !onRoad(g, vec2(l.pos.x, z1), 0.f)) z1 += 0.5f;
+        const bool street = z1 < z0 + 26.f; const float kerb = z1; z1 += 3.f; // and the lane beside the kerb, where cars park
+        auto in = [&](float x, float z, float pad = 0.f) { return z > z0 && z < z1 + pad && std::fabs(x - l.pos.x) < lerpf(5.5f, 9.f, saturate((z - z0) / std::max(kerb - z0, 1.f))) + pad; };
+        const auto [trees, posts, cars] = clearWay(w, in); int other = 0;
+        for (auto& row : w.chunks) for (auto& ch : row) {
             if (tell) for (auto& b : ch.boxes)
                 if (b.half.y > 0.2f && b.center.y + b.half.y > l.pos.y + 0.3f && b.center.y - b.half.y < l.pos.y + 3.f && b.center.z + b.half.z > z0 + 0.6f && b.center.z - b.half.z < z1 && b.center.x + b.half.x > l.pos.x - 5.f && b.center.x - b.half.x < l.pos.x + 5.f) {
                     other++; LOGI("  still there: box %.1f,%.1f,%.1f half %.1f,%.1f,%.1f", b.center.x, b.center.y, b.center.z, b.half.x, b.half.y, b.half.z);
                 }
         }
-        for (size_t i = 0; i < w.parking.size();) if (in(w.parking[i].pos.x, w.parking[i].pos.z, 1.5f)) { w.parking.erase(w.parking.begin() + i); cars++; } else i++;
         if (tell) LOGI("garage %s at %.1f,%.1f: %s %.1f m off; took away %d trees, %d posts, %d parked cars; %d other things", l.name.c_str(), l.pos.x, l.pos.z, street ? "road" : "NO ROAD in front,", kerb - z0, trees, posts, cars, other);
     }
+    Cleared all; for (auto& e : g.entrances) { // the same for every other way in, as wide as the curb is down and a little more
+        const vec2 m = (e.cut.left + e.cut.right) * 0.5f, a = e.cut.spline[3]; const float l = glm::length(m - a), half = e.cut.width * 0.5f + 1.7f; const vec2 u = (m - a) / l;
+        const Cleared n = clearWay(w, [&](float x, float z, float pad = 0.f) { const vec2 p = vec2(x, z) - a; const float t = glm::dot(p, u); return t > 0.5f && t < l + 1.2f + pad && std::fabs(p.x * u.y - p.y * u.x) < half + pad; }); all.trees += n.trees; all.posts += n.posts; all.cars += n.cars; }
+    if (tell) LOGI("Entrances: took away %d trees, %d posts, %d parked cars", all.trees, all.posts, all.cars);
 }
 
 void generateWorld(WorldData& w, uint32_t seed, const MapEdits* edits) {
@@ -2621,6 +2660,8 @@ void generateWorld(WorldData& w, uint32_t seed, const MapEdits* edits) {
         if (best >= 0) landmarkFor[best] = (int)wt.t | wt.kind << 8;
     }
     for (size_t i = 0; i < g.blocks.size(); i++) buildBlock(g, g.blocks[i], landmarkFor[i]);
+    layEntrances(g);
+    if (getenv("BK_GARAGE_CLEAR")) for (auto& l : w.landmarks) if (l.type == LandmarkType::Motel || l.type == LandmarkType::GasStation || l.type == LandmarkType::Construction || l.type == LandmarkType::Docks || l.type == LandmarkType::CarDealer || l.type == LandmarkType::Garage) { float d = 1e9f; for (auto& e : g.entrances) d = std::min(d, glm::length((e.cut.left + e.cut.right) * 0.5f - vec2(l.pos.x, l.pos.z))); LOGI("%s at %.0f,%.0f: nearest way in %.0f m", l.name.c_str(), l.pos.x, l.pos.z, d); }
 
     planJunctions(g);
     for (auto& e : w.edges) buildRoadEdge(g, e);
