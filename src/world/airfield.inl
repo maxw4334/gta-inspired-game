@@ -151,7 +151,7 @@ void build(Gen& g, uint32_t seed) {
     terminal(g); tower(g);
     const vec3 cream = rgb(0xf0ece0); // the planes
     parked(g, aircraft::Twin, {-1384.5f, Y0 + 0.015f, HANGARS[0]}, -PI * 0.5f, rgb(0xc8c4b4), rgb(0x5a3428), true); parked(g, aircraft::Prop, {-1383, Y0 + 0.015f, HANGARS[1] + 5.5f}, -PI * 0.5f, cream, rgb(0xb03024), true); 
-    g.w.air.stands = {{aircraft::Prop, {-1420, Y0, -740}, -PI * 0.42f, cream, rgb(0x2a6a9a)}, {aircraft::Prop, {-1419, Y0, -724}, -PI * 0.55f, rgb(0xf0d060), rgb(0x28282c)}, {aircraft::Twin, {-1420, Y0, -616}, -PI * 0.5f, rgb(0xe6e2d6), rgb(0x2a7a58)}, {aircraft::Jet, {-1383, Y0 + 0.015f, HANGARS[2]}, -PI * 0.5f, rgb(0xf4f4f2), rgb(0x1e4a7a)}}; // stand there until somebody takes them: game_flight.cpp
+    g.w.air.stands = {{aircraft::Prop, {-1420, Y0, -740}, -PI * 0.42f, cream, rgb(0x2a6a9a)}, {aircraft::Prop, {-1419, Y0, -724}, -PI * 0.55f, rgb(0xf0d060), rgb(0x28282c)}, {aircraft::Twin, {-1420, Y0, -616}, -PI * 0.5f, rgb(0xe6e2d6), rgb(0x2a7a58)}, {aircraft::Prop, {-1383, Y0 + 0.015f, HANGARS[2]}, -PI * 0.5f, rgb(0xf4f4f2), rgb(0x1e4a7a)}}; // stand there until somebody takes them: game_flight.cpp
     if (getenv("BK_SEAPLANE")) parked(g, aircraft::Sea, {-1430, Y0, -660}, -PI * 0.5f, rgb(0xf0d048), rgb(0x1c4a70)); // debug: a look at it, until it has docks
     // fuel: two tanks lying in a walled basin, pumps in front
     { const vec3 f(-1378, Y0, -612); auto& ch = at(g, f.x, f.z); for (float s : {-1.f, 1.f}) { solidBox(ch, ch.main, f + vec3(0, 0.4f, s * 6.f), vec3(8.f, 0.4f, 0.15f), rgb(0xb8b2a4)); solidBox(ch, ch.main, f + vec3(s * 8.f, 0.4f, 0), vec3(0.15f, 0.4f, 6.f), rgb(0xb8b2a4)); const vec3 t = f + vec3(0, 2.3f, s * 2.8f);

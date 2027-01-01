@@ -1,0 +1,55 @@
+// Included inside worldgen.cpp after the ordinary town and airfield builders.
+namespace international {
+void reserve(Gen& g){
+    for(int j=0;j<HM_N;j++)for(int i=0;i<HM_N;i++){
+        float x=HM_ORIGIN+i*HM_STEP,z=HM_ORIGIN+j*HM_STEP;
+        float outside=std::max({1450-x,x-1996,-1670-z,z+210});
+        if(outside>=24)continue;
+        float& y=g.H(i,j);
+        y=lerpf(2.f,y,saturate(outside/24));
+        if(outside<=0)g.w.district[j*HM_N+i]=uint8_t(District::Port);
+    }
+    std::vector<int> ids;
+    for(auto p:psia::nodes)ids.push_back(g.node({p.x,p.z},p.x==1275?1.8f:2.f));
+    for(auto e:psia::edges){
+        auto type=e.type>=2?RoadType::Highway:e.type==1?RoadType::Avenue:RoadType::Street;
+        g.edge(ids[e.a],ids[e.b],float(e.width),type,e.type==3);
+    }
+}
+void build(Gen& g,uint32_t seed){
+    auto& w=g.w;
+    int layer=0;
+    for(auto s:psia::slabs){
+        float up=2.025f+.001f*layer++-airfield::Y0;
+        for(float a=s.x-s.w/2;a<s.x+s.w/2;a+=32)
+            airfield::slab(g,a,std::min(a+32,s.x+s.w/2),s.z-s.d/2,s.z+s.d/2,rgb(0x535761),up);
+    }
+    for(int z=-1590;z<-280;z+=30)
+        w.chunkAt(1920,z).main.addBox(vec3(1920,2.07f,z),vec3(.5f,.01f,7),rgb(0xf0f0ea),MatParams());
+    for(auto p:psia::hold)
+        w.chunkAt(p.x,p.z).main.addBox(vec3(p.x,2.07f,p.z),vec3(.4f,.01f,11),rgb(0xffc020),MatParams());
+    for(auto b:psia::boxes){
+        auto& ch=w.chunkAt(b.x,b.z);
+        vec3 h(b.w/2,b.h/2,b.d/2), c(b.x,2+h.y,b.z);
+        airfield::solidBox(ch,ch.main,c,h,rgb(0xa1aaba));
+        ch.farMesh.addBox(c,h,rgb(0xa1aaba),MatParams());
+    }
+    for(float x:{1573.f,1607.f})for(float z:{-970.f,-816.f})
+        for(int n=-15;n<=15;n++)
+            w.parking.push_back({vec3(x,2.08f,z+n*3.4f),x<1590?PI*.5f:-PI*.5f,District::Port});
+    for(int k:{0,2,3}){
+        auto p=psia::pads[k];
+        w.air.stands.push_back({p.kind,{p.x,2.1f,p.z},PI*.5f,rgb(0xf6f6ef),rgb(0x245081)});
+    }
+    w.sidewalks.push_back({{1635,-1015},{1639,-765},2.06f,District::Port});
+    w.landmarks.push_back({LandmarkType::Airstrip,"PSIA Arrivals",{1637,2.1f,-920},rgb(0x20baca)});
+    w.landmarks.push_back({LandmarkType::Airstrip,"PSIA Charter Desk",{1642,2.1f,-630},rgb(0x20baca)});
+    Rng r(seed+717);
+    for(float x:{1555.f,1605.f}){
+        BuildCtx b{g,w.chunkAt(x,-1085),1.85f,District::Port,r};
+        vec2 a,z;
+        buildLandmark(b,{x-10,-1096},{x+10,-1073},x==1555?LandmarkType::Burger:LandmarkType::Store,a,z);
+        w.landmarks.back().name=x==1555?"Redeye Burgers":"Jetstream Fitness";
+    }
+}
+}

@@ -1,3 +1,4 @@
+#include "airport/layout.h"
 #include "world/worldgen.h"
 #include "builder/district.h"
 #include "world/kit_weights.h"
@@ -1876,6 +1877,7 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
 #include "world/roadsigns.inl"
 #include "world/junctions.inl"
 #include "world/airfield.inl"
+#include "airport/build.inl"
 
 void buildIntersection(Gen& g, const RoadNode& n) {
     if (n.bridge || n.through || n.degree < 3 || n.ring) return;
@@ -2525,7 +2527,9 @@ void generateWorld(WorldData& w, uint32_t seed, const MapEdits* edits) {
 
     glades_homes::roads(g);
     tiers::rank(g); tiers::cut(g);
-    workGround(g); editRoads(g);
+    workGround(g);
+    if (!getenv("BK_MAP")) international::reserve(g);
+    editRoads(g);
     flattenRoads(g); levelAreas(g);
     flattenRural(g);
     carveTunnel(g);
@@ -2672,6 +2676,7 @@ void generateWorld(WorldData& w, uint32_t seed, const MapEdits* edits) {
         { vec2 la, lz; buildLandmark(bc, bp - vec2(12, 9), bp + vec2(12, 9), LandmarkType::Bar, la, lz); }
     }
     airfield::level(g); airfield::build(g, seed);
+    if (!getenv("BK_MAP")) international::build(g,seed);
     glades_homes::lots(g,seed);
 
     // ---- glades: shacks and swamp trees ----

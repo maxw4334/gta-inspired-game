@@ -18,16 +18,23 @@ const Frame& frame(int k) {
         {4100, .98f, 3.46f, 4.30f, .38f, 1.50f, 1.25f, {.30f, 2.02f, 1.62f}, {-1.75f, 0, -2.1f}, {{{0, 1.68f, 1.1f}, {.66f, .66f, 3.2f}}, {{0, 1.92f, -3.8f}, {.32f, .32f, 1.8f}}, {{0, 1.42f, .25f}, {7.1f, .13f, .95f}}, {{2.15f, 1.72f, 1.0f}, {.46f, .46f, 1.6f}}, {{-2.15f, 1.72f, 1.0f}, {.46f, .46f, 1.6f}}, {{0, 2.05f, -4.9f}, {2.2f, .07f, .55f}}}},
         {1900, -1.f, 2.f, 2.56f, .25f, 1.45f, .45f, {.30f, 2.76f, 1.32f}, {2.35f, 0, .75f}, {{{0, 2.38f, 1.1f}, {.62f, .66f, 2.9f}}, {{0, 2.72f, -3.3f}, {.24f, .26f, 1.6f}}, {{0, 3.28f, .8f}, {6.6f, .10f, .78f}}, {{1.28f, .12f, .3f}, {.30f, .28f, 3.4f}}, {{-1.28f, .12f, .3f}, {.30f, .28f, 3.4f}}, {{0, 2.78f, -4.1f}, {2.f, .06f, .5f}}}},
         {6800, -.80f, 4.42f, 3.10f, .30f, 1.70f, -.35f, {.34f, 2.17f, 3.02f}, {1.95f, 0, 3.0f}, {{{0, 1.84f, .9f}, {.76f, .78f, 4.3f}}, {{0, 2.2f, -5.0f}, {.34f, .36f, 1.7f}}, {{0, 1.42f, -.6f}, {6.6f, .11f, 1.15f}}, {{0, 2.36f, -3.7f}, {1.65f, .38f, 1.0f}}, {{0, 3.3f, -5.6f}, {.08f, .85f, .9f}}, {{0, 4.12f, -6.6f}, {2.3f, .06f, .5f}}}}};
-    return F[k];
+    static const Frame liner=[] {
+        Frame a=F[aircraft::Jet]; a.mass=42500;
+        a.mainZ*=2.2f;a.noseZ*=2.2f;a.track*=2.2f;a.wheel*=2.2f;
+        a.cgY*=2.2f;a.cgZ*=2.2f;a.eye*=2.2f;a.door={3.4f,0,7.5f};
+        for(auto& part:a.parts){part.c*=2.2f;part.h*=2.2f;}
+        return a;
+    }();
+    return k==aircraft::Airliner?liner:F[k];
 }
 }
 
 const VehicleDef& planeDef(int kind) {
-    static const std::array<VehicleDef, 4> D = [] { std::array<VehicleDef, 4> a; for (int k = 0; k < 4; k++) { auto& d = a[k]; const Frame& f = frame(k); const auto& s = aircraft::spec(k);
-        d.id = "plane" + std::to_string(k); d.name = s.name; d.style = "plane"; d.plane = k; d.mass = f.mass; d.clearance = .45f; d.size = vec3(1.4f, 2.f, s.length); d.wheelRadius = f.wheel; d.wheelWidth = .16f; d.track = f.track; d.wheelbase = f.noseZ - f.mainZ;
+    static const std::array<VehicleDef, aircraft::KINDS> D = [] { std::array<VehicleDef, aircraft::KINDS> a; for (int k = 0; k < aircraft::KINDS; k++) { auto& d = a[k]; const Frame& f = frame(k); const auto& s = aircraft::spec(k);
+        d.id = "plane" + std::to_string(k); d.name = s.name; d.style = "plane"; d.plane = k; d.mass = f.mass; d.clearance = k==4?.99f:.45f; d.size = k==4?vec3(3.08f,4.4f,s.length):vec3(1.4f, 2.f, s.length); d.wheelRadius = f.wheel; d.wheelWidth = .16f; d.track = f.track; d.wheelbase = f.noseZ - f.mainZ;
         d.torque = 1; d.maxRpm = 3000; d.maxSteer = 0.95f; d.suspFreq = 1.75f; d.suspDamp = 0.62f; d.grip = 1.05f; d.antiRoll = 3.f; d.topSpeed = flight::model(k).top; d.locked = true; d.drive = "rwd"; d.gears = {1.f}; d.colors = {vec3(.9f)}; d.esc = false;
         d.comHeight = f.cgY; const vec3 o(0, d.size.y * .5f + d.clearance * .5f, (f.noseZ + f.mainZ) * .5f); d.eye = f.eye - o; d.seat = f.eye - o - vec3(0, .75f, .15f); d.lightBar = o; } return a; }();
-    return D[std::clamp(kind, 0, 3)];
+    return D[std::clamp(kind, 0, 4)];
 }
 vec3 planeOrigin(int kind) { return planeDef(kind).lightBar; } // where the body's own middle lies in the model
 
