@@ -9,9 +9,10 @@ This is a personal test project and is not distributed.
 | ![Aerial](docs/aerial.jpg) | ![Night](docs/night.jpg) |
 | ![Coral Keys](docs/keys.jpg) | ![Touch controls](docs/touchcar.jpg) |
 
-## Status: version 0.61.0
+## Status: version 0.62.0
 
 Latest changes:
+- **0.62:** the Traffic view of the World Builder (flow and volume painted on every lane, the five worst jams, what holds them and what would help, where each car is going, which roads are too tight for which car); police who speak on the radio, four agencies with voices of their own; walls, houses and car bodies that muffle, five kinds of road under the tires; Auto Drive that slows for corners, goes round the block, turns round in dead ends and lets go only when one means it; readable gas station, diner and club signs; a calmer tunnel; getting out of a car without a stop.
 - **0.61:** sound that comes from where it is made (OpenAL Soft: distance, air, passing by, echoes of seven kinds of place, windows that muffle), an HRTF setting for headphones and a speaker test; the radio stays with the car one gets out of; every street has a name, on signs, GPS, dashboards and the police radio, and can be renamed in the World Builder; traffic that keeps right of way, stops for signs, backs up gently and has somewhere to go; fewer jams; yield, ALL-WAY and CROSS TRAFFIC signs; people on the beach; Y or Triangle in every prompt, tap for the car, hold for the rest.
 - **0.60:** the World Builder draws straight, curved, continuous and parallel roads, turns one kind of road into another, shows length, angle, height and grade at the cursor, stamps roundabouts and interchanges, and lays out parking, yards, beaches and aprons of any shape; a loadout wheel for guns and pockets; airliners one can board and have pushed back; crash barrels, bending posts and exit boards where ramps part; a map legend for car services.
 - **0.59:** every car's screens are live: map, route, next turn, song, speed and range, on seven kinds of dashboard from a cassette radio to one bent pane of glass, dark at night; a gym with a treadmill and a punching bag one works at, a drive-thru with its board, window and lot, and a modeled airliner at the gates.
@@ -48,7 +49,7 @@ Latest changes:
 - **0.31:** saves where you are, cover, bailing out of moving cars, locks, alarms and trackers on parked cars.
 - **0.30:** Fresh Coat Auto workshop: performance parts, paint, wheels, tint, owned cars.
 
-Next: the Traffic view of the World Builder (flow and volume by lane, the worst jams, what would help), recordings for the police radio, the bank's back office and duffel bags, a waterfront deck restaurant.
+Next: the bank's back office and duffel bags, a waterfront deck restaurant, car windows that open.
 
 Working now:
 - **World:** a procedural 4×4 km map (seed 1337).
