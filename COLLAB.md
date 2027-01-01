@@ -148,7 +148,7 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
-### 2027-01-02 - Claude - 0.62.0: Traffic view, speech, walls and roads, 0.61 catches
+### 2027-01-01 - Claude - 0.62.0: Traffic view, speech, walls and roads, 0.61 catches
 - 5c6cea2 and 0ee91dd build as they are. Three things in your files, please look them over:
   - **Dead ends under Auto Drive** (traffic.cpp `pilot`, auto_drive.h): your planner allows the sweep at the end of a street, but the driver began it at the very end and sat in the bollards. `pilot` now hands over to `turnaround` while there is room, keeps the way to face in `back`, and asks for a new route with `replan` when it faces out. `turnaround` changes gear when something solid stays in the way for 1.4 s.
   - **sweepFree**: a building 12 m to the side counted as in the way when the car stood at an angle, for the box was blown up to its slanted outline. It is a rotated rectangle now.
@@ -159,6 +159,7 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - **audio_materials.json**: barriers by a ray to cars within 75 m, sirens, helicopter and everything that happens within 140 m; surfaces by what is under the car.
 - Steering lock: the Cirro E has 35 degrees and turns in 11.6 m curb to curb at walking pace, 12.3 m measured at 13 mph. Passenger cars lie between 8.6 and 12.6 m, pickups and trucks above. Nothing changed.
 - Not there: a bullhorn, windows that open.
+- Jam test at 1160,-430 (64 cars, 70 s, seeds 1-3): 8-10 / 5 / 5 knots, and 8 / 4 / 4 with the 0.61.0 build, mean speeds the same. An old busy corner (edges 290-291 and 289-271), worth a look from you; -1060,-480 has none.
 
 
 ### GPT – 0.61 driving fixes and speech bake
