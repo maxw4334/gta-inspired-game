@@ -9,7 +9,7 @@ void planJunctions(Gen& g) {
     WorldData& w = g.w;
     std::vector<std::vector<int>> inc(w.nodes.size());
     for (size_t i = 0; i < w.edges.size(); i++) { inc[w.edges[i].a].push_back((int)i); inc[w.edges[i].b].push_back((int)i); }
-    int count[4] = {};
+    int count[4] = {}, lone = 0;
     for (size_t i = 0; i < w.nodes.size(); i++) {
         RoadNode& n = w.nodes[i];
         if (inc[i].size() < 3) continue; // on a bridge deck as well: with nobody first, two cars wait for each other for good
@@ -35,6 +35,13 @@ void planJunctions(Gen& g) {
         else if (static const bool stops = getenv("BK_STOPS") != nullptr; !stops && town && !coral && !dirt && !n.through && (centre || (best == 3 && worst == 3)) && inc[i].size() >= 4) n.control = RoadNode::Lights; // two busy streets: taking turns one by one holds everybody up
         else if (coral) n.control = RoadNode::Yield;
         else n.control = widest > narrowest + 1.f || best < worst ? RoadNode::Yield : RoadNode::AllWay;
+        // A road goes first only where it runs on across. One wide arm among narrow ones has nothing opposite to hold its place with:
+        // the other three would wait for it and for each other in the middle.
+        if (n.control == RoadNode::Yield && !n.ring && !n.bridge && !coral && !dirt) {
+            std::vector<vec2> first; for (int ei : inc[i]) { const RoadEdge& e = w.edges[ei]; if (widest > narrowest + 1.f ? e.width >= widest - 1.f : e.tier == best) first.push_back(away(e)); }
+            bool through = false; for (size_t a = 0; a < first.size(); a++) for (size_t b = a + 1; b < first.size(); b++) through |= glm::dot(first[a], first[b]) < -0.5f;
+            if (!through) { n.control = RoadNode::AllWay; lone++; }
+        }
         if (g.edits && !n.ring) for (auto& o : g.edits->rules) if (glm::length(o.at - n.pos) < 6.f) n.control = (RoadNode::Control)o.control; // somebody has decided it
         count[n.control]++;
         for (int ei : inc[i]) {
@@ -57,7 +64,7 @@ void planJunctions(Gen& g) {
             end.stop = std::min(back + (end.crossing ? 4.85f : end.halt && (e.bridge || n.ring) ? 2.9f : 1.4f), len * 0.45f); // on a deck the road across begins right at the line: no nose in it
         }
     }
-    LOGI("Junctions: %d with lights, %d where the smaller road stops, %d all-way", count[RoadNode::Lights], count[RoadNode::Yield], count[RoadNode::AllWay]);
+    LOGI("Junctions: %d with lights, %d where the smaller road stops, %d all-way (%d because no road runs on across)", count[RoadNode::Lights], count[RoadNode::Yield], count[RoadNode::AllWay], lone);
 }
 
 // One head: housing, visors and three lenses, looking along +x. at: its middle.

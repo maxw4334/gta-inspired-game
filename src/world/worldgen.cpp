@@ -1860,7 +1860,7 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
                     ch.boxes.push_back({vec3(q.x, y + 2.f, q.y), vec3(0.2f, 2.f, 0.2f)});
                 }
         }
-        if (e.tier > 2 && hasSidewalk && !e.ring && (!e.drawn || e.walk)) { // nobody parks on a highway or an avenue
+        if (e.tier > 2 && hasSidewalk && !e.ring && (!e.drawn || e.walk) && e.width >= 12.f) { // nobody parks on a highway or an avenue, nor in a street so narrow that one lane would be gone: there they have driveways
             float bay = -99.f, baySide = 0; tiers::busBay(g, e, segLen, bay, baySide);
             Rng r(hash2i((int)pa.x * 7, (int)pb.y * 3, 55));
             for (float s = 18.f; s < segLen - 16.f; s += 7.f) {

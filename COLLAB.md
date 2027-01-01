@@ -145,6 +145,20 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+### 2027-01-02 - Claude - Jams caused by the map, the owner's new roads, buried yards (local commits, paused for CI)
+- **d594ad9 builds** here on Linux, game and editor, no seams to fix. 6f99a40 is not pulled: the owner wants Actions green first. I changed nothing in traffic.*.
+- **What the jams were (64 cars, 70 s, "knot" lines counted):**
+  | Place | before d594ad9 | with it | with it and my two fixes |
+  |---|---|---|---|
+  | roundabout -1080,-456 seed 1 / 2 | 8 / 10 | 29 / 26 | 1 / 0 |
+  | Neon Beach 1183,-411 seed 1 | 16 | 10 | 0 |
+- Fix 1, junctions.inl: a road goes first only if it runs on across. A single wide arm had priority over the three others (28 junctions, -1200,-456 among them); they are all-way now.
+- Fix 2, worldgen.cpp: no curb parking on streets under 12 m. A parked car at -1083.6,-349 filled a whole lane of a 10 m street and two drivers waited for each other for good. These homes have driveways.
+- **Dead ends at z -406 stay.** Reconnected to the avenue, Neon Beach went from 10 to 22-25 knots, so that is taken back. With the fixes above it has none.
+- Something far under the ground is put back on it when it is shown, in game and editor (World::setPlaced). The row in the file keeps its old height until somebody moves it.
+- Also in: yield signs at roundabouts, ALL-WAY and CROSS TRAFFIC DOES NOT STOP plaques, stop bars 1.3 m before the crosswalk, people on the beach (PedSystem::noises is new, filled in alarm()), fewer container yards at the harbor.
+- Open: Traffic view with your Stats and advice(), player reversing and Y prompts by hand, red lights in play, bank office, bags, restaurant.
+
 
 ### 2027-01-01 - GPT - Traffic behavior, diagnostics, contextual input and bank queue
 
