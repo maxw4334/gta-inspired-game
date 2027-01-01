@@ -958,6 +958,7 @@ void Game::update(float dt) {
         if (t > v[5] && t < v[6]) input->a.move = vec2(v[3], v[4]);
     }
     if (!afloat() && a.coverPressed && !current && wastedTimer < 0 && bustedTimer < 0 && transfer.remaining <= 0 && !tumble.down) { takeCover(); if (getenv("BK_COVER")) LOGI("cover %d kind high=%d car=%d at %.1f %.1f", cover.on, cover.high, cover.car != nullptr, cover.home.x, cover.home.z); }
+    if (static const char* e = getenv("BK_USE"); e) { static float t = (float)atof(e); if (gameTime > t) { input->a.enterExitPressed = true; t = 1e9f; } } // debug: the use key, at this second
     if (a.jumpPressed) jumpQueued = true;
     const bool usedVenue=visitVenue(dt,a.enterExitPressed && !flight.active && wastedTimer<0);
     if (!usedVenue && a.enterExitPressed && !flight.active && wastedTimer < 0) {
@@ -1595,7 +1596,7 @@ void Game::render() {
     lap("cars"); renderDebris();
     renderCrews(); lap("crews");
     peds.render(*renderer, cube, cam.pos, alpha); lap("peds");
-    renderClerks(); renderHeist(); renderPayday();
+    renderClerks(); renderHeist(); renderPayday(); renderGym();
     if (opts.lineup > 0) renderLineup();
     effects.render(*renderer, cube, cam.pos);
     for (auto& g : grenades) {
@@ -1634,7 +1635,7 @@ void Game::render() {
         } else if (tumble.lying) {
             HumanPose up = player.pose; solveHuman(skeleton(player.outfit.female), up, bp); riseBlend(*tumble.lying, tumble.fall, bp);
             drawHumanPosed(*renderer, glm::rotate(glm::translate(mat4(1.f), player.position()), player.yaw, vec3(0, 1, 0)), bp, up, player.outfit, cam.pos);
-        } else { HumanPose now = player.poseAt(alpha); theftPose(now, root); heistPose(now, root); paydayPose(now, root); talkPose(now); climbPose(now); drawHuman(*renderer, root, now, player.outfit, cam.pos); if (take > 0 || goodsHeld() > 0 || marked > 0) { BonePose bag; solveHuman(skeleton(player.outfit.female), now, bag); drawDuffel(bag, root); } }
+        } else { HumanPose now = player.poseAt(alpha); theftPose(now, root); heistPose(now, root); paydayPose(now, root); talkPose(now); climbPose(now); mat4 at_ = root; gymPose(now, at_); drawHuman(*renderer, at_, now, player.outfit, cam.pos); if (take > 0 || goodsHeld() > 0 || marked > 0) { BonePose bag; solveHuman(skeleton(player.outfit.female), now, bag); drawDuffel(bag, root); } }
     }
     drawLightning();
     Headlight head;
@@ -2373,7 +2374,7 @@ void Game::shutdown() {
     vehicleLib.destroy(*renderer);
     for (auto* m : ownMeshes) renderer->destroyMesh(m); ownMeshes.clear();
     shutdownAir();
-    renderer->destroyMesh(cube); renderer->destroyMesh(helmetMesh); for (auto*& m : pumpMesh) { renderer->destroyMesh(m); m = nullptr; }
+    renderer->destroyMesh(gymLook.bag); gymLook.bag = nullptr; renderer->destroyMesh(cube); renderer->destroyMesh(helmetMesh); for (auto*& m : pumpMesh) { renderer->destroyMesh(m); m = nullptr; }
     world.destroy(*renderer);
     physics.shutdown();
 }

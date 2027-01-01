@@ -49,8 +49,9 @@ void build(Gen& g,uint32_t seed){
     for(float x:{1555.f,1605.f}){
         BuildCtx b{g,w.chunkAt(x,-1085),1.85f,District::Port,r};
         vec2 a,z;
-        buildLandmark(b,{x-10,-1096},{x+10,-1073},x==1555?LandmarkType::Burger:LandmarkType::Store,a,z);
-        w.landmarks.back().name=x==1555?"Redeye Burgers":"Jetstream Fitness";
+        buildLandmark(b,{x-10,-1096},{x+10,-1073},x==1555?LandmarkType::Burger:LandmarkType::Store,a,z,x==1555?0:1,x==1555?"Redeye Burgers":"Jetstream Fitness");
     }
+    venueLot(g,1536,1617,-1074.5f,-1060,1570);
+    driveThru(g,{1543.4f,2,-1085},-1,{1564,2,-1085},1,1540,1570,-1107,-1064); // knots 1 and 5 of data/venues.json
 }
 }
