@@ -86,12 +86,27 @@ const Spec& spec(int k) {
         {"Marlow 172", 8.3f, 11.0f, 2.8f, 27.f, 52.f, 1, {vec3(0, 1.32f, 3.78f), vec3(0)}, 0.95f},
         {"Corsair Twin Eighteen", 10.6f, 14.4f, 3.2f, 38.f, 72.f, 2, {vec3(2.15f, 1.72f, 2.62f), vec3(-2.15f, 1.72f, 2.62f)}, 1.12f},
         {"Pelican Floatplane", 9.2f, 13.4f, 3.9f, 28.f, 50.f, 1, {vec3(0, 2.22f, 4.30f), vec3(0)}, 1.10f},
-        {"Halcyon Light Jet", 13.6f, 13.8f, 4.3f, 52.f, 105.f, 0, {vec3(0), vec3(0)}, 0.f}};
+        {"Meridian Private Business Jet", 13.6f, 13.8f, 4.3f, 46.f, 105.f, 0, {vec3(0), vec3(0)}, 0.f},
+        {"Solace 230 Commercial Airliner", 29.92f,30.36f,9.46f,71.f,151.f,0,{vec3(0),vec3(0)},0.f}};
     return S[k];
 }
 
 void build(int kind, MeshBuilder& m, vec3 paint, vec3 trim, bool gear) {
     const vec3 Y(0, 1, 0), flap = glm::mix(paint, vec3(0.5f), 0.16f), red = rgb(0xff2010), green = rgb(0x18ff50);
+    if(kind==Airliner){
+        // Temporary uniform proxy. Build is called with a fresh builder for each aircraft.
+        size_t first=m.verts.size();
+        build(Jet,m,paint,trim,gear);
+        for(size_t i=first;i<m.verts.size();i++){
+            auto& v=m.verts[i];
+            for(int k=0;k<3;k++){
+                v.pos[k]*=2.2f;
+                m.bmin[k]=std::min(m.bmin[k],v.pos[k]);
+                m.bmax[k]=std::max(m.bmax[k],v.pos[k]);
+            }
+        }
+        return;
+    }
     switch (kind) {
     case Prop: { // high wing on struts, a cabin for four, fixed wheels in spats
         loft(m, {{-4.45f, 1.72f, 0.05f, 0.10f, 0.10f, 2}, {-3.2f, 1.58f, 0.20f, 0.20f, 0.26f, 2.2f}, {-1.7f, 1.42f, 0.42f, 0.42f, 0.46f, 2.5f}, {-0.6f, 1.36f, 0.56f, 0.74f, 0.58f, 2.9f}, {0.6f, 1.34f, 0.58f, 0.78f, 0.62f, 3.0f}, {1.45f, 1.32f, 0.57f, 0.66f, 0.62f, 2.9f}, {2.05f, 1.30f, 0.54f, 0.40f, 0.58f, 2.6f}, {3.1f, 1.28f, 0.48f, 0.34f, 0.50f, 2.5f}, {3.62f, 1.30f, 0.34f, 0.27f, 0.36f, 2.2f}}, vec3(0),

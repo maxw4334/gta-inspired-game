@@ -49,7 +49,7 @@ vec3 Game::seaMooring(float& yaw) {
 }
 
 void Game::bindFlight() {
-    flight.nearby = [this](vec3 at, float r) { decltype(flight)::Candidate c; float best = r; for (auto& p : air.fleet) { if (!p.v || p.v->wrecked || p.v->occupied || p.v->speed() > 2.f || (p.v->rotation() * vec3(0, 1, 0)).y < .5f) continue;
+    flight.nearby = [this](vec3 at, float r) { decltype(flight)::Candidate c; float best = r; for (auto& p : air.fleet) { if ((p.v.get()==airport.scheduled && !airport.dispatch.active.boardable()) || !p.v || p.v->wrecked || p.v->occupied || p.v->speed() > 2.f || (p.v->rotation() * vec3(0, 1, 0)).y < .5f) continue;
         for (int s = 0; s < 2; s++) { const vec3 d = p.v->planeDoor(s) - at; const float l = glm::length(vec2(d.x, d.z)); if (l < best && std::fabs(d.y) < 3.2f) { best = l; c.body = p.v.get(); c.kind = p.kind; } } } return c; };
     flight.control = [this](Vehicle& v, bool on) { physics.bodies().ActivateBody(v.bodyId()); v.stick = {}; v.stick.brake = 1; if (on) { v.gearDown = true; air.fresh = true; airHold = {}; showToast(v.def.name, 2.f); } return true; };
     flight.safeExit = [this](Vehicle& v, vec3& at) { if (v.speed() > 1.9f || !(v.grounded || v.speed() < .4f)) return false;
@@ -59,7 +59,7 @@ void Game::bindFlight() {
         return false; };
     flight.step = [this](Vehicle& v, const Actions& a, float dt) { fly(v, a, dt); };
     flight.spawn = [this](int kind, vec3 at, float yaw) -> Vehicle* {
-        static const vec3 P[4][2] = {{rgb(0xe8c040), rgb(0x24405c)}, {rgb(0xb8c0c4), rgb(0xa03828)}, {rgb(0xf0ece0), rgb(0xc84a28)}, {rgb(0xf4f4f2), rgb(0x7a1e3a)}};
+        static const vec3 P[5][2] = {{rgb(0xe8c040), rgb(0x24405c)}, {rgb(0xb8c0c4), rgb(0xa03828)}, {rgb(0xf0ece0), rgb(0xc84a28)}, {rgb(0xf4f4f2), rgb(0x7a1e3a)}, {rgb(0xfafafa),rgb(0x0476cf)}};
         for (size_t i = air.fleet.size(); i-- > 0;) if (air.fleet[i].extra && air.fleet[i].v.get() != current && air.fleet[i].kind == kind) dropPlane(i); // one spare of each at a time
         const float l = aircraft::spec(kind).length; for (float d : {l * .5f + 4.f, l + 6.f, l + 16.f, l + 30.f}) for (int k = 0; k < 8; k++) { const float turn = (k & 1 ? -1.f : 1.f) * ((k + 1) / 2) * PI / 4; vec3 p = at + vec3(std::sin(yaw + turn), 0, std::cos(yaw + turn)) * d;
             if (kind == aircraft::Sea) p.y = 0; else { const RayHit h = physics.castRay(p + vec3(0, 6, 0), vec3(0, -1, 0), 12.f, true); if (!h.hit) continue; p.y = h.point.y; }
@@ -87,7 +87,7 @@ void Game::fly(Vehicle& v, const Actions& a, float dt) {
 }
 
 void Game::stepPlanes(float dt, bool after) {
-    for (auto& p : air.fleet) { Vehicle& v = *p.v; if (!after) { const vec3 at = v.position(); v.heightUnder = world.data.heightAt(at.x, at.z); const auto& f = world.data.air; v.offRoad = !(at.x > f.mn.x && at.x < f.mx.x && at.z > f.mn.y && at.z < f.mx.y) && !world.paved(vec2(at.x, at.z)); v.prePhysics(dt); continue; }
+    for (auto& p : air.fleet) { Vehicle& v = *p.v; if (!after) { const vec3 at = v.position(); v.heightUnder = world.data.heightAt(at.x, at.z); const auto& f = world.data.air; v.offRoad = !(at.x>=1686 && at.x<=1970 && at.z>=-1640 && at.z<=-240) && !(at.x > f.mn.x && at.x < f.mx.x && at.z > f.mn.y && at.z < f.mx.y) && !world.paved(vec2(at.x, at.z)); v.prePhysics(dt); continue; }
         const float was = v.velocity().y; v.postPhysics(); (void)was; if (v.wrecked) { p.gone += dt; continue; }
         const float hit = v.lastImpact * 9.81f / 60.f; // m/s lost in one step
         if (hit > 2.4f && p.quiet <= 0) { const bool wheels = v.wheelsDownBy > .75f && v.grounded && (v.rotation() * vec3(0, 1, 0)).y > .9f && hit < 5.f; if (!wheels) { v.health -= (hit - 2.f) * 95.f; p.quiet = .12f; if (audioOk) audio.play(hit > 6.f ? Sfx::Smash : Sfx::Crash, v.position(), std::min(1.f, hit / 9.f)); if (&v == current) { shake = std::max(shake, std::min(1.f, hit / 14.f)); hurtPlayer(std::max(0.f, hit - 5.f) * 3.f); } effects.impact(v.position() - vec3(0, 1, 0), vec3(0, 1, 0), true); } }
@@ -99,7 +99,7 @@ void Game::stepPlanes(float dt, bool after) {
 
 void Game::updateFleet(float dt) {
     if (!world.data.air.stands.empty() && !air.stocked && renderer) { air.stocked = true; for (auto& s : world.data.air.stands) makePlane(s.kind, s.at, s.yaw, s.paint, s.trim, false); float y = 0; if (const vec3 m = seaMooring(y); m != vec3(0)) { makePlane(aircraft::Sea, m, y, rgb(0xf0d048), rgb(0x1c4a70), false); LOGI("Seaplane moored at %.0f %.0f", m.x, m.z); } }
-    for (size_t i = air.fleet.size(); i-- > 0;) { auto& p = air.fleet[i]; if (p.v.get() == current) continue; const float d = glm::length(p.v->position() - playerTargetPos());
+    for (size_t i = air.fleet.size(); i-- > 0;) { auto& p = air.fleet[i]; if (p.v.get() == current || p.v.get()==airport.scheduled) continue; const float d = glm::length(p.v->position() - playerTargetPos());
         if ((p.v->wrecked && p.gone > 25.f && d > 160.f) || (p.extra && d > 700.f)) { const auto k = p.kind; const vec3 h = p.home, a = p.paint, b = p.trim; const float y = p.yaw; const bool ex = p.extra; dropPlane(i); if (!ex) makePlane(k, h, y, a, b, false); } }
     if (static const char* e = getenv("BK_FLY"); e && !air.tested && air.stocked && gameTime > .5) { air.tested = true; const int k = std::clamp(atoi(e), 0, 3); Vehicle* v = nullptr; // debug
         if (k == aircraft::Sea) { for (auto& p : air.fleet) if (p.kind == k) { v = p.v.get(); air.testHead = p.yaw; } } else v = makePlane(k, vec3(-1480, 1.34f, -1070), 0, rgb(0xe8c040), rgb(0x24405c), false);
