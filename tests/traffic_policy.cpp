@@ -29,4 +29,13 @@ int main(){
     assert(tap.tick(false,true,true,.3f)==A::Use);
     assert(tap.tick(false,false,true,.1f)==A::Idle);
     assert(tap.tick(true,true,false,.1f)==A::Use);
+    assert(tap.tick(true,true,true,.05f)==A::Idle);
+    assert(tap.tick(false,true,false,.4f)==A::Idle);
+    assert(tap.tick(false,false,true,.01f)==A::Idle);
+    for(auto verb:{"order","shop","run on treadmill","train on heavy bag"}){
+        assert(interaction::prompt("Y",verb,false,true)==std::string("Tap Y to drive / Hold Y to ")+verb);
+        assert(interaction::prompt("Y",verb,false,false)==std::string("Press Y to ")+verb);
+    }
+    assert(interaction::prompt("Triangle","order",false,false)=="Press Triangle to order");
+    assert(interaction::prompt("ENTER","order",true,false)=="Tap ENTER to order");
 }

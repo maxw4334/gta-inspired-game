@@ -1,5 +1,11 @@
 #pragma once
+#include <string>
 namespace interaction {
+inline std::string prompt(const std::string& key,const char* verb,bool touch,bool overlap){
+    if(touch)return "Tap "+key+" to "+verb;
+    if(overlap)return "Tap "+key+" to drive / Hold "+key+" to "+verb;
+    return "Press "+key+" to "+verb;
+}
 enum class Action { Idle,Door,Use };
 struct TapHold{
     bool pending=false;
