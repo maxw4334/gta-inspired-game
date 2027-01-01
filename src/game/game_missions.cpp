@@ -188,7 +188,7 @@ void Game::updateLesson(float dt) {
     if(m.lesson==1) {
         if(m.stage<2) {
             m.objective=d>18.f || current ? "Go on foot to "+l.name :
-                !player.outfit.mask ? "Use Enter beside the shop to put on the bandana" :
+                !player.outfit.mask ? std::string(input->lastDevice==InputDevice::Gamepad&&nearestEnterable(4.5f)?"Hold ":"Press ")+buttonName("enter")+" beside the shop to put on the bandana" :
                 "Aim at the clerk at the counter until the goods are bagged";
             if(traffic.security.shop.counterJob && traffic.security.shop.store==m.place && traffic.security.shop.till)
                 m.objective="Stay at the counter for the goods bag";

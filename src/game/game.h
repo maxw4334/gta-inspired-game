@@ -1,5 +1,6 @@
 #include "game/pilot.h"
 #pragma once
+#include "game/interaction.h"
 #include "airport/operations.h"
 #include "game/city.h"
 #include <map>
@@ -85,6 +86,7 @@ public:
 
 private:
     friend class Editor; // src/editor: the World Builder, a program of its own
+    interaction::TapHold contextButton;
     bool bare = false;   // nothing drawn over the picture
     Renderer* renderer = nullptr;
     Input* input = nullptr;
