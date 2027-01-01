@@ -2,6 +2,7 @@
 #include "game/road_guidance.h"
 #include "game/street_awareness.h"
 #include "game/traffic.h"
+#include "game/passability.h"
 #include "game/district_life.h"
 #include "game/vehicle.h"
 #include <cstring>
@@ -205,7 +206,7 @@ void TrafficSystem::join(const Vehicle& v, DriverAI& ai) const {
             float len = glm::length(ab);
             if (len < 1.f) continue;
             float t = clampf(glm::dot(q - l.a, ab) / (len * len), 0.f, 1.f);
-            float d = glm::length(l.a + ab * t - q) + (1.f - glm::dot(ab / len, vec2(f.x, f.z))) * 12.f;
+            float d = glm::length(l.a + ab * t - q) + 2.f*std::max(0.f,std::abs(p.y-std::lerp(l.y0,l.y1,t))-1.5f) + (1.f - glm::dot(ab / len, vec2(f.x, f.z))) * 12.f;
             if (d < best) { best = d; ai.lane = k; ai.edge = (int)i; ai.from = from; ai.to = world->edges[i].a == from ? world->edges[i].b : world->edges[i].a; }
         }
 }
@@ -245,6 +246,75 @@ static bool ringGap(const WorldData& w, int node, const void* self,
     return true;
 }
 
+static bool sweepFree(const WorldData* world,const Vehicle& v,vec3 p,const std::vector<TrafficBody>& bodies,
+                      const void* self,vec2 origin,vec2 facing,float half,float extra){
+        for (const auto& b : bodies) {
+            if (b.id == self || std::fabs(b.pos.y-p.y)>3.f) continue;
+            vec2 r(b.pos.x-origin.x,b.pos.z-origin.y);
+            const float back = -glm::dot(r,facing);
+            float c=std::abs(glm::dot(b.dir,facing)),sn=std::abs(b.dir.x*facing.y-b.dir.y*facing.x);
+            float depth=b.dir==vec2(0)?b.radius:c*b.radius+sn*b.halfW;
+            float width=b.dir==vec2(0)?b.radius:sn*b.radius+c*b.halfW;
+            if(commute::swept(back,r.x*facing.y-r.y*facing.x,half,v.def.size.x*.5f,depth,width,extra))return false;
+        }
+        auto cell=[](float x){return std::clamp(int((x-HM_ORIGIN)/CHUNK_SIZE),0,CHUNKS-1);};
+        for(int z=cell(origin.y-16);z<=cell(origin.y+16);++z)
+            for(int x=cell(origin.x-16);x<=cell(origin.x+16);++x)
+                for(auto& box:world->chunks[z][x].boxes){
+                    if(box.center.y+box.half.y<p.y-.1f||box.center.y-box.half.y>p.y+v.def.size.y)continue;
+                    vec3 axis=box.rot*vec3(1,0,0);
+                    float c=std::abs(axis.x*facing.x+axis.z*facing.y),sn=std::abs(axis.x*facing.y-axis.z*facing.x);
+                    vec2 r(box.center.x-origin.x,box.center.z-origin.y);
+                    if(commute::swept(-glm::dot(r,facing),r.x*facing.y-r.y*facing.x,half,v.def.size.x*.5f,
+                        c*box.half.x+sn*box.half.z,sn*box.half.x+c*box.half.z,extra))return false;
+                }
+        return true;
+    }
+
+static bool turnaround(const WorldData* world,Vehicle& v,const std::vector<TrafficBody>& bodies,float dt,
+                       vec2 direction,autoDriveState& a,float& throttle,float& brake,float& steer,bool& handbrake){
+    vec3 pos=v.position();vec2 p(pos.x,pos.z);
+    if(a.recovery>=0&&size_t(a.recovery)<world->edges.size()){
+        auto& e=world->edges[a.recovery];
+        vec2 f=glm::normalize(vec2(v.forward().x,v.forward().z)+vec2(1e-6f,0));
+        float speed=v.forwardSpeed();
+        if(speed>2.15f){
+            throttle=steer=0;brake=std::clamp((speed-1.6f)*.24f,.16f,.8f);
+            return true;
+        }
+        if(glm::dot(f,direction)>.89f&&speed>=-.1f){
+            a.recovery=-1;a.joining=true;a.steering=0;
+        }else{
+            bool reverse=a.legs%2;
+            float sign=reverse?-1.f:1.f;
+            steer=-sign;
+            vec2 axis=glm::normalize(world->nodes[e.b].pos-world->nodes[e.a].pos);
+            vec2 side(-axis.y,axis.x);
+            float half=v.def.size.z*.5f;
+            float room=e.width*.5f-std::abs(glm::dot(p-world->nodes[e.a].pos,side))-
+                half*std::abs(glm::dot(f,side))-.5f*v.def.size.x*std::abs(glm::dot(f,axis));
+            bool toward=glm::dot(p-world->nodes[e.a].pos,side)*glm::dot(f,side)*sign>.01f;
+            float gap=1.25f+speed*speed/6.f;
+            bool clear=sweepFree(world,v,pos,bodies,&v,p,-sign*f,half,reverse?3.f:gap);
+            float run=glm::dot(p-world->nodes[e.a].pos,axis);
+            float along=glm::dot(f,axis)*sign;
+            float endRoom=(along>0?glm::length(world->nodes[e.b].pos-world->nodes[e.a].pos)-run:run)
+                -half*std::abs(along)-.5f*v.def.size.x*std::abs(glm::dot(f,side));
+            bool change=(toward&&room<gap)||(std::abs(along)>.2f&&endRoom<gap)||(reverse&&glm::dot(f,direction)>.85f);
+            if(!clear||change||speed*sign<-.08f||a.settle>0||speed*sign>(reverse?1.38f:2.1f)){
+                handbrake=true;
+                if(change&&std::abs(speed)<.08f&&a.settle<=0){
+                    if(++a.legs>6){a.stop("no_passable_route");a.recovery=-1;}
+                    a.settle=.32f;
+                }else a.settle=std::max(0.f,a.settle-dt);
+            }else if(reverse)brake=commute::reversePedal(speed);
+            else throttle=std::clamp((1.8f-speed)*.14f,0.f,.2f);
+            return true;
+        }
+    }
+    return false;
+}
+
 void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBody>& bodies, float dt, Rng& rng,
                           float& throttle, float& brake, float& steer, const std::vector<vec2>* path, size_t at) {
     ai.reversingNow=false;
@@ -256,9 +326,10 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
     vec2 d, dn; float len = 1, s = 0;
     for (int guard = 0; guard < 3; guard++) {
         if (ai.nextEdge < 0) {
+            int plannedLane=-1;
             const bool late = ai.temper == DriverAI::Hurried && lanes(ai.edge,ai.from) == 2 && rng.chance(0.45f); // remembers the turn when it is nearly too late
             if (!path) {
-                ai.nextEdge=routed(ai);
+                ai.nextEdge=routed(ai,&v);
                 if(ai.nextEdge<0)ai.nextEdge=chooseNext(ai.edge,ai.to,late?-1:ai.lane,rng);
             }
             else {
@@ -277,6 +348,16 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
                     float score = glm::dot(glm::normalize(way), aim);
                     if (ai.nextEdge < 0 || score > best) { best = score; ai.nextEdge = edge; }
                 }
+                // The same junction can have parallel exits. Prefer the exact
+                // directed segment and lane selected in the passability query.
+                for(size_t j=at?at-1:0;j+1<gpsEdges.size()&&j<=at+2;++j){
+                    if(gpsEdges[j]/2!=ai.edge||gpsEdges[j+1]/2==ai.edge)continue;
+                    auto& out=world->edges[gpsEdges[j+1]/2];
+                    if(((gpsEdges[j+1]&1)?out.b:out.a)!=ai.to)continue;
+                    ai.nextEdge=gpsEdges[j+1]/2;
+                    if(j+1<gpsLanes.size())plannedLane=gpsLanes[j+1];
+                    break;
+                }
                 // On the final edge this only supplies lane geometry beyond the stop.
                 if (ai.nextEdge < 0) ai.nextEdge = ai.edge;
             }
@@ -294,6 +375,7 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
             if (current.kind && std::strcmp(current.kind,"ramp")==0 && out>1)
                 ai.nextLane = out-1;
             else if (t < 0 && out == 2 && (ne.bridge || current.bridge)) ai.nextLane = 0;
+            if(plannedLane>=0&&out>1)ai.nextLane=std::min(out-1,plannedLane);
             ai.wantLane = -1;
             if (t && in > 1 && !ne.ring) {
                 const int target = t > 0 ? 0 : in-1;
@@ -331,6 +413,26 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
         }
         // On and off a roundabout the corner is cut: someone already on the next road is on it, though they never came to the end of this one.
         bool over = false; if (world->nodes[ai.to].ring && world->edges[ai.edge].ring != world->edges[ai.nextEdge].ring) { const vec2 nd = glm::normalize(N.b - N.a + vec2(1e-4f, 0)), r = p2 - N.a; const float along = glm::dot(r, nd); over = along > 0.5f && along < glm::length(N.b - N.a) + 4.f && std::fabs(r.x * nd.y - r.y * nd.x) < 2.6f && glm::dot(vec2(v.forward().x, v.forward().z), nd) > 0.35f; }
+        if(!path&&ai.nextEdge==ai.edge&&world->nodeEdges[ai.to].size()==1){
+            auto& e=world->edges[ai.edge];
+            float left=glm::dot(world->nodes[ai.to].pos-p2,dn);
+            if(ai.escape.recovery>=0||left<9.f){
+                bool possible=!e.oneWay&&!e.median&&!e.bridge&&!e.tunnel&&e.type==RoadType::Street&&
+                    e.width>=v.def.size.z+2.4f&&!solidLines.count(ai.edge);
+                if(!possible||ai.escape.legs>6){
+                    brake=1;ai.waiting=true;ai.stop_reason={"No legal exit"};return;
+                }
+                if(ai.escape.recovery<0)ai.escape.recovery=ai.edge;
+                bool hold=false;
+                if(turnaround(world,v,bodies,dt,-dn,ai.escape,throttle,brake,steer,hold)){
+                    ai.reversingNow=!hold&&brake>0;
+                    if(hold)brake=1;
+                    return;
+                }
+                std::swap(ai.from,ai.to);ai.nextEdge=-1;ai.escape={};ai.go=false;ai.lineTime=0;
+                return;
+            }
+        }
         if ((s < len - 0.5f && !over) || guard == 2) break;
         // passed the end of this lane: move on to the next road
         ai.turned = (float)turnSide(ai);
@@ -355,6 +457,7 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
     const bool wall = onSpan || mouth, rightTurn = turnSide(ai) < 0; // a parapet stands on the inside of this corner
     const bool entering = s < 9.f && s > -1.f && ai.turned < 0;
     float look = corner ? (rightTurn ? wall ? 2.5f + 0.22f * spd : 3.1f + 0.28f * spd : 3.8f + 0.35f * spd) : entering ? 3.6f + 0.35f * spd : path ? 10.f + .65f*spd : 5.5f + 0.45f * spd;
+    if(path&&corner)look=std::clamp(2.55f+.13f*spd,2.55f,3.5f);
     float want = std::max(s, 0.f) + look;
     vec2 target, ndir0 = glm::normalize(N.b - N.a + vec2(1e-4f, 0));
     float conn = glm::length(N.a - L.b), nlen = glm::length(N.b - N.a);
@@ -479,6 +582,7 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
     const float cruiseLimit = path ? guidance::cruise(roadSpeed(E), autoDrive.speed, E.type == RoadType::Highway || E.bridge || E.tunnel)
                                    : roadSpeed(E) * ai.cruise * .82f;
     float limit = E.ring ? std::min(cruiseLimit,6.f) : cruiseLimit;
+    if(ai.nextEdge==ai.edge&&!path)limit=std::min(limit,guidance::approach(len-s-9.f,1.8f,3.f));
     if (!E.ring && world->nodes[ai.to].ring)
         limit = std::min(limit, 4.5f + .36f*std::max(0.f,len-s-6.f));
     traffic_debug::Reason reason;
@@ -498,7 +602,7 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
     if (rightTurn && wall && toEnd < 14.f) limit = std::min(limit, 4.2f + std::max(0.f, toEnd - 5.f) * 0.45f);
     if (turnCos < 0.8f) limit = std::min(limit, lerpf(4.5f, 7.5f, saturate(turnCos + 0.5f)) + std::max(0.f, toEnd - 8.f) * 0.45f);
     if (path && turnCos < .95f)
-        limit = std::min(limit, guidance::approach(toEnd - 9.f, turnCos < .8f ? 6.f : 11.f, 3.6f));
+        limit = std::min(limit, guidance::approach(toEnd - 9.f, turnCos < .8f ? 4.4f : 11.f, 3.6f));
     // keep the lane: slow down when far off line or pointing the wrong way
     limit = std::min(limit, path ? guidance::steeringSpeed(ang, dist, cruiseLimit, v.gripScale) : std::max(3.f, 14.f - std::fabs(ang) * 18.f));
 
@@ -679,14 +783,14 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
                         if(t.granted||commute::precedes(t.arrival,me))mine=false;
                     }
                     // Resolve a simultaneous four-way cycle deterministically.
-                    if(ai.lineTime>2.2f&&me.serial==smallest&&me.time-earliest<=.18f&&
+                    if(ai.lineTime>1.35f&&me.serial==smallest&&me.time-earliest<=.18f&&
                         std::none_of(turns.begin(),turns.end(),[&](auto& t){return t.node==ai.to&&t.granted;}))mine=true;
                     if(!listed)turns.push_back({ai.to,&v,1.f,me,false});
                 }
                 mine=mine&&ai.lineTime>=1.2f;
                 if (mine && crossingClear(v, ai.to, dn, turn, bodies, all ? 1.6f : ai.wait > 9.f ? 2.6f : 4.2f, false, &blocker)) {
                     ai.go = true; stop = false;
-                    for (auto& t : turns) if (t.who == &v) {t.left=3.2f;t.granted=true;} // long enough to be across
+                    for (auto& t : turns) if (t.who == &v) {t.left=2.1f;t.granted=true;} // long enough to be across
                 }
                 ai.wait += dt;
             }
@@ -788,28 +892,8 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
     if (v.flats) limit = std::min(limit, v.flatCount() > 1 ? 4.f : 7.f); // limping along
     if (ai.hold > 0) { ai.hold -= dt; limit = 0; reason={"Driver hold"}; }
     ai.limit = limit;
-    auto rearFree = [&](const void* self, vec2 origin, vec2 facing, float half, float extra) {
-        for (const auto& b : bodies) {
-            if (b.id == self || std::fabs(b.pos.y-p.y)>3.f) continue;
-            vec2 r(b.pos.x-origin.x,b.pos.z-origin.y);
-            const float back = -glm::dot(r,facing);
-            float c=std::abs(glm::dot(b.dir,facing)),sn=std::abs(b.dir.x*facing.y-b.dir.y*facing.x);
-            float depth=b.dir==vec2(0)?b.radius:c*b.radius+sn*b.halfW;
-            float width=b.dir==vec2(0)?b.radius:sn*b.radius+c*b.halfW;
-            if(commute::swept(back,r.x*facing.y-r.y*facing.x,half,v.def.size.x*.5f,depth,width,extra))return false;
-        }
-        auto cell=[](float x){return std::clamp(int((x-HM_ORIGIN)/CHUNK_SIZE),0,CHUNKS-1);};
-        for(int z=cell(origin.y-16);z<=cell(origin.y+16);++z)
-            for(int x=cell(origin.x-16);x<=cell(origin.x+16);++x)
-                for(auto& box:world->chunks[z][x].boxes){
-                    if(box.center.y+box.half.y<p.y-.1f||box.center.y-box.half.y>p.y+v.def.size.y)continue;
-                    vec3 axis=box.rot*vec3(1,0,0);
-                    float c=std::abs(axis.x*facing.x+axis.z*facing.y),sn=std::abs(axis.x*facing.y-axis.z*facing.x);
-                    vec2 r(box.center.x-origin.x,box.center.z-origin.y);
-                    if(commute::swept(-glm::dot(r,facing),r.x*facing.y-r.y*facing.x,half,v.def.size.x*.5f,
-                        c*box.half.x+sn*box.half.z,sn*box.half.x+c*box.half.z,extra))return false;
-                }
-        return true;
+    auto rearFree = [&](const void* self,vec2 origin,vec2 facing,float half,float extra){
+        return sweepFree(world,v,p,bodies,self,origin,facing,half,extra);
     };
     // The lane switches to the outbound edge as soon as we enter the box.
     const auto& prev = world->nodes[ai.from];
@@ -947,8 +1031,9 @@ void TrafficSystem::pilot(Vehicle& v, const std::vector<TrafficBody>& bodies, fl
                           const std::vector<vec2>& path, size_t at, int stars,
                           float& throttle, float& brake, float& steer, bool& handbrake) {
     auto& a = autoDrive;
-    if (!a.takeControl(stars, steer, brake, handbrake)) return;
-    if (path.size() < 2 || at >= path.size()-1) { a.stop("No GPS route"); return; }
+    if (!a.takeControl(stars, steer, brake, handbrake,dt,throttle)) return;
+    handbrake=false;throttle=brake=steer=0;
+    if (path.size() < 2 || at >= path.size()-1) { handbrake=true;a.stop("no_passable_route");return; }
     const vec3 pos = v.position();
     vec2 p(pos.x, pos.z);
     vec2 segment = path[at+1] - path[at];
@@ -957,17 +1042,45 @@ void TrafficSystem::pilot(Vehicle& v, const std::vector<TrafficBody>& bodies, fl
     vec2 direction = segment / len;
     float along = glm::dot(p - path[at], direction);
     float off = glm::length(p - path[at] - direction * clampf(along, 0.f, len));
-    // facing away from the route: on to the next junction, turning toward the destination there; the GPS catches up by itself
+    // Only the planner may authorize a start recovery.
     const bool away = glm::dot(direction, vec2(v.forward().x, v.forward().z)) < -0.4f;
+    if(turnaround(world,v,bodies,dt,direction,a,throttle,brake,steer,handbrake))return;
     a.strayed = off > 23.f && !away ? a.strayed + dt : 0.f; // a new route is usually there within a moment; a tunnel or a bridge has to be driven to its end first
     if (a.strayed > 30.f) { a.stop("Off route"); return; }
     if (a.joining) {
         join(v, gpsDriver);
+        if(at<gpsEdges.size()&&at<gpsLanes.size()&&size_t(gpsEdges[at]/2)<world->edges.size()){
+            int state=gpsEdges[at];
+            auto& road=world->edges[state/2];
+            gpsDriver.edge=state/2;gpsDriver.from=(state&1)?road.b:road.a;
+            gpsDriver.to=(state&1)?road.a:road.b;
+            gpsDriver.lane=lanes(state/2,gpsDriver.from)==1?1:gpsLanes[at];
+        }
         a.joining = false;
     }
     if (gpsDriver.edge < 0 || !gpsDriver.enabled) { a.stop("Road blocked"); return; }
     gpsDriver.cruise = a.cruise();
     drive(gpsDriver, v, bodies, dt, rng, throttle, brake, steer, &path, at);
+    // A velocity envelope follows the GPS polyline beyond the immediate lane.
+    float distance=std::max(0.f,len-along),cap=100.f;
+    for(size_t i=at+1;i+1<path.size()&&distance<175.f;++i){
+        auto u=path[i]-path[i-1],w=path[i+1]-path[i];
+        if(glm::length(u)<.1f||glm::length(w)<.1f)continue;
+        float cosine=glm::dot(glm::normalize(u),glm::normalize(w));
+        if(cosine<.97f){
+            float corner=cosine<.4f?4.4f:std::sqrt(12.f/std::max(.04f,1.f-cosine));
+            cap=std::min(cap,std::sqrt(corner*corner+6.f*std::max(0.f,distance-10.f)));
+        }
+        distance+=glm::length(w);
+    }
+    if(!gpsDriver.reversingNow){
+        float speed=v.speed();
+        if(a.speedGoal<0)a.speedGoal=speed;
+        a.speedGoal=std::min(speed+.65f,a.speedGoal+2.3f*dt);
+        a.launch=std::min(throttle,a.launch+dt*.46f);
+        throttle=std::min(a.launch,std::clamp((std::min(cap,a.speedGoal)-speed)*.45f,0.f,1.f));
+        if(speed>cap){throttle=0;brake=std::max(brake,std::min(1.f,.16f+(speed-cap)*.3f));}
+    }
     a.steering += clampf(steer - a.steering, -4.f*dt, 4.f*dt);
     steer = a.steering;
     float remaining = len - along;
@@ -1024,7 +1137,7 @@ void TrafficSystem::assignTrip(DriverAI& ai,unsigned id)const{
     if(ai.destination_name.empty())ai.destination_name=std::string(districtName(bay.district))+(plan.site==Site::Home?" home":" workplace");
 }
 
-int TrafficSystem::routed(DriverAI& ai)const{
+int TrafficSystem::routed(DriverAI& ai,const Vehicle* car)const{
     if(ai.destination<0||ai.destination>=int(world->parking.size())||ai.panic)return -1;
     if(ai.routeEdges.empty()||clock>=ai.retryRoute){
         ai.routeEdges.clear();
@@ -1041,6 +1154,9 @@ int TrafficSystem::routed(DriverAI& ai)const{
             // Carry on past the destination if no legal bay was available.
             ai.bayScan=0;return -1;
         }
+        routing::Graph roads(*world);
+        for(int i:blockedRoads)roads.mask[i].blocked=true;
+        for(auto [i,h]:overhead)roads.mask[i].clearance=h;
         using Step=std::pair<float,int>;
         std::priority_queue<Step,std::vector<Step>,std::greater<Step>> q;
         std::vector<float> cost(world->nodes.size(),1e10f);
@@ -1054,6 +1170,8 @@ int TrafficSystem::routed(DriverAI& ai)const{
             for(int e:world->nodeEdges[u]){
                 auto& edge=world->edges[e];
                 if(e==via[u]||(edge.oneWay&&u!=edge.a))continue;
+                if(car&&!roads.turn(2*via[u]+(world->edges[via[u]].a==u),
+                        2*e+(edge.b==u),routing::profile(car->def)))continue;
                 if(world->nodes[u].ring&&!world->edges[via[u]].ring&&!edge.ring)continue;
                 int next=edge.a==u?edge.b:edge.a;
                 vec2 out=world->nodes[next].pos-here;

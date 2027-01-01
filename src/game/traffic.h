@@ -17,6 +17,7 @@ struct DriverAI {
     std::string trip_purpose,destination_name;
     int destination=-1;
     unsigned tripId=0;
+    autoDriveState escape;
     bool reversingNow=false;
     float retryRoute=0;
     std::vector<int> routeEdges;
@@ -75,15 +76,18 @@ struct TrafficLane { vec2 a, b; float y0, y1; };
 class TrafficSystem {
 public:
     theft::Security security;
+    std::set<int> blockedRoads,solidLines;
+    std::map<int,float> overhead;
     autoDriveState autoDrive;
     DriverAI gpsDriver;
+    std::vector<int> gpsEdges,gpsLanes;
     void pilot(Vehicle&, const std::vector<TrafficBody>&, float, Rng&, const std::vector<vec2>&,
                size_t, int, float&, float&, float&, bool&);
     dispatch::State<vec3> reports;
     int reportedLender = -1; // only the address dispatch actually received
     vec2 focus{0}; bool filling = false; // where the player is; true: just arrived, so cars may stand anywhere
     mutable std::vector<int> nearEdges; mutable vec2 nearFrom{1e9f};
-    void init(const WorldData* w, bool lowEnd) { view={};collect={};remote.clear();recovery.clear();turns.clear();exits.clear();world = w; maxCars = lowEnd ? 23 : 64; }
+    void init(const WorldData* w, bool lowEnd) { gpsEdges.clear();gpsLanes.clear();solidLines.clear();blockedRoads.clear();overhead.clear();view={};collect={};remote.clear();recovery.clear();turns.clear();exits.clear();world = w; maxCars = lowEnd ? 23 : 64; }
     int turnSignal(const DriverAI& ai, vec2 at) const; // 1 left, -1 right, 0 straight on
     int turnSide(const DriverAI& ai) const;            // the turn planned at the next junction, however far
     // Lane geometry of edge e travelled from node `from`; k: 0 at the left, increasing rightwards (single lane uses 1) (the same on narrow roads).
@@ -107,7 +111,7 @@ public:
     struct Recovery {unsigned serial; vec2 position; float ttl;};
     std::vector<Recovery> recovery;
     void assignTrip(DriverAI&,unsigned) const;
-    int routed(DriverAI&) const;
+    int routed(DriverAI&,const Vehicle* car=nullptr) const;
     struct ExitClaim { int node, edge, lane; const void* car; float ttl; uint32_t serial = traffic_debug::none; commute::XY start{},finish{}; };
     std::vector<ExitClaim> exits;
     void newStep(float dt) {
