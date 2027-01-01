@@ -773,6 +773,7 @@ private:
     void updateNav(float dt);
     void updateMapPointer(float dt);
     void drawRoute(const std::function<vec2(vec2)>& place, vec2 c, float r, float width) const;
+    int nextTurn(float& toIt, float& toEnd) const; void drawCarScreens(); // game_screens.cpp: what the glass on the dashboard shows
     void drawTurnPanel(float x, float y, float w) const;
     void drawLightning();
     void drawPause();

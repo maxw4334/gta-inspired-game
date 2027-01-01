@@ -1656,6 +1656,7 @@ void Game::render() {
         L.ambientSky += vec3(0.018f, 0.022f, 0.034f) * darkEye; L.ambientGround += vec3(0.009f, 0.0105f, 0.0145f) * darkEye; L.moonIntensity += 0.20f * darkEye;
         nightCars(L, lights);
     }
+    drawCarScreens();
     lap("lamps"); ui::begin(&renderer->ui(), W, H, H / 1080.f);
     if (!bare) drawHud(L); lap("hud");
     CameraView shown = cam;

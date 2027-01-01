@@ -45,6 +45,7 @@ struct VehicleDef {
     GpuMesh* trimMesh = nullptr;
     GpuMesh* glassMesh = nullptr;
     GpuMesh *farPaint = nullptr, *farTrim = nullptr;
+    GpuMesh* screenMesh = nullptr; // the lit pages on its screens
     GpuMesh *cabinMesh = nullptr, *fineMesh = nullptr, *steerMesh = nullptr, *needleMesh = nullptr;
     int wheelStyle = 0;
     vec3 seat{0.38f, 0, 0};   // the driver's hips, in body space
@@ -195,6 +196,7 @@ public:
     int8_t wheelChoice = -1, load = -1, wallShown = -1; // wallShown: a tyre profile being looked at in a workshop, not fitted yet
     bool braking = false;
     bool occupied = false;
+    static inline const Vehicle* screensOf = nullptr; // whose screens the live picture was drawn for
     bool gentle = false;      // an ordinary driver: pulls away without spinning the wheels
     int signal = 0;           // indicators: 1 left, -1 right
     bool hazard = false;

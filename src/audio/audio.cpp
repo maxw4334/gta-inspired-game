@@ -440,6 +440,11 @@ const char* Audio::radioStatus() const {
     }
 }
 
+bool Audio::radioTitle(std::string& title) const {
+    title.clear(); if (!mixer || !g_settings.radioEnabled || !g_settings.levels.music) return false;
+    if (mixer->radio.status == CarRadio::Playing) title = mixer->radio.title();
+    return true;
+}
 const char* Audio::updateRadio(bool driving, bool toggle) {
     if (!mixer) return nullptr;
     if (driving && toggle) {

@@ -76,4 +76,8 @@ void mapRect(float x, float y, float w, float h, vec2 a, vec2 b, float alpha) {
     vtx(x, y, -1, -1, a.x, a.y, c, 4); vtx(x + w, y, 1, -1, b.x, a.y, c, 4); vtx(x + w, y + h, 1, 1, b.x, b.y, c, 4);
     vtx(x, y, -1, -1, a.x, a.y, c, 4); vtx(x + w, y + h, 1, 1, b.x, b.y, c, 4); vtx(x, y + h, -1, 1, a.x, b.y, c, 4);
 }
+void mapTurned(float x, float y, float w, float h, float ax, float ay, vec2 cuv, float k, float rot, vec4 tint) {
+    const float cs = std::cos(rot), sn = std::sin(rot); const vec2 at[6] = {{x, y}, {x + w, y}, {x + w, y + h}, {x, y}, {x + w, y + h}, {x, y + h}};
+    for (auto& p : at) { const vec2 c = p - vec2(ax, ay); vtx(p.x, p.y, 0, 0, (c.x * cs - c.y * sn) * k + cuv.x, (c.x * sn + c.y * cs) * k + cuv.y, tint, 4); }
+}
 }

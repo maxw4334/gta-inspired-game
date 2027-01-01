@@ -100,15 +100,15 @@ bool Renderer::init(VkContext* c, const QualitySettings& q) {
     si.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE;
     vkCreateSampler(d, &si, nullptr, &shadowSampler);
 
-    VkDescriptorSetLayoutBinding b[14]{};
+    VkDescriptorSetLayoutBinding b[15]{};
     b[0] = {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
     for (int i = 1; i < 6; i++) b[i] = {(uint32_t)i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
-    for (int i = 7; i < 14; i++) b[i] = {(uint32_t)i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+    for (int i = 7; i < 15; i++) b[i] = {(uint32_t)i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
     b[6] = {6, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr};
     VkDescriptorSetLayoutCreateInfo lci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    lci.bindingCount = 14; lci.pBindings = b;
+    lci.bindingCount = 15; lci.pBindings = b;
     vkCreateDescriptorSetLayout(d, &lci, nullptr, &setLayout);
-    VkDescriptorPoolSize ps[3] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, FRAMES_IN_FLIGHT}, {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 12 * FRAMES_IN_FLIGHT}, {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, FRAMES_IN_FLIGHT}};
+    VkDescriptorPoolSize ps[3] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, FRAMES_IN_FLIGHT}, {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 13 * FRAMES_IN_FLIGHT}, {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, FRAMES_IN_FLIGHT}};
     VkDescriptorPoolCreateInfo pci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     pci.maxSets = FRAMES_IN_FLIGHT; pci.poolSizeCount = 3; pci.pPoolSizes = ps;
     vkCreateDescriptorPool(d, &pci, nullptr, &descPool);
@@ -148,6 +148,9 @@ bool Renderer::init(VkContext* c, const QualitySettings& q) {
         std::vector<uint16_t> none((size_t)ds * 2 * ds * 4, 0);
         domeTex = ctx->createImage(ds * 2, ds, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
         ctx->uploadImage(domeTex, none.data(), none.size() * 2);
+        std::vector<uint32_t> off(SCREEN_W * SCREEN_H, 0xff000000u);
+        screenTex = ctx->createImage(SCREEN_W, SCREEN_H, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+        ctx->uploadImage(screenTex, off.data(), off.size() * 4);
     }
     if (ctx->gpuProps.limits.timestampComputeAndGraphics) {
         VkQueryPoolCreateInfo qi{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
@@ -312,6 +315,7 @@ bool Renderer::createPipelines() {
                {3, 0, VK_FORMAT_R8G8B8A8_UNORM, offsetof(UIVertex, col)},
                {4, 0, VK_FORMAT_R8G8B8A8_UINT, offsetof(UIVertex, mode)}};
     uiPipe = buildPipeline(d, u, pipeCache);
+    u.color = VK_FORMAT_R8G8B8A8_UNORM; screenPipe = buildPipeline(d, u, pipeCache);
 
     PipeDesc rn; rn.also = alsoTrans; rn.alsoAdds = true;
     rn.vs = rainV; rn.fs = rainF; rn.blend = true; rn.depthTest = true; rn.depthWrite = false;
@@ -323,7 +327,7 @@ bool Renderer::createPipelines() {
 #endif
 #undef SHADER
     for (auto m : {meshV, meshF, shadowV, skyV, skyF, waterV, waterF, waterCF, postV, toneV, toneF, uiV, uiF, rainV, rainF, transF, skinV, skinF, skinSV, meshSF, skinSF, cloudF, domeF, bloomPF, bloomXF, bloomYF}) vkDestroyShaderModule(d, m, nullptr);
-    return meshPipe && skinPipe && skinShadowPipe && shadowPipe && skyPipe && waterPipe && waterCutPipe && tonemapPipe && uiPipe && rainPipe && transPipe && meshSolidPipe && skinSolidPipe && cloudPipe && domePipe && bloomPrePipe && bloomXPipe && bloomYPipe;
+    return meshPipe && skinPipe && skinShadowPipe && shadowPipe && skyPipe && waterPipe && waterCutPipe && tonemapPipe && uiPipe && screenPipe && rainPipe && transPipe && meshSolidPipe && skinSolidPipe && cloudPipe && domePipe && bloomPrePipe && bloomXPipe && bloomYPipe;
 }
 
 bool Renderer::createTargets() {
@@ -368,10 +372,10 @@ uint32_t Renderer::maxMsaa() const {
 
 void Renderer::destroyPipelines() {
     VkDevice d = ctx->device;
-    for (auto p : {meshPipe, skinPipe, skinShadowPipe, shadowPipe, skyPipe, waterPipe, waterCutPipe, tonemapPipe, uiPipe, rainPipe, transPipe, meshSolidPipe, skinSolidPipe, cloudPipe, domePipe, bloomPrePipe, bloomXPipe, bloomYPipe}) if (p) vkDestroyPipeline(d, p, nullptr);
+    for (auto p : {meshPipe, skinPipe, skinShadowPipe, shadowPipe, skyPipe, waterPipe, waterCutPipe, tonemapPipe, uiPipe, screenPipe, rainPipe, transPipe, meshSolidPipe, skinSolidPipe, cloudPipe, domePipe, bloomPrePipe, bloomXPipe, bloomYPipe}) if (p) vkDestroyPipeline(d, p, nullptr);
     richDestroyPipelines();
     for (auto l : {meshLayout, shadowLayout, skinShadowLayout, waterLayout, postLayout, uiLayout, rainLayout}) if (l) vkDestroyPipelineLayout(d, l, nullptr);
-    meshPipe = skinPipe = skinShadowPipe = shadowPipe = skyPipe = waterPipe = waterCutPipe = tonemapPipe = uiPipe = rainPipe = transPipe = meshSolidPipe = skinSolidPipe = cloudPipe = domePipe = bloomPrePipe = bloomXPipe = bloomYPipe = VK_NULL_HANDLE;
+    meshPipe = skinPipe = skinShadowPipe = shadowPipe = skyPipe = waterPipe = waterCutPipe = tonemapPipe = uiPipe = screenPipe = rainPipe = transPipe = meshSolidPipe = skinSolidPipe = cloudPipe = domePipe = bloomPrePipe = bloomXPipe = bloomYPipe = VK_NULL_HANDLE;
     meshLayout = shadowLayout = skinShadowLayout = waterLayout = postLayout = uiLayout = rainLayout = VK_NULL_HANDLE;
 }
 
@@ -417,7 +421,7 @@ void Renderer::createLocalMap() {
 void Renderer::updateDescriptors() {
     for (int i = 0; i < FRAMES_IN_FLIGHT; i++) {
         VkDescriptorBufferInfo bi{ubo[i].buf, 0, sizeof(GlobalsUBO)};
-        VkDescriptorImageInfo ii[12] = {
+        VkDescriptorImageInfo ii[13] = {
             {shadowSampler, shadowMap.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
             {linearClamp, heightTex.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
             {linearClamp, history[i].view ? history[i].view : hdr.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
@@ -429,16 +433,17 @@ void Renderer::updateDescriptors() {
             {linearClamp, bloomTex[1].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
             {linearClamp, nightTex.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
             {shadowSampler, localMap.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
-            {linearClamp, domeTex.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
+            {linearClamp, domeTex.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+            {linearClamp, screenTex.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
         VkDescriptorBufferInfo si{skinBuf[i].buf, 0, VK_WHOLE_SIZE};
-        VkWriteDescriptorSet w[14]{};
-        for (int k = 0; k < 14; k++) {
+        VkWriteDescriptorSet w[15]{};
+        for (int k = 0; k < 15; k++) {
             w[k].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             w[k].dstSet = sets[i]; w[k].dstBinding = k; w[k].descriptorCount = 1;
             w[k].descriptorType = k == 0 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : k == 6 ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
             if (k == 0) w[k].pBufferInfo = &bi; else if (k == 6) w[k].pBufferInfo = &si; else w[k].pImageInfo = &ii[k > 6 ? k - 2 : k - 1];
         }
-        vkUpdateDescriptorSets(ctx->device, 14, w, 0, nullptr);
+        vkUpdateDescriptorSets(ctx->device, 15, w, 0, nullptr);
     }
     richDescriptors();
 }
@@ -638,7 +643,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
     double tw = nowMs();
     bool ok = ctx->beginFrame(cmd);
     g_prof.wait = (float)(nowMs() - tw);
-    if (!ok) { moved.clear(); items.clear(); transItems.clear(); skins.clear(); skinBounds.clear(); skinItems.clear(); skinShadowItems.clear(); uiVerts.clear(); return false; }
+    if (!ok) { moved.clear(); items.clear(); transItems.clear(); skins.clear(); skinBounds.clear(); skinItems.clear(); skinShadowItems.clear(); uiVerts.clear(); screenVerts.clear(); return false; }
 
     readTimers();
     updateScale();
@@ -1115,6 +1120,20 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
                                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
                                 VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
     };
+    if (!screenVerts.empty()) { // what the screens in the car show
+        if (screenVerts.size() > screenCapacity || !screenBuf[fi].buf) { const size_t cap = std::max<size_t>(screenVerts.size() * 2, 16384); for (auto& b : screenBuf) { ctx->deferDestroy(b); b = ctx->createBuffer(cap * sizeof(UIVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, true); } screenCapacity = cap; }
+        memcpy(screenBuf[fi].mapped, screenVerts.data(), screenVerts.size() * sizeof(UIVertex)); vmaFlushAllocation(ctx->allocator, screenBuf[fi].alloc, 0, VK_WHOLE_SIZE);
+        VkContext::imageBarrier(cmd, screenTex.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+        VkRenderingAttachmentInfo ca{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO}; ca.imageView = screenTex.view; ca.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL; ca.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR; ca.storeOp = VK_ATTACHMENT_STORE_OP_STORE; ca.clearValue.color = {{0, 0, 0, 1}};
+        VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO}; ri.renderArea = {{0, 0}, {SCREEN_W, SCREEN_H}}; ri.layerCount = 1; ri.colorAttachmentCount = 1; ri.pColorAttachments = &ca;
+        vkCmdBeginRendering(cmd, &ri);
+        VkViewport v{0, 0, (float)SCREEN_W, (float)SCREEN_H, 0, 1}; vkCmdSetViewport(cmd, 0, 1, &v); vkCmdSetScissor(cmd, 0, 1, &ri.renderArea);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, screenPipe); vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, uiLayout, 0, 1, &sets[fi], 0, nullptr);
+        const vec4 sp[3] = {vec4(2.f / SCREEN_W, 2.f / SCREEN_H, 0, 0), vec4(1, 0, 0, 1), vec4(0)}; vkCmdPushConstants(cmd, uiLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 48, sp);
+        VkDeviceSize off = 0; vkCmdBindVertexBuffers(cmd, 0, 1, &screenBuf[fi].buf, &off); vkCmdDraw(cmd, (uint32_t)screenVerts.size(), 1, 0, 0);
+        vkCmdEndRendering(cmd);
+        VkContext::imageBarrier(cmd, screenTex.img, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
+    }
     if (L.sunDir.y > 0.02f) imagePass(cloudTex, cloudTex.w, cloudTex.h, cloudPipe, nullptr);
     if (domeTo > domeFrom) { const VkRect2D part{{domeHalf * domeH, domeFrom}, {(uint32_t)domeH, (uint32_t)(domeTo - domeFrom)}}; imagePass(domeTex, domeTex.w, domeTex.h, domePipe, nullptr, &part); }
 
@@ -1390,7 +1409,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
     if (rich) keepForNext(cam, steady, time); else haveBefore = false;
     moved.clear();
     items.clear(); transItems.clear(); skins.clear(); skinBounds.clear(); skinItems.clear(); skinShadowItems.clear();
-    uiVerts.clear();
+    uiVerts.clear(); screenVerts.clear();
     return true;
 }
 
@@ -1434,11 +1453,11 @@ void Renderer::shutdown() {
     vkDeviceWaitIdle(d);
     if (pipeCache) { vkDestroyPipelineCache(d, pipeCache, nullptr); pipeCache = VK_NULL_HANDLE; }
     destroyTargets();
-    ctx->destroyImage(shadowMap); ctx->destroyImage(localMap); ctx->destroyImage(heightTex); ctx->destroyImage(nightTex); ctx->destroyImage(mapTex); ctx->destroyImage(weatherTex); ctx->destroyImage(domeTex); ctx->destroyImage(noiseTex); ctx->destroyImage(cloudTex);
+    ctx->destroyImage(shadowMap); ctx->destroyImage(localMap); ctx->destroyImage(heightTex); ctx->destroyImage(nightTex); ctx->destroyImage(mapTex); ctx->destroyImage(screenTex); ctx->destroyImage(weatherTex); ctx->destroyImage(domeTex); ctx->destroyImage(noiseTex); ctx->destroyImage(cloudTex);
     if (queries) vkDestroyQueryPool(d, queries, nullptr);
     for (auto& b : weatherStaging) ctx->destroyBuffer(b);
     if (waterGrid) { ctx->destroyBuffer(waterGrid->vbuf); ctx->destroyBuffer(waterGrid->ibuf); delete waterGrid; }
-    for (int i = 0; i < FRAMES_IN_FLIGHT; i++) { ctx->destroyBuffer(ubo[i]); ctx->destroyBuffer(instanceBuf[i]); ctx->destroyBuffer(uiBuf[i]); ctx->destroyBuffer(skinBuf[i]); ctx->destroyBuffer(skinIndexBuf[i]); }
+    for (int i = 0; i < FRAMES_IN_FLIGHT; i++) { ctx->destroyBuffer(ubo[i]); ctx->destroyBuffer(instanceBuf[i]); ctx->destroyBuffer(uiBuf[i]); ctx->destroyBuffer(screenBuf[i]); ctx->destroyBuffer(skinBuf[i]); ctx->destroyBuffer(skinIndexBuf[i]); }
     destroyPipelines(); richShutdown();
     vkDestroyDescriptorPool(d, descPool, nullptr);
     vkDestroyDescriptorSetLayout(d, setLayout, nullptr);
