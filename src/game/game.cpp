@@ -1657,7 +1657,7 @@ void Game::render() {
         L.ambientSky += vec3(0.018f, 0.022f, 0.034f) * darkEye; L.ambientGround += vec3(0.009f, 0.0105f, 0.0145f) * darkEye; L.moonIntensity += 0.20f * darkEye;
         nightCars(L, lights);
     }
-    drawCarScreens();
+    drawCarScreens(L.night);
     lap("lamps"); ui::begin(&renderer->ui(), W, H, H / 1080.f);
     if (!bare) drawHud(L); lap("hud");
     CameraView shown = cam;
@@ -1748,6 +1748,11 @@ void Game::drawHud(const Lighting& L) {
         drawGarage(W, H, s);
         if (current && garage.open) {}
         else if (flight.active && current) drawPlaneHud(W, H, s);
+        else if (current && firstPerson && !rearView && input->lastDevice != InputDevice::Touch) { // at the wheel the dashboard says it: nothing in front of its map
+            const int look = current->def.nearSource->look; const float x = W - 24 * s, y = H - 34 * s; // 3 and up have the speed in figures
+            if (look < 3) { const int g = current->gear(); snprintf(buf, sizeof buf, "%d MPH   %s", (int)std::lround(current->speed() * 2.23694f), g < 0 ? "R" : g == 0 ? "N" : current->def.ev ? "D" : std::to_string(g).c_str()); ui::text(x, y, buf, 20 * s, vec4(1, 1, 1, 0.9f), 2); }
+            if (const Vehicle& v = *current; v.def.esc && v.escWork > 0.12f && std::fmod(gameTime, 0.16) < 0.10) ui::text(x - 200 * s, y + 3 * s, "ESC", 15 * s, vec4(1, 0.72f, 0.15f, 1), 2);
+        }
         else if (current) {
             float mph = current->speed() * 2.23694f;
             snprintf(buf, sizeof(buf), "%d", (int)std::lround(mph));
@@ -1789,6 +1794,7 @@ void Game::drawHud(const Lighting& L) {
         if (districtTimer > 0 && !garage.open) {
             float al = saturate(districtTimer);
             if (touchHud) ui::text(W * 0.5f, H * 0.14f, districtName(lastDistrict), 30 * s, vec4(1, 0.85f, 0.4f, al), 1);
+            else if (current && firstPerson && !rearView) ui::text(W * 0.5f, 34 * s, districtName(lastDistrict), 24 * s, vec4(1, 0.85f, 0.4f, al), 1); // above the road, not over the dashboard
             else ui::text(W - 40 * s, H - (current ? 230 : 90) * s, districtName(lastDistrict), 30 * s, vec4(1, 0.85f, 0.4f, al), 2);
         }
         if (savedMark > 0 && !garage.open) ui::text(touchHud ? W * 0.5f : W - 40 * s, H - 40 * s, "Saved", 18 * s, vec4(0.8f, 0.9f, 1.f, 0.8f * saturate(savedMark)), touchHud ? 1 : 2);

@@ -510,7 +510,7 @@ void main() {
         }
     } else if (mat == MAT_EMISSIVE && vParams.y == 40u) { // a screen in a car
         vec2 a = dFdx(vUV) * 0.25, b = dFdy(vUV) * 0.25; vec3 c = (texture(screenMap, vUV + a + b).rgb + texture(screenMap, vUV + a - b).rgb + texture(screenMap, vUV - a + b).rgb + texture(screenMap, vUV - a - b).rgb) * 0.25;
-        emissive += pow(c, vec3(2.2)) * mix(2.3, 1.5, night); albedo = vec3(0.012); spec = 0.03; gloss = 140.0;
+        emissive += pow(c, vec3(2.2)) * mix(2.3, 0.62, night); albedo = vec3(0.012); spec = 0.03; gloss = 140.0;
     } else if (mat == MAT_EMISSIVE) {
         // vParams.y: 1 = always on, 2 = only at night, 3 = brake/tail (instance driven)
         float on = vParams.y == 2u ? night : 1.0;

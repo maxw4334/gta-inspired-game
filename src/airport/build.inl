@@ -40,7 +40,8 @@ void build(Gen& g,uint32_t seed){
             w.parking.push_back({vec3(x,2.08f,z+n*3.4f),x<1590?PI*.5f:-PI*.5f,District::Port});
     for(int k:{0,2,3}){
         auto p=psia::pads[k];
-        w.air.stands.push_back({p.kind,{p.x,2.1f,p.z},PI*.5f,rgb(0xf6f6ef),rgb(0x245081)});
+        const bool gate=p.kind==4; // at the gate with its nose to the building, the left door under the bridge
+        w.air.stands.push_back({p.kind,{gate?1711.8f:p.x,2.1f,p.z},gate?-PI*.5f:PI*.5f,rgb(0xf6f6ef),rgb(0x245081)});
     }
     w.sidewalks.push_back({{1635,-1015},{1639,-765},2.06f,District::Port});
     w.landmarks.push_back({LandmarkType::Airstrip,"PSIA Arrivals",{1637,2.1f,-920},rgb(0x20baca)});

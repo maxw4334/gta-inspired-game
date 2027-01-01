@@ -21,7 +21,7 @@ const Frame& frame(int k) {
     static const Frame liner=[] {
         Frame a=F[aircraft::Jet]; a.mass=42500;
         a.mainZ*=2.2f;a.noseZ*=2.2f;a.track*=2.2f;a.wheel*=2.2f;
-        a.cgY*=2.2f;a.cgZ*=2.2f;a.eye*=2.2f;a.door={3.4f,0,7.5f};
+        a.cgY*=2.2f;a.cgZ*=2.2f;a.eye={.55f,4.62f,11.05f};a.door={3.4f,0,7.5f};
         for(auto& part:a.parts){part.c*=2.2f;part.h*=2.2f;}
         return a;
     }();
