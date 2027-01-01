@@ -13,7 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | Jan 1 | Weapon roster, attachments, combat and transactions | data/weapons.json, src/game/{weapons.*,armory*,city_config.h,game.h,game.cpp,game_combat.cpp,game_shops.cpp,game_save.cpp}, tests/{armory*,city.cpp} |
+| GPT | Jan 1 | Weapons, police hearing, drive-by | data/weapons.json, src/game/{weapons.*,armory*,city_config.h,game.h,game.cpp,game_combat.cpp,game_shops.cpp,game_save.cpp,game_driveby.cpp,game_police.cpp,game_aim.cpp}, tests/{armory*,city.cpp} |
 | Claude | Dec 31, 23:20 | 0.57: buildings from a kit, harbor, waterfront, shelf filters. Next: a job at the harbor, an electric crossover, buttons and paint for asym21/asym12/large6/hwy3/hwy4 | src/editor/*, src/world/*, src/builder/layer.*, src/game/{game_dev.cpp,game_air.cpp,game_flight.cpp,plane.cpp,flight.h,game_cine.cpp,game_nav.cpp,map_icons.*,vehicle.*,car_cabin.inl}, src/render/*, shaders/*, CMakeLists.txt |
 
 
