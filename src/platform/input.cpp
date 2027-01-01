@@ -281,6 +281,15 @@ void Input::finalize(float dt) {
     n.choiceA = !choices[0].empty() && pressedKey(SDL_SCANCODE_G); n.choiceB = !choices[1].empty() && pressedKey(SDL_SCANCODE_B);
     for (int i = 0; i < 6; i++) if (pressedKey((SDL_Scancode)(SDL_SCANCODE_1 + i))) n.weaponSlot = i;
 
+    // debug: a pad that is not there. "second:what:how long:how far,..." with what = a button by SDL's number, or lt, rt, lx, ly
+    if (static const char* plan = getenv("BK_PAD"); plan) {
+        static SDL_Joystick* fake = nullptr; static int frame = 0;
+        if (!fake) { SDL_VirtualJoystickDesc d; SDL_INIT_INTERFACE(&d); d.type = SDL_JOYSTICK_TYPE_GAMEPAD; d.naxes = SDL_GAMEPAD_AXIS_COUNT; d.nbuttons = SDL_GAMEPAD_BUTTON_COUNT; d.name = getenv("BK_PADNAME") ? getenv("BK_PADNAME") : "Test pad"; fake = SDL_OpenJoystick(SDL_AttachVirtualJoystick(&d)); }
+        const float t = frame++ / 60.f; float axis[SDL_GAMEPAD_AXIS_COUNT] = {0, 0, 0, 0, -1, -1}; bool button[SDL_GAMEPAD_BUTTON_COUNT] = {};
+        for (const char* q = plan; q && *q; q = strchr(q, ','), q = q ? q + 1 : q) { float at = 0, dur = 0, much = 1; char what[8] = ""; if (sscanf(q, "%f:%7[^:]:%f:%f", &at, what, &dur, &much) < 3 || t < at || t >= at + dur) continue;
+            const std::string w = what; if (w == "lt") axis[4] = much * 2 - 1; else if (w == "rt") axis[5] = much * 2 - 1; else if (w == "lx") axis[0] = much; else if (w == "ly") axis[1] = much; else if (const int b = atoi(what); b >= 0 && b < SDL_GAMEPAD_BUTTON_COUNT) button[b] = true; }
+        if (fake) { for (int k = 0; k < SDL_GAMEPAD_AXIS_COUNT; k++) SDL_SetJoystickVirtualAxis(fake, k, (Sint16)(axis[k] * 32767)); for (int k = 0; k < SDL_GAMEPAD_BUTTON_COUNT; k++) SDL_SetJoystickVirtualButton(fake, k, button[k]); }
+    }
     // Gamepad (XInput layout: A jump/handbrake, X sprint, Y enter/exit, View camera, Start pause)
     if (pad) {
         auto ax = [&](SDL_GamepadAxis a) { return SDL_GetGamepadAxis(pad, a) / 32767.f; };
