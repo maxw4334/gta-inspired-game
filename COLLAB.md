@@ -13,6 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
+| GPT | Jan 1 | PSIA, mission and security integration, vehicle roster, NPC awareness, weapon and shop options. Claimed world/flight hooks on separate integration branch only. | maps/port_solace/roads.json, data/{map,vehicles.json,airport*}, src/airport/*, src/game/{game.cpp,game.h,game_missions.cpp,peds.cpp,airport*,weapons*,game_shops.cpp}, tests/airport*, tools/airport* |
 | Claude | Dec 31, 23:20 | 0.57: buildings from a kit, harbor, waterfront, shelf filters. Next: a job at the harbor, an electric crossover, buttons and paint for asym21/asym12/large6/hwy3/hwy4 | src/editor/*, src/world/*, src/builder/layer.*, src/game/{game_dev.cpp,game_air.cpp,game_flight.cpp,plane.cpp,flight.h,game_cine.cpp,game_nav.cpp,map_icons.*,vehicle.*,car_cabin.inl}, src/render/*, shaders/*, CMakeLists.txt |
 
 
