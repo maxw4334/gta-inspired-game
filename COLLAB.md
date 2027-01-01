@@ -13,6 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
+| GPT | Jan 1 | Street registry and repair, audio metadata, dispatch decisions (Claude owns playback) | src/builder/{document.*,streets.h,map_edit.h,planning.h}, maps/port_solace/roads.json, data/{vehicles,acoustics}.json, src/game/{game_police.cpp,dispatch_radio.h,game.h}, tests/streets* |
 | Claude | Jan 2 | NOW: OpenAL Soft 1.25.2 as the output of the sounds the game makes, HRTF setting and test chime, one radio chain for police speech. Files: src/audio/*, third_party/openal-soft/*, CMakeLists.txt, android/app/*, src/core/settings.*, the audio page of the menu in game.cpp |
 | Claude | Jan 2 | Next session: World Builder Traffic view and the next build (0.61.0). After that Pass 2: bank back office, duffel bags, waterfront deck restaurant, shelf pickups, activities, bulletin boards, toll plazas, bank jammer, shell lots; paint for asym21/asym12/large6/hwy3/hwy4/parking4 | src/editor/*, src/world/*, src/airport/{build,terminal}.inl, src/builder/layer.*, src/game/{game_robbery.cpp,game_screens.cpp,game_gym.cpp,game_wheel.cpp,game_soft.cpp,pilot.h,gun_mesh.*,car_*.inl,car_mesh.*,human_mesh.cpp,effects.*,game_dev.cpp,game_air.cpp,game_flight.cpp,plane.cpp,flight.h,game_cine.cpp,game_nav.cpp,map_icons.*,vehicle.*}, src/platform/input.*, src/render/*, shaders/*, CMakeLists.txt |
 
