@@ -350,26 +350,26 @@ void Game::eraseVehicle(Vehicle* v) {
 
 // ------------------------------------------------------------------ wanted level
 
-void Game::reportCrime(float heat, int minStars, vec3 at, bool copMustSee) {
+void Game::reportCrime(float heat, int minStars, vec3 at, bool copMustSee, float hearing) {
     if (wastedTimer >= 0 || bustedTimer >= 0) return;
     bool witnessed = wantedStars > 0 && copsSeePlayer;
     // an officer who can see it
     if (!witnessed)
         for (auto& p : peds.peds)
-            if (p.cop && p.alive() && p.state != Ped::Down && glm::length(p.pos - at) < dispatch::foot && lineOfSight(p.pos + vec3(0, 1.6f, 0), at + vec3(0, 1.2f, 0))) { witnessed = true; break; }
+            if (p.cop && p.alive() && p.state != Ped::Down && glm::length(p.pos - at) < std::min(hearing,float(dispatch::foot)) && lineOfSight(p.pos + vec3(0, 1.6f, 0), at + vec3(0, 1.2f, 0))) { witnessed = true; break; }
     if (!witnessed)
         for (auto& u : units)
-            if (u.car && u.inCar > 0 && glm::length(u.car->position() - at) < dispatch::cruiser && lineOfSight(u.car->position() + vec3(0, 1.2f, 0), at + vec3(0, 1.2f, 0))) { witnessed = true; break; }
+            if (u.car && u.inCar > 0 && glm::length(u.car->position() - at) < std::min(hearing,float(dispatch::cruiser)) && lineOfSight(u.car->position() + vec3(0, 1.2f, 0), at + vec3(0, 1.2f, 0))) { witnessed = true; break; }
     auto& reports = traffic.reports;
     if (!wantedStars && !witnessed) {
         if (copMustSee) return;
         if (reports.pending.stars) {
             // A further loud event in the same reported scene can upgrade the
             // call, provided someone actually sees it. Keep the original delay.
-            if (minStars>reports.pending.stars && glm::length(at-reports.scene)<dispatch::witness)
+            if (minStars>reports.pending.stars && glm::length(at-reports.scene)<std::min(hearing,float(dispatch::witness)))
                 for (auto& p : peds.peds) {
                     if (p.cop || p.gang || p.hostile || p.actor || !p.alive() || p.state==Ped::Down ||
-                        glm::length(p.pos-at)>=dispatch::witness ||
+                        glm::length(p.pos-at)>=std::min(hearing,float(dispatch::witness)) ||
                         !lineOfSight(p.pos+vec3(0,1.6f,0),at+vec3(0,1.2f,0))) continue;
                     reports.pending.add(minStars,heat);
                     break;
@@ -381,7 +381,7 @@ void Game::reportCrime(float heat, int minStars, vec3 at, bool copMustSee) {
         if (!reports.caller) {
             for (auto& p : peds.peds) {
                 if (p.cop || p.gang || p.hostile || p.actor || p.transfer.remaining > 0 || !p.alive() || p.state == Ped::Down ||
-                    glm::length(p.pos - at) >= dispatch::witness ||
+                    glm::length(p.pos - at) >= std::min(hearing,float(dispatch::witness)) ||
                     !lineOfSight(p.pos + vec3(0,1.6f,0), at + vec3(0,1.2f,0))) continue;
                 // Stable willingness for repeat reports of the same event. Do not reroll every frame.
                 const auto area = district_life::area(world.data.districtAt(at.x,at.z),at.x,at.z);
@@ -1178,7 +1178,7 @@ void Game::updatePolice(float dt) {
     // ---- units
     // a player who points a gun at them gets treated as armed for a while (no flip-flopping between cuffs and guns)
     armedSeen -= dt; shotAgo = fireHold > 0.7f && arsenal.current != W_FIST ? 0.f : shotAgo + dt;
-    if (!current && arsenal.current != W_FIST && arsenal.current != W_GRENADE && (aimingNow() || fireHold > 0)) armedSeen = 6.f;
+    if (!current && arsenal.current != W_FIST && arsenal.def().slot != armory::Slot::Throwable && (aimingNow() || fireHold > 0)) armedSeen = 6.f;
     updateOrders(dt);
     for (size_t ui_ = 0; ui_ < units.size(); ui_++) {
         PoliceUnit& u = units[ui_];

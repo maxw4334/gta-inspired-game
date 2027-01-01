@@ -87,7 +87,7 @@ void Game::blowLands() {
     const bool cop = p->cop, report = !p->gang && !p->hostile && !p->out;
     const bool blocked = !down && p->guardFor > 0 && kind != ST_KNEE && kind != ST_LOW, breaks = kind == ST_KICK || kind == ST_SHOVE;
     const float side = kind == ST_HOOK || kind == ST_WHIP || kind == ST_CROSS || kind == ST_LOW ? (o.strikeArm ? -1.f : 1.f) : aiRng.chance(0.5f) ? 1.f : -1.f; // his right hand comes in from their left
-    float dmg = HURT[kind] * aiRng.range(0.88f, 1.12f) * (m.riposte ? 1.35f : 1.f) * (blocked ? breaks ? 0.55f : 0.12f : 1.f);
+    float dmg = HURT[kind] * (1.f+.015f*gym.boxing) * aiRng.range(0.88f, 1.12f) * (m.riposte ? 1.35f : 1.f) * (blocked ? breaks ? 0.55f : 0.12f : 1.f);
     m.step = blocked && !breaks ? 0 : m.step + 1; m.stepT = 1.5f; m.hot = 5.f;
     const float before = p->health; bool fell = false;
     if (blocked && !breaks) { p->pose.hit = 0.25f; p->fireTimer = std::min(p->fireTimer, 0.22f); p->guardFor = std::min(p->guardFor, 0.2f); peds.stagger(*p, dir * 0.25f); }

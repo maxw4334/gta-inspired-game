@@ -1,3 +1,4 @@
+#include "game/gun_mesh.h"
 // Generated people. Every body part and garment is a smooth volume (blended ellipsoids, cones and lofts) turned into a
 // triangle mesh at start-up, in four levels of detail, with skin weights taken from the shapes that made each point.
 #include "game/human.h"
@@ -630,7 +631,7 @@ struct Library {
     Part *head[2][3]{}, *hairs[14]{}, *hats[8]{}, *shade = nullptr, *mask = nullptr, *frame = nullptr, *chains[2]{}, *packs[2]{}, *goggle = nullptr;
     Part *tops[2][TG_COUNT]{}, *collars[2][2]{}, *arms[2]{}, *armsShort[2]{}, *hands[2]{}, *legs[2]{}, *pants[2]{}, *shorts[2]{}, *skirts = nullptr;
     Part *shoes[2][3]{}, *vests[2]{}, *belts[2]{};
-    GpuMesh* weapons[W_COUNT]{};
+    GpuMesh* weapons[W_COUNT]{}; GpuMesh* gunParts[W_COUNT][4]{}; GpuMesh* shells[W_COUNT]{};
     GpuMesh* pool = nullptr;
     int bias = 0;
     bool ready = false;
@@ -643,61 +644,6 @@ Part* part(vec3 lo, vec3 hi, float cell, float kw, uint8_t mat, uint8_t slot, ui
     return L.parts.back().get();
 }
 
-// Guns: +z along the barrel, +y up, origin at the grip.
-void buildWeapon(int w, MeshBuilder& m) {
-    vec3 steel = rgb(0x4a4d52), dark = rgb(0x26282b), poly = rgb(0x303235), wood = rgb(0x7a4f2a);
-    MatParams M(MAT_PAINT), P;
-    mat3 I(1.f);
-    auto box = [&](vec3 c, vec3 h, vec3 col, MatParams mp, float tilt = 0) { m.addOrientedBox(c, h, glm::mat3_cast(glm::angleAxis(tilt, vec3(1, 0, 0))), col, mp); };
-    auto tube = [&](vec3 a, vec3 b, float r, vec3 col, MatParams mp, float r2 = -1) { m.addTube(a, b, r, r2 < 0 ? r : r2, 10, col, mp); };
-    (void)I;
-    switch (w) {
-    case W_PISTOL:
-        box({0, 0.045f, 0.075f}, {0.0135f, 0.0165f, 0.098f}, steel, M);
-        box({0, 0.024f, 0.070f}, {0.0125f, 0.0085f, 0.085f}, poly, P);
-        box({0, -0.030f, -0.008f}, {0.0135f, 0.052f, 0.021f}, poly, P, 0.22f);
-        box({0, 0.0f, 0.050f}, {0.004f, 0.002f, 0.024f}, poly, P); box({0, 0.010f, 0.073f}, {0.004f, 0.012f, 0.002f}, poly, P);
-        tube({0, 0.049f, 0.165f}, {0, 0.049f, 0.180f}, 0.007f, dark, M);
-        box({0, 0.065f, 0.165f}, {0.002f, 0.004f, 0.004f}, dark, P); box({0, 0.065f, -0.015f}, {0.008f, 0.004f, 0.004f}, dark, P);
-        break;
-    case W_SMG:
-        box({0, 0.045f, 0.07f}, {0.019f, 0.030f, 0.150f}, dark, M);
-        box({0, -0.035f, -0.008f}, {0.014f, 0.052f, 0.020f}, poly, P, 0.25f);
-        box({0, -0.055f, 0.105f}, {0.012f, 0.085f, 0.018f}, steel, M, -0.10f);
-        tube({0, 0.050f, 0.21f}, {0, 0.050f, 0.34f}, 0.011f, dark, M);
-        tube({0, 0.045f, 0.18f}, {0, 0.045f, 0.27f}, 0.021f, poly, P);
-        tube({0.012f, 0.055f, -0.07f}, {0.012f, 0.045f, -0.26f}, 0.005f, steel, M); tube({-0.012f, 0.055f, -0.07f}, {-0.012f, 0.045f, -0.26f}, 0.005f, steel, M);
-        box({0, 0.015f, -0.262f}, {0.016f, 0.050f, 0.006f}, poly, P);
-        box({0, 0.085f, 0.19f}, {0.003f, 0.012f, 0.004f}, dark, P); box({0, 0.082f, -0.04f}, {0.010f, 0.009f, 0.006f}, dark, P);
-        break;
-    case W_SHOTGUN:
-        box({0, 0.035f, 0.05f}, {0.018f, 0.030f, 0.120f}, steel, M);
-        tube({0, 0.055f, 0.15f}, {0, 0.055f, 0.62f}, 0.0125f, dark, M);
-        tube({0, 0.026f, 0.15f}, {0, 0.026f, 0.55f}, 0.0115f, dark, M);
-        tube({0, 0.026f, 0.25f}, {0, 0.026f, 0.41f}, 0.022f, wood, P);
-        box({0, -0.012f, -0.055f}, {0.016f, 0.026f, 0.060f}, wood, P, -0.45f);
-        box({0, -0.035f, -0.185f}, {0.018f, 0.044f, 0.095f}, wood, P, -0.18f); box({0, -0.052f, -0.283f}, {0.019f, 0.052f, 0.007f}, dark, P, -0.1f);
-        box({0, -0.004f, 0.020f}, {0.004f, 0.002f, 0.030f}, dark, P);
-        break;
-    case W_RIFLE:
-        box({0, 0.040f, 0.055f}, {0.018f, 0.030f, 0.130f}, dark, M);
-        box({0, -0.040f, -0.018f}, {0.014f, 0.052f, 0.019f}, poly, P, 0.32f);
-        box({0, -0.055f, 0.090f}, {0.012f, 0.050f, 0.027f}, steel, M, -0.12f); box({0, -0.125f, 0.110f}, {0.012f, 0.035f, 0.026f}, steel, M, -0.38f);
-        box({0, 0.045f, 0.285f}, {0.022f, 0.024f, 0.105f}, poly, P);
-        tube({0, 0.050f, 0.38f}, {0, 0.050f, 0.56f}, 0.0095f, dark, M); tube({0, 0.050f, 0.555f}, {0, 0.050f, 0.60f}, 0.013f, dark, M);
-        tube({0, 0.042f, -0.07f}, {0, 0.040f, -0.19f}, 0.014f, dark, M);
-        box({0, 0.022f, -0.215f}, {0.016f, 0.045f, 0.062f}, poly, P); box({0, 0.015f, -0.280f}, {0.017f, 0.058f, 0.006f}, dark, P);
-        box({0, 0.080f, 0.06f}, {0.009f, 0.010f, 0.10f}, dark, P); box({0, 0.105f, 0.055f}, {0.017f, 0.019f, 0.030f}, poly, P); box({0, 0.105f, 0.0855f}, {0.013f, 0.014f, 0.001f}, rgb(0x203a4a), MatParams(MAT_GLASS));
-        box({0, 0.085f, 0.37f}, {0.003f, 0.020f, 0.004f}, dark, P);
-        break;
-    case W_GRENADE:
-        m.addSphere({0, -0.005f, 0.0f}, 0.033f, 12, rgb(0x46582f), P);
-        tube({0, 0.024f, 0}, {0, 0.044f, 0}, 0.011f, steel, M);
-        box({0.014f, 0.024f, 0}, {0.003f, 0.028f, 0.007f}, steel, M);
-        break;
-    default: break;
-    }
-}
 } // namespace
 
 void initHumans(Renderer& r, bool lowEnd) {
@@ -746,7 +692,9 @@ void initHumans(Renderer& r, bool lowEnd) {
         p->mesh[l] = r.createMesh(p->out[l]);
         p->out[l] = MeshBuilder();
     }
-    for (int w = 1; w < W_COUNT; w++) { MeshBuilder mb; buildWeapon(w, mb); L.weapons[w] = r.createMesh(mb); if (L.weapons[w]) L.weapons[w]->leafy = true; } // rays leave people out, so their guns as well
+    for (int w = 1; w < W_COUNT; w++) { MeshBuilder mb; buildGun(w, mb); L.weapons[w] = r.createMesh(mb); if (L.weapons[w]) L.weapons[w]->leafy = true;
+        for (int b = 0; b < 4; b++) if (WEAPONS[w].compatible() & 1u << b || (b == 3 && w == W_RPG)) { MeshBuilder pb; buildGunPart(w, 1u << b, pb); L.gunParts[w][b] = r.createMesh(pb); if (L.gunParts[w][b]) L.gunParts[w][b]->leafy = true; }
+        if (WEAPONS[w].slot == armory::Slot::Throwable || w == W_GL40 || w == W_RPG) { MeshBuilder sb; buildShell(w, sb); L.shells[w] = r.createMesh(sb); } } // rays leave people out, so their guns as well
     {
         MeshBuilder mb;
         const int N = 72;
@@ -767,13 +715,14 @@ void initHumans(Renderer& r, bool lowEnd) {
 
 void shutdownHumans(Renderer& r) {
     for (auto& p : L.parts) for (auto*& m : p->mesh) { r.destroyMesh(m); m = nullptr; }
-    for (auto*& m : L.weapons) { r.destroyMesh(m); m = nullptr; }
+    for (auto*& m : L.weapons) { r.destroyMesh(m); m = nullptr; } for (auto& w : L.gunParts) for (auto*& m : w) { r.destroyMesh(m); m = nullptr; } for (auto*& m : L.shells) { r.destroyMesh(m); m = nullptr; }
     r.destroyMesh(L.pool);
     L = Library();
 }
 
 GpuMesh* poolMesh() { return L.pool; }
-void weaponShape(int w, MeshBuilder& m) { buildWeapon(w, m); } // the same thing on a shop wall
+GpuMesh* shellMesh(int w) { return w > 0 && w < W_COUNT ? L.shells[w] : nullptr; }
+void weaponShape(int w, MeshBuilder& m) { buildGun(w, m); } // the same thing on a shop wall
 
 void drawHumanPosed(Renderer& r, const mat4& root, const BonePose& bp, const HumanPose& pose, const Outfit& o, dvec3 cam) {
     if (!L.ready) return;
@@ -858,7 +807,7 @@ void drawHumanPosed(Renderer& r, const mat4& root, const BonePose& bp, const Hum
 
     if (pose.weapon > 0 && pose.weapon < W_COUNT && dist < 90.f) {
         mat4 gm = root * glm::translate(mat4(1.f), bp.gun.p) * glm::mat4_cast(bp.gun.q);
-        r.mover(&o); r.draw(L.weapons[pose.weapon], makeInstance(gm, cam), dist < 30.f); r.mover(nullptr);
+        const int gun = pose.gunLook > 0 && pose.gunLook < W_COUNT ? pose.gunLook : pose.weapon; r.mover(&o); if (L.weapons[gun]) r.draw(L.weapons[gun], makeInstance(gm, cam), dist < 30.f); if (gun == pose.gunLook) for (int b = 0; b < 4; b++) if (pose.gunMods & 1u << b && L.gunParts[gun][b]) r.draw(L.gunParts[gun][b], makeInstance(gm, cam), dist < 30.f); r.mover(nullptr);
     }
 }
 

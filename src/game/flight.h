@@ -11,12 +11,13 @@ struct Model { float vr, top, thrust, fade, roll, pull, yaw, stall, quick, spool
 // vr: lifts off (m/s). thrust: m/s2 standing still. fade: share of it gone at top speed. roll, yaw: rad/s. pull: most g. stall: rad.
 // quick: how fast the controls bite. spool: how fast the engine answers.
 inline const Model& model(int kind) {
-    static const Model M[4] = {
+    static const Model M[5] = {
         {25.f,  62.f, 4.8f, .45f, 1.75f, 3.8f, .55f, .30f, 6.0f, 1.8f, false, false},  // light and nimble
         {36.f,  86.f, 5.0f, .40f, 1.05f, 3.0f, .36f, .27f, 3.4f, 1.1f, true,  false},  // heavy: leans in late, and holds what it has
         {26.f,  58.f, 4.9f, .45f, 1.25f, 3.0f, .48f, .32f, 4.2f, 1.4f, false, true},
-        {46.f, 128.f, 8.5f, .15f, 2.30f, 6.0f, .34f, .25f, 5.5f, 0.7f, true,  false}};
-    return M[std::clamp(kind, 0, 3)];
+        {46.f, 128.f, 8.5f, .15f, 2.30f, 6.0f, .34f, .25f, 5.5f, 0.7f, true,  false},
+        {71.f, 176.f, 3.65f,.18f,.56f,2.3f,.17f,.24f,1.8f,.38f,true,false}};
+    return M[std::clamp(kind, 0, 4)];
 }
 struct Stick { float pitch = 0, roll = 0, yaw = 0, power = 0, brake = 0; }; // + = nose up, right wing down, nose right
 struct State { float power = 0, aoa = 0, slip = 0, stall = 0, load = 1, air = 0; };

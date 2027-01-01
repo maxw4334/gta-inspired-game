@@ -919,6 +919,8 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
     std::vector<Batch> mainBatches[2], shadowBatches[2], transBatches; // main: solid, fading; shadow: per cascade
     uint32_t n = 0;
     // main pass: frustum-cull per item against the view-projection
+    // how far a sphere reaches over the edge grows with the zoom: through a scope it is many times its size
+    const float wideX = 1.05f * std::sqrt(1.f + vp[0][0] * vp[0][0] + vp[1][0] * vp[1][0] + vp[2][0] * vp[2][0]), wideY = 1.05f * std::sqrt(1.f + vp[0][1] * vp[0][1] + vp[1][1] * vp[1][1] + vp[2][1] * vp[2][1]);
     auto visible = [&](const DrawItem& it) {
         vec3 c = vec3(it.inst.row0.w, it.inst.row1.w, it.inst.row2.w);
         vec3 lc = vec3(glm::dot(vec3(it.inst.row0), it.mesh->center), glm::dot(vec3(it.inst.row1), it.mesh->center), glm::dot(vec3(it.inst.row2), it.mesh->center));
@@ -928,8 +930,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         vec4 clip = vp * vec4(c, 1.f);
         // conservative sphere test in clip space
         if (clip.w < -r) return false;
-        float lim = clip.w + r * 2.5f;
-        return std::fabs(clip.x) <= lim && std::fabs(clip.y) <= lim;
+        return std::fabs(clip.x) <= clip.w + r * wideX && std::fabs(clip.y) <= clip.w + r * wideY;
     };
     std::vector<std::pair<uint32_t, uint32_t>> pieces; // first index, count
     // The squares of a big mesh that pass the test, neighbours joined into one draw. False: none do.
@@ -945,7 +946,7 @@ bool Renderer::renderFrame(const CameraView& cam, const Lighting& L, const Headl
         b.parts = (uint32_t)pieces.size() - b.firstPart;
         return b.parts > 0;
     };
-    auto inView = [&](vec3 c, float r) { vec4 q = vp * vec4(c, 1.f); if (q.w < -r) return false; const float lim = q.w + r * 6.f; return std::fabs(q.x) <= lim && std::fabs(q.y) <= lim; };
+    auto inView = [&](vec3 c, float r) { vec4 q = vp * vec4(c, 1.f); if (q.w < -r) return false; return std::fabs(q.x) <= q.w + r * wideX && std::fabs(q.y) <= q.w + r * wideY; };
     for (auto& it : items) {
         if (!it.seen || !visible(it)) continue;
         inst[n] = it.inst;

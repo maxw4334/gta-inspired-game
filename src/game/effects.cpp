@@ -154,6 +154,7 @@ void Effects::skid(uint64_t key, vec3 at, vec3 n, float width, float amount) {
 }
 
 void Effects::explosion(vec3 pos, float s) {
+    if (s > .5f) shockwave(pos, std::min(1.5f, s));
     // fireball: bright core spheres growing fast, then smoke
     for (int i = 0; i < 10; i++) {
         vec3 v(rng.range(-1, 1), rng.range(0.2f, 1.2f), rng.range(-1, 1));
@@ -180,6 +181,14 @@ void Effects::explosion(vec3 pos, float s) {
     lights.push_back({pos + vec3(0, 1.5f, 0), vec3(7.f, 3.6f, 1.1f) * s, 32.f * s, 0.9f, 0.9f});
 }
 
+void Effects::trail(vec3 pos, vec3 back, float a, bool flame) {
+    const float g = rng.range(.55f, .72f); const vec3 j(rng.range(-.35f, .35f), rng.range(-.1f, .5f), rng.range(-.35f, .35f)); const float life = a > .9f ? rng.range(1.6f, 2.6f) : rng.range(.35f, .6f);
+    Particle s{pos, back * (2.5f * a) + j * a, vec3(g), life, life, .10f + .12f * a, .85f * a, 0, -.15f, 1.6f, true}; s.density = a > .9f ? .8f : .45f; add(s);
+    if (flame) add({pos + back * .05f, back * 5.f * a, glm::mix(vec3(1.f, .85f, .5f), vec3(1.f, .45f, .12f), rng.f()), .10f, .10f, .13f * std::sqrt(a), -.4f * a, 6.f, 0, 1.f, true});
+}
+void Effects::shockwave(vec3 pos, float s) {
+    for (int i = 0; i < 34; i++) { const float t = i * 2 * PI / 34 + rng.range(-.08f, .08f); const vec3 o(std::cos(t), 0, std::sin(t)); const float v = rng.range(17.f, 23.f) * s, g = rng.range(.50f, .66f), life = rng.range(.55f, .95f); Particle p{pos + o * .6f + vec3(0, .15f, 0), o * v + vec3(0, rng.range(.2f, 1.1f), 0), vec3(g, g * .95f, g * .86f), life, life, .35f * s, 2.4f * s, 0, -.2f, 3.2f, true}; p.density = .55f; add(p); }
+}
 void Effects::fire(vec3 pos, float life, float size) { fires.push_back({pos, life, size, 0}); }
 
 void Effects::update(float dt) {

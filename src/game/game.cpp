@@ -2,6 +2,7 @@
 #include "game/road_guidance.h"
 #include <cstring>
 #include "game/game.h"
+#include "game/city_config.h"
 #include "game/district_life.h"
 #include "game/street_awareness.h"
 #include "game/pace.h"
@@ -22,6 +23,11 @@ static constexpr float HOURS_PER_SECOND = 24.f / (48.f * 60.f); // one in-game d
 bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& opt) {
     renderer = r; input = in; window = w; opts = opt;
     hour = opt.hour; bindFlight();
+    std::string carsDoc,sitesDoc,armsDoc;
+    if(loadGameFile("data/vehicles.json",carsDoc) && loadGameFile("data/venues.json",sitesDoc) && loadGameFile("data/weapons.json",armsDoc)){
+        try{ cityData=city::load(carsDoc,sitesDoc,armsDoc); }
+        catch(const std::exception& ex){LOGE("City config rejected: %s",ex.what());}
+    }else LOGE("City data missing - using stock tables");
     showMap = opt.showMap;
     if (const char* e = getenv("BK_OVERLAY")) g_settings.perfOverlay = std::clamp(atoi(e), 0, 2); // debug
     if (const char* e = getenv("BK_MAPSORT")) nav.sort = std::clamp(atoi(e), 0, 9);
@@ -280,6 +286,11 @@ void Game::spawnTraffic(vec3 pp) {
     if (g.hit) pos.y = g.point.y;
     const auto area = district_life::area(world.data.districtAt(pos.x,pos.z),pos.x,pos.z);
     auto choose = [&]() -> const VehicleDef* {
+        const auto zone=world.data.districtAt(pos.x,pos.z);
+        int district=zone==District::Beach?1:zone==District::Residential?2:
+            zone==District::Industrial || zone==District::Port?3:zone==District::Glades?4:
+            zone==District::Downtown || zone==District::Midtown?0:5;
+        if(auto id=cityData.choose(district,aiRng.next()))if(auto car=vehicleLib.get(id))return car;
         if (area != district_life::Area::Other)
             if (const char* id = district_life::model(area,aiRng.next()))
                 if (auto* car = vehicleLib.get(id)) return car;
@@ -328,7 +339,7 @@ void Game::enterVehicle(Vehicle* v) {
                 jack.car = v->bodyId().GetIndexAndSequenceNumber();
                 jack.side = boardTime > 0 ? transfer.side : 0;
                 jack.roll = aiRng.f();
-                const bool armed = !gunAway && arsenal.current != W_FIST && arsenal.current != W_GRENADE && aimBlend > .35f;
+                const bool armed = !gunAway && arsenal.current != W_FIST && arsenal.def().slot != armory::Slot::Throwable && aimBlend > .35f;
                 jack.intent = street::reaction(jack.roll,armed,false);
                 driver.temper = jack.intent == street::Intent::Fight ? Ped::Brave : Ped::Timid;
                 if (boardTime > 0) jackOut(*v, driver);
@@ -347,6 +358,7 @@ void Game::enterVehicle(Vehicle* v) {
     }
     if (!v->occupied && !v->wrecked)
         for (auto& e : vehicles) if (e.v.get() == v && e.slot >= 0 && !e.stolen) { e.stolen = true; reportCrime(8.f, 1, v->position(), true); } // breaking into a parked car in front of an officer
+    arsenal.enterCar(); heldShot=false;
     current = v; v->driven = true;
     v->occupied = true;
     v->playerDriving = true; v->gentle = false;
@@ -377,6 +389,7 @@ void Game::exitVehicle(int side) {
     current->playerDriving = false;
     current->setInput({0, 0, 0, true}, FIXED_DT);
     current = nullptr;
+    arsenal.leaveCar(); heldShot=false;
     player.setEnabled(true);
     player.teleport(door, yaw);
     camDist = 4.2f;
@@ -946,7 +959,8 @@ void Game::update(float dt) {
     }
     if (!afloat() && a.coverPressed && !current && wastedTimer < 0 && bustedTimer < 0 && transfer.remaining <= 0 && !tumble.down) { takeCover(); if (getenv("BK_COVER")) LOGI("cover %d kind high=%d car=%d at %.1f %.1f", cover.on, cover.high, cover.car != nullptr, cover.home.x, cover.home.z); }
     if (a.jumpPressed) jumpQueued = true;
-    if (a.enterExitPressed && !flight.active && wastedTimer < 0) {
+    const bool usedVenue=visitVenue(dt,a.enterExitPressed && !flight.active && wastedTimer<0);
+    if (!usedVenue && a.enterExitPressed && !flight.active && wastedTimer < 0) {
         int shop = current ? -1 : counterNear(player.position());
         Vehicle* v = current ? current : nearestEnterable(4.5f);
         if (!current && shop >= 0) openShop(shop);
@@ -990,6 +1004,7 @@ void Game::update(float dt) {
     updateHolster(dt);
     updateBlasts(dt);
     updateAir(dt);
+    updateAirport(dt);
     updateCombat(dt);
     updateCover(dt);
     updateGarage(dt);
@@ -1025,11 +1040,16 @@ void Game::update(float dt) {
     // pedestrians
     {
         pedObstacles.clear();
+        peds.afterDark=hour<6 || hour>=19;
+        peds.rain=weather.wetnessAt(vec2(pp.x,pp.z));
         for (auto& e : vehicles) {
             Vehicle* v = e.v.get();
             vec3 vel = v->velocity();
-            if (glm::length(vel) < 2.5f || glm::length(v->position() - pp) > 180.f) continue;
-            pedObstacles.push_back({v->position(), v->rotation(), v->def.size * 0.5f, vel, v == current});
+            bool horn=e.ai && e.ai->honk>0;
+            bool rev=v->throttleAmount()>.68f && v->engineRevs()>2700;
+            bool light=peds.afterDark && (v->occupied || current==v);
+            if ((!horn && !rev && glm::length(vel)<.25f) || glm::length(v->position()-pp)>180.f)continue;
+            pedObstacles.push_back({v->position(), v->rotation(), v->def.size * 0.5f, vel, v == current,horn,rev,light});
         }
         for (auto& p : air.fleet) if (p.v->speed() > 2.5f && p.v->position().y < 7.f && glm::length(p.v->position() - pp) < 180.f) pedObstacles.push_back({p.v->position(), p.v->rotation(), vec3(2.6f, 1.2f, p.v->def.size.z * .5f), p.v->velocity(), p.v.get() == current});
         peds.cars.clear();
@@ -1579,10 +1599,8 @@ void Game::render() {
     if (opts.lineup > 0) renderLineup();
     effects.render(*renderer, cube, cam.pos);
     for (auto& g : grenades) {
-        mat4 m = glm::translate(mat4(1.f), g.pos) * glm::rotate(mat4(1.f), g.spin, glm::normalize(vec3(1, 0.3f, 0.2f))) * glm::scale(mat4(1.f), vec3(0.09f, 0.12f, 0.09f));
-        InstanceData inst = makeInstance(m, cam.pos);
-        inst.color = vec4(glm::pow(rgb(0x3a5a2a), vec3(2.2f)), 1);
-        renderer->draw(cube, inst);
+        mat4 m = glm::translate(mat4(1.f), g.pos); const float v = glm::length(g.vel); if (WEAPONS[g.weapon].slot != armory::Slot::Throwable && v > 1.f) { const vec3 f = g.vel / v, s = glm::normalize(glm::cross(std::fabs(f.y) > .95f ? vec3(1, 0, 0) : vec3(0, 1, 0), f)); m = m * mat4(vec4(s, 0), vec4(glm::cross(f, s), 0), vec4(f, 0), vec4(0, 0, 0, 1)) * glm::rotate(mat4(1.f), g.spin, vec3(0, 0, 1)); } else m = m * glm::rotate(mat4(1.f), g.spin, glm::normalize(vec3(1, 0.3f, 0.2f)));
+        if (GpuMesh* sm = shellMesh(g.weapon)) renderer->draw(sm, makeInstance(m, cam.pos));
     }
     {
         vec3 lp, lc; float lr;
@@ -1642,6 +1660,10 @@ void Game::render() {
     if (!bare) drawHud(L); lap("hud");
     CameraView shown = cam;
     shown.fovY = clampf(cam.fovY + g_settings.fovOffset * PI / 180.f, 0.5f, 2.2f);
+    if(!current && !gunAway && !cine.showing && aimBlend>0 && arsenal.optic()>1){
+        const float zoom=lerpf(1.f,arsenal.optic(),saturate(aimBlend));
+        shown.fovY=2.f*std::atan(std::tan(shown.fovY*.5f)/zoom);
+    }
     renderer->renderFrame(shown, L, head, (float)gameTime);
 }
 
@@ -2336,6 +2358,8 @@ void Game::drawPerfGraph(float x, float y, float w, float h) {
 }
 
 void Game::shutdown() {
+    grenades.clear();incendiaries.clear();
+    std::destroy_at(&airport); std::construct_at(&airport); // parts of it cannot be assigned
     flight={};
     saveProgress();
     audio.shutdown();
@@ -2352,3 +2376,5 @@ void Game::shutdown() {
     world.destroy(*renderer);
     physics.shutdown();
 }
+
+#include "airport/runtime.inl"

@@ -80,7 +80,11 @@ void Player::fixedUpdate(float dt, vec2 move, bool sprint, bool jump, bool straf
     prevPos = curPos; prevYaw = yaw; prevPose = pose;
     float mag = std::min(1.f, glm::length(move));
     float speed = pace::speedFor(mag);
-    if (sprint && mag > 0.3f && !strafe) speed = pace::SPRINT;
+    if (sprint && mag > 0.3f && !strafe) {
+        // Preserve base sprint. Fitness adds a rechargeable burst.
+        speed = pace::SPRINT*(1.f+.08f*conditioning*endurance);
+        endurance=std::max(0.f,endurance-dt/(8.f+8.f*conditioning));
+    } else endurance=std::min(1.f,endurance+dt*.13f);
     if (pose.limp > 0) speed = std::min(speed, lerpf(pace::SPRINT, pace::HURT, pose.limp)); // badly hurt, there is no running it off
     if (strafe) speed = std::min(speed, pace::STRAFE);
     character->UpdateGroundVelocity();

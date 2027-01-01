@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "retail": [
+    {"type":"Clothes","inventory":["outfits"],"register":true},
+    {"type":"Store","inventory":["tools","consumables"],"register":true},
+    {"type":"Burger","inventory":["food"],"register":true}
+  ],
+  "gym":{"name":"Jetstream Fitness","cardio":[1603,-1082],"bag":[1607,-1082]},
+  "drive_thru":{"name":"Redeye Burgers","spline":[[1540,-1061],[1540,-1085],[1540,-1107],[1555,-1110],[1570,-1107],[1570,-1085],[1570,-1061]],"board":1,"window":5,"radius":3.7,"price":12,"healing":45}
+}

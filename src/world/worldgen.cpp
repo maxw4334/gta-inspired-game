@@ -1,3 +1,4 @@
+#include "airport/layout.h"
 #include "world/worldgen.h"
 #include "builder/district.h"
 #include "world/kit_weights.h"
@@ -176,6 +177,7 @@ struct Gen {
     const MapEdits* edits = nullptr; const vec2* lotKey = nullptr; bool drawn = false, scatter = false; // scatter: things strewn about go by the roads as they were, so that an edit does not shuffle them
     std::vector<RoadEdge> baseEdges; struct Ring { vec2 at; float r, y; bool deck; struct Arm { float a, width; }; std::vector<Arm> arms; }; std::vector<Ring> rings;
     std::map<int, builder::coupling::Plan> coupled; // junctions touched by a drawn road: how far each road stops short, the corners, the one surface in the middle
+    std::vector<std::pair<float, bool>> areaY; // how high the grounds drawn by hand lie, once it has been settled
     const builder::coupling::End* seam(int node, const RoadEdge& e) const { if (coupled.empty()) return nullptr; auto it = coupled.find(node); if (it == coupled.end()) return nullptr; const int k = int(&e - w.edges.data()); for (auto& s : it->second.ends) if (s.arm.edge == k) return &s; return nullptr; }
 
     explicit Gen(WorldData& wd, uint32_t seed) : w(wd), rng(seed) {}
@@ -554,19 +556,23 @@ void furnish(BuildCtx& b, const Interior& in, LandmarkType t, Landmark& lm) {
     switch (t) {
     case LandmarkType::GunShop:
         counterCol = rgb(0x30343a);
-        // pegboard wall with rifles and pistols
-        box(vec3(cx, y + 2.0f, in.ia.y + 0.05f), vec3(cw + 1.f, 1.2f, 0.04f), rgb(0xb89a70), im, false);
-        for (int i = 0; i < 7; i++) {
-            float x = cx - cw + i * (2.f * cw / 6.f);
-            auto hang = [&](int w, float at, float up, float big) { // side on, muzzle to the left, on two pegs, a price tag under it
-                MeshBuilder g_; weaponShape(w, g_); for (auto& v : g_.verts) v.params[2] = 9; // lit by the shop's own lamps
-                m.append(g_, glm::translate(mat4(1.f), vec3(at, up, in.ia.y + 0.17f)) * glm::rotate(mat4(1.f), -PI * 0.5f, vec3(0, 1, 0)) * glm::scale(mat4(1.f), vec3(big)));
-                for (float peg : {-0.1f, 0.22f}) m.addBox(vec3(at - peg * big, up + 0.0f, in.ia.y + 0.13f), vec3(0.008f, 0.008f, 0.06f), rgb(0xa8acb0), ip);
-                m.addBox(vec3(at, up - 0.20f, in.ia.y + 0.10f), vec3(0.07f, 0.035f, 0.004f), rgb(0xf4f0e0), im);
-            };
-            hang(i % 3 == 0 ? 3 : i % 3 == 1 ? 4 : 2, x + 0.18f, y + 2.62f, 1.25f); // long guns above
-            hang(i % 3 == 1 ? 2 : 4 - i % 2, x + 0.18f, y + 2.08f, 1.15f);
-            for (float o : {-0.24f, 0.24f}) hang(1, x + o, y + 1.58f, 1.2f); // pistols at eye level
+        // the wall: a rack for each kind, its name over it, every gun side on with its price under it
+        box(vec3(cx, y + 1.95f, in.ia.y + 0.05f), vec3(cw + 1.f, 1.30f, 0.04f), rgb(0x3c3a38), im, false);
+        {
+            const Wall back = wallOf({cx - cw - 1.f, in.ia.y - 1.f}, {cx + cw + 1.f, in.ia.y + 0.09f}, y, 0); const float whole = 2 * cw + 2.f;
+            struct Rack { const char* name; std::initializer_list<int> guns; }; const Rack R[4] = {{"SMGS", {12, 2}}, {"SHOTGUNS", {13, 3, 14}}, {"RIFLES", {4, 7, 8, 15}}, {"HEAVY", {17, 18}}}; const float share[4] = {0.19f, 0.25f, 0.32f, 0.24f}; float u = 0.06f;
+            auto gun = [&](int w, vec3 at, float turn, float lean, float big) { MeshBuilder g_; weaponShape(w, g_); for (auto& v : g_.verts) v.params[2] = 9; /* lit by the shop's own lamps */ m.append(g_, glm::translate(mat4(1.f), at) * glm::rotate(mat4(1.f), turn, vec3(0, 1, 0)) * glm::rotate(mat4(1.f), lean, vec3(0, 0, 1)) * glm::scale(mat4(1.f), vec3(big))); };
+            for (int k = 0; k < 4; k++) {
+                const float wide = share[k] * (whole - 0.12f), x0 = back.at(u + 0.03f, 0, 0).x, x1 = back.at(u + wide - 0.03f, 0, 0).x, xm = (x0 + x1) * 0.5f, hx = std::fabs(x1 - x0) * 0.5f; u += wide;
+                box(vec3(xm, y + 1.90f, in.ia.y + 0.10f), vec3(hx, 1.02f, 0.012f), rgb(0xb89a70), im, false); for (float gx = -hx + 0.08f; gx < hx; gx += 0.16f) for (float gy = 0.96f; gy < 2.9f; gy += 0.16f) m.addBox(vec3(xm + gx, y + gy, in.ia.y + 0.1125f), vec3(0.006f, 0.006f, 0.001f), rgb(0x6a5638), im);
+                box(vec3(xm, y + 3.07f, in.ia.y + 0.12f), vec3(hx, 0.13f, 0.03f), rgb(0x1c1e20), ip, false); letters(m, back, R[k].name, u - wide * 0.5f, 3.0f, 0.07f, 0.15f, rgb(0xff9a30), MatParams(MAT_EMISSIVE, 1));
+                const int n = (int)R[k].guns.size(); int i = 0; for (int w : R[k].guns) { const float gy = y + 2.72f - i * (n > 3 ? 0.36f : n > 2 ? 0.48f : 0.62f); gun(w, vec3(xm + 0.20f, gy, in.ia.y + 0.20f), -PI * 0.5f, 0, 1.55f); i++;
+                    for (float peg : {0.02f, -0.26f}) m.addBox(vec3(xm + 0.20f + peg, gy + 0.012f, in.ia.y + 0.16f), vec3(0.006f, 0.006f, 0.05f), rgb(0xa8acb0), ip); m.addBox(vec3(x1 > x0 ? x1 - 0.14f : x0 - 0.14f, gy - 0.02f, in.ia.y + 0.125f), vec3(0.075f, 0.032f, 0.003f), rgb(0xf4f0e0), im); m.addBox(vec3(x1 > x0 ? x1 - 0.14f : x0 - 0.14f, gy - 0.02f, in.ia.y + 0.129f), vec3(0.050f, 0.006f, 0.001f), rgb(0x303234), im); }
+            }
+            // handguns under glass, along the counter's front edge, a light inside the case
+            static const int HAND[] = {9, 1, 10, 11, 6, 19}; const float top = y + 1.14f, zc = cz + 0.02f, half = cw - 0.35f; box(vec3(cx, top + 0.015f, zc), vec3(half, 0.015f, 0.26f), rgb(0x1a2a3c), im, false);
+            for (int i = 0; i < 6; i++) { const float x = cx - half + (i + 0.5f) * half / 3.f; gun(HAND[i], vec3(x - 0.10f, top + 0.060f, zc + 0.03f), PI * 0.5f, PI * 0.42f, 1.35f); m.addBox(vec3(x, top + 0.045f, zc + 0.19f), vec3(0.06f, 0.014f, 0.018f), rgb(0xf4f0e0), im); if (i) m.addBox(vec3(cx - half + i * half / 3.f, top + 0.12f, zc), vec3(0.005f, 0.09f, 0.25f), rgb(0xa8acb0), ip); }
+for (float sz : {-0.255f, 0.255f}) for (float up : {0.03f, 0.222f}) m.addBox(vec3(cx, top + up, zc + sz), vec3(half, 0.006f, 0.006f), rgb(0xa8acb0), ip); for (float sx : {-1.f, 1.f}) for (float sz : {-0.255f, 0.255f}) m.addBox(vec3(cx + sx * half, top + 0.125f, zc + sz), vec3(0.007f, 0.10f, 0.007f), rgb(0xa8acb0), ip); m.addBox(vec3(cx, top + 0.212f, zc - 0.24f), vec3(half, 0.007f, 0.010f), rgb(0xfff2d8), MatParams(MAT_EMISSIVE, 1)); // the panes themselves are so clean that one does not see them
         }
         // ammo shelves along the sides
         for (float zz = cz + 2.f; zz < in.iz.y - 3.f; zz += 2.2f)
@@ -1730,7 +1736,8 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
             quat q = glm::angleAxis(yaw, vec3(0, 1, 0)) * glm::angleAxis(-pitch, vec3(1, 0, 0));
             mat3 R = glm::mat3_cast(q);
             vec3 deckC(mid.x, yc - 0.6f, mid.y);
-            if (!e.drawn) ch.main.addOrientedBox(deckC, vec3(hw + 0.6f, 0.58f, plen * 0.5f + 0.05f), R, rgb(0xb8b4aa), MatParams());
+            const bool askew = e.drawn || glm::length(c0) + glm::length(c1) > 0.05f; // cut at an angle where it meets the next stretch
+            if (!askew) ch.main.addOrientedBox(deckC, vec3(hw + 0.6f, 0.58f, plen * 0.5f + 0.05f), R, rgb(0xb8b4aa), MatParams());
             else { // cut at its ends just as the road on it is: in a bend no corner of it stands up through the next stretch
                 auto wide = [&](vec3 l, vec3 r_) { const vec3 o = (l - r_) / std::max(glm::length(l - r_), 0.01f) * 0.6f; return std::pair{l + o - vec3(0, 0.03f, 0), r_ - o - vec3(0, 0.03f, 0)}; };
                 const auto [A0, A1] = wide(a0, a1); const auto [B0, B1] = wide(b0, b1); const vec3 dn(0, 1.16f, 0), in = (A0 + A1 + B0 + B1) * 0.25f - dn * 0.5f, grey = rgb(0xb8b4aa);
@@ -1761,7 +1768,7 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
                     const vec2 post = glm::mix(p0, p1, (k + 0.5f) / n) + side * (s * (hw + 0.3f)); bool open = k == n || joined(post); for (auto& o : g.rings) open |= glm::length(post - o.at) < o.r + 5.6f; // none across a roundabout
                     if (!open && start < 0) start = k;
                     if (open && start >= 0) {
-                        float u0 = (float)start / n, u1 = (float)k / n; if (e.drawn) { if (start == 0) u0 += (s > 0 ? c0.y : c0.x) * 1.04f / std::max(plen, 1.f); if (k == n) u1 += (s > 0 ? c1.y : c1.x) * 1.04f / std::max(plen, 1.f); } float um = (u0 + u1) * 0.5f, half = plen * (u1 - u0) * 0.5f;
+                        float u0 = (float)start / n, u1 = (float)k / n; if (askew) { if (start == 0) u0 += (s > 0 ? c0.y : c0.x) * 1.04f / std::max(plen, 1.f); if (k == n) u1 += (s > 0 ? c1.y : c1.x) * 1.04f / std::max(plen, 1.f); } float um = (u0 + u1) * 0.5f, half = plen * (u1 - u0) * 0.5f;
                         vec2 m2 = glm::mix(p0, p1, um);
                         vec3 rc = vec3(m2.x, lerpf(y0, y1, um) + 0.5f, m2.y) + vec3(side.x, 0, side.y) * (s * (hw + 0.3f));
                         ch.main.addOrientedBox(rc, vec3(0.25f, 0.5f, half + 0.05f), R, rgb(0xd0ccc4), MatParams());
@@ -1770,7 +1777,7 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
                     }
                 }
             }
-            if (!e.drawn) ch.boxes.push_back({deckC, vec3(hw + 0.6f, 0.58f, plen * 0.5f + 0.05f), q});
+            if (!askew) ch.boxes.push_back({deckC, vec3(hw + 0.6f, 0.58f, plen * 0.5f + 0.05f), q});
             else for (int k = 0; k < 4; k++) { // side by side, each as long as the road is there
                 const float u = (k + 0.5f) / 4.f, off = lerpf(-hw, hw, u) * (hw + 0.6f) / hw, from = lerpf(c0.x, c0.y, u), to = plen + lerpf(c1.x, c1.y, u); if (to - from < 0.2f) continue;
                 const float at = (from + to) * 0.5f / std::max(plen, 0.01f); const vec2 m2 = glm::mix(p0, p1, at) + side * off; ch.boxes.push_back({vec3(m2.x, lerpf(y0, y1, at) - 0.6f, m2.y), vec3((hw + 0.6f) * 0.25f, 0.58f, (to - from) * 0.5f + 0.05f), q}); }
@@ -1874,6 +1881,7 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
 #include "world/roadsigns.inl"
 #include "world/junctions.inl"
 #include "world/airfield.inl"
+#include "airport/build.inl"
 
 void buildIntersection(Gen& g, const RoadNode& n) {
     if (n.bridge || n.through || n.degree < 3 || n.ring) return;
@@ -2523,13 +2531,16 @@ void generateWorld(WorldData& w, uint32_t seed, const MapEdits* edits) {
 
     glades_homes::roads(g);
     tiers::rank(g); tiers::cut(g);
-    workGround(g); editRoads(g);
+    workGround(g);
+    if (!getenv("BK_MAP")) international::reserve(g);
+    editRoads(g);
     flattenRoads(g); levelAreas(g);
     flattenRural(g);
     carveTunnel(g);
     planHill(g, isles);
     levelPads(g, {isles.lookout, isles.light});
     levelPads(g, isles.villas);
+    if (!getenv("BK_MAP")) keepUnderRoads(g);
     // re-derive district map after flattening (heights changed only)
 
     // ---- landmarks: pick blocks nearest to target spots ----
@@ -2579,6 +2590,9 @@ void generateWorld(WorldData& w, uint32_t seed, const MapEdits* edits) {
     tiers::squares(g);
     hood::acrossCrossings(g);
     for (size_t i = 0; i < w.nodes.size(); i++) if (!g.coupled.count((int)i)) buildIntersection(g, w.nodes[i]);
+    for (size_t i = 0; i < w.nodes.size(); i++) if (w.nodes[i].degree == 2 && !g.coupled.count((int)i) && !w.nodes[i].ring) { // two roads that meet in a corner too sharp to cut them along: a round over the wedge between them
+        const RoadEdge* e[2] = {}; int k = 0; for (auto& o : w.edges) if (o.a == (int)i || o.b == (int)i) { if (k < 2) e[k] = &o; k++; } if (k != 2 || (!e[0]->drawn && !e[1]->drawn) || e[0]->tunnel || e[1]->tunnel) continue; auto way = [&](const RoadEdge* o) { return glm::normalize(w.nodes[o->a == (int)i ? o->b : o->a].pos - w.nodes[i].pos + vec2(1e-4f, 0)); }; if (glm::dot(way(e[0]), way(e[1])) < -0.3f) continue;
+        const RoadNode& n = w.nodes[i]; disc(g.chunk(n.pos), vec3(n.pos.x, n.y + 0.047f, n.pos.y), std::max(e[0]->width, e[1]->width) * 0.5f, 20, vec3(1), MatParams(MAT_ROAD, 0, 3, 14), true); }
     aprons(g);
     buildJunctions(g);
     buildSigns(g);
@@ -2666,6 +2680,7 @@ void generateWorld(WorldData& w, uint32_t seed, const MapEdits* edits) {
         { vec2 la, lz; buildLandmark(bc, bp - vec2(12, 9), bp + vec2(12, 9), LandmarkType::Bar, la, lz); }
     }
     airfield::level(g); airfield::build(g, seed);
+    if (!getenv("BK_MAP")) international::build(g,seed);
     glades_homes::lots(g,seed);
 
     // ---- glades: shacks and swamp trees ----
@@ -2819,6 +2834,7 @@ void learn(const builder::Prefab& p) {
     }
     if (p.collision == "box") m->boxes.push_back({c, h}); m->far_ = m->near_; m->mn = lo; m->mx = hi; learned()[p.id] = std::move(m);
 }
+float frontOf(const std::string& id) { const Info* i = find(id); return i ? i->front * PI / 180 : 0.f; }
 vec3 bay(const Placed& p, int i) { const Model* m = model(p.model); return p.pos + p.rot * ((m && i < (int)m->bays.size() ? m->bays[i] : vec3(0)) * p.scale); }
 bool blocks(const Placed& p, vec3 q, float pad, bool any) { // any: a small thing counts as well
     const Model* m = model(p.model); if (!m) return false; const vec3 lo = m->mn * p.scale, hi = m->mx * p.scale; if (!any && hi.x - lo.x < 3.f && hi.z - lo.z < 3.f) return false; const vec3 l = glm::conjugate(p.rot) * (q - p.pos); if (l.y < -4.f || l.y > hi.y + 1.f) return false;

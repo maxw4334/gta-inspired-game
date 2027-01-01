@@ -12,9 +12,9 @@ void Game::updateDriveBy(float dt) {
     static const char* test = getenv("BK_LEAN"); if (test) { a.leanOut = gameTime > 1.5; a.leanFire = gameTime > 3 && std::fmod(gameTime, 0.5) < 0.1; a.leanFirePressed = a.leanFire; if (current) camYaw = std::atan2(current->forward().x, current->forward().z) + (float)atof(test); } // debug: aims this far to the left of the nose
     const bool can = current && !current->wrecked && transfer.remaining <= 0 && wastedTimer < 0 && bustedTimer < 0 && !garage.open && !showMap && shopOpen < 0 && !racing() && !traffic.security.attempt.active && !carCard.open;
     bool want = can && a.leanOut;
-    if (want && !L.on && arsenal.current != W_PISTOL && arsenal.current != W_SMG) {
-        if (arsenal.total(W_SMG) > 0) arsenal.select(W_SMG); else if (arsenal.total(W_PISTOL) > 0) arsenal.select(W_PISTOL);
-        if (arsenal.current != W_PISTOL && arsenal.current != W_SMG) { want = false; if (L.calm <= 0) { showToast("You need a pistol or an SMG for that", 2.f); L.calm = 3.f; } }
+    if(want && !arsenal.selectDriveBy()){
+        want=false;
+        if(L.calm<=0){showToast("Equip a loaded sidearm or Micro-SMG",2.f);L.calm=3.f;}
     }
     L.calm -= dt; L.on = want;
     pace::ease(L.blend, L.rise, want ? 1.f : 0.f, want ? 9.f : 7.f, dt); L.blend = saturate(L.blend);
@@ -34,7 +34,7 @@ void Game::updateDriveBy(float dt) {
 vec3 Game::windowMuzzle() const {
     const mat4 m = current->bodyMatrix(alpha); const vec3 eye = current->def.eye; const float hw = current->def.size.x * 0.5f;
     const vec3 at = vec3(m * vec4(lean.side > 0 ? hw + 0.16f : -hw - 0.02f, eye.y - 0.10f, eye.z + 0.22f, 1));
-    return at + glm::normalize(cam.forward) * muzzleLength(arsenal.current);
+    return at + glm::normalize(cam.forward) * muzzleLength(arsenal.def().proxy);
 }
 
 void Game::leanPose(HumanPose& pose, vec3& seat) const {
@@ -47,7 +47,7 @@ void Game::leanPose(HumanPose& pose, vec3& seat) const {
 }
 
 void Game::leanGun(HumanPose& pose, BonePose& bp, const mat4& root) const { // the gun goes in that hand and points where he looks
-    pose.weapon = arsenal.current; const vec3 way = glm::normalize(glm::conjugate(glm::normalize(glm::quat_cast(mat3(glm::normalize(vec3(root[0])), glm::normalize(vec3(root[1])), glm::normalize(vec3(root[2])))))) * aimWay(camYaw, camPitch));
+    pose.weapon = arsenal.def().proxy; pose.gunLook = arsenal.current; pose.gunMods = arsenal.mods[arsenal.current]; const vec3 way = glm::normalize(glm::conjugate(glm::normalize(glm::quat_cast(mat3(glm::normalize(vec3(root[0])), glm::normalize(vec3(root[1])), glm::normalize(vec3(root[2])))))) * aimWay(camYaw, camPitch));
     const Xf& h = bp.b[lean.side > 0 ? B_HAND_L : B_HAND_R]; const vec3 x = glm::normalize(glm::cross(vec3(0, 1, 0), way)), y = glm::cross(way, x);
     bp.gun.q = glm::quat_cast(mat3(x, y, way)); bp.gun.p = h.p + h.q * vec3(0, -0.075f, 0) + y * 0.03f;
 }

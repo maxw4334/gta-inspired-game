@@ -435,17 +435,19 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
         if (ai.pocket > 0.02f && want <= len + conn) target += vec2(dn.y, -dn.x) * (ai.pocket * (want <= len ? 1.f : 1.f - (want - len) / std::max(conn, 1.f)));
     }
     if (std::fabs(ai.skirt) > 0.02f && want <= len + conn) target += vec2(dn.y, -dn.x) * ai.skirt;
+    if (wall) ai.pass = 0;
     if (ai.pass > 0) { // pulling out round something parked in the lane
         ai.pass -= dt;
         target -= (want <= len ? vec2(-dn.y, dn.x) : vec2(-ndir0.y, ndir0.x)) * ai.passBy;
     }
     // Keep clearing the junction before pulling over.
-    yield = yield && s > 5.f && want < len - 5.f;
+    yield = yield && !wall && s > 5.f && want < len - 5.f;
     if (yield && want <= len) {
         const auto& road = world->edges[ai.edge];
         const float margin = road.width*.5f - laneOffset(road,ai.lane,ai.from) - v.def.size.x*.5f;
         target += vec2(-dn.y, dn.x) * (clampf(margin - .25f, 0.f, 1.5f));
     }
+    if (wall) ai.swerve = 0;
     if (ai.swerve > 0) { ai.swerve -= dt; target += vec2(-dn.y, dn.x) * (ai.side * 2.6f); }
     vec3 f3 = v.forward();
     vec2 fwd = glm::normalize(vec2(f3.x, f3.z));
@@ -458,7 +460,7 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
         target += side*(clampf(offset,-room,room)-offset);
     };
     if(mouth && want>len && glm::dot(target-N.a,ndir0)>-2.f) constrain(N.a,ndir0);
-    else if(onSpan && s<15.f && want<len) constrain(L.a,dn);
+    else if(onSpan && want<len) constrain(L.a,dn);
     vec2 tr = target - p2;
     float ang = std::atan2(glm::dot(tr, right), std::max(glm::dot(tr, fwd), 0.1f));
     // Wheel angle for an arc through the target, never asking for more than about 0.6 g: drivers don't corner at the car's limit.
@@ -522,7 +524,7 @@ void TrafficSystem::drive(DriverAI& ai, Vehicle& v, const std::vector<TrafficBod
         }
         for (vec2 dir : {fwd, tdir}) {
             float ahead = glm::dot(rel, dir);
-            if (ahead < 0 || ahead > (path ? 145.f : 32.f)) continue;
+            if (ahead < 0 || ahead > (path ? 145.f : wall ? 110.f : 32.f)) continue;
             if (ahead > 32.f) {
                 // At highway speed the normal traffic lookahead isn't enough to stop.
                 const float lateral = std::fabs(rel.x*dir.y-rel.y*dir.x);

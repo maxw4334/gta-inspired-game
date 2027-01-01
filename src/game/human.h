@@ -117,6 +117,7 @@ struct HumanPose {
     float time = 0;
     float aim = 0;        // 0..1 weapon raised
     float aimPitch = 0;   // radians, + up
+    int gunLook = 0; unsigned gunMods = 0; // which gun is seen in the hands, if it is another than the one the pose is made for, and what is fitted to it
     int weapon = 0;       // WeaponId held (0 = fists / nothing)
     float punch = 0;      // 0..1 punch / throw progress
     bool twoHanded = false;
@@ -202,6 +203,7 @@ void riseBlend(const BonePose& lying, float fall, BonePose& bp);
 void risePose(HumanPose& pose, float fall);
 // Where the gun's muzzle is in world space for this pose.
 vec3 humanMuzzle(const mat4& root, const Skeleton& sk, const HumanPose& p);
+GpuMesh* shellMesh(int weapon); // something thrown or fired, in the air
 float muzzleLength(int weapon);
 float muzzleLength(int weapon);
 float strideLength(float speed);
