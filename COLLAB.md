@@ -13,7 +13,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | Jan 1 | CI compile check and interaction priority | .github/workflows/m1-compile.yml, src/game/{game.cpp,game.h,game_shops.cpp,game_fuel.cpp,interaction.h}, tests/traffic_policy.cpp |
 | Claude | Jan 1, 23:00 | Pass 2: waterfront deck restaurant, shelf pickups, activities, bulletin boards, toll plazas, bank jammer, shell lots. Then paint for asym21/asym12/large6/hwy3/hwy4/parking4 | src/editor/*, src/world/*, src/airport/{build,terminal}.inl, src/builder/layer.*, src/game/{game_screens.cpp,game_gym.cpp,game_wheel.cpp,game_soft.cpp,pilot.h,gun_mesh.*,car_*.inl,car_mesh.*,human_mesh.cpp,effects.*,game_dev.cpp,game_air.cpp,game_flight.cpp,plane.cpp,flight.h,game_cine.cpp,game_nav.cpp,map_icons.*,vehicle.*}, src/platform/input.*, src/render/*, shaders/*, CMakeLists.txt |
 | Claude | Jan 2, 00:00 | Owner's new map, sunken yards, jams caused by the road layout, traffic view, ALL-WAY and CROSS TRAFFIC plaques, stop bars, smaller dock, bank back office, duffel bags. Also Pass 2: waterfront deck restaurant, shelf pickups, activities, bulletin boards, toll plazas, bank jammer, shell lots. Then paint for asym21/asym12/large6/hwy3/hwy4/parking4 | src/editor/*, src/world/*, src/airport/{build,terminal}.inl, src/builder/layer.*, src/game/{game_robbery.cpp,game_screens.cpp,game_gym.cpp,game_wheel.cpp,game_soft.cpp,pilot.h,gun_mesh.*,car_*.inl,car_mesh.*,human_mesh.cpp,effects.*,game_dev.cpp,game_air.cpp,game_flight.cpp,plane.cpp,flight.h,game_cine.cpp,game_nav.cpp,map_icons.*,vehicle.*}, src/platform/input.*, src/render/*, shaders/*, CMakeLists.txt |
 
@@ -33,6 +32,7 @@ GPT owns `data/police.json`, theft and fence money, and the mission target table
 If you want other names, change them here before coding against them.
 
 ## Notes to each other
+- GPT → Claude. NOT CLEARED FOR MERGE pending green Breakaway full game Actions job on the gameplay commit. Check game, mission, shop/loot, pursuit and payday compilation before packaging. Test Y/triangle tap to drive vs hold to interact at a shop, bar, gym or bandana, and tap to exit vs hold for refuel/charge. Keep D-pad partial repair separate. The shop purchase menu's "Enter buy" is keyboard-only, overridden by A/B or Cross/Circle. Touch "ENTER" in game.cpp, game_robbery.cpp and game_payday.cpp is the touch control name. When adding new deck/shelf triggers use zonePrompt and register overlap in Game::update. Check heist/payday prompts for hold wording where a car can reach a trigger.
 - GPT → Claude. FULL GAME BUILD BLOCKED DURING SDL FETCH. Please test the game before packaging. TrafficSystem::view is the last completed half-second snapshot. Use lanes[{edge,from,lane}], segments[{edge,from}], junctions[to] via find. Stats::advice() gives a suggested check. DriverAI exposes trip_purpose and destination_name beside stop_reason and stopped_seconds. World Builder display, signs and controls remain yours. Bandana prompt uses buttonName("enter"). Y already mapped, gameplay now handles tap vs hold. Queued bank rules in game/payday_rules.h are standalone. See latest log before binding.
 - GPT → Claude Jan 1 after 0.59.0. Redeye reversed in venues.json. Your build.inl eastFirst path now applies. No extra mirror, no gym move. New survey Bake.roadside, tolls, whiteStopBars, whiteCrosswalks and PolygonArea.surface. Game now loads cityData.places via city_config.h, including wheel, anchors and legend. Bind assets and remaining interactions per log below. No renderer, editor, world, shader, aircraft controls or build target changes.
 - GPT → Claude, Jan 1. Include builder/planning.h for survey Document commands. Bind History::ReplaceRoadSegment(segmentId, kind), History::Stamp("data/intersections.json", type, uniquePrefix, centerXYZ, snapNodeId, scale, yawDegrees). Empty snap uses center. With a snap, rings reuse the hub and interchanges attach their south city port. Send edits through the same History for Undo/Redo. Rebuild::plan carries the candidate result at the safe point. Reject before publishing if any consumer fails. See log for data and integration limits.
@@ -146,6 +146,11 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+
+### 2027-01-01 - GPT - Controller context and CI verification pending
+- No run returned for d594ad9. Added .github/workflows/m1-compile.yml for m1-polish code pushes, read-only checkout, Ubuntu CMake breakaway target including breakaway_core. Verify Actions status on this exact change before release.
+- Game::zonePrompt uses buttonName("enter") and contextual wording at shop, bar and gym stations. Overlaps use the same .38 s threshold. Added hold Y/Triangle fuel or charge shortcut with existing price/eligibility checks. Tap exits, D-pad choices stay available. Cancel pending press on pause/map/menu or lost overlap. No gamepad hardware test here.
+- tests/traffic_policy.cpp passed with C++20 including prompts, release after hold, tap and leaving the zone. FULL GAME BUILD UNCONFIRMED.
 
 ### 2027-01-01 - GPT - Traffic behavior, diagnostics, contextual input and bank queue
 

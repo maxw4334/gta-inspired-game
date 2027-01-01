@@ -780,6 +780,21 @@ void Game::fixedStep(float dt) {
     if (race.stage == Race::Running || race.stage == Race::Over) stepRaceClock(dt);
 }
 
+int Game::workoutZone() const {
+    auto& site=cityData.venue;
+    if(current||!airport.ready||!site.enabled||wastedTimer>=0||bustedTimer>=0||
+       flight.active||shopOpen>=0)return 0;
+    auto at=playerTargetPos();
+    if(at.y<=0||at.y>=6)return 0;
+    city::Point here{at.x,at.z};
+    return city::distance(here,site.cardio)<1.55f?1:city::distance(here,site.bag)<1.55f?2:0;
+}
+
+std::string Game::zonePrompt(const char* verb){
+    return interaction::prompt(buttonName("enter"),verb,input->lastDevice==InputDevice::Touch,
+        input->lastDevice==InputDevice::Gamepad&&nearestEnterable(4.5f));
+}
+
 void Game::update(float dt) {
     if (static int testFrames = 0; getenv("BK_TEST_QUALITY") && ++testFrames % 5 == 0 && testFrames <= 90) {
         const int k = testFrames / 5; // debug: anti-aliasing, shadows and the desktop's light, changed while running
@@ -818,6 +833,7 @@ void Game::update(float dt) {
         vec3 at = current ? current->position() : player.position(); nav.pointer = vec2(at.x + WORLD_HALF, at.z + WORLD_HALF) / (2 * WORLD_HALF); nav.pointing = false;
     } else if (showMap && !paused) updateMapPointer(dt);
     input->mapOpen = showMap;
+    if(paused||showMap||dev.open||garage.open||shopOpen>=0)contextButton={};
     if (!paused && !input->consoleCommand.empty() && input->consoleCommand!="traffic") {
         showToast(devCommand(input->consoleCommand),3.f);
         input->consoleCommand.clear();
@@ -954,13 +970,15 @@ void Game::update(float dt) {
         auto& action = input->a;
         action.aim = action.fire = action.firePressed = action.coverPressed = false;
     }
-    bool doorTap=false;
-    if(input->lastDevice==InputDevice::Gamepad&&!current&&!paused&&!showMap&&shopOpen<0&&
+    bool doorTap=false,zoneHold=false;
+    pumpShortcut=false;
+    if(input->lastDevice==InputDevice::Gamepad&&!flight.active&&!paused&&!showMap&&shopOpen<0&&!garage.open&&
        (a.enterExitPressed||contextButton.pending)){
         vec3 at{};
         const bool maskZone=training()&&mission.stage<2&&!player.outfit.mask&&
             glm::length(player.position()-world.data.landmarks[mission.place].pos)<18.f;
-        bool overlap=nearestEnterable(4.5f)&&(maskZone||counterNear(player.position())>=0||
+        bool pumpZone=current&&canPumpShortcut();
+        bool overlap=current?pumpZone:nearestEnterable(4.5f)&&(maskZone||workoutZone()||counterNear(player.position())>=0||
             heistChoice(at)!=0||paydayChoice(at)!=0);
         if(overlap||contextButton.pending){
             int count=0;auto ids=SDL_GetGamepads(&count);bool down=false;
@@ -968,7 +986,9 @@ void Game::update(float dt) {
                 down|=SDL_GetGamepadButton(pad,SDL_GAMEPAD_BUTTON_NORTH);
             SDL_free(ids);
             auto action=contextButton.tick(a.enterExitPressed,down,overlap,dt);
-            input->a.enterExitPressed=action==interaction::Action::Use;
+            zoneHold=action==interaction::Action::Use;
+            pumpShortcut=zoneHold&&pumpZone;
+            input->a.enterExitPressed=zoneHold&&!pumpShortcut;
             doorTap=action==interaction::Action::Door;
         }
     }else contextButton={};
@@ -995,7 +1015,7 @@ void Game::update(float dt) {
         int shop = current||doorTap ? -1 : counterNear(player.position());
         Vehicle* v = current ? current : nearestEnterable(4.5f);
         if (!current && shop >= 0) openShop(shop);
-        else if (v) {
+        else if (v&&!zoneHold) {
             bool entering = !current;
             vec3 from = player.position();
             float facing = player.yaw;
@@ -1804,6 +1824,9 @@ void Game::drawHud(const Lighting& L) {
                 const char* what = !v.def.esc || !v.esc ? "ESC OFF" : v.escWork > 0.12f ? "ESC" : "ESC SPORT"; const bool on = v.escWork > 0.12f;
                 if (!on || std::fmod(gameTime, 0.16) < 0.10) ui::text(bx - 220 * s, by + 78 * s, what, 15 * s, on ? vec4(1, 0.72f, 0.15f, 1) : vec4(1, 0.72f, 0.15f, 0.6f));
             }
+        } else if (int station=workoutZone();station&&gym.remaining<=0&&gym.cooldown<=0) {
+            auto hint=zonePrompt(station==1?"run on treadmill":"train on heavy bag");
+            ui::text(W*.5f,H*.7f,hint.c_str(),22*s,vec4(1),1);
         } else if (counterNear(player.position()) >= 0 || shopOpen >= 0) {
             drawShopPrompt(W, H, s);
         } else if (Vehicle* v = heist.act.what == 0 && payday.act.what == 0 && wastedTimer < 0 && bustedTimer < 0 && transfer.remaining <= 0 && !traffic.security.attempt.active && !cover.on && !grapple.on && !(aimBlend > 0.4f) ? nearestEnterable(inFight() ? 2.2f : 4.5f) : nullptr; v && [&] {

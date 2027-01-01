@@ -17,6 +17,12 @@ bool Game::atPump(vec3 at) const {
 
 bool Game::atCharger(vec3 at) const { for (auto& c : world.data.chargers) if (glm::length(vec2(c.x - at.x, c.z - at.z)) < 4.6f && std::fabs(c.y - at.y) < 3.f) return true; return false; }
 
+bool Game::canPumpShortcut() const {
+    if(!current||current->wrecked||current->speed()>=.7f||wantedStars||garage.open||
+       input->a.throttle>.2f||!g_settings.fuel||pump.busy||current->fuel>=.97f)return false;
+    return current->def.ev?atCharger(current->position()):atPump(current->position());
+}
+
 void Game::updateFuel(float dt) {
     pump.dark = std::max(0.f, pump.dark - dt * 1.6f);
     if (!current || current->wrecked) { pump.busy = 0; return; }
@@ -67,8 +73,10 @@ void Game::updateFuel(float dt) {
     const int fill = std::max(1, (int)std::ceil((1.f - v.fuel) * FULL));
     if (!hurt && !thirsty) return;
     char one[40], two[40]; snprintf(one, sizeof one, v.def.ev ? "Charge $%d" : "Refuel $%d", fill); snprintf(two, sizeof two, "Partial repair $%d", fix);
+    if(thirsty&&input->lastDevice==InputDevice::Gamepad)
+        snprintf(one,sizeof one,"%s $%d (hold %s)",v.def.ev?"Charge":"Refuel",fill,buttonName("enter"));
     offer(thirsty ? one : nullptr, hurt ? two : nullptr);
-    if (thirsty && (a.choiceA || (test && !hurt))) { if (money <= 0) showToast("No money", 1.5f); else { pump = {}; pump.busy = 1; if (audioOk) audio.playUI(Sfx::Click, 0.8f, 0.7f); } }
+    if (thirsty && ((pumpShortcut&&!a.choiceB) || a.choiceA || (test && !hurt))) { if (money <= 0) showToast("No money", 1.5f); else { pump = {}; pump.busy = 1; if (audioOk) audio.playUI(Sfx::Click, 0.8f, 0.7f); } }
     else if (hurt && (a.choiceB || test)) { if (money < fix) showToast("Not enough money", 1.5f); else { money -= fix; pump = {}; pump.busy = 2; } }
 }
 

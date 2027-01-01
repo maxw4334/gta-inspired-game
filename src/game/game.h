@@ -87,6 +87,10 @@ public:
 private:
     friend class Editor; // src/editor: the World Builder, a program of its own
     interaction::TapHold contextButton;
+    int workoutZone() const;
+    bool pumpShortcut=false;
+    bool canPumpShortcut() const;
+    std::string zonePrompt(const char* verb);
     bool bare = false;   // nothing drawn over the picture
     Renderer* renderer = nullptr;
     Input* input = nullptr;
