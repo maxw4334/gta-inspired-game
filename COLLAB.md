@@ -13,6 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
+| GPT | Jan 1 | Mission beats, shop interactions, NPCs, district fleet, weapon data + PSIA adapters | src/airport/*, src/game/{game.cpp,game.h,game_missions.cpp,game_save.cpp,game_shops.cpp,game_combat.cpp,peds.*,city*}, data/{vehicles,weapons,venues}.json, tests/city* |
 | Claude | Dec 31, 23:20 | 0.57: buildings from a kit, harbor, waterfront, shelf filters. Next: a job at the harbor, an electric crossover, buttons and paint for asym21/asym12/large6/hwy3/hwy4 | src/editor/*, src/world/*, src/builder/layer.*, src/game/{game_dev.cpp,game_air.cpp,game_flight.cpp,plane.cpp,flight.h,game_cine.cpp,game_nav.cpp,map_icons.*,vehicle.*,car_cabin.inl}, src/render/*, shaders/*, CMakeLists.txt |
 
 
