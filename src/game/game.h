@@ -1,5 +1,7 @@
 #include "game/pilot.h"
 #pragma once
+#include "game/dispatch_radio.h"
+namespace builder { struct StreetIndex; }
 #include "game/interaction.h"
 #include "airport/operations.h"
 #include "game/city.h"
@@ -411,6 +413,11 @@ private:
     float wantedHeat = 0, unseenTime = 0, unitSpawnTimer = 0, losTimer = 0, crimeCooldown = 0, ramCooldown = 0; bool wantedSpotted = false;
     float bustTimer = 0, bustedTimer = -1;
     bool officerSees = false; float sightHold = 0; // what the last look found; a blink of cover is not losing them
+    dispatch::Radio policeRadio;
+    const dispatch::Call* beginDispatch();
+    std::shared_ptr<builder::StreetIndex> streetNames;
+    builder::StreetIndex& streetIndex();
+    std::string dispatchStreet(vec3 at);
     bool copsSeePlayer = false;
     vec3 lastSeenPos{0};
     void reportCrime(float heat, int minStars, vec3 at, bool copMustSee = false, float hearing = 1e6f);
