@@ -34,6 +34,7 @@ inline constexpr Profile palette[]={
     {"Highways","hwy3","3-Lane one-way",3,0,65,16,0,false},
     {"Highways","hwy4","4-Lane one-way",4,0,65,20,0,false},
     {"Highways","highway","Divided 2+2",2,2,65,18,2,false},
+    {"3-Lane","parking4","4-Lane perpendicular parking",2,2,25,26,0,true},
 };
 inline const Profile& profile(S id){
     for(auto& p:palette)if(p.id==id)return p;
@@ -145,7 +146,7 @@ inline Plan build(P center,std::vector<Arm> arms){
         float stop=e.crossing?3.5f:0.f;
         P post=base+d*stop-r*(e.half+1);
         auto sign=[&](Sign s,P at,P facing,int mph=0){out.signs.push_back({s,a.edge,at,facing,mph});};
-        if(in&&a.control!=Control::Free&&!p.freeway()){
+        if(in&&a.control!=Control::Free&&(!p.freeway()||p.id=="ramp")){
             e.bar=true;
             e.stopBar={base+d*stop+r*(split-in*w-p.median*.5f),base+d*stop+r*(split-p.median*.5f)};
             if(a.control==Control::Light){
@@ -163,7 +164,8 @@ inline Plan build(P center,std::vector<Arm> arms){
         auto& a=out.ends[i];auto& b=out.ends[(i+1)%n];
         auto& pa=profile(a.arm.kind);auto& pb=profile(b.arm.kind);
         P p=a.seam.b,q=b.seam.a;
-        bool highway=pa.freeway()||pb.freeway();
+        bool terminal=(pa.id=="ramp"&&pb.walk)||(pb.id=="ramp"&&pa.walk);
+        bool highway=!terminal&&(pa.freeway()||pb.freeway());
         bool gore=highway&&gap[i]<.8f&&(pa.id=="ramp"||pb.id=="ramp");
         float len=glm::length(q-p);
         float h=transition?len/3:std::min({len*.35f,a.back*.5f,b.back*.5f});
@@ -192,7 +194,7 @@ inline Plan build(P center,std::vector<Arm> arms){
         }
         if(gore)out.shoulders.push_back({out.gores.back()[1],out.gores.back()[2]});
         else if(highway)out.shoulders.push_back(curve);
-        else if(pa.walk&&pb.walk)out.curbs.push_back(curve);
+        else if(terminal||(pa.walk&&pb.walk))out.curbs.push_back(curve);
         out.apron.push_back(a.seam.a);
         if(std::abs(cross(q-p,a.arm.dir))<.0001f&&std::abs(cross(q-p,b.arm.dir))<.0001f)curve={p,q};
         out.apron.insert(out.apron.end(),curve.begin(),curve.end()-1);
