@@ -9,9 +9,10 @@ This is a personal test project and is not distributed.
 | ![Aerial](docs/aerial.jpg) | ![Night](docs/night.jpg) |
 | ![Coral Keys](docs/keys.jpg) | ![Touch controls](docs/touchcar.jpg) |
 
-## Status: version 0.58.0
+## Status: version 0.59.0
 
 Latest changes:
+- **0.59:** every car's screens are live: map, route, next turn, song, speed and range, on seven kinds of dashboard from a cassette radio to one bent pane of glass, dark at night; a gym with a treadmill and a punching bag one works at, a drive-thru with its board, window and lot, and a modeled airliner at the gates.
 - **0.58:** ground that stays under every road and junction whatever the brush does to it, bridges and ramps whose decks follow the road, country corners eased into curves; the World Builder turns things by key, wheel and number, with an arrow that shows the front; six new cars (an electric crossover with a full-width light bar and a two-screen dashboard, a flat-sided electric truck, two family sedans, two hybrids); 21 guns with suppressors, sights and longer magazines, a grenade launcher and a rocket launcher, racks, cases and stat cards in the gun shop; Port Solace International Airport; the owner's January map.
 - **0.57:** buildings put together from parts (setback towers, podiums, twin towers with a bridge, round and cut-corner towers, curved and terraced resorts, courts with pools, corner drums, lofts, strip malls, barrel-roofed sheds, tank yards), a working harbor on the north shore where container ships berth, are unloaded by cranes and sail, imported cars on the wharf, three restaurants on the water with moorings and evening boats, more on the beach, rooms behind the windows by day, floodlights that light the ground, and 88 more models in the World Builder with filters by district.
 - **0.56:** four planes to fly from the airfield and a seaplane at its mooring, with cockpit and chase views; the World Builder shapes the land (raise, lower, flatten, smooth, slope, new land, shoreline), lays out parking lots, parks and plazas, sets traffic lights and stop signs, raises and lowers bridges, and places missions; the owner's own map is the city now, with its roundabouts, boulevard and new bridges; read-outs for drift, stability control and anti-lock that show what the car does.
@@ -45,7 +46,7 @@ Latest changes:
 - **0.31:** saves where you are, cover, bailing out of moving cars, locks, alarms and trackers on parked cars.
 - **0.30:** Fresh Coat Auto workshop: performance parts, paint, wheels, tint, owned cars.
 
-Next: a longer airliner and business jet, gym and drive-thru fittings, dashboards that show the live map, buttons and paint for the new road widths, and the west third of the map.
+Next: World Builder road modes, cursor readouts, intersections to stamp and areas of any shape; buttons and paint for the new road widths; the west third of the map.
 
 Working now:
 - **World:** a procedural 4×4 km map (seed 1337).

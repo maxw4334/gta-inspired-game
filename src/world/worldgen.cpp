@@ -1,5 +1,6 @@
 #include "airport/layout.h"
 #include "world/worldgen.h"
+#include <nlohmann/json.hpp>
 #include "builder/district.h"
 #include "world/kit_weights.h"
 #include "world/terrain_edit.h"

@@ -53,6 +53,9 @@ void build(Gen& g,uint32_t seed){
         buildLandmark(b,{x-10,-1096},{x+10,-1073},x==1555?LandmarkType::Burger:LandmarkType::Store,a,z,x==1555?0:1,x==1555?"Redeye Burgers":"Jetstream Fitness");
     }
     venueLot(g,1536,1617,-1074.5f,-1060,1570);
-    driveThru(g,{1543.4f,2,-1085},-1,{1564,2,-1085},1,1540,1570,-1107,-1064); // knots 1 and 5 of data/venues.json
+    // Which way round the lane goes is in data/venues.json: west side first, or, with the driver next to the building, east side first.
+    bool eastFirst=false; { std::string doc; if(loadGameFile("data/venues.json",doc))if(auto j=nlohmann::json::parse(doc,nullptr,false);!j.is_discarded())try{eastFirst=j.at("drive_thru").at("spline").at(1).at(0).get<float>()>1555;}catch(...){} }
+    if(eastFirst)driveThru(g,{1565.4f,2,-1085},1,{1546,2,-1085},-1,1570,1540,-1107,-1064);
+    else driveThru(g,{1543.4f,2,-1085},-1,{1564,2,-1085},1,1540,1570,-1107,-1064);
 }
 }
