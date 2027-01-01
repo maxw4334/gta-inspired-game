@@ -176,6 +176,7 @@ struct Gen {
     const MapEdits* edits = nullptr; const vec2* lotKey = nullptr; bool drawn = false, scatter = false; // scatter: things strewn about go by the roads as they were, so that an edit does not shuffle them
     std::vector<RoadEdge> baseEdges; struct Ring { vec2 at; float r, y; bool deck; struct Arm { float a, width; }; std::vector<Arm> arms; }; std::vector<Ring> rings;
     std::map<int, builder::coupling::Plan> coupled; // junctions touched by a drawn road: how far each road stops short, the corners, the one surface in the middle
+    std::vector<std::pair<float, bool>> areaY; // how high the grounds drawn by hand lie, once it has been settled
     const builder::coupling::End* seam(int node, const RoadEdge& e) const { if (coupled.empty()) return nullptr; auto it = coupled.find(node); if (it == coupled.end()) return nullptr; const int k = int(&e - w.edges.data()); for (auto& s : it->second.ends) if (s.arm.edge == k) return &s; return nullptr; }
 
     explicit Gen(WorldData& wd, uint32_t seed) : w(wd), rng(seed) {}
@@ -1730,7 +1731,8 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
             quat q = glm::angleAxis(yaw, vec3(0, 1, 0)) * glm::angleAxis(-pitch, vec3(1, 0, 0));
             mat3 R = glm::mat3_cast(q);
             vec3 deckC(mid.x, yc - 0.6f, mid.y);
-            if (!e.drawn) ch.main.addOrientedBox(deckC, vec3(hw + 0.6f, 0.58f, plen * 0.5f + 0.05f), R, rgb(0xb8b4aa), MatParams());
+            const bool askew = e.drawn || glm::length(c0) + glm::length(c1) > 0.05f; // cut at an angle where it meets the next stretch
+            if (!askew) ch.main.addOrientedBox(deckC, vec3(hw + 0.6f, 0.58f, plen * 0.5f + 0.05f), R, rgb(0xb8b4aa), MatParams());
             else { // cut at its ends just as the road on it is: in a bend no corner of it stands up through the next stretch
                 auto wide = [&](vec3 l, vec3 r_) { const vec3 o = (l - r_) / std::max(glm::length(l - r_), 0.01f) * 0.6f; return std::pair{l + o - vec3(0, 0.03f, 0), r_ - o - vec3(0, 0.03f, 0)}; };
                 const auto [A0, A1] = wide(a0, a1); const auto [B0, B1] = wide(b0, b1); const vec3 dn(0, 1.16f, 0), in = (A0 + A1 + B0 + B1) * 0.25f - dn * 0.5f, grey = rgb(0xb8b4aa);
@@ -1761,7 +1763,7 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
                     const vec2 post = glm::mix(p0, p1, (k + 0.5f) / n) + side * (s * (hw + 0.3f)); bool open = k == n || joined(post); for (auto& o : g.rings) open |= glm::length(post - o.at) < o.r + 5.6f; // none across a roundabout
                     if (!open && start < 0) start = k;
                     if (open && start >= 0) {
-                        float u0 = (float)start / n, u1 = (float)k / n; if (e.drawn) { if (start == 0) u0 += (s > 0 ? c0.y : c0.x) * 1.04f / std::max(plen, 1.f); if (k == n) u1 += (s > 0 ? c1.y : c1.x) * 1.04f / std::max(plen, 1.f); } float um = (u0 + u1) * 0.5f, half = plen * (u1 - u0) * 0.5f;
+                        float u0 = (float)start / n, u1 = (float)k / n; if (askew) { if (start == 0) u0 += (s > 0 ? c0.y : c0.x) * 1.04f / std::max(plen, 1.f); if (k == n) u1 += (s > 0 ? c1.y : c1.x) * 1.04f / std::max(plen, 1.f); } float um = (u0 + u1) * 0.5f, half = plen * (u1 - u0) * 0.5f;
                         vec2 m2 = glm::mix(p0, p1, um);
                         vec3 rc = vec3(m2.x, lerpf(y0, y1, um) + 0.5f, m2.y) + vec3(side.x, 0, side.y) * (s * (hw + 0.3f));
                         ch.main.addOrientedBox(rc, vec3(0.25f, 0.5f, half + 0.05f), R, rgb(0xd0ccc4), MatParams());
@@ -1770,7 +1772,7 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
                     }
                 }
             }
-            if (!e.drawn) ch.boxes.push_back({deckC, vec3(hw + 0.6f, 0.58f, plen * 0.5f + 0.05f), q});
+            if (!askew) ch.boxes.push_back({deckC, vec3(hw + 0.6f, 0.58f, plen * 0.5f + 0.05f), q});
             else for (int k = 0; k < 4; k++) { // side by side, each as long as the road is there
                 const float u = (k + 0.5f) / 4.f, off = lerpf(-hw, hw, u) * (hw + 0.6f) / hw, from = lerpf(c0.x, c0.y, u), to = plen + lerpf(c1.x, c1.y, u); if (to - from < 0.2f) continue;
                 const float at = (from + to) * 0.5f / std::max(plen, 0.01f); const vec2 m2 = glm::mix(p0, p1, at) + side * off; ch.boxes.push_back({vec3(m2.x, lerpf(y0, y1, at) - 0.6f, m2.y), vec3((hw + 0.6f) * 0.25f, 0.58f, (to - from) * 0.5f + 0.05f), q}); }
@@ -2530,6 +2532,7 @@ void generateWorld(WorldData& w, uint32_t seed, const MapEdits* edits) {
     planHill(g, isles);
     levelPads(g, {isles.lookout, isles.light});
     levelPads(g, isles.villas);
+    keepUnderRoads(g);
     // re-derive district map after flattening (heights changed only)
 
     // ---- landmarks: pick blocks nearest to target spots ----
@@ -2579,6 +2582,9 @@ void generateWorld(WorldData& w, uint32_t seed, const MapEdits* edits) {
     tiers::squares(g);
     hood::acrossCrossings(g);
     for (size_t i = 0; i < w.nodes.size(); i++) if (!g.coupled.count((int)i)) buildIntersection(g, w.nodes[i]);
+    for (size_t i = 0; i < w.nodes.size(); i++) if (w.nodes[i].degree == 2 && !g.coupled.count((int)i) && !w.nodes[i].ring) { // two roads that meet in a corner too sharp to cut them along: a round over the wedge between them
+        const RoadEdge* e[2] = {}; int k = 0; for (auto& o : w.edges) if (o.a == (int)i || o.b == (int)i) { if (k < 2) e[k] = &o; k++; } if (k != 2 || (!e[0]->drawn && !e[1]->drawn) || e[0]->tunnel || e[1]->tunnel) continue; auto way = [&](const RoadEdge* o) { return glm::normalize(w.nodes[o->a == (int)i ? o->b : o->a].pos - w.nodes[i].pos + vec2(1e-4f, 0)); }; if (glm::dot(way(e[0]), way(e[1])) < -0.3f) continue;
+        const RoadNode& n = w.nodes[i]; disc(g.chunk(n.pos), vec3(n.pos.x, n.y + 0.047f, n.pos.y), std::max(e[0]->width, e[1]->width) * 0.5f, 20, vec3(1), MatParams(MAT_ROAD, 0, 3, 14), true); }
     aprons(g);
     buildJunctions(g);
     buildSigns(g);
