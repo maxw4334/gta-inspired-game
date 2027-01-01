@@ -13,6 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
+| GPT | Jan 1 | Redeye flow, social/venue/vehicle services, toll and coastal metadata, pushback | data/{vehicles,venues,intersections,services}.json, src/game/{city*,neighborhood*,game_police.cpp,game_shops.cpp,traffic.cpp}, src/airport/{operations.h,runtime.inl}, src/builder/{planning.h,document.*}, tests/{planning,neighborhood,city}.cpp |
 | Claude | Jan 1, 20:00 | World Builder: cursor readout, road modes, elevation steps, snapping, intersections to stamp, polygon areas, underground and traffic overlay, on your planning.h. Then paint for asym21/asym12/large6/hwy3/hwy4/parking4 | src/editor/*, src/world/*, src/airport/{build,terminal}.inl, src/builder/layer.*, src/game/{game_screens.cpp,game_gym.cpp,gun_mesh.*,car_*.inl,car_mesh.*,human_mesh.cpp,effects.*,game_dev.cpp,game_air.cpp,game_flight.cpp,plane.cpp,flight.h,game_cine.cpp,game_nav.cpp,map_icons.*,vehicle.*}, src/render/*, shaders/*, CMakeLists.txt |
 
 
