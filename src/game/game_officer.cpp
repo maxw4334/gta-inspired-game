@@ -51,7 +51,8 @@ void Game::updateOrders(float dt) {
         static const char* const FIRST[] = {"Police! Stay right where you are!", "Police! Don't move!", "Hold it! Hands where I can see them!"}, * const CAR[] = {"Get out of the vehicle, now!", "Engine off! Step out of the car!", "Out of the vehicle! Slowly!"},
             * const AGAIN[] = {"I said don't move!", "Stand still! Last warning!", "Listen to me! Stop walking!"}, * const RUN[] = {"Stop! Police!", "Running! Suspect is running!", "You're only making this worse!"}, * const CUFF[] = {"Stay just like that. Don't move.", "Good. Keep those hands out.", "Watch the hands. I'm moving in."};
         const char* say_ = o.stage == Orders::Chase ? (current ? "Suspect is leaving in a vehicle!" : any(aiRng, RUN)) : o.stage == Orders::Cuff ? any(aiRng, CUFF) : current ? any(aiRng, CAR) : o.told ? any(aiRng, AGAIN) : any(aiRng, FIRST);
-        say("Officer", say_, near_->pos, 2.4f); o.told++; o.speak = aiRng.range(3.4f, 5.2f);
+        const bool leaving = current && o.stage != Orders::Cuff; if (leaving && !policeRadio.allowExitOrder(speed, 0.f, nd)) o.speak = 0.5f; // not shouted after a car that is long gone, nor over the radio
+        else { say("Officer", say_, near_->pos, 2.4f); o.told++; o.speak = aiRng.range(3.4f, 5.2f); }
     }
     // ---- the stun gun
     if (o.shock >= 0) {

@@ -412,7 +412,7 @@ private:
     int starsDue = 0; float starGap = 0; // more stars on their way, and the wait until the next
     float wantedHeat = 0, unseenTime = 0, unitSpawnTimer = 0, losTimer = 0, crimeCooldown = 0, ramCooldown = 0; bool wantedSpotted = false;
     float bustTimer = 0, bustedTimer = -1;
-    bool officerSees = false; float sightHold = 0; // what the last look found; a blink of cover is not losing them
+    bool officerSees = false, interceptAhead = true; vec2 lastSeenWay{0}; int lastSeenEdge = -1; float lastSeenSpeed = 0, edgeCheck = 0; bool fastRoad(int edge) const; int roadAt(vec3 p) const; float searchFor(int stars, bool spotted) const; float sightHold = 0; // what the last look found; a blink of cover is not losing them
     dispatch::Radio policeRadio;
     const dispatch::Call* beginDispatch();
     std::shared_ptr<builder::StreetIndex> streetNames;
