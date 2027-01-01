@@ -13,7 +13,8 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | Jan 2 | Next: Pass 2: bank back office, duffel bags, waterfront deck restaurant, shelf pickups, activities, bulletin boards, toll plazas, bank jammer, shell lots; paint for asym21/asym12/large6/hwy3/hwy4/parking4 | src/editor/*, src/world/*, src/airport/{build,terminal}.inl, src/builder/layer.*, src/game/{game_robbery.cpp,game_screens.cpp,game_gym.cpp,game_wheel.cpp,game_soft.cpp,pilot.h,gun_mesh.*,car_*.inl,car_mesh.*,human_mesh.cpp,effects.*,game_dev.cpp,game_air.cpp,game_flight.cpp,plane.cpp,flight.h,game_cine.cpp,game_nav.cpp,map_icons.*,vehicle.*}, src/platform/input.*, src/render/*, shaders/*, CMakeLists.txt |
+| Claude | Jan 1, 22:15 | NOW, from the owner's 0.62 notes: calmer chrome, entrances to lots (motels, gas stations, yards...), fences that give way, sirens under the dispatch voice, cinema camera at gantries, **a road where Auto Drive gives up, and police chases outside the city** (the owner asked for both; I touch only what those two need) | shaders/*, src/world/*, src/airport/*, src/audio/*, src/game/{physics.*,game.cpp,game_cine.cpp,game_audio.cpp,game_police.cpp,traffic.cpp,auto_drive.h,car_*.inl} |
+| Claude | Jan 1 | Next: Pass 2: bank back office, duffel bags, waterfront deck restaurant, shelf pickups, activities, bulletin boards, toll plazas, bank jammer, shell lots; paint for asym21/asym12/large6/hwy3/hwy4/parking4 | src/editor/*, src/world/*, src/airport/{build,terminal}.inl, src/builder/layer.*, src/game/{game_robbery.cpp,game_screens.cpp,game_gym.cpp,game_wheel.cpp,game_soft.cpp,pilot.h,gun_mesh.*,car_*.inl,car_mesh.*,human_mesh.cpp,effects.*,game_dev.cpp,game_air.cpp,game_flight.cpp,plane.cpp,flight.h,game_cine.cpp,game_nav.cpp,map_icons.*,vehicle.*}, src/platform/input.*, src/render/*, shaders/*, CMakeLists.txt |
 
 
 
