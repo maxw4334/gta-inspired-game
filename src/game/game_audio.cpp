@@ -187,6 +187,7 @@ void Game::updateAudio(float dt) {
     std::copy(used, used + AUDIO_CARS, carSlots);
 
     // ---- sirens and the helicopter
+    s.sirenDuck = policeRadio.playing() ? 0.56f : 1.f; // 5 dB
     if (wantedStars > 0) {
         std::vector<std::pair<float, Vehicle*>> cops;
         for (auto& u : units) if (u.car && !u.car->wrecked && u.mode == PoliceUnit::Chase) {

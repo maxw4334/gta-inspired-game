@@ -257,7 +257,9 @@ private:
             if (s.fade < 0.002f && !live) s.fade = 0;
             s.synth.control(s.c.engineOn ? s.c.rpm : 0.f, s.c.load, s.c.speed, s.c.slip, s.c.brake, s.c.wet, s.c.offRoad, s.c.scrape, s.doppler, bt, s.c.engineOn ? s.c.motor : -1.f, s.c.surface);
     }
+    float sirenLevel = 1;
     void sirenControl(int i, float bt) {
+            if (i == 0) sirenLevel += (sc.sirenDuck - sirenLevel) * (1.f - std::exp(-bt * (sc.sirenDuck < sirenLevel ? 9.f : 2.5f)));
             SirenSlot& s = sirens[i]; const SirenSound& c = sc.sirens[i];
             if (s.key != c.key && s.fade < 0.004f) { s.key = c.key; s.now = place(c.pos, 16.f); s.lfo = rng.f(); }
             bool live = s.key && s.key == c.key;
@@ -293,7 +295,7 @@ private:
                 float f = 2.f * std::sin(PI * 1500.f / sr); // the horn's own ring; nothing much below 500 Hz comes out
                 s.b1 += f * s.b2; s.b2 += f * (x - s.b1 - 0.9f * s.b2);
                 float y = (s.b2 * 0.8f + (x - s.b1) * 0.25f) * s.fade * 0.34f;
-                return y;
+                return y * sirenLevel;
     }
     float planeRaw() {
                 const double f = (34.0 + 58.0 * planePower) * planeDoppler / 48000.0; planeA += f; planeA -= std::floor(planeA); planeB += f * 0.503; planeB -= std::floor(planeB);

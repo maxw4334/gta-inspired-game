@@ -50,16 +50,17 @@ void Game::updateCine(float dt) {
 
 // How often each is chosen, going by the speed and where the car is.
 float Game::cineShare(int shot) const {
+    const bool under = world.gantryNear(current->position(), current->forward(), 22.f, 60.f + cine.pace * 2.5f); // no view from above with a sign coming that would go through the picture
     const float v = cine.pace; const bool whole = current->condition() > 0.8f; // a crumpled bonnet stands in the way
-    if (cine.slow) return shot == Cine::Wide ? 1.f : shot == Cine::Crane && !inTunnel ? 0.35f : inTunnel && shot == Cine::Hero ? 1.f : 0.f;
+    if (cine.slow) return shot == Cine::Wide ? (under ? 0.05f : 1.f) : shot == Cine::Hero && under ? 1.f : shot == Cine::Crane && !inTunnel && !under ? 0.35f : inTunnel && shot == Cine::Hero ? 1.f : 0.f;
     switch (shot) {
     case Cine::Hero: return 2.4f;
     case Cine::Windscreen: return whole && v > 8.f ? 0.7f : 0.f;
     case Cine::Flank: return 0.7f;
     case Cine::Kerb: return v > 7.f ? 3.2f : 0.f;
-    case Cine::Crane: return inTunnel ? 0.f : 2.4f;
+    case Cine::Crane: return inTunnel || under ? 0.f : 2.4f;
     case Cine::Shoulder: return 0.8f;
-    default: return inTunnel ? 0.f : v < 9.f ? 1.2f : 0.35f;
+    default: return inTunnel || under ? 0.f : v < 9.f ? 1.2f : 0.35f;
     }
 }
 
@@ -87,6 +88,7 @@ bool Game::cineCamera(vec3& want, vec3& f, float& fov) {
     const mat4 m = current->bodyMatrix(alpha); const quat q0 = current->interpRotation(alpha); const vec3 at = current->interpPosition(alpha), fwd = q0 * vec3(0, 0, 1);
     const float hw = current->def.size.x * 0.5f, hl = current->def.size.z * 0.5f, spd = current->speed();
     if (c.shot == Cine::Kerb && ((glm::length(at - c.spot) > 46.f && glm::dot(at - c.spot, fwd) > 0) || c.hidden > 0.6f)) c.left = 0;
+    if ((c.shot == Cine::Crane || c.shot == Cine::Wide) && !c.manual && c.age > 1.2f && world.gantryNear(at, fwd, 20.f, 14.f + spd * 1.2f)) c.left = 0; // down from there before the sign
     if (c.left <= 0 || c.shot < 0) {
         bool ok = false; static const char* only = getenv("BK_CINE"); // debug: these pictures and no others, in this order: digits
         if (only) { const int s = only[(size_t)(++c.tries) % std::strlen(only)] - '0'; ok = cineBegin(std::clamp(s, 0, Cine::SHOTS - 1)); if (ok) LOGI("cine: %d at %.1f m/s", s, spd); }

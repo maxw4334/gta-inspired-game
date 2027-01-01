@@ -61,7 +61,8 @@ void planJunctions(Gen& g) {
             end.halt = !major;
             end.crossing = town && !e.bridge && !e.rural && !e.boulevard && !coral && n.control != RoadNode::Yield && back + 6.f < len * 0.45f;
             end.back = back;
-            end.stop = std::min(back + (end.crossing ? 4.85f : end.halt && (e.bridge || n.ring) ? 2.9f : 1.4f), len * 0.45f); // on a deck the road across begins right at the line: no nose in it
+            end.stop = std::min(back + (end.crossing ? 4.85f : end.halt && (e.bridge || n.ring) ? 2.9f : 1.4f), len * (e.bridge && len < 20.f && w.nodes[e.a == (int)i ? e.b : e.a].degree == 2 ? 0.62f : 0.45f)); // a short last stretch with nothing at its other end: the line may lie further back on it, clear of the road across
+            // on a deck the road across begins right at the line: no nose in it
         }
     }
     LOGI("Junctions: %d with lights, %d where the smaller road stops, %d all-way (%d because no road runs on across)", count[RoadNode::Lights], count[RoadNode::Yield], count[RoadNode::AllWay], lone);

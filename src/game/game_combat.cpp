@@ -340,7 +340,7 @@ void Game::updateCombat(float dt) {
         input->a.aim = gameTime > from; const bool on = gameTime > from + 1.f && std::fmod(gameTime, 0.5) < 0.1; static bool was = false; input->a.firePressed = on && !was; input->a.fire = on; was = on;
     }
     const Actions& a = input->a;
-    effects.update(dt);
+    effects.update(dt); world.updateFences(*renderer, physics, playerTargetPos(), dt);
     hitMarker = std::max(0.f, hitMarker - dt);
     hurtFlash = std::max(0.f, hurtFlash - dt * 1.5f);
     shake *= std::exp(-6.f * dt); bloom *= std::exp(-7.f * dt);

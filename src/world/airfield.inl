@@ -124,13 +124,7 @@ void parked(Gen& g, int kind, vec3 p, float yaw, vec3 paint, vec3 trim, bool in 
 }
 
 void fence(Gen& g, vec2 a, vec2 b) { // chain link on posts, three strands of wire on top
-    const float len = glm::length(b - a); const vec2 d = (b - a) / len; const int n = std::max(1, (int)std::round(len / 3.f)); const float step = len / n; const vec3 zinc = rgb(0x9aa0a2); const MatParams P_(MAT_PAINT);
-    for (int i = 0; i <= n; i++) { const vec2 p = a + d * (step * i); const float y = std::min(GROUND, g.w.heightAt(p.x, p.y)); auto& ch = g.chunk(p); ch.detail.addBox(vec3(p.x, y + 1.15f, p.y), vec3(0.03f, 1.25f, 0.03f), zinc, P_); if (i == n) break;
-        const vec2 q = p + d * step; const vec3 A(p.x, GROUND, p.y), B(q.x, GROUND, q.y); auto pt = [&](float t, float h) { return glm::mix(A, B, t) + vec3(0, h, 0); };
-        ch.detail.addTube(pt(0, 2.15f), pt(1, 2.15f), 0.022f, 0.022f, 4, zinc, P_); for (float h : {2.27f, 2.38f}) ch.trim.addTube(pt(0, h), pt(1, h), 0.007f, 0.007f, 3, zinc, P_);
-        for (int k = -5; k < 8; k++) for (float s : {1.f, -1.f}) { float t0 = k * 0.125f, t1 = t0 + 0.68f, h0 = 0.05f, h1 = 2.12f; if (t0 < 0) { h0 += (h1 - h0) * (-t0 / 0.68f); t0 = 0; } if (t1 > 1) { h1 -= (2.07f) * ((t1 - 1) / 0.68f); t1 = 1; } if (h1 <= h0) continue; if (s < 0) { t0 = 1 - t0; t1 = 1 - t1; } ch.trim.addTube(pt(t0, h0), pt(t1, h1), 0.006f, 0.006f, 3, zinc, P_); } }
-    const vec2 m = (a + b) * 0.5f; const int pieces = std::max(1, (int)std::ceil(len / 60.f)); (void)m;
-    for (int i = 0; i < pieces; i++) { const vec2 c = a + d * (len * (i + 0.5f) / pieces); const float half = len * 0.5f / pieces; g.chunk(c).boxes.push_back({vec3(c.x, GROUND + 1.1f, c.y), std::fabs(d.x) > 0.5f ? vec3(half, 1.1f, 0.05f) : vec3(0.05f, 1.1f, half)}); }
+    chainRun(&g, nullptr, {a.x, GROUND, a.y}, {b.x, GROUND, b.y}, 2.4f, rgb(0x9aa0a2));
 }
 
 void build(Gen& g, uint32_t seed) {

@@ -22,7 +22,7 @@ public:
     void movePlaced(size_t i, const Placed& to) { if (i < data.placed.size()) data.placed[i] = to; } // only the picture, while it is being dragged
     GpuMesh* shapeOf(Renderer& r, const std::string& model); // for the one still in the hand
     // The whole city again after an edit: made on any thread, put in place on the main one.
-    struct ChunkSum { uint64_t mesh[7]{}, boxes = 0; };
+    struct ChunkSum { uint64_t mesh[9]{}, boxes = 0; };
     struct Next { std::unique_ptr<WorldData> data; std::vector<uint32_t> night; std::vector<ChunkSum> sums; };
     static std::unique_ptr<Next> build(uint32_t seed, const MapEdits& edits);
     void replace(Renderer& r, Physics& p, Next& n);
@@ -38,12 +38,23 @@ public:
     std::vector<Lamp> lamps;
     std::vector<FallenLamp> fallen;
     float poleAcross(vec3 from, vec3 to, float room) const; // how far along (0..1) the first street lamp, signal or sign stands in the way, with so much room round it; 2: none
+    bool gantryNear(vec3 p, vec3 way, float behind, float ahead) const; // a sign over the road he is on, no further off than this
     int lampHit(vec3 at, quat rot, vec3 half, vec3 step) const; // a standing lamp that a box moving by step would run into, or -1
     void nightLamps(vec3 focus, std::vector<Lighting::Lamp>& out) const; // the street lamps round here
     void knockLamp(Physics& p, int i, vec3 vel);
     void updateLamps(Physics& p, vec3 player);   // once per physics step
 
+    // Fences give way a bay at a time: struck, one lies down flat where it stood, on the far side. Up again once he has gone far away.
+    struct FencePos { int chunk = -1, bay = -1; explicit operator bool() const { return chunk >= 0; } };
+    FencePos fenceHit(vec3 at, quat rot, vec3 half, vec3 step) const; // a standing bay that a box moving by step would run into
+    const FenceBay& fenceAt(FencePos f) const { return fences[f.chunk].bays[f.bay]; }
+    void layFence(Renderer& r, Physics& p, FencePos f, vec3 vel, vec3 where);
+    void updateFences(Renderer& r, Physics& p, vec3 player, float dt); // once a frame
 private:
+    struct Fences { MeshBuilder geo[2]; std::vector<FenceBay> bays; std::vector<uint8_t> down; size_t own = 0, verts[2]{}, idx[2]{}; GpuMesh* mesh[2]{}; JPH::BodyID body; }; std::vector<Fences> fences; // by chunk; own...: how much of it the city brought along
+    struct FlatBay { FencePos at; GpuMesh* mesh[2]{}; vec3 foot{0}, axis{1, 0, 0}; float age = 0, to = 1.5f; }; std::vector<FlatBay> flat;
+    std::vector<std::vector<uint32_t>> fenceCells; static constexpr float FENCE_CELL = 16.f; static constexpr int FENCE_N = (int)(CHUNKS * CHUNK_SIZE / FENCE_CELL);
+    void takeFences(ChunkData& c, int chunk); void raiseFences(Renderer& r, Physics& p, int chunk); void fenceBody(Physics& p, int chunk); void hideFlat(Renderer& r, int chunk); void mapFences(); void dropFlat(Renderer& r, size_t i);
     static void weigh(const WorldData& d, std::vector<ChunkSum>& out); std::vector<ChunkSum> sums; JPH::BodyID ground;
     struct Shape { GpuMesh *whole = nullptr, *plain = nullptr; float radius = 1; }; std::map<std::string, Shape> shapes; // of the placed things, by model
     struct Vessel { size_t placed; int which; JPH::BodyID body; int slip = -1; }; std::vector<Vessel> vessels; std::vector<JPH::BodyID> placedBodies; struct Solid { JPH::BodyID body; size_t parts = 0; }; std::vector<Solid> solid; // of each chunk

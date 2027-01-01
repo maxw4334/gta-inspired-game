@@ -13,6 +13,7 @@ inline constexpr struct { unsigned bit; const char* name; } TAGS[] = {{Beachfron
 struct Info { const char *id, *category, *name; unsigned tags = 0; int front = 0; }; // front: which way its door or driveway looks, in degrees from +z (0, 90 is +x, 180, 270)
 struct Model {
     MeshBuilder near_, far_;           // all of it; what is left of it in the distance
+    MeshBuilder fence[2]; std::vector<FenceBay> fences; // as in ChunkData: each that stands on the map has its own
     std::vector<CollisionBox> boxes;
     std::vector<Plant> plants;
     std::vector<vec3> bays;            // where a car can be kept, or where somebody stands: the place's own marks

@@ -145,6 +145,7 @@ void main() {
     // derivatives up front (uniform control flow): road uv → world frame for wet reflections
     vec3 dpx = dFdx(world), dpy = dFdy(world);
     mat2 duv = mat2(dFdx(vUV), dFdy(vUV));
+    vec3 nx_ = dFdx(vNormal), ny_ = dFdy(vNormal); float bend = min(0.5 * (dot(nx_, nx_) + dot(ny_, ny_)), 0.18), chrome = 0.0; // how far the surface turns within a pixel; bright trim
     vec3 V = normalize(-vRel);
     vec3 albedo = vColor.rgb;
     float ao = vColor.a;
@@ -415,6 +416,8 @@ void main() {
         else if (coat == 2u) { spec = 0.05; gloss = 8.0; worn = max(worn, 0.9); }
         else if (coat == 3u) { albedo = mix(albedo * 1.12, albedo.gbr * 0.7 + albedo * 0.35, pow(1.0 - face, 1.4)); spec = 0.7; gloss = 110.0; }
         if (camDist < 9.0 && (coat & 1u) == 0u && coat != 2u) albedo *= 1.0 + (hash12(floor(vLocal.xz * 900.0) + floor(vLocal.y * 900.0)) - 0.5) * 0.10 * (1.0 - camDist / 9.0);
+        bool trim_ = vParams.w == 3u && vParams.z != 77u && !cabin; // bright trim: brushed, a broad calm sheen and no little picture of the street
+        if (trim_) { chrome = 1.0; albedo *= 0.62; }
         albedo *= mix(0.72, 1.06, face);
         if (vParams.z == 77u && (vUV.x > 0.01 || vUV.y > 0.01)) { // crashed: scraped to primer and metal, crumpled paint gone dull
             vec2 q = abs(vNormal.x) > 0.6 ? vLocal.zy : abs(vNormal.y) > 0.6 ? vLocal.xz : vLocal.xy;
@@ -436,7 +439,7 @@ void main() {
         else if (kind == 2u) { float cr = noise2(q * 240.0) * 0.6 + noise2(q * 95.0) * 0.4; albedo *= 0.90 + 0.22 * cr * near + 0.10 * (1.0 - near); spec = 0.20; gloss = 34.0; }
         else if (kind == 3u) albedo *= 0.75 + 0.5 * mix(0.5, noise2(vLocal.xz * 330.0), near);
         else if (kind == 4u) { float gr = noise2(vec2(vLocal.x * 7.0 + vLocal.z * 5.0, (vLocal.y + vLocal.z * 0.3) * 120.0)); albedo *= 0.62 + 0.75 * gr; spec = 0.45; gloss = 90.0; }
-        else if (kind == 5u) { spec = 0.60; gloss = 60.0; albedo *= 0.94 + 0.12 * noise2(vec2(vLocal.x * 20.0, vLocal.y * 700.0)) * near; }
+        else if (kind == 5u) { spec = 0.20; gloss = 14.0; albedo *= 0.55; albedo *= 0.94 + 0.12 * noise2(vec2(vLocal.x * 20.0, vLocal.y * 700.0)) * near; }
         else if (kind == 6u) { spec = 0.55; gloss = 160.0; }
         else if (kind == 8u) { albedo = vec3(0.0); }
         else if (kind == 9u) { albedo *= 0.80 + 0.40 * mix(0.5, noise2(q * 300.0) * 0.5 + noise2(q * 37.0) * 0.5, near); albedo += albedo * pow(1.0 - max(dot(n, -normalize(vRel)), 0.0), 3.0) * 0.9; spec = 0.0; } // suede: a nap that catches the light at the edges
@@ -616,6 +619,10 @@ void main() {
     }
 #endif
     vec3 H = normalize(L + V);
+    // A highlight is never finer than the surface turns from one pixel to the next: what would flicker is spread out instead
+    // (Kaplanyan and others 2016, Tokuyoshi and Kaplanyan 2019).
+    if (gloss > 1.0) gloss = max(2.0 / (2.0 / (gloss + 2.0) + bend) - 2.0, 1.0);
+    float lobe = chrome > 0.5 ? 40.0 : max(2.0 / (2.0 / 902.0 + bend) - 2.0, 1.0);
     vec3 specular = vec3(0.0);
     if (ndl > 0.0 && spec > 0.0) specular = g.sunColor.rgb * spec * pow(max(dot(n, H), 0.0), gloss) * sh * g.sunDir.w * ndl * (gloss + 8.0) / 8.0 * 0.15;
     // Moon light
@@ -684,22 +691,23 @@ void main() {
         hall = (mix(vec3(0.16, 0.15, 0.13), vec3(0.40, 0.37, 0.32), smoothstep(-0.1, 0.6, R.y)) + vec3(1.0, 0.94, 0.84) * tubes * 0.5) / max(g.ambientSky.w, 0.2);
         if (mat != MAT_PAINT && spec > 0.0) refl = hall * min(spec, 0.8) * (0.10 + 0.6 * fres);
     }
-    if (cabin) refl = mix(refl, vec3(dot(refl, vec3(0.30, 0.59, 0.11))), 0.55) * (indoor ? 0.45 : 1.0) * (vParams.w == 5u ? 0.8 : 0.35); // through the windows, not straight from the sky
+    if (cabin) refl = mix(refl, vec3(dot(refl, vec3(0.30, 0.59, 0.11))), 0.55) * (indoor ? 0.45 : 1.0) * (vParams.w == 5u ? 0.5 : 0.35); // through the windows, not straight from the sky
     if (room && mat == MAT_SIDEWALK && n.y > 0.5) refl += lampsHere * (0.035 + fres * 0.5);
     bool burnt = (uint(max(vInst.w, 0.0) + 0.5) & 16u) != 0u;
     if (mat == MAT_PAINT && burnt) { refl *= 0.15; specular *= 0.1; }
     else if (mat == MAT_PAINT) {
         // clear coat: a sharp, thin mirror over the colour. Below the horizon it shows the street, not the sky.
-        float coat = 0.045 + 0.75 * fres;
+        float coat = chrome > 0.5 ? 0.16 + 0.34 * fres : 0.045 + 0.75 * fres;
         vec3 ground = (g.ambientGround.rgb * 0.8 + g.sunColor.rgb * g.sunDir.w * max(g.sunDir.y, 0.0) * 0.16) * vec3(0.75, 0.74, 0.72);
         float line = smoothstep(-0.04, 0.10, R.y);
         // a darker band where buildings and trees stand against the sky
         vec3 env = mix(ground, skyWithClouds(vec3(R.x, max(R.y, 0.03), R.z)) * mix(0.55, 1.0, smoothstep(0.05, 0.45, R.y)), line);
+        if (chrome > 0.5) env = mix(ground, mix(g.fogColor.rgb, g.skyZenith.rgb, clamp(R.y * 1.3, 0.0, 1.0)) * 0.85, smoothstep(-0.45, 0.55, R.y));
         if (room) env = mix(vec3(0.05), vec3(0.30, 0.28, 0.25), smoothstep(-0.2, 0.4, R.y)) / max(g.ambientSky.w, 0.2) + lampsHere * 1.6;
         if (roofed) env = hall;
         if (bore) env = mix(vec3(0.03) / max(g.ambientSky.w, 0.2), boreEnv, smoothstep(-0.05, 0.10, R.y));
         refl = env * coat * mix(0.4, 1.0, ao) * (1.0 - worn);
-        if (ndl > 0.0) specular += (1.0 - worn) * g.sunColor.rgb * pow(max(dot(n, H), 0.0), 900.0) * 18.0 * sh * g.sunDir.w * ndl;
+        if (ndl > 0.0) specular += (1.0 - worn) * g.sunColor.rgb * pow(max(dot(n, H), 0.0), lobe) * 18.0 * (lobe / 900.0) * sh * g.sunDir.w * ndl;
     }
     if (cabin && vParams.w == 8u) { // a mirror: sky, a skyline fixed to the compass, and the ground sliding past
         R = n; // the mesh says where it looks
@@ -804,7 +812,7 @@ void main() {
 #ifdef CHARACTER
     float mirror = 0.0; const bool moves = true;
 #else
-    float mirror = cabin || leaf || indoor && !bore ? 0.0 : mat == MAT_PAINT ? (burnt ? 0.0 : (0.045 + 0.75 * fres) * mix(0.4, 1.0, ao) * (1.0 - worn)) : spec > 0.03 && gloss > 30.0 ? shine : 0.0;
+    float mirror = cabin || leaf || indoor && !bore ? 0.0 : mat == MAT_PAINT ? (burnt ? 0.0 : (chrome > 0.5 ? 0.16 + 0.34 * fres : 0.045 + 0.75 * fres) * mix(0.4, 1.0, ao) * (1.0 - worn)) : spec > 0.03 && gloss > 30.0 ? shine : 0.0;
     const bool moves = !still && !indoor && !cabin;
 #endif
     if (g.jitter.z < 0.5) mirror = 0.0;
@@ -812,7 +820,7 @@ void main() {
     outMirror = mirror > 0.0 ? vec4(min(refl, vec3(60.0)) * haze, mirror * haze) : vec4(0.0);
     if (mirror > 0.0) refl = vec3(0.0);
     outMotion = motionOf(vBefore);
-    outSurface = vec4(packDir(n), clamp(mat == MAT_PAINT ? 0.02 : !ground_ && gloss > 55.0 ? 0.03 : sqrt(2.0 / (gloss + 2.0)), 0.0, 1.0), moves ? KIND_MOVES : KIND_STILL);
+    outSurface = vec4(packDir(n), clamp(mat == MAT_PAINT ? chrome > 0.5 ? 0.32 : sqrt(0.0004 + bend) : !ground_ && gloss > 55.0 ? 0.03 : sqrt(2.0 / (gloss + 2.0)), 0.0, 1.0), moves ? KIND_MOVES : KIND_STILL);
 #endif
 #ifdef RICH
     outBase = vec4(0.0);

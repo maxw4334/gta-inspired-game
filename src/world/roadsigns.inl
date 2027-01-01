@@ -90,6 +90,7 @@ void gantry(Gen& g, vec2 at, float y, vec2 dir, float width, const std::string& 
     ChunkData& ch = g.chunk(at);
     vec2 side(-dir.y, dir.x); float half = width * 0.5f + 1.3f, yaw = std::atan2(side.x, side.y);
     vec3 c(at.x, y, at.y), s3(side.x, 0, side.y), n(-dir.x, 0, -dir.y); MatParams paint(MAT_PAINT);
+    g.w.gantries.push_back({c, dir, half});
     for (float s : {-1.f, 1.f}) {
         vec3 f = c + s3 * (s * half); float foot = std::min(y, g.w.heightAt(f.x, f.z)) - 0.5f, top = y + 7.6f;
         ch.main.addBox(vec3(f.x, (foot + top) * 0.5f, f.z), vec3(0.16f, (top - foot) * 0.5f, 0.16f), SIGN_POST, paint, yaw);

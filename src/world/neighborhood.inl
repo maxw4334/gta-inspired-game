@@ -18,7 +18,7 @@ void fence(ChunkData& ch, vec2 a, vec2 b, float y, Fence kind, vec3 col, float t
     const float len = glm::length(b - a); if (len < 0.5f || kind == Fence::None) return;
     const vec2 d = (b - a) / len; const vec3 u(d.x, 0, d.y); const vec3 au = glm::abs(u), an(au.z, 0, au.x); const vec2 mid = (a + b) * 0.5f;
     const float thick = kind == Fence::Hedge ? 0.32f : kind == Fence::Wall ? 0.10f : 0.03f;
-    ch.boxes.push_back({vec3(mid.x, y + tall * 0.5f, mid.y), au * (len * 0.5f) + an * std::max(thick, 0.06f) + vec3(0, tall * 0.5f, 0)});
+    if (kind == Fence::Hedge || kind == Fence::Wall) ch.boxes.push_back({vec3(mid.x, y + tall * 0.5f, mid.y), au * (len * 0.5f) + an * std::max(thick, 0.06f) + vec3(0, tall * 0.5f, 0)});
     if (kind == Fence::Hedge) { ch.detail.addBox(vec3(mid.x, y + tall * 0.5f, mid.y), au * (len * 0.5f) + an * thick + vec3(0, tall * 0.5f, 0), col, MatParams(MAT_FOLIAGE)); return; }
     if (kind == Fence::Wall) {
         ch.detail.addBox(vec3(mid.x, y + tall * 0.5f, mid.y), au * (len * 0.5f) + an * thick + vec3(0, tall * 0.5f, 0), col, MatParams(MAT_DEFAULT, 0, STUCCO));
@@ -26,21 +26,22 @@ void fence(ChunkData& ch, vec2 a, vec2 b, float y, Fence kind, vec3 col, float t
     }
     const int n = std::max(1, (int)std::lround(len / 2.4f)); const float w = len / n;
     for (int i = 0; i < n; i++) {
-        const vec2 c = a + d * ((i + 0.5f) * w);
+        const vec2 c = a + d * ((i + 0.5f) * w); Bay bay(ch);
         if (kind == Fence::Wood) {
             const float h = tall + q.range(-0.05f, 0.05f); // nobody put it up with a level
-            ch.detail.addBox(vec3(c.x, y + h * 0.5f + 0.02f, c.y), au * (w * 0.5f - 0.01f) + an * thick + vec3(0, h * 0.5f, 0), col * q.range(0.86f, 1.10f), MatParams(MAT_DEFAULT, 0, PLANKS));
+            ch.fence[0].addBox(vec3(c.x, y + h * 0.5f + 0.02f, c.y), au * (w * 0.5f - 0.01f) + an * thick + vec3(0, h * 0.5f, 0), col * q.range(0.86f, 1.10f), MatParams(MAT_DEFAULT, 0, PLANKS));
         } else {
-            for (float v : {0.16f, tall - 0.12f}) ch.front.addBox(vec3(c.x, y + v, c.y), au * (w * 0.5f) + an * 0.015f + vec3(0, 0.02f, 0), col, MatParams(MAT_PAINT));
+            for (float v : {0.16f, tall - 0.12f}) ch.fence[0].addBox(vec3(c.x, y + v, c.y), au * (w * 0.5f) + an * 0.015f + vec3(0, 0.02f, 0), col, MatParams(MAT_PAINT));
             for (float s = 0.12f; s < w - 0.05f; s += 0.15f) { // one flat strip each, seen from both sides
                 const vec2 p = a + d * (i * w + s); const vec3 o(p.x, y, p.y), e = u * 0.010f;
-                ch.trim.addQuad(o - e, o + e, o + e + vec3(0, tall, 0), o - e + vec3(0, tall, 0), col, MatParams(MAT_PAINT)); ch.trim.addQuad(o + e, o - e, o - e + vec3(0, tall, 0), o + e + vec3(0, tall, 0), col, MatParams(MAT_PAINT));
+                ch.fence[1].addQuad(o - e, o + e, o + e + vec3(0, tall, 0), o - e + vec3(0, tall, 0), col, MatParams(MAT_PAINT)); ch.fence[1].addQuad(o + e, o - e, o - e + vec3(0, tall, 0), o + e + vec3(0, tall, 0), col, MatParams(MAT_PAINT));
             }
         }
-    }
-    for (int i = 0; i <= n; i++) { // posts
-        const vec2 p = a + d * (i * w); const float r = kind == Fence::Wood ? 0.05f : 0.03f;
-        ch.detail.addBox(vec3(p.x, y + tall * 0.5f + 0.03f, p.y), vec3(r, tall * 0.5f + 0.03f, r), kind == Fence::Wood ? col * 0.75f : col, MatParams(kind == Fence::Wood ? MAT_DEFAULT : MAT_PAINT));
+        for (int e = i; e < (i == n - 1 ? n + 1 : i + 1); e++) { // posts
+            const vec2 p = a + d * (e * w); const float r = kind == Fence::Wood ? 0.05f : 0.03f;
+            ch.fence[0].addBox(vec3(p.x, y + tall * 0.5f + 0.03f, p.y), vec3(r, tall * 0.5f + 0.03f, r), kind == Fence::Wood ? col * 0.75f : col, MatParams(kind == Fence::Wood ? MAT_DEFAULT : MAT_PAINT));
+        }
+        const vec2 p = a + d * (i * w), e = a + d * ((i + 1) * w); bay.done({p.x, y, p.y}, {e.x, y, e.y}, tall, kind == Fence::Wood ? FenceBay::Wood : FenceBay::Iron);
     }
 }
 
@@ -159,7 +160,7 @@ void street(Gen& g, const RoadEdge& e, vec2 pa, vec2 pb, float ya, float yb) {
     const float from = 7.f, to = L - 7.f;
     for (float sg : {-1.f, 1.f}) for (float s = from; s < to - 0.5f; s += 6.f) { // grass along the kerb, worn to earth here and there
         const float s1 = std::min(s + 6.f, to); const vec2 m = pa + dir * ((s + s1) * 0.5f) + side * (sg * (hw + 0.8f));
-        if (onRoad(g, m, 1.2f, &e) || q.chance(0.10f)) continue;
+        if (onRoad(g, m, 1.2f, &e) || q.chance(0.10f) || g.byEntrance(m, 1.9f)) continue;
         ChunkData& ch = g.chunk(m); const float y = lerpf(ya, yb, (s + s1) * 0.5f / L) + 0.162f; const vec2 a = pa + dir * s + side * (sg * (hw + 0.16f)), d = dir * (s1 - s), o = side * (sg * (DEPTH - 0.16f));
         const vec3 A(a.x, y, a.y), D(d.x, 0, d.y), O(o.x, 0, o.y); const vec3 c = q.chance(0.2f) ? rgb(0x7a6c4c) : rgb(0x55643a);
         if (sg > 0) ch.main.addQuad(A, A + O, A + O + D, A + D, c, MatParams(MAT_TERRAIN)); else ch.main.addQuad(A, A + D, A + D + O, A + O, c, MatParams(MAT_TERRAIN));

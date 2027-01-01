@@ -23,7 +23,7 @@ static uint16_t toHalf(float f) {
 static uint64_t sum(const void* d, size_t n, uint64_t h) { const uint64_t* p = (const uint64_t*)d; for (size_t i = 0; i < n / 8; i++) { h ^= p[i]; h *= 0x9E3779B97F4A7C15ull; h ^= h >> 29; } return h; }
 static uint64_t sum(const MeshBuilder& m) { return m.idx.empty() ? 0 : sum(m.idx.data(), m.idx.size() * 4 & ~size_t(7), sum(m.verts.data(), m.verts.size() * sizeof(Vertex), m.verts.size() * 31 + m.idx.size())); }
 void World::weigh(const WorldData& d, std::vector<ChunkSum>& out) {
-    out.clear(); for (auto& row : d.chunks) for (auto& c : row) { ChunkSum k; int i = 0; for (auto* m : {&c.terrain[0], &c.terrain[1], &c.main, &c.farMesh, &c.detail, &c.front, &c.trim}) k.mesh[i++] = sum(*m); k.boxes = c.boxes.size(); for (auto& b : c.boxes) k.boxes = sum(&b.center, 40, k.boxes * 3 + b.post); out.push_back(k); }
+    out.clear(); for (auto& row : d.chunks) for (auto& c : row) { ChunkSum k; int i = 0; for (auto* m : {&c.terrain[0], &c.terrain[1], &c.main, &c.farMesh, &c.detail, &c.front, &c.trim, &c.fence[0], &c.fence[1]}) k.mesh[i++] = sum(*m); k.boxes = c.boxes.size(); for (auto& b : c.boxes) k.boxes = sum(&b.center, 40, k.boxes * 3 + b.post); out.push_back(k); }
 }
 std::unique_ptr<World::Next> World::build(uint32_t seed, const MapEdits& edits) { // any thread; touches nothing of the running world
     auto n = std::make_unique<Next>(); n->data = std::make_unique<WorldData>(); generateWorld(*n->data, seed, &edits); n->night = bakeNightLight(*n->data); weigh(*n->data, n->sums); return n;
@@ -40,6 +40,7 @@ void World::replace(Renderer& r, Physics& p, Next& n) {
 #ifndef __ANDROID__
     if (r.quality.fineSky && !stale.empty()) { std::atomic<size_t> next{0}; std::vector<std::thread> pool; auto work = [&] { for (size_t i; (i = next++) < stale.size();) voxels.add(stale[i], data.chunks[stale[i] / CHUNKS][stale[i] % CHUNKS]); }; for (int i = 1; i < std::clamp((int)std::thread::hardware_concurrency(), 1, 12); i++) pool.emplace_back(work); work(); for (auto& th : pool) th.join(); voxels.ground(data); }
 #endif
+    while (!flat.empty()) dropFlat(r, flat.size() - 1); for (int i = 0; i < CHUNKS * CHUNKS; i++) if (n.sums[i].mesh[7] != sums[i].mesh[7] || n.sums[i].mesh[8] != sums[i].mesh[8]) takeFences(data.chunks[i / CHUNKS][i % CHUNKS], i); for (int i = 0; i < CHUNKS * CHUNKS; i++) { auto& f = fences[i]; if (!f.down.empty()) { std::fill(f.down.begin(), f.down.end(), 0); } raiseFences(r, p, i); data.chunks[i / CHUNKS][i % CHUNKS].fence[0] = {}; data.chunks[i / CHUNKS][i % CHUNKS].fence[1] = {}; } mapFences();
     for (auto& row : data.chunks) for (auto& c : row) { c.terrain[0] = {}; c.terrain[1] = {}; c.main = {}; c.farMesh = {}; c.detail = {}; c.front = {}; c.trim = {}; }
     p.removeBody(ground); ground = p.addHeightfield(data.height, HM_N, HM_ORIGIN, HM_STEP); std::vector<uint16_t> half(data.height.size()); for (size_t i = 0; i < half.size(); i++) half[i] = toHalf(data.height[i]); r.setHeightmap(half, HM_N, HM_ORIGIN, HM_N * HM_STEP, WATER_LEVEL);
     buildRoadCells(); for (auto& g : grassCells) g.x = INT_MIN; sums = std::move(n.sums); before.clear(); parkingBefore.clear(); setPlaced(r, p, keep); drawPlaced(); r.setMapImage(data.mapImage, WorldData::MAP_RES, WorldData::MAP_RES); LOGI("World replaced in %.0f ms, %d blocks changed", nowMs() - t, changed);
@@ -53,7 +54,7 @@ bool World::init(Renderer& r, Physics& p, uint32_t seed) {
     builder::prepare(data, seed);
     Uint64 t1 = SDL_GetTicks();
     size_t tris = 0;
-    lampCells.assign(CHUNKS * CHUNKS, {});
+    lampCells.assign(CHUNKS * CHUNKS, {}); fences = std::vector<Fences>(CHUNKS * CHUNKS);
     for (int k = 0; k < (int)PlantKind::COUNT; k++)
         for (int s = 0; s < PLANT_SHAPES; s++)
             for (int l = 0; l < PLANT_LODS; l++) plantMesh[k][s][l] = r.createMesh(buildPlant((PlantKind)k, s, l));
@@ -86,6 +87,7 @@ bool World::init(Renderer& r, Physics& p, uint32_t seed) {
             g.trim = r.createMesh(c.trim);
             tris += (c.terrain[0].idx.size() + c.main.idx.size() + c.detail.idx.size() + c.front.idx.size() + c.trim.idx.size()) / 3;
             solid.push_back({p.addStaticBoxes(c.boxes), c.boxes.size()});
+            takeFences(c, z * CHUNKS + x); raiseFences(r, p, z * CHUNKS + x); tris += (fences[z * CHUNKS + x].geo[0].idx.size() + fences[z * CHUNKS + x].geo[1].idx.size()) / 3;
             // free CPU copies
             c.terrain[0] = {}; c.terrain[1] = {}; c.main = {}; c.farMesh = {}; c.detail = {}; c.front = {}; c.trim = {};
             for (auto& l : c.lamps) { lampCells[z * CHUNKS + x].push_back((int)lamps.size()); lamps.push_back({l.pos, l.arm, {}, -1, l.sign, l.node}); lamps.back().body = standPost(p, lamps.back()); }
@@ -109,6 +111,8 @@ void World::setPlaced(Renderer& r, Physics& p, const std::vector<Placed>& all) {
     if (before.empty()) { if (editable) { for (auto& row : data.chunks) for (auto& c : row) before.push_back({c.boxes, c.plants}); parkingBefore = data.parking; } }
     else { size_t i = 0; for (auto& row : data.chunks) for (auto& c : row) { c.boxes = before[i].boxes; c.plants = before[i].plants; i++; } data.parking = parkingBefore; }
     for (auto id : placedBodies) p.removeBody(id); placedBodies.clear(); for (auto& v : vessels) p.removeBody(v.body); vessels.clear(); data.placed.clear();
+    std::vector<uint8_t> redo(CHUNKS * CHUNKS, 0); while (!flat.empty()) { redo[flat.back().at.chunk] = 1; dropFlat(r, flat.size() - 1); }
+    for (int i = 0; i < (int)fences.size(); i++) { auto& f = fences[i]; std::fill(f.down.begin(), f.down.end(), 0); if (f.bays.size() == f.own) continue; redo[i] = 1; f.bays.resize(f.own); for (int k = 0; k < 2; k++) { f.geo[k].verts.resize(f.verts[k]); f.geo[k].idx.resize(f.idx[k]); } }
     for (Placed o : all) {
         const prefabs::Model* m = prefabs::model(o.model); if (!m) continue;
         if (const float land = std::max(data.heightAt(o.pos.x, o.pos.z), 0.f); o.pos.y < land - 8.f) { LOGI("%s was %.0f m under the ground: put back on it", o.id.c_str(), land - o.pos.y); o.pos.y = land; } // pulled down by a slip of the mouse
@@ -117,9 +121,12 @@ void World::setPlaced(Renderer& r, Physics& p, const std::vector<Placed>& all) {
         for (size_t i = 0; i < o.slips.size(); i++) if (o.slips[i].every > 0) { for (auto* b : {"boat.white", "boat.blue", "boat.red"}) shapeOf(r, b); vessels.push_back({data.placed.size() - 1, 0, p.addMovingBoxes(prefabs::model("boat.white")->boxes, vec3(o.pos.x, -300.f - 40.f * vessels.size(), o.pos.z), quat(1, 0, 0, 0)), (int)i}); }
         if (harbor::berth(o.model)) { shapeOf(r, o.model); const char* other = o.model == "port.berth" ? "moving.ship" : "moving.coaster"; shapeOf(r, other); for (int k = 0; k < 2; k++) vessels.push_back({data.placed.size() - 1, k, p.addMovingBoxes(prefabs::model(k ? other : o.model.c_str())->boxes, vec3(o.pos.x, -300.f - 40.f * vessels.size(), o.pos.z), o.rot)}); continue; }
         std::vector<CollisionBox> mine = m->boxes; for (auto& b : mine) { b.center = o.pos + o.rot * (b.center * o.scale); b.half *= o.scale; b.rot = o.rot * b.rot; }
+        if (!m->fences.empty()) { const int i = std::clamp((int)((o.pos.z - HM_ORIGIN) / CHUNK_SIZE), 0, CHUNKS - 1) * CHUNKS + std::clamp((int)((o.pos.x - HM_ORIGIN) / CHUNK_SIZE), 0, CHUNKS - 1); auto& f = fences[i]; redo[i] = 1; const mat4 at = glm::translate(mat4(1.f), o.pos) * glm::mat4_cast(o.rot) * glm::scale(mat4(1.f), o.scale); uint32_t was[2]; for (int k = 0; k < 2; k++) { was[k] = (uint32_t)f.geo[k].verts.size(); if (!m->fence[k].empty()) f.geo[k].append(m->fence[k], at); }
+            for (FenceBay b : m->fences) { b.a = vec3(at * vec4(b.a, 1)); b.b = vec3(at * vec4(b.b, 1)); b.height *= o.scale.y; b.box.center = vec3(at * vec4(b.box.center, 1)); b.box.half *= o.scale; b.box.rot = o.rot * b.box.rot; for (int k = 0; k < 2; k++) { b.from[k] += was[k]; b.to[k] += was[k]; } f.bays.push_back(b); } }
         if (const JPH::BodyID id = p.addStaticBoxes(mine); !id.IsInvalid()) placedBodies.push_back(id);
         if (!shapes.count(o.model)) shapes[o.model] = {m->near_.empty() ? nullptr : r.createMesh(m->near_), m->far_.empty() ? nullptr : r.createMesh(m->far_), std::max(glm::length(m->mn), glm::length(m->mx))};
     }
+    { bool any = false; for (int i = 0; i < (int)redo.size(); i++) if (redo[i]) { raiseFences(r, p, i); any = true; } if (any || fenceCells.empty()) mapFences(); }
     if (!nightBase.empty()) { auto lit = nightBase; lightPlaced(lit, data); r.setNightLight(lit, NIGHT_N); if (!editable) nightBase = {}; }
     size_t k = 0; for (auto& row : data.chunks) for (auto& c : row) { // where a tree has gone or come back
         std::vector<CollisionBox> own; for (auto& b : c.boxes) if (!b.placed) own.push_back(b); if (k < solid.size() && own.size() != solid[k].parts) { if (!solid[k].body.IsInvalid()) p.removeBody(solid[k].body); solid[k] = {p.addStaticBoxes(own), own.size()}; } k++; }
@@ -132,6 +139,7 @@ GpuMesh* World::shapeOf(Renderer& r, const std::string& model) {
 }
 
 void World::destroy(Renderer& r) {
+    while (!flat.empty()) dropFlat(r, flat.size() - 1); for (auto& f : fences) for (auto*& m : f.mesh) { r.destroyMesh(m); m = nullptr; }
     for (auto& [id, s] : shapes) { r.destroyMesh(s.whole); r.destroyMesh(s.plain); } shapes.clear(); placedBodies.clear();
     r.destroyMesh(lampMesh); lampMesh = nullptr;
     for (auto m : signMesh) r.destroyMesh(m);
@@ -200,9 +208,11 @@ void World::submit(Renderer& r, dvec3 cam, const QualitySettings& q, bool tight,
             float reach = 380.f * std::max(scale, 0.6f);
             if (d >= reach) continue;
             r.draw(g.detail, inst, d < q.shadowDistance * 0.7f, d < 2.f, d);
+            const Fences& fc = fences[(&row - gpu) * CHUNKS + (&g - row)]; r.draw(fc.mesh[0], inst, d < q.shadowDistance * 0.7f, d < 2.f, d);
             const bool phone = !q.fineSky;
             if (d < (phone ? 130.f : reach)) r.draw(g.front, inst, !phone && d < q.shadowDistance * 0.7f, d < 2.f, d);
             if (d < (phone ? 35.f : 150.f * std::max(scale, 0.5f))) r.draw(g.trim, inst, !phone && d < 20.f, d < 2.f, d);
+            if (d < (q.fineSky ? 150.f * std::max(scale, 0.5f) : 35.f)) r.draw(fc.mesh[1], inst, q.fineSky && d < 20.f, d < 2.f, d);
             for (int i : lampCells[(&row - gpu) * CHUNKS + (&g - row)]) {
                 const Lamp& l = lamps[i];
                 float ld = glm::length(vec2(l.pos.x, l.pos.z) - c2);
@@ -236,6 +246,11 @@ void World::submit(Renderer& r, dvec3 cam, const QualitySettings& q, bool tight,
         for (float x : {-0.6f, 0.6f}) stand("moving.rope", at({x, hook + 0.4f, -k.out}), o.rot, vec3(1, std::max(0.05f, 26.2f - hook - 0.4f), 1));
     }
     if (q.grass > 0) submitGrass(r, cam, q.grass);
+    for (auto& f : flat) { // it goes over slowly at first and then all at once, and rocks once
+        const float k = saturate(f.age / 0.42f), turn = f.to * (k < 1 ? k * k : 1.f - 0.07f * std::max(0.f, std::sin((f.age - 0.42f) * 14.f)) * std::exp(-(f.age - 0.42f) * 7.f)); const vec3 at = f.foot + t; const float far_ = glm::length(at); if (far_ > 380.f * std::max(scale, 0.6f)) continue;
+        const mat3 m = glm::mat3_cast(glm::angleAxis(turn, f.axis)); InstanceData li; li.row0 = vec4(m[0].x, m[1].x, m[2].x, at.x); li.row1 = vec4(m[0].y, m[1].y, m[2].y, at.y); li.row2 = vec4(m[0].z, m[1].z, m[2].z, at.z); li.color = vec4(1);
+        r.draw(f.mesh[0], li, far_ < 60.f, 1, far_); if (far_ < 90.f) r.draw(f.mesh[1], li, false, 1, far_);
+    }
     for (auto& f : fallen) {
         const Lamp& l = lamps[f.lamp];
         vec3 p = glm::mix(f.prevP, f.p, alpha) + t; mat3 m = glm::mat3_cast(glm::slerp(f.prevQ, f.q, alpha));
@@ -356,6 +371,10 @@ JPH::BodyID World::standPost(Physics& p, const Lamp& l) const {
     return p.addPost(l.pos + vec3(0, h, 0), vec3(r, h, r));
 }
 
+bool World::gantryNear(vec3 p, vec3 way, float behind, float ahead) const {
+    const vec2 f = glm::normalize(vec2(way.x, way.z) + vec2(1e-5f, 0)); for (auto& g : data.gantries) { const vec2 d(g.at.x - p.x, g.at.z - p.z); const float on = glm::dot(d, f); if (on > -behind && on < ahead && std::fabs(d.x * f.y - d.y * f.x) < g.half + 2.f && std::fabs(g.at.y - p.y) < 5.f && std::fabs(glm::dot(f, g.dir)) > 0.7f) return true; } return false;
+}
+
 float World::poleAcross(vec3 from, vec3 to, float room) const {
     float first = 2.f; const vec2 a(from.x, from.z), d(to.x - from.x, to.z - from.z); const float l2 = std::max(glm::dot(d, d), 1e-4f);
     for (auto& l : lamps) { if (l.gone || l.fallen >= 0) continue; const vec2 o(l.pos.x - a.x, l.pos.z - a.y); if (glm::dot(o, o) > 400.f) continue;
@@ -446,4 +465,45 @@ vec3 World::nearestRoadPoint(vec3 p) const {
         if (d < best) { best = d; out = vec3(n.pos.x, n.y + 0.2f, n.pos.y); }
     }
     return out;
+}
+
+// ---- fences
+void World::takeFences(ChunkData& c, int chunk) { auto& f = fences[chunk]; f.bays = std::move(c.bays); c.bays.clear(); f.own = f.bays.size(); f.down.assign(f.own, 0); for (int k = 0; k < 2; k++) { f.geo[k] = std::move(c.fence[k]); c.fence[k] = {}; f.verts[k] = f.geo[k].verts.size(); f.idx[k] = f.geo[k].idx.size(); } }
+void World::fenceBody(Physics& p, int chunk) {
+    auto& f = fences[chunk]; p.removeBody(f.body); f.body = {}; std::vector<CollisionBox> up; for (size_t i = 0; i < f.bays.size(); i++) if (!f.down[i]) { up.push_back(f.bays[i].box); up.back().fence = false; } f.body = p.addStaticBoxes(up);
+}
+void World::raiseFences(Renderer& r, Physics& p, int chunk) { auto& f = fences[chunk]; f.down.assign(f.bays.size(), 0); for (int k = 0; k < 2; k++) { r.destroyMesh(f.mesh[k]); f.mesh[k] = f.geo[k].empty() ? nullptr : r.createMesh(f.geo[k]); } fenceBody(p, chunk); }
+void World::mapFences() {
+    fenceCells.assign(FENCE_N * FENCE_N, {}); for (size_t c = 0; c < fences.size(); c++) for (size_t i = 0; i < fences[c].bays.size(); i++) { const vec3 m = fences[c].bays[i].box.center; const int x = std::clamp((int)((m.x - HM_ORIGIN) / FENCE_CELL), 0, FENCE_N - 1), z = std::clamp((int)((m.z - HM_ORIGIN) / FENCE_CELL), 0, FENCE_N - 1); fenceCells[z * FENCE_N + x].push_back((uint32_t)c << 20 | (uint32_t)i); }
+}
+World::FencePos World::fenceHit(vec3 at, quat rot, vec3 half, vec3 step) const {
+    const quat inv = glm::conjugate(rot); const float reach = half.z + glm::length(step) + 2.5f; auto cell = [&](float v) { return std::clamp((int)((v - HM_ORIGIN) / FENCE_CELL), 0, FENCE_N - 1); };
+    const vec3 mv = inv * step; const vec2 lo = glm::min(vec2(0), vec2(mv.x, mv.z)) - vec2(half.x, half.z) - 0.14f, hi = glm::max(vec2(0), vec2(mv.x, mv.z)) + vec2(half.x, half.z) + 0.14f;
+    for (int z = cell(at.z - reach); z <= cell(at.z + reach); z++) for (int x = cell(at.x - reach); x <= cell(at.x + reach); x++) for (uint32_t k : fenceCells[z * FENCE_N + x]) {
+        const FencePos f{int(k >> 20), int(k & 0xfffff)}; if (fences[f.chunk].down[f.bay]) continue; const FenceBay& b = fenceAt(f); if (b.a.y > at.y + half.y || std::max(b.a.y, b.b.y) + b.height < at.y - half.y - 0.1f) continue;
+        const vec3 p = inv * (b.a - at), q = inv * (b.b - at); float t0 = 0, t1 = 1; const vec2 o(p.x, p.z), d(q.x - p.x, q.z - p.z); bool in = true; // the bay seen from above, cut to where the car is and will be
+        for (int i = 0; i < 2 && in; i++) { if (std::fabs(d[i]) < 1e-5f) { in = o[i] > lo[i] && o[i] < hi[i]; continue; } float u = (lo[i] - o[i]) / d[i], v = (hi[i] - o[i]) / d[i]; if (u > v) std::swap(u, v); t0 = std::max(t0, u); t1 = std::min(t1, v); in = t0 < t1; }
+        if (in) return f;
+    }
+    return {};
+}
+void World::hideFlat(Renderer& r, int chunk) { // those that are down are drawn by themselves: here they shrink to nothing
+    auto& f = fences[chunk]; for (int k = 0; k < 2; k++) if (f.mesh[k]) { std::vector<Vertex> v = f.geo[k].verts; for (size_t i = 0; i < f.bays.size(); i++) if (f.down[i]) for (uint32_t j = f.bays[i].from[k]; j < f.bays[i].to[k]; j++) { v[j].pos[0] = f.bays[i].a.x; v[j].pos[1] = f.bays[i].a.y; v[j].pos[2] = f.bays[i].a.z; } r.updateVertices(f.mesh[k], v); }
+}
+void World::layFence(Renderer& r, Physics& p, FencePos at, vec3 vel, vec3 where) {
+    auto& f = fences[at.chunk]; if (f.down[at.bay]) return; const FenceBay& b = f.bays[at.bay]; f.down[at.bay] = 1; fenceBody(p, at.chunk); hideFlat(r, at.chunk);
+    const vec3 along = glm::normalize(vec3(b.b.x - b.a.x, 0, b.b.z - b.a.z) + vec3(1e-5f, 0, 0)), n(-along.z, 0, along.x); const float side = glm::dot(vel, n) < 0 ? -1.f : 1.f, hit = glm::dot(where - b.a, along); // n * side: the way it falls
+    FlatBay o; o.at = at; o.foot = (b.a + b.b) * 0.5f; o.axis = glm::cross(vec3(0, 1, 0), n * side); const vec3 top = o.foot + n * side * b.height; const RayHit g = p.castRay(top + vec3(0, 1.2f, 0), vec3(0, -1, 0), 3.f, true); const float rise = g.hit ? g.point.y - o.foot.y : 0.f; o.to = glm::radians(88.f) - std::atan2(clampf(rise, -0.8f, 0.8f), b.height);
+    for (int k = 0; k < 2; k++) { // bent in where the car went through it
+        MeshBuilder m; const MeshBuilder& s = f.geo[k]; const uint32_t from = b.from[k], to = b.to[k]; m.verts.assign(s.verts.begin() + from, s.verts.begin() + to);
+        for (auto& v : m.verts) { vec3 q = vec3(v.pos[0], v.pos[1], v.pos[2]) - o.foot; const float u = glm::dot(q, along) + glm::dot(o.foot - b.a, along), h = saturate(q.y / b.height), dent = std::exp(-(u - hit) * (u - hit) * 0.55f); q += n * side * (-0.10f * h * (1.f - dent) + 0.03f * std::sin(u * 5.1f + b.a.x) * h); q.y *= 1.f - 0.07f * dent; v.pos[0] = q.x; v.pos[1] = q.y; v.pos[2] = q.z; m.bmin = glm::min(m.bmin, q); m.bmax = glm::max(m.bmax, q); }
+        for (size_t i = 0; i + 2 < s.idx.size(); i += 3) if (s.idx[i] >= from && s.idx[i] < to) for (int j = 0; j < 3; j++) m.idx.push_back(s.idx[i + j] - from);
+        o.mesh[k] = m.idx.empty() ? nullptr : r.createMesh(m);
+    }
+    flat.push_back(o);
+}
+void World::dropFlat(Renderer& r, size_t i) { for (auto* m : flat[i].mesh) r.destroyMesh(m); flat.erase(flat.begin() + i); }
+void World::updateFences(Renderer& r, Physics& p, vec3 player, float dt) {
+    for (size_t i = 0; i < flat.size();) { FlatBay& f = flat[i]; f.age += dt; const float d = glm::length(f.foot - player); if (d < 320.f && !(flat.size() > 90 && i == 0 && d > 110.f)) { i++; continue; }
+        const FencePos at = f.at; fences[at.chunk].down[at.bay] = 0; dropFlat(r, i); fenceBody(p, at.chunk); hideFlat(r, at.chunk); return; } // one a frame is plenty
 }
