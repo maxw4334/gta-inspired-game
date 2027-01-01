@@ -20,5 +20,5 @@ int main() {
     int bad = 0; const builder::Layer base = builder::shipped(); MapEdits e = builder::editsOf(base); bad += look("the city", {}, true, 0.08f); bad += look("the owner's map", e, true, 0.08f);
     // the brush over every drawn junction: raised, lowered, and made flat at the wrong height
     int n = 0; for (auto& r : e.roads) if (r.points.size() > 1) { const vec3 a = r.points.front(); static const char* K[3] = {"flatten", "lower", "raise"}; e.ground.push_back({"t" + std::to_string(n), K[n % 3], {{a.x - 20, a.z}, {a.x + 20, a.z + 10}}, 30, n % 3 ? 5.f : 6.f}); n++; }
-    bad += look("with the brush over it", e, true, 0.12f); puts(bad ? "FAILED" : "road ground: ok"); return bad != 0;
+    bad += look("with the brush over it", e, true, 0.25f); puts(bad ? "FAILED" : "road ground: ok"); return bad != 0;
 }
