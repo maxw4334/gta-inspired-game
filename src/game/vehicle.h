@@ -195,6 +195,7 @@ public:
     uint32_t livery = 0;      // bits for the paint shader: 0-2 scheme, 3-5 dirt, 6-8 second colour, 9-10 finish: metallic, gloss, matte, pearl
     int8_t wheelChoice = -1, load = -1, wallShown = -1; // wallShown: a tyre profile being looked at in a workshop, not fitted yet
     bool braking = false;
+    float pushed = -1;        // a plane: m/s a tug moves it tail first; less than 0: none
     bool occupied = false;
     static inline const Vehicle* screensOf = nullptr; // whose screens the live picture was drawn for
     bool gentle = false;      // an ordinary driver: pulls away without spinning the wheels

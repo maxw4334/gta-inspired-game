@@ -23,8 +23,9 @@ inline const RoadKind* roadKind(const std::string& id) { for (auto& k : ROAD_KIN
 
 // What a piece of ground can be laid out as: a lot that was cleared, or one drawn on open ground.
 struct GroundKind { const char* id; const char* name; const char* say; };
-inline constexpr GroundKind GROUND_KINDS[] = {{"parking", "Parking lot", "Marked bays with cars in them, lamps, and a driveway to the nearest road"}, {"park", "Park", "Grass, palms and bushes"}, {"plaza", "Plaza", "Paving, planters and benches"}, {"lawn", "Lawn", "Just grass"}};
-inline int groundKind(const std::string& id) { for (int i = 0; i < 4; i++) if (id == GROUND_KINDS[i].id) return i; return -1; }
+inline constexpr GroundKind GROUND_KINDS[] = {{"parking", "Parking lot", "Marked bays with cars in them, lamps, and a driveway to the nearest road"}, {"park", "Park", "Grass, palms and bushes"}, {"plaza", "Plaza", "Paving, planters and benches"}, {"lawn", "Lawn", "Just grass"}, {"yard", "Dock yard", "Containers in stacks behind a fence"}, {"beach", "Beach", "Sand, parasols and palms"}, {"apron", "Airport apron", "Bare concrete with taxi lines and lamps"}};
+inline constexpr int GROUND_LOTS = 4; // as many of them suit a cleared lot in town; the rest are for areas drawn by hand
+inline int groundKind(const std::string& id) { for (int i = 0; i < (int)(sizeof(GROUND_KINDS) / sizeof(GROUND_KINDS[0])); i++) if (id == GROUND_KINDS[i].id) return i; return -1; }
 
 // Who goes first where roads meet, when somebody has decided it by hand. The numbers are RoadNode::Control.
 struct RuleKind { const char* id; const char* name; const char* say; int control; };
@@ -35,7 +36,7 @@ struct MapEdits {
     struct Road { std::string id, kind; std::vector<vec3> points; }; // x, z along the middle; y: metres above the ground (over water a bridge comes by itself)
     struct Ring { std::string id; vec2 at{0}; float radius = 18; };   // a roundabout: takes the place of the junction it is put on
     struct Gone { enum What : uint8_t { Building, Road, Prop } what = Building; vec2 at{0}; int fill = -1; }; // fill: GROUND_KINDS, for a lot
-    struct Area { int kind = 0; vec2 mn{0}, mx{0}; }; // the middle of the lot, of the stretch of road, the foot of the thing
+    struct Area { int kind = 0; vec2 mn{0}, mx{0}; std::vector<vec2> ring; }; struct Upgrade { vec2 at{0}; std::string kind; bool back = false; }; std::vector<Upgrade> upgrades; /* ring: its corners, if it is not a rectangle. Upgrade: the city's own road over this spot becomes another kind */ // the middle of the lot, of the stretch of road, the foot of the thing
     std::vector<Road> roads; std::vector<Ring> rings; std::vector<Gone> gone; std::vector<Area> areas; struct Level { vec2 at; float y; }; std::vector<Level> levels; /* how high the road runs over this spot, set by hand */ struct Rule { vec2 at; int control; }; std::vector<Rule> rules; struct Stroke { std::string id, kind; std::vector<vec2> path; float radius, value; }; std::vector<Stroke> ground; // world/terrain_edit.h
-    bool empty() const { return roads.empty() && rings.empty() && gone.empty() && areas.empty() && ground.empty() && rules.empty() && levels.empty(); }
+    bool empty() const { return upgrades.empty() && roads.empty() && rings.empty() && gone.empty() && areas.empty() && ground.empty() && rules.empty() && levels.empty(); }
 };

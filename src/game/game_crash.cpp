@@ -88,6 +88,7 @@ void Game::updateCrashes(float dt) {
         }
     }
     for (auto& e : vehicles) { e.was = e.v->velocity(); e.ramQuiet = std::max(0.f, e.ramQuiet - dt); }
+    updateSoft(dt);
     // steam from a stove-in radiator
     for (auto& e : vehicles) {
         Vehicle& v = *e.v;
@@ -95,7 +96,7 @@ void Game::updateCrashes(float dt) {
         if (!d || d->engineWear < 0.25f || v.wrecked || v.burnTimer >= 0 || glm::length(v.position() - vec3(cam.pos)) > 120.f) continue;
         const float still = 1.f - 0.85f * saturate(v.speed() / 18.f); // on the move the wind thins it out, and nobody should have to drive blind
         if (aiRng.chance(dt * (2.f + 14.f * d->engineWear) * still))
-            effects.steam(v.position() + v.rotation() * vec3(aiRng.range(-0.4f, 0.4f), 0.15f, v.def.size.z * 0.36f), v.velocity(), d->engineWear * still);
+            effects.steam(engineSpot(v) + v.rotation() * vec3(aiRng.range(-0.4f, 0.4f), 0, 0), v.velocity(), d->engineWear * still);
     }
     for (auto& h : peds.helmets) { // shot off somebody's head
         if (debris.size() >= 40) debris.erase(debris.begin());
@@ -124,6 +125,10 @@ void Game::updateCrashes(float dt) {
 }
 
 // A street lamp is made to give way: at any real speed it shears off at the foot and the car carries on, a little slower.
+vec3 Game::engineSpot(const Vehicle& v) const {
+    const auto& P = cityData.places; const float L = v.def.size.z, z = P.bays.count(v.def.id) ? P.smokeZ(v.def.id, L) : L * 0.36f; // GPT's table says front, mid or rear
+    const float up = z > L * 0.2f ? 0.15f : 0.15f + v.def.size.y * 0.16f; return v.position() + v.rotation() * vec3(0, up, z); // behind the seats the lid lies higher
+}
 void Game::hitLamps(float dt) {
     for (auto& e : vehicles) {
         Vehicle& v = *e.v;

@@ -1,3 +1,4 @@
+#include "game/neighborhood.h"
 // What the road makes of the player's driving. Running a light or cutting people up frightens some drivers, angers others
 // and does a bit of both to the rest; it builds up the longer it goes on. Lights never bring stars. A patrol that sees one
 // run at speed asks the player to pull over: a fine for those who do, a star for those who drive off.
@@ -99,6 +100,9 @@ void Game::updateStop(float dt) {
         if (stop.timer <= dt) showToast(std::string("Police: pull over for ") + stop.why, 5.f);
         bool ready = u->car->speed() < 0.7f && u->inCar == u->seats;
         auto result = stop_rules::pullOver(dt, v, d, current != nullptr, stop.timer, ready, stop.still, stop.running);
+        int stage=neighborhood::warning(stop.timer,dt,v,current!=nullptr);
+        if(stage)showToast(stage==1?"Police: slow down and pull over.":"Police: final warning. Stop now.",3.f);
+        if(result==stop_rules::Result::Fled && current && v<=9.f && stop.timer<11.f)result=stop_rules::Result::Wait;
         if (result == stop_rules::Result::Fled) { endStop(true); return; }
         if (result == stop_rules::Result::Release) {
             endStop(false); showToast("Stop cancelled - free to go", 3.f); return;

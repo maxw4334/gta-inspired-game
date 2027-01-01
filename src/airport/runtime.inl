@@ -132,16 +132,11 @@ void Game::updateAirport(float dt) {
             }
         }
         if(guest && foodTrip<6){
-            float next=std::min(6.f,foodTrip+dt*.18f);
-            if(foodTrip<1 && next>1)next=1;
-            if(foodTrip<5 && next>5)next=5;
+            float next=site.advance(foodTrip,dt);
             auto p=site.sample(next),before=site.sample(foodTrip);
             vec3 at(p.x,2.08f,p.z);
-            if(foodWait>0)foodWait-=dt;
-            else if(clear(at)){
+            if(site.queueStep(foodTrip,foodWait,dt,foodWait<=0&&clear(at))){
                 guest->v->place(at,std::atan2(p.x-before.x,p.z-before.z));
-                foodTrip=next;
-                if(next==1 || next==5)foodWait=5;
             }
         }
         if(guest && foodTrip>=6 && glm::length(pp-guest->v->position())>45 &&

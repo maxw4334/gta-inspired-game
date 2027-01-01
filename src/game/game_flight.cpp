@@ -52,7 +52,7 @@ vec3 Game::seaMooring(float& yaw) {
 void Game::bindFlight() {
     flight.nearby = [this](vec3 at, float r) { decltype(flight)::Candidate c; float best = r; for (auto& p : air.fleet) { if ((p.v.get()==airport.scheduled && !airport.dispatch.active.boardable()) || !p.v || p.v->wrecked || p.v->occupied || p.v->speed() > 2.f || (p.v->rotation() * vec3(0, 1, 0)).y < .5f) continue;
         for (int s = 0; s < 2; s++) { const vec3 d = p.v->planeDoor(s) - at; const float l = glm::length(vec2(d.x, d.z)); if (l < best && std::fabs(d.y) < 3.2f) { best = l; c.body = p.v.get(); c.kind = p.kind; } } } return c; };
-    flight.control = [this](Vehicle& v, bool on) { physics.bodies().ActivateBody(v.bodyId()); v.stick = {}; v.stick.brake = 1; if (on) { v.gearDown = true; air.fresh = true; airHold = {}; showToast(v.def.name, 2.f); } return true; };
+    flight.control = [this](Vehicle& v, bool on) { physics.bodies().ActivateBody(v.bodyId()); v.stick = {}; v.stick.brake = 1; if (on) { v.gearDown = true; air.fresh = true; airHold = {}; v.pushed = -1; showToast(atGate(v) ? v.def.name + " - hold the brake to be pushed back" : v.def.name, atGate(v) ? 4.f : 2.f); } return true; };
     flight.safeExit = [this](Vehicle& v, vec3& at) { if (v.speed() > 1.9f || !(v.grounded || v.speed() < .4f)) return false;
         for (int s = 0; s < 2; s++) { const vec3 d = v.planeDoor(s); const RayHit h = physics.castRay(d + vec3(0, 1.6f, 0), vec3(0, -1, 0), 6.f, true); const float g = std::max(world.data.heightAt(d.x, d.z), h.hit ? h.point.y : -99.f);
             if (g < WATER_LEVEL - .9f) { at = vec3(d.x, WATER_LEVEL - 1.2f, d.z); return true; }
@@ -70,6 +70,12 @@ void Game::bindFlight() {
         const vec3 r(-1480, 1.34f, -1060); if (!roomForPlane(kind, r, 0)) return nullptr; showToast("No room here: on the runway", 2.5f); return makePlane(kind, r, 0, P[kind][0], P[kind][1], true); };
 }
 
+// An airliner with its nose to the terminal, short of the taxi lane (psia::GateAssist).
+bool Game::atGate(const Vehicle& v) const {
+    if (v.def.plane != aircraft::Airliner || v.wrecked) return false; const vec3 p = v.position(), f = v.forward();
+    return p.x > 1690.f && p.x < psia::GateAssist{}.clearX - 1.f && p.z > -1040.f && p.z < -740.f && f.x < -.94f && v.grounded;
+}
+
 // The sticks, once a physics step.
 void Game::fly(Vehicle& v, const Actions& a, float dt) {
     const auto& M = flight::model(v.def.plane); flight::Stick s; auto& H = airHold; const float ease = std::min(1.f, dt * (std::fabs(a.flyRoll) + std::fabs(a.flyPitch) > .01f ? 7.f : 10.f));
@@ -83,6 +89,13 @@ void Game::fly(Vehicle& v, const Actions& a, float dt) {
     if (up && (out.x != 0 || out.y != 0)) { if (!H.home) { showToast("End of the map: turning back", 2.5f); const float off = wrapAngle(std::atan2(-p.x, -p.z) - std::atan2(w.x, w.z)); H.side = off > 0 ? -1.f : 1.f; } H.home = true; }
     else if (H.home) { const float off = wrapAngle(std::atan2(-p.x, -p.z) - std::atan2(w.x, w.z)); if (std::fabs(off) < .5f || !up) H.home = false; }
     if (H.home) { const float lean = flight::bank(v.rotation()); s.roll = clampf((H.side * 1.12f - lean) * 2.2f, -1.f, 1.f); s.pitch = std::fabs(lean) > .7f ? clampf(.55f - w.y * .04f, .1f, 1.f) : 0.f; s.power = std::max(s.power, .8f); s.brake = 0; }
+    // At the gate the brake calls the tug: it pushes as long as he holds it, slows down where the lane begins, and stops for whoever is behind.
+    static const bool test = getenv("BK_GATE") != nullptr; if (test) s.brake = 1; v.pushed = -1;
+    if (s.brake > .3f && s.power < .05f && v.speed() < 4.f && atGate(v)) {
+        bool clear = true; const vec3 f = v.forward(), o = v.position(); for (auto& e : vehicles) { const vec3 d = e.v->position() - o; const float back = -glm::dot(d, f), side = glm::length(d + f * back); if (back > 4.f && back < v.def.size.z * .5f + 9.f && side < 8.f) clear = false; } for (auto& q : air.fleet) if (q.v.get() != &v && glm::length(q.v->position() + f * 12.f - o) < 24.f && glm::dot(q.v->position() - o, f) < -6.f) clear = false;
+        const float was = H.push; H.push += dt; v.pushed = clear ? psia::GateAssist{}.reverseSpeed(o.x, H.push) : 0.f; if (was <= 0 && clear) { showToast("Pushback", 1.6f); if (test) LOGI("gate: pushing"); } if (!clear && was <= 0) showToast("Something is behind it", 1.6f); if (!clear) H.push = .001f; s.brake = 0; s.roll = s.yaw = 0;
+    } else if (H.push > 0 && s.brake > .3f && v.grounded) { v.pushed = 0; s.brake = 0; if (H.push < 1000) { H.push = 1000; showToast("Released - taxi when ready", 2.5f); } } // the same press does not turn into backing up by itself
+    else H.push = 0;
     v.stick = s;
     const float rough = (.5f + 1.8f * weather.windStrength) * saturate((p.y - 12.f) / 60.f), t = (float)gameTime; v.gust = rough * vec3(std::sin(t * .53f) + .5f * std::sin(t * 1.31f + 1.f), .7f * std::sin(t * .81f + 2.f) + .5f * std::sin(t * 1.9f), std::sin(t * .47f + 4.f)); // the air is never quite still
 }
@@ -107,6 +120,9 @@ void Game::updateFleet(float dt) {
         if (!v || !boardPlane(v, k)) LOGI("fly: could not board");
         else if (strstr(e, "land")) { const vec3 at(-1480, 62.f, -160); v->place(at, PI); physics.bodies().SetLinearVelocity(v->bodyId(), JPH::Vec3(0, -3.f, -flight::model(k).vr * 1.35f)); v->air.power = .4f; v->postPhysics(); v->postPhysics(); } }
     if (static const char* e = getenv("BK_FLYSPAWN"); e && !air.tested && air.stocked && gameTime > 1) { air.tested = true; LOGI("fly: %s", devCommand(std::string("plane ") + e).c_str()); if (current) { const vec3 p = current->position(); LOGI("fly: in the %s at %.0f %.1f %.0f", current->def.name.c_str(), p.x, p.y, p.z); } }
+    if (static const char* e = getenv("BK_GATE"); e && air.stocked && gameTime > 1) { // debug: takes the airliner at the first gate and holds the brake
+        if (!air.tested) { air.tested = true; for (auto& p : air.fleet) if (p.kind == aircraft::Airliner && std::fabs(p.home.z + 980.f) < 5.f) { const vec3 q = p.v->position(); const bool in = boardPlane(p.v.get(), p.kind); LOGI("gate: aboard %d, in a car %d, wrecked %d, taken %d, health %.0f, at %.1f %.1f %.1f", (int)in, (int)(current && !in), (int)p.v->wrecked, (int)p.v->occupied, p.v->health, q.x, q.y, q.z); } }
+        if (current) { if (static float say = 0; (say += dt) > 1.f) { say = 0; const vec3 p = current->position(), v = current->velocity(); LOGI("gate: %.1f s at %.2f %.2f %.2f, %.2f m/s, nose %.3f, health %.0f", gameTime, p.x, p.y, p.z, glm::length(v), current->forward().x, current->health); } } }
     (void)dt;
 }
 

@@ -1,4 +1,5 @@
 #pragma once
+#include "game/neighborhood.h"
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -33,6 +34,18 @@ inline const char* condition(bool truck,bool safe,float speed,float distance,flo
 struct Point{float x,z;};
 inline float distance(Point a,Point b){return std::hypot(a.x-b.x,a.z-b.z);}
 struct Venue {
+    static float advance(float t,float dt){
+        float stop=t<1?1.f:t<5?5.f:6.f;
+        return std::min(stop,t+std::max(0.f,dt)*.18f);
+    }
+    static bool queueStep(float& t,float& wait,float dt,bool clear){
+        if(dt<=0||t<0||t>=6)return false;
+        if(wait>0){wait=std::max(0.f,wait-dt);return false;}
+        if(!clear)return false;
+        t=advance(t,dt);
+        if(t==1||t==5)wait=5;
+        return true;
+    }
     std::array<Point,7> lane{};
     Point cardio{},bag{};
     float radius=3.7f;
@@ -84,6 +97,7 @@ struct Retail {
 };
 inline Retail retail;
 struct Config{
+    neighborhood::Catalog places;
     Venue venue;
     std::vector<Weight> weights;
     const char* choose(int district,unsigned roll)const{

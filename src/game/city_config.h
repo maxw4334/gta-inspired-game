@@ -20,6 +20,57 @@ inline Config load(const std::string& vehicles,const std::string& venues,const s
         c.weights.push_back(r);
     }
     auto doc=json::parse(venues);
+    auto& p=c.places;
+    for(auto& row:fleet.at("vehicles")){
+        auto bay=row.value("engine_bay_offset","front");
+        if(bay!="front"&&bay!="mid"&&bay!="rear")throw std::invalid_argument("engine bay");
+        p.bays[row.at("id").get<std::string>()]=bay;
+    }
+    if(doc.contains("loadout")){
+        using namespace neighborhood;
+        auto buff=[](const json& r){return Buff{r.at("buff"),r.at("amount"),r.at("seconds")};};
+        for(auto& r:doc.at("consumables")){
+            Item i{r.at("holdable_prop"),r.at("action"),r.at("price"),0,buff(r)};
+            if(i.price<=0||i.buff.seconds<=0||!p.items.emplace(r.at("id").get<Id>(),i).second)
+                throw std::invalid_argument("item");
+        }
+        for(auto& r:doc.at("shelves")){
+            p.shelves[r.at("anchor").get<Id>()]=r.at("item").get<Id>();
+            int price=r.at("refill_price");if(price<0)throw std::invalid_argument("refill");
+            p.items.at(r.at("item").get<Id>()).refill=price;
+        }
+        for(auto& r:doc.at("fast_food"))p.lanes[r.at("id").get<Id>()]=!r.at("dine_in_only").get<bool>();
+        for(auto& r:doc.at("bulletin_board").at("flyers")){
+            auto pin=r.value("pin",json::object());
+            p.flyers[r.at("id").get<Id>()]={r.at("title"),r.at("body"),r.value("contact",""),pin.value("kind",""),pin.value("id","")};
+        }
+        for(auto& r:doc.at("activity_spots"))p.activities[r.at("kind").get<Id>()]={buff(r),r.at("wager")};
+        auto& bar=doc.at("deck_bar");
+        for(auto& r:bar.at("sit_seat"))p.seats.insert(r.at("anchor").get<Id>());
+        bar.at("chatter").get_to(p.chatter);
+        for(auto& r:bar.at("sit_seat"))r.at("local").get_to(p.seatPositions[r.at("anchor").get<Id>()]);
+        doc.at("counter_service").get_to(p.menus);
+        bar.at("menu").get_to(p.menus["deck_bar"]);
+        for(auto& [group,items]:p.menus)for(auto& item:items)if(!p.items.count(item))throw std::invalid_argument("menu item");
+        doc.at("service_pois").get_to(p.servicePois);
+        if(!bar.at("boat_moorings").empty()){
+            bar.at("boat_moorings").at(0).at("offset").get_to(p.berth);
+            auto& a=bar.at("boat_moorings").at(0).at("arrivals");
+            p.start=a.at("start_minute");p.end=a.at("end_minute");p.interval=a.at("interval_minutes");
+        }
+        for(auto& [key,r]:doc.at("legend").items())r.at("actions").get_to(p.services[key]);
+        for(auto& r:doc.at("bank_targets")){
+            if(r.contains("poi"))p.bankPois[r.at("poi").get<Id>()]=r.at("id").get<Id>();
+            auto& t=p.targets[r.at("id").get<Id>()];t.tool=r.value("required_tool","");
+            t.loot=r.at("loot_type").get<Id>();r.at("objectives").get_to(t.objectives);
+        }
+        auto& wheel=doc.at("loadout");
+        wheel.at("weapons").get_to(p.weapons);wheel.at("items").get_to(p.itemGroups);
+        std::set<int> seen;
+        for(auto& [group,ids]:p.weapons)for(auto id:ids)
+            if(id<0||id>=W_COUNT||!seen.insert(id).second)throw std::invalid_argument("wheel");
+        if(seen.size()!=W_COUNT||wheel.at("quick_slots")!=2)throw std::invalid_argument("wheel count");
+    }
     Retail shops{};
     for(auto& location:doc.at("retail")){
         auto stock=location.at("inventory").get<std::vector<std::string>>();

@@ -25,6 +25,14 @@ int main(){
             assert(ring.size()==4&&ring[3].next==0&&!ring[0].mayEnter(2,true));
         }else{
             assert(d.roads.size()==(type=="diamond"?10:9));
+            int barrels=0,gantries=0,posts=0;
+            for(auto& x:plan->roadside.at("x.west")){
+                barrels+=x.kind=="yellow_barrel"&&x.smashable;
+                posts+=x.kind=="orange_delineator"&&x.smashable;
+                gantries+=x.kind=="exit_gantry";
+            }
+            assert(barrels>=3&&posts>=4&&gantries==1);
+            assert(!plan->whiteStopBars.at("x.south").empty());
             int yield=0;
             for(auto& t:plan->turns.at("x.west"))yield+=t.rule==coupling::Control::Yield;
             assert(yield==1);
@@ -34,6 +42,13 @@ int main(){
         assert(h.undo()&&d.roads.empty()&&d.nodes.empty());
         assert(h.redo()&&h.undo());
     }
+    assert(h.Stamp(table,"causeway_toll","p",{}));
+    assert(plan->tolls.size()==1);
+    auto lanes=plan->tolls.begin()->second;int wallet=8;
+    assert(lanes.size()==4&&lanes[0].enter(wallet,false)==TollLane::Through);
+    assert(lanes[1].enter(wallet,false)==TollLane::GateStrike&&wallet==8);
+    assert(lanes[1].enter(wallet,true)==TollLane::Paid&&wallet==5);
+    assert(h.undo()&&h.redo()&&h.undo());
     d.nodes={{"a",{0,0,0}},{"b",{150,0,0}},{"c",{150,0,100}}};
     d.roads={{"ab","a","b",{50,0,0},{100,0,0}},{"bc","b","c",{150,0,33},{150,0,66}}};
     History g(d,c,[&](auto&,const Rebuild& r){plan=r.plan;return accept;});
@@ -62,6 +77,12 @@ int main(){
         auto b=a;b.kind=kind;
         assert(g.edit({Record(a),Record(b)})&&g.undo());
     }
+    auto shell=a;shell.surface="unpaved_shell_lot";
+    auto coastal=generate(d,shell);bool tracks=false,unmarked=false;
+    for(auto& x:coastal.items){
+        assert(x.kind!="stall");tracks|=x.kind=="tire_track_apron";unmarked|=x.kind=="unmarked_stall";
+    }
+    assert(tracks&&unmarked);
     auto bad=a;std::swap(bad.boundary[1],bad.boundary[2]);
     assert(!g.edit({Record(a),Record(bad)}));
     try{check(d,bad);assert(false);}catch(const std::invalid_argument&){}

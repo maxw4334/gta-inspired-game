@@ -30,7 +30,7 @@ bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& o
     }else LOGE("City data missing - using stock tables");
     showMap = opt.showMap;
     if (const char* e = getenv("BK_OVERLAY")) g_settings.perfOverlay = std::clamp(atoi(e), 0, 2); // debug
-    if (const char* e = getenv("BK_MAPSORT")) nav.sort = std::clamp(atoi(e), 0, 9);
+    if (const char* e = getenv("BK_MAPSORT")) nav.sort = std::clamp(atoi(e), 0, 18);
     if (opt.navSet) { nav.picked = true; nav.dest = opt.navTo; }
 
     // Loading frame
@@ -779,6 +779,7 @@ void Game::update(float dt) {
         renderer->applyQuality(qualityFromSettings(mobileDevice));
     }
     const bool held_ = updateDev(dt);
+    dt *= updateWheel(dt);
     if (current) current->esc = g_settings.esc;
     const Actions& a = input->a;
     fpsFrames++; fpsTimer += dt;
@@ -1596,7 +1597,7 @@ void Game::render() {
     lap("cars"); renderDebris();
     renderCrews(); lap("crews");
     peds.render(*renderer, cube, cam.pos, alpha); lap("peds");
-    renderClerks(); renderHeist(); renderPayday(); renderGym();
+    renderClerks(); renderHeist(); renderPayday(); renderGym(); renderSoft();
     if (opts.lineup > 0) renderLineup();
     effects.render(*renderer, cube, cam.pos);
     for (auto& g : grenades) {
@@ -1715,6 +1716,7 @@ void Game::drawHud(const Lighting& L) {
     if (!showMap) drawCineBars(W, H);
     if (!showMap) drawDev(W, H);
     if (pump.dark > 0) ui::rect(0, 0, W, H, vec4(0, 0, 0, pump.dark));
+    drawWheel(W, H, s);
     if (showMap) { drawFullMap(); }
     else {
         // minimap
@@ -2002,6 +2004,7 @@ void Game::drawFullMap() {
     }
     vec3 pp = current ? current->position() : player.position();
     if (!mission.active) for (auto& e : raceEvents) mark(e.pos, 6 * s, vec4(0.15f, 0.85f, 1.f, 1.f));
+    if (!nav.sort || nav.sort == 8) { std::vector<vec3> put; for (auto& c : world.data.chargers) { bool near_ = false; for (auto& q : put) near_ |= glm::length(q - c) < 30; if (near_) continue; put.push_back(c); const vec2 q = toMap(c); mapicon::service(mapicon::EvCharger, q.x + (nav.sort ? 0 : 7 * s), q.y - (nav.sort ? 0 : 7 * s), (nav.sort ? 13 : 7) * s); } } // the chargers themselves
     if (!mission.active) for (int main_ = 0; main_ < 2; main_++) for (auto& c : contacts) if ((c.regional == 0) == (main_ == 1) && (main_ || !nav.sort || jobsOnMap())) { const vec2 q = toMap(c.pos); mapicon::pin(q.x, q.y, (main_ ? 9 : 7) * s, main_, c.bigReady()); }
     else if (vec2 to; !nav.picked && navTarget(to)) mark(vec3(to.x, 0, to.y), 8 * s, vec4(1.f, 0.8f, 0.1f, 1.f));
     if (nav.picked) mark(vec3(nav.dest.x, 0, nav.dest.y), 9 * s, vec4(1.f, 0.42f, 0.78f, 1.f));
@@ -2016,6 +2019,8 @@ void Game::drawFullMap() {
     const char* how = input->lastDevice == InputDevice::Gamepad ? "RIGHT STICK + A: destination   D-PAD: sort   A: nearest" : input->lastDevice == InputDevice::Touch ? "TAP the map or the list to go there, beside it to close" : "CLICK the map or the list to go there   UP / DOWN: sort";
     ui::rect(x0 + size * 0.5f - ui::textWidth(how, 16 * s) * 0.5f - 12 * s, y0 + size - 40 * s, ui::textWidth(how, 16 * s) + 24 * s, 32 * s, vec4(0, 0, 0, 0.6f));
     ui::text(x0 + size * 0.5f, y0 + size - 32 * s, how, 16 * s, vec4(1, 1, 1, 0.95f), 1);
+    { // what is done to cars, and by which picture one knows it
+        int have[mapicon::SERVICES] = {}; for (auto& l : world.data.landmarks) if (const int k = mapicon::service(l); k >= 0) have[k]++; have[mapicon::EvCharger] = (int)world.data.chargers.size(); int n = 0; for (int h : have) n += h > 0; const float row = 27 * s, w = 208 * s, lx = x0 + 10 * s, ly = y0 + size - 48 * s - n * row - 20 * s; ui::rect(lx, ly, w, n * row + 16 * s, vec4(0.02f, 0.02f, 0.05f, 0.72f)); int i = 0; for (int k = 0; k < mapicon::SERVICES; k++) if (have[k]) { const float y = ly + 8 * s + (i++ + 0.5f) * row; mapicon::service(k, lx + 20 * s, y, 9 * s); ui::text(lx + 40 * s, y - 7 * s, mapicon::serviceName(k), 14 * s, vec4(1, 1, 1, 0.95f)); } }
     { const char* key = "$  can be robbed"; const float w = ui::textWidth(key, 15 * s); ui::rect(x0 + 10 * s, y0 + 10 * s, w + 20 * s, 28 * s, vec4(0, 0, 0, 0.6f)); ui::text(x0 + 20 * s, y0 + 16 * s, key, 15 * s, vec4(0.36f, 1.f, 0.56f, 1.f)); }
     drawMapList(page);
 }
@@ -2380,7 +2385,7 @@ void Game::shutdown() {
     vehicleLib.destroy(*renderer);
     for (auto* m : ownMeshes) renderer->destroyMesh(m); ownMeshes.clear();
     shutdownAir();
-    renderer->destroyMesh(gymLook.bag); gymLook.bag = nullptr; renderer->destroyMesh(cube); renderer->destroyMesh(helmetMesh); for (auto*& m : pumpMesh) { renderer->destroyMesh(m); m = nullptr; }
+    for (auto*& m : softMesh) { renderer->destroyMesh(m); m = nullptr; } renderer->destroyMesh(gymLook.bag); gymLook.bag = nullptr; renderer->destroyMesh(cube); renderer->destroyMesh(helmetMesh); for (auto*& m : pumpMesh) { renderer->destroyMesh(m); m = nullptr; }
     world.destroy(*renderer);
     physics.shutdown();
 }

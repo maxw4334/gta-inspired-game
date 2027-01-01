@@ -264,8 +264,8 @@ struct Sort { const char* name; std::vector<LT> types; int workshops; }; // work
 const Sort SORTS[] = {
     {"Everything", {}, 0},
     {"Garages", {LT::Safehouse}, 0}, // somewhere to keep a car (Game::garageGroup)
-    {"Mod shops", {LT::Garage}, 7},
-    {"Chop shops", {LT::Garage}, 8},
+    {"Mod shops", {LT::Garage}, 6},
+    {"Drop-offs for cars", {LT::Garage}, 8},
     {"Car dealers", {LT::CarDealer}, 0},
     {"Guns", {LT::GunShop}, 0},
     {"Health", {LT::Hospital, LT::Pharmacy}, 0},
@@ -277,13 +277,14 @@ const Sort SORTS[] = {
     {"Clothes and style", {LT::Clothes, LT::Sneakers, LT::Hats, LT::Barber, LT::Tattoo}, 0},
     {"Police and fire", {LT::Police, LT::Fire}, 0},
     {"Places", {LT::Safehouse, LT::Nightclub, LT::Motel, LT::Bank, LT::Construction, LT::Docks, LT::Mansion, LT::Airstrip, LT::Payday}, 0},
+    {"Respray and repair", {LT::Garage}, 1},
     {"Jobs", {}, 0},
     {"Fences", {LT::Bar}, 0},
     {"My cars", {}, 0}};
 constexpr int SORT_N = (int)std::size(SORTS);
 constexpr int OWNED = SORT_N-1, JOBS = SORT_N-3;
 struct Tab { const char* name; std::vector<int> sorts; };
-const Tab TABS[] = {{"All", {0}}, {"Personal", {1, OWNED}}, {"Missions", {JOBS, 14, 13}}, {"Auto & Garages", {2, 4, 7, 8}}, {"Shops", {5, 6, 10, 11, 12}}, {"Underground", {SORT_N-2, 3, 9}}};
+const Tab TABS[] = {{"All", {0}}, {"Personal", {1, OWNED}}, {"Missions", {JOBS, 14, 13}}, {"Auto & Garages", {SORT_N-4, 2, 7, 8, 4}}, {"Shops", {5, 6, 10, 11, 12}}, {"Underground", {SORT_N-2, 3, 9}}};
 int tabOf(int sort) { for (int t = 0; t < (int)std::size(TABS); t++) for (int k : TABS[t].sorts) if (k == sort) return t; return 0; }
 int nextSort(int sort, int by) { std::vector<int> all; for (auto& t : TABS) all.insert(all.end(), t.sorts.begin(), t.sorts.end()); const int n = (int)all.size(), i = int(std::find(all.begin(), all.end(), sort) - all.begin()); return all[(i + by + n) % n]; }
 int valetCursor = 0; // alternating locate and deliver cells
@@ -295,6 +296,7 @@ bool matchesSort(int index, const Landmark& l) {
     if (!index) return true;
     if (index == JOBS) return false; // people, not places: Game::mapPage
     if (index == OWNED - 1) return l.name.rfind("Fence - ", 0) == 0; // the fences have places of their own
+    if (index == 2 && l.type == LT::Garage && l.garage == 0) return false; // those respray: a sort of their own
     if (index >= 1 && index <= 3) return (l.type == LT::Safehouse || (l.type == LT::Garage && l.garage == 4) ? 1 : l.type != LT::Garage ? 0 : l.garage == 3 ? 3 : 2) == index; // as Game::garageGroup
     return std::find(c.types.begin(), c.types.end(), l.type) != c.types.end() && (l.type != LT::Garage || (c.workshops >> l.garage & 1));
 }

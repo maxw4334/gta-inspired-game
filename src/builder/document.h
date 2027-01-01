@@ -23,6 +23,7 @@ struct Road {
     float width=7;
     bool bridge=false,tunnel=false;
     Id kind;
+    int toll=-1; bool gate=false; float divider=4.6f;
     bool operator==(const Road&)const=default;
 };
 struct Network { std::vector<Node> nodes; std::vector<Road> roads; };
@@ -31,6 +32,7 @@ struct PolygonArea {
     Id id,kind;
     Entrance entrance;
     std::vector<std::array<float,2>> boundary;
+    Id surface;
 };
 struct DistrictRow {
     Id id; std::string name; int index;

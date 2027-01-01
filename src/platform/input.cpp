@@ -265,7 +265,10 @@ void Input::finalize(float dt) {
     n.enterExitPressed = pressedKey(SDL_SCANCODE_F) || pressedKey(SDL_SCANCODE_E) || pressedKey(SDL_SCANCODE_RETURN);
     n.cameraPressed = pressedKey(SDL_SCANCODE_V); n.cineNext = driving && pressedKey(SDL_SCANCODE_C);
     n.pausePressed = pressedKey(SDL_SCANCODE_ESCAPE) || pressedKey(SDL_SCANCODE_P);
-    n.mapPressed = pressedKey(SDL_SCANCODE_M) || pressedKey(SDL_SCANCODE_TAB);
+    // Tab, LB and the GUN button: a tap does what it always did, held down they open the loadout wheel (on foot)
+    static float tabFor = 0, lbFor = 0, gunFor = 0; auto heldOr = [&](bool down, float& t) { const bool tap = !down && t > 0 && t < 0.17f; t = down ? t + dt : 0.f; if (down && t >= 0.17f) n.wheelHeld = true; return tap; };
+    n.mapPressed = pressedKey(SDL_SCANCODE_M) || (driving || mapOpen ? pressedKey(SDL_SCANCODE_TAB) : heldOr(keys[SDL_SCANCODE_TAB], tabFor)); if (driving || mapOpen) tabFor = 1;
+    n.quickUse = pressedKey(SDL_SCANCODE_7) ? 1 : pressedKey(SDL_SCANCODE_8) ? 2 : 0; n.wheelTab = n.wheelHeld && pressedKey(SDL_SCANCODE_Q);
     n.fpsTogglePressed = pressedKey(SDL_SCANCODE_F3);
     n.timeSkip = keys[SDL_SCANCODE_T];
     n.resetVehiclePressed = pressedKey(SDL_SCANCODE_R);
@@ -310,7 +313,7 @@ void Input::finalize(float dt) {
         n.fpsTogglePressed = n.fpsTogglePressed || (!driving && !offered && pressedPad(SDL_GAMEPAD_BUTTON_DPAD_LEFT));
         n.coverPressed |= !driving && pressedPad(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
         if (driving) { n.lookBehind |= rearHeld; n.leanOut |= padBtn[SDL_GAMEPAD_BUTTON_LEFT_SHOULDER]; if (n.leanOut) { n.leanFire |= padBtn[SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER]; n.leanFirePressed |= pressedPad(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER); } }
-        else n.weaponPrev |= pressedPad(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
+        else { n.weaponPrev |= heldOr(padBtn[SDL_GAMEPAD_BUTTON_LEFT_SHOULDER], lbFor); if (lbFor >= 0.17f) { n.wheelTab |= pressedPad(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER); n.wheelNext |= pressedPad(SDL_GAMEPAD_BUTTON_DPAD_RIGHT); n.wheelPrev |= pressedPad(SDL_GAMEPAD_BUTTON_DPAD_LEFT); if (pressedPad(SDL_GAMEPAD_BUTTON_WEST)) n.quickUse = 1; if (pressedPad(SDL_GAMEPAD_BUTTON_NORTH)) n.quickUse = 2; } } if (driving) lbFor = 1; // let go first
         n.radioHeld |= !mapOpen && padBtn[SDL_GAMEPAD_BUTTON_EAST];
         if (driving) n.radioPressed |= !mapOpen && pressedPad(SDL_GAMEPAD_BUTTON_EAST); // on the map this button goes back
         else n.reloadPressed |= pressedPad(SDL_GAMEPAD_BUTTON_EAST);
@@ -348,7 +351,7 @@ void Input::finalize(float dt) {
             n.coverPressed |= pr("COVER");
             if (pr("AIM")) touchAim = !touchAim;
             n.aim |= touchAim;
-            n.weaponNext |= pr("GUN");
+            n.weaponNext |= heldOr(held("GUN"), gunFor);
         } else if (touchCtx == TouchContext::Vehicle) {
             if (flying) { if (held("POWER")) n.throttle = 1; if (held("SLOW")) n.brake = 1; n.rudder += (held("YAW R") ? 1.f : 0.f) - (held("YAW L") ? 1.f : 0.f); n.gearPressed |= pr("GEAR"); if (stickActive) { n.flyPitch = -n.move.y; n.flyRoll = n.move.x; } }
             if (held("GAS")) n.throttle = 1;

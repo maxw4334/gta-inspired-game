@@ -45,6 +45,8 @@ bool Game::saveProgress(int slot) {
     json j;
     j["version"] = 1;
     j["money"] = money;
+    { json bag = json::object(); for (auto& [id, n] : hood.bag) if (n > 0) bag[id] = n; json o = json::object(); const Outfit& w = closet.other; auto c3 = [](vec3 v) { return json{v.x, v.y, v.z}; }; if (closet.ready) o = {{"shirt", c3(w.shirt)}, {"pants", c3(w.pants)}, {"shoes", c3(w.shoes)}, {"shirt2", c3(w.shirt2)}, {"top", w.top}, {"bottom", w.bottom}, {"shoe", w.shoe}, {"pattern", w.looks.pattern}, {"loose", w.looks.loose}};
+      j["pockets"] = {{"bag", bag}, {"quick", {hood.quick[0], hood.quick[1]}}, {"hat", closet.hat}, {"hatColor", c3(closet.hatColor)}, {"glasses", closet.glasses}, {"armor", closet.armor}, {"other", o}}; }
     j["cardio"]=gym.cardio; j["boxing"]=gym.boxing;
     j["storeScanner"] = storeScanner;
     j["circuitKit"] = circuitKit;
@@ -140,6 +142,9 @@ bool Game::loadProgress(int slot) {
     const bool goBack = !stay && j.contains("here") && j["here"].is_object();
     try {
         money = std::max(0, j.value("money", money));
+        hood = {}; closet = {}; if (j.contains("pockets") && j["pockets"].is_object()) { const json& k = j["pockets"]; if (k.contains("bag") && k["bag"].is_object()) for (auto& [id, n] : k["bag"].items()) if (cityData.places.items.count(id) && n.is_number_integer()) hood.bag[id] = std::clamp(n.get<int>(), 0, 99); if (k.contains("quick") && k["quick"].is_array()) for (size_t i = 0; i < 2 && i < k["quick"].size(); i++) if (k["quick"][i].is_string() && cityData.places.items.count(k["quick"][i].get<std::string>())) hood.quick[i] = k["quick"][i].get<std::string>();
+            closet.hat = (uint8_t)std::clamp(k.value("hat", 0), 0, 20); closet.hatColor = readCol(k.value("hatColor", json()), vec3(.1f)); closet.glasses = std::clamp(k.value("glasses", 0), 0, 2); closet.armor = clampf(k.value("armor", 0.f), 0, 100);
+            if (k.contains("other") && k["other"].is_object() && k["other"].contains("top")) { const json& o = k["other"]; Outfit& w = closet.other; w.shirt = readCol(o.value("shirt", json()), w.shirt); w.pants = readCol(o.value("pants", json()), w.pants); w.shoes = readCol(o.value("shoes", json()), w.shoes); w.shirt2 = readCol(o.value("shirt2", json()), w.shirt2); w.top = (uint8_t)std::clamp(o.value("top", 0), 0, (int)TOP_SCRUBS); w.bottom = (uint8_t)std::clamp(o.value("bottom", 0), 0, (int)BOT_SHORTS); w.shoe = (uint8_t)std::clamp(o.value("shoe", 0), 0, (int)SHOE_DRESS); w.looks.pattern = (uint8_t)std::clamp(o.value("pattern", 0), 0, (int)PAT_HALVES); w.looks.loose = clampf(o.value("loose", 0.f), 0, 1); closet.ready = true; } }
         gym={};gym.cardio=std::clamp(j.value("cardio",0),0,10);gym.boxing=std::clamp(j.value("boxing",0),0,10);
         traffic.autoDrive = {}; traffic.security = {};
         fists = {};
@@ -275,7 +280,7 @@ void Game::resetGame() {
     showMap = false; shopOpen = -1; closeStation(); closePayday(); closeCounter(); take = marked = 0; shopRest.clear();
     traffic.security = {}; traffic.autoDrive = {};
     lessonsDone=0; lessonSample=false; fenceBag={};
-    gym={};meal={};money = 2500; playerHealth = 100; playerArmor = 0; missionsPassed = missionsFailed = 0;
+    hood={};closet={};gym={};meal={};money = 2500; playerHealth = 100; playerArmor = 0; missionsPassed = missionsFailed = 0;
     for (auto& e : vehicles) e.v->kept = 0;
     home={}; myCars.clear(); garage = {};
     fists = {};

@@ -80,4 +80,5 @@ void mapTurned(float x, float y, float w, float h, float ax, float ay, vec2 cuv,
     const float cs = std::cos(rot), sn = std::sin(rot); const vec2 at[6] = {{x, y}, {x + w, y}, {x + w, y + h}, {x, y}, {x + w, y + h}, {x, y + h}};
     for (auto& p : at) { const vec2 c = p - vec2(ax, ay); vtx(p.x, p.y, 0, 0, (c.x * cs - c.y * sn) * k + cuv.x, (c.x * sn + c.y * cs) * k + cuv.y, tint, 4); }
 }
+void sector(vec2 c, float r0, float r1, float a0, float a1, vec4 col) { const int n = std::max(1, (int)std::ceil((a1 - a0) / 0.06f)); for (int i = 0; i < n; i++) { const float a = a0 + (a1 - a0) * i / n, b = a0 + (a1 - a0) * (i + 1) / n; const vec2 p(std::sin(a), -std::cos(a)), q(std::sin(b), -std::cos(b)); triangle(c + p * r0, c + p * r1, c + q * r1, col); triangle(c + p * r0, c + q * r1, c + q * r0, col); } }
 }
