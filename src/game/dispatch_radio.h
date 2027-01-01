@@ -1,4 +1,5 @@
 #pragma once
+#include <cmath>
 #include <deque>
 #include <optional>
 #include <string>
@@ -32,6 +33,10 @@ private:
     float gap=0;
 public:
     Phase state()const{return phase;}
+    static constexpr float sightGrace = 4.f;
+    bool allowExitOrder(float suspectMps,float patrolMps,float metres)const{
+        return allowBullhorn() && metres>=0 && metres<=18 && std::abs(suspectMps)<5.36f && std::abs(patrolMps)<5.36f;
+    }
     bool allowBullhorn()const{return !active;}
     const Call* playing()const{return active?&*active:nullptr;}
     void reset(){*this=Radio{};}
@@ -51,7 +56,7 @@ public:
         pursuit=true;
         if(!seen){
             blind+=dt;
-            if(visible&&blind>=1.5f){add(Cue::Lost);visible=false;loss=true;}
+            if(visible&&blind>=sightGrace){add(Cue::Lost);visible=false;loss=true;}
             return;
         }
         blind=0;

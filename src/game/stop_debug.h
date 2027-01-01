@@ -1,4 +1,5 @@
 #pragma once
+#include <string_view>
 #include <cstdint>
 #include <cstdio>
 #include <string>
@@ -33,5 +34,21 @@ std::string tooltip(const AI& ai,std::uint32_t id){
         return result+" | Car #"+std::to_string(id);
     }
     return line;
+}
+}
+
+namespace traffic_debug {
+inline const char* code(Reason why,bool lanePending=false){
+    std::string_view s=why.label;
+    if(s=="Red light")return "WAITING_RED";
+    if(s=="Amber light")return "WAITING_AMBER";
+    if(s=="Signal reaction")return "SIGNAL_REACTION";
+    if(s=="Stop sign")return "STOP_SIGN_FIFO";
+    if(s=="Pedestrian")return "YIELD_PED";
+    if(s=="Exit blocked")return "BOX_BLOCKED";
+    if(s=="Emergency vehicle")return "YIELD_EMERGENCY";
+    if(s=="No legal exit")return "NO_LEGAL_EXIT";
+    if(lanePending)return "LANE_CHANGE";
+    return why.car!=none?"YIELD_CAR":"OTHER";
 }
 }

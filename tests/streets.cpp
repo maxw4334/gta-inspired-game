@@ -45,7 +45,7 @@ int main(){
     auto finish=[&]{q.lineEnded();assert(!q.replyDue(.2f));assert(q.replyDue(.13f));q.lineEnded();};
     q.observe(true,true,64,.1,1,street);
     assert(q.begin(yes)->cue==Cue::Sight);
-    q.observe(true,false,0,2,1,street);
+    q.observe(true,false,0,4,1,street);
     q.observe(false,false,0,.1,1,street);
     q.roadblock(5,"s8");
     assert(!q.allowBullhorn()&&!q.begin(yes));
