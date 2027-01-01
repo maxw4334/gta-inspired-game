@@ -1,0 +1,146 @@
+{
+  "profiles": {
+    "ice_four": {
+      "combustion": true,
+      "motor": false,
+      "regen": false,
+      "rpm_source": "gear",
+      "mute_engine_when_electric": false
+    },
+    "ice_sports": {
+      "combustion": true,
+      "motor": false,
+      "regen": false,
+      "rpm_source": "gear",
+      "mute_engine_when_electric": false
+    },
+    "ice_v8": {
+      "combustion": true,
+      "motor": false,
+      "regen": false,
+      "rpm_source": "gear",
+      "mute_engine_when_electric": false
+    },
+    "ice_six": {
+      "combustion": true,
+      "motor": false,
+      "regen": false,
+      "rpm_source": "gear",
+      "mute_engine_when_electric": false
+    },
+    "ice_truck": {
+      "combustion": true,
+      "motor": false,
+      "regen": false,
+      "rpm_source": "gear",
+      "mute_engine_when_electric": false
+    },
+    "ice_van": {
+      "combustion": true,
+      "motor": false,
+      "regen": false,
+      "rpm_source": "gear",
+      "mute_engine_when_electric": false
+    },
+    "ice_diesel": {
+      "combustion": true,
+      "motor": false,
+      "regen": false,
+      "rpm_source": "gear",
+      "mute_engine_when_electric": false
+    },
+    "ice_cab": {
+      "combustion": true,
+      "motor": false,
+      "regen": false,
+      "rpm_source": "gear",
+      "mute_engine_when_electric": false
+    },
+    "ice_cruiser": {
+      "combustion": true,
+      "motor": false,
+      "regen": false,
+      "rpm_source": "gear",
+      "mute_engine_when_electric": false
+    },
+    "ev": {
+      "combustion": false,
+      "motor": true,
+      "regen": true,
+      "rpm_source": "wheel",
+      "mute_engine_when_electric": true
+    },
+    "hybrid_ecvt": {
+      "combustion": true,
+      "motor": true,
+      "regen": true,
+      "rpm_source": "load",
+      "mute_engine_when_electric": true
+    },
+    "hybrid_stepped": {
+      "combustion": true,
+      "motor": true,
+      "regen": true,
+      "rpm_source": "gear",
+      "mute_engine_when_electric": true
+    }
+  },
+  "zones": {
+    "open_exterior": {
+      "decay_s": 0.25,
+      "wet": 0.015,
+      "pre_delay_ms": 5,
+      "hf_ratio": 0.75
+    },
+    "tunnel": {
+      "decay_s": 2.7,
+      "wet": 0.48,
+      "pre_delay_ms": 33,
+      "hf_ratio": 0.72
+    },
+    "overpass": {
+      "decay_s": 0.94,
+      "wet": 0.22,
+      "pre_delay_ms": 18,
+      "hf_ratio": 0.76
+    },
+    "bar": {
+      "decay_s": 0.62,
+      "wet": 0.16,
+      "pre_delay_ms": 9,
+      "hf_ratio": 0.48
+    },
+    "tiled_gas_mart": {
+      "decay_s": 1.15,
+      "wet": 0.29,
+      "pre_delay_ms": 11,
+      "hf_ratio": 0.85
+    },
+    "bank_lobby": {
+      "decay_s": 1.75,
+      "wet": 0.32,
+      "pre_delay_ms": 17,
+      "hf_ratio": 0.74
+    },
+    "hangar": {
+      "decay_s": 3.3,
+      "wet": 0.46,
+      "pre_delay_ms": 49,
+      "hf_ratio": 0.66
+    }
+  },
+  "zone_crossfade_s": 0.32,
+  "spatial_sources": [
+    "tyres",
+    "motor",
+    "engine",
+    "horn",
+    "siren",
+    "footsteps",
+    "bullhorn"
+  ],
+  "head_relative": [
+    "dispatch",
+    "ui"
+  ]
+}

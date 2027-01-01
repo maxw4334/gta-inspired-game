@@ -7,6 +7,8 @@
 // Fresh Coat they didn't see you enter.
 #include "game/police_spawn.h"
 #include "game/game.h"
+#include "builder/streets.h"
+#include "game/dispatch.h"
 #include "game/district_life.h"
 #include "game/pace.h"
 #include "game/injury_ai.h"
@@ -26,6 +28,37 @@ float searchLimit(int stars, bool spotted) {
 }
 
 // ------------------------------------------------------------------ helpers
+builder::StreetIndex& Game::streetIndex(){
+    if(!streetNames){
+        streetNames=std::make_shared<builder::StreetIndex>();
+        std::string data;
+        try{
+            if(!loadGameFile("data/streets.json",data))throw std::runtime_error("missing data/streets.json");
+            streetNames->load(nlohmann::json::parse(data));
+        }catch(const std::exception& e){LOGE("Street index: %s",e.what());}
+    }
+    return *streetNames;
+}
+std::string Game::dispatchStreet(vec3 at){
+    auto s=streetIndex().nearest({at.x,at.y,at.z});
+    return s?s->id:"";
+}
+const dispatch::Call* Game::beginDispatch(){
+    return policeRadio.begin([&]{
+        if(!wantedStars)return false;
+        vec3 pp=playerTargetPos(),chest=pp+vec3(0,current?.8f:1.2f,0);
+        for(auto& c:peds.peds){
+            if(!c.cop||!c.alive())continue;
+            bool down=c.state==Ped::Down;
+            if(glm::length(c.pos-pp)<(down?14.f:dispatch::foot)&&
+               lineOfSight(c.pos+vec3(0,down?.5f:1.6f-.6f*c.pose.crouch,0),chest))return true;
+        }
+        for(auto& u:units)
+            if(u.car&&u.inCar>0&&glm::length(u.car->position()-pp)<dispatch::cruiser&&
+               lineOfSight(u.car->position()+vec3(0,1.3f,0),chest))return true;
+        return false;
+    });
+}
 
 bool Game::lineOfSight(vec3 a, vec3 b) {
     vec3 d = b - a;
@@ -626,6 +659,7 @@ bool Game::spawnRoadblock(vec3 pp, vec3 vel) {
         vec3 c = q - fwd * 9.f + rt * (off * e.width);
         spikes.push_back({c - rt * (e.width * 0.36f), c + rt * (e.width * 0.36f), 90.f});
     }
+    policeRadio.roadblock(int(world.data.districtAt(q.x,q.z)),dispatchStreet(q));
     LOGI("roadblock at %.0f,%.0f (%.0f m ahead)", q.x, q.z, glm::length(q2 - p2));
     return true;
 }
@@ -1097,6 +1131,9 @@ void Game::updatePolice(float dt) {
             colour.z > colour.x*1.6f && colour.z > colour.y*1.6f ? "blue" : "";
         incident.spotVehicle(current->bodyId().GetIndexAndSequenceNumber(), std::string(shade) + " " + current->def.name);
     }
+    if(bustedTimer>=0||wastedTimer>=0)policeRadio.reset();
+    else policeRadio.observe(wantedStars>0,officerSees,current?current->speed()*2.236936f:0.f,dt,
+        int(world.data.districtAt(pp.x,pp.z)),[&]{return dispatchStreet(pp);});
     copsSeePlayer = officerSees || (heli.active && heli.crash < 0 && heli.sees && wantedStars > 0);
     if (copsSeePlayer) sightHold = 1.5f;
     else if (sightHold > 0) { sightHold -= dt; copsSeePlayer = wantedStars > 0 && wantedSpotted; }
