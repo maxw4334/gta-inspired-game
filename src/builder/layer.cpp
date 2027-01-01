@@ -16,6 +16,9 @@ static J row(const Note& n){J j{{"id",n.id},{"position",neat(n.position)},{"text
 static J row(const RoadRow& r){J p=J::array();for(auto& a:r.points)p.push_back(neat(a));J j{{"id",r.id},{"kind",r.kind},{"points",p}};if(r.radius>0)j["radius"]=r.radius;return j;}
 static J row(const GoneRow& g){J j{{"id",g.id},{"what",g.what},{"at",neat(g.at)}};if(!g.fill.empty())j["fill"]=g.fill;return j;}
 static J row(const GroundRow& r){J p=J::array();for(auto& a:r.path)p.push_back(neat(a));return {{"id",r.id},{"kind",r.kind},{"path",p},{"radius",std::round(double(r.radius)*100)/100},{"value",std::round(double(r.value)*1000)/1000}};}
+static J row(const NameRow& n){return {{"id",n.id},{"root",n.root},{"suffix",n.suffix},{"locked",n.locked}};}
+static void get(const J& j,NameRow& n){j.at("id").get_to(n.id);j.at("root").get_to(n.root);n.suffix=j.value("suffix",std::string());n.locked=j.value("locked",true);}
+static bool good(const NameRow& n){return !n.id.empty()&&n.root.size()<=40&&n.suffix.size()<=20&&std::none_of(n.root.begin(),n.root.end(),[](char c){return (unsigned char)c<32;});}
 static void get(const J& j,GroundRow& r){j.at("id").get_to(r.id);j.at("kind").get_to(r.kind);j.at("path").get_to(r.path);j.at("radius").get_to(r.radius);j.at("value").get_to(r.value);}
 static void get(const J& j,RoadRow& r){j.at("id").get_to(r.id);j.at("kind").get_to(r.kind);j.at("points").get_to(r.points);r.radius=j.value("radius",0.f);}
 static void get(const J& j,GoneRow& g){j.at("id").get_to(g.id);j.at("what").get_to(g.what);j.at("at").get_to(g.at);g.fill=j.value("fill",std::string());if(g.what!="junction"&&g.what!="kind"&&groundKind(g.fill)<0)g.fill.clear();}
@@ -30,6 +33,7 @@ static bool good(const Note& n){return !n.id.empty()&&sound(n.position);}
 bool same(const Object& a,const Object& b){return a.id==b.id&&a.prefab==b.prefab&&a.position==b.position&&a.rotation==b.rotation&&a.scale==b.scale&&a.tag==b.tag&&a.features==b.features;}
 bool same(const Note& a,const Note& b){return a.id==b.id&&a.position==b.position&&a.text==b.text&&a.done==b.done;}
 bool same(const RoadRow& a,const RoadRow& b){return a.id==b.id&&a.kind==b.kind&&a.points==b.points&&a.radius==b.radius;}
+bool same(const NameRow& a,const NameRow& b){return a.id==b.id&&a.root==b.root&&a.suffix==b.suffix&&a.locked==b.locked;}
 bool same(const GoneRow& a,const GoneRow& b){return a.id==b.id&&a.what==b.what&&a.at==b.at&&a.fill==b.fill;}
 bool same(const GroundRow& a,const GroundRow& b){return a.id==b.id&&a.kind==b.kind&&a.path==b.path&&a.radius==b.radius&&a.value==b.value;}
 template<class T> static void over(std::vector<T>& v,const J& j,const char* key,const char* gone){
@@ -41,7 +45,7 @@ template<class T> static void over(std::vector<T>& v,const J& j,const char* key,
     }
 }
 static void read(Layer& l,const std::string& text,const char* what){
-    try{J j=J::parse(text);over(l.objects,j,"placed","removed");over(l.notes,j,"notes","removedNotes");over(l.roads,j,"roads","removedRoads");over(l.gone,j,"gone","notGone");over(l.ground,j,"ground","removedGround");}catch(const std::exception& e){LOGE("%s: %s",what,e.what());}
+    try{J j=J::parse(text);over(l.objects,j,"placed","removed");over(l.notes,j,"notes","removedNotes");over(l.roads,j,"roads","removedRoads");over(l.gone,j,"gone","notGone");over(l.ground,j,"ground","removedGround");over(l.names,j,"streets","unnamedStreets");}catch(const std::exception& e){LOGE("%s: %s",what,e.what());}
 }
 Layer shipped(){Layer l;std::string s;if(loadGameFile("data/map/port_solace.json",s))read(l,s,"port_solace.json");return l;}
 std::string editsPath(){return userDataPath("maps/port_solace/edits.json");}
@@ -58,7 +62,7 @@ template<class T> static void differ(J& j,const std::vector<T>& was,const std::v
     for(auto& a:was)if(std::none_of(now.begin(),now.end(),[&](auto& b){return b.id==a.id;}))del.push_back(a.id);
     j[key]=add;j[gone]=del;
 }
-std::string changesJson(const Layer& l){const Layer was=shipped();J j;j["version"]=2;j["map"]="port_solace";differ(j,was.objects,l.objects,"placed","removed");differ(j,was.notes,l.notes,"notes","removedNotes");differ(j,was.roads,l.roads,"roads","removedRoads");differ(j,was.gone,l.gone,"gone","notGone");differ(j,was.ground,l.ground,"ground","removedGround");return j.dump(1);}
+std::string changesJson(const Layer& l){const Layer was=shipped();J j;j["version"]=2;j["map"]="port_solace";differ(j,was.objects,l.objects,"placed","removed");differ(j,was.notes,l.notes,"notes","removedNotes");differ(j,was.roads,l.roads,"roads","removedRoads");differ(j,was.gone,l.gone,"gone","notGone");differ(j,was.ground,l.ground,"ground","removedGround");differ(j,was.names,l.names,"streets","unnamedStreets");return j.dump(1);}
 bool saveEdits(const Layer& l,std::string& why){
     const std::string path=editsPath(),next=path+".new",text=changesJson(l);
     SDL_CreateDirectory(userDataPath("maps").c_str());SDL_CreateDirectory(userDataPath("maps/port_solace").c_str());
@@ -77,6 +81,7 @@ std::string describe(const Layer& l){
     if(!l.roads.empty()){s+="Roads\n";for(auto& r:l.roads){auto* k=roadKind(r.kind);auto& a=r.points.front();auto& z=r.points.back();if(const int q=groundKind(r.kind);q>=0&&r.points.size()>2)snprintf(b,sizeof b,"- %s with %zu corners, at %.0f, %.0f\n",GROUND_KINDS[q].name,r.points.size(),a[0],a[2]);else if(q>=0)snprintf(b,sizeof b,"- %s, %.0f x %.0f m, at %.0f, %.0f\n",GROUND_KINDS[q].name,std::fabs(a[0]-z[0]),std::fabs(a[2]-z[2]),(a[0]+z[0])/2,(a[2]+z[2])/2);else if(r.kind=="roundabout")snprintf(b,sizeof b,"- roundabout, radius %.0f m, at %.0f, %.0f\n",r.radius,a[0],a[2]);else{float d=0;for(size_t i=1;i<r.points.size();i++)d+=std::hypot(r.points[i][0]-r.points[i-1][0],r.points[i][2]-r.points[i-1][2]);snprintf(b,sizeof b,"- %s, %.0f m, from %.0f, %.0f to %.0f, %.0f\n",k?k->name:r.kind.c_str(),d,a[0],a[2],z[0],z[2]);}s+=b;}}
     if(!l.gone.empty()){int m[3]{};for(auto& g:l.gone)if(g.what=="kind"){snprintf(b,sizeof b,"Road at %.0f, %.0f made into: %s\n",g.at[0],g.at[2],roadKind(g.fill)?roadKind(g.fill)->name:"");s+=b;}else if(g.what=="height"){snprintf(b,sizeof b,"Bridge at %.0f, %.0f: %.1f m high\n",g.at[0],g.at[2],g.at[1]);s+=b;}else if(g.what=="junction"){snprintf(b,sizeof b,"Junction at %.0f, %.0f: %s\n",g.at[0],g.at[2],ruleKind(g.fill)?ruleKind(g.fill)->name:"");s+=b;}else m[g.what=="road"?1:g.what=="prop"?2:0]++;snprintf(b,sizeof b,"Bulldozed: %d buildings and lots, %d stretches of road, %d small things\n",m[0],m[1],m[2]);s+=b;}
     if(!l.ground.empty()){s+="Ground\n";for(auto& g:l.ground){snprintf(b,sizeof b,"- %s at %.0f, %.0f, brush %.0f m, %.1f m\n",terrain::KINDS[std::max(0,terrain::kindOf(g.kind))].name,g.path[0][0],g.path[0][2],g.radius,g.value);s+=b;}}
+    if(!l.names.empty()){s+="Street names\n";for(auto& q:l.names){snprintf(b,sizeof b,"- %s: %s %s%s\n",q.id.c_str(),q.root.c_str(),q.suffix.c_str(),q.locked?" (locked)":"");s+=b;}}
     s+="Notes\n";n=0;for(auto& a:l.notes)if(!a.done){n++;snprintf(b,sizeof b,"%d. at %.0f, %.0f: ",n,a.position[0],a.position[2]);s+=b+a.text+"\n";}
     if(!n)s+="none\n";
     return s+"\nedits.json\n"+changesJson(l)+"\n";
@@ -96,6 +101,7 @@ const Catalog& models(){
 MapEdits editsOf(const Layer& l){
     MapEdits e;for(auto& r:l.roads){if(const int k=groundKind(r.kind);k>=0&&r.points.size()>2){MapEdits::Area o;o.kind=k;o.mn=vec2(1e9f);o.mx=vec2(-1e9f);for(auto& p:r.points){const vec2 q(p[0],p[2]);o.ring.push_back(q);o.mn=glm::min(o.mn,q);o.mx=glm::max(o.mx,q);}e.areas.push_back(o);continue;}if(const int k=groundKind(r.kind);k>=0){const auto &a=r.points[0],&b=r.points[1];e.areas.push_back({k,{std::min(a[0],b[0]),std::min(a[2],b[2])},{std::max(a[0],b[0]),std::max(a[2],b[2])},{}});continue;}if(r.kind=="roundabout")e.rings.push_back({r.id,{r.points[0][0],r.points[0][2]},r.radius});else{MapEdits::Road o{r.id,r.kind,{}};for(auto& p:r.points)o.points.push_back({p[0],p[1],p[2]});e.roads.push_back(o);}}
     for(auto& g:l.gone)if(g.what=="kind")e.upgrades.push_back({{g.at[0],g.at[2]},g.fill,g.at[1]>.5f});else if(g.what=="height")e.levels.push_back({{g.at[0],g.at[2]},g.at[1]});else if(g.what=="junction"){if(auto* k=ruleKind(g.fill))e.rules.push_back({{g.at[0],g.at[2]},k->control});}else e.gone.push_back({g.what=="road"?MapEdits::Gone::Road:g.what=="prop"?MapEdits::Gone::Prop:MapEdits::Gone::Building,{g.at[0],g.at[2]},groundKind(g.fill)});
+    for(auto& q:l.names)e.names.push_back({q.id,q.root,q.suffix,q.locked});
     for(auto& g:l.ground){MapEdits::Stroke s{g.id,g.kind,{},g.radius,g.value};for(auto& p:g.path)s.path.push_back({p[0],p[2]});e.ground.push_back(s);}
     return e;
 }

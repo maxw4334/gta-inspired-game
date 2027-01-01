@@ -49,6 +49,7 @@ bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& o
     physics.init();
     world.editable = opts.editor;
     if (!world.init(*renderer, physics, 1337)) return false;
+    streetNames = world.data.streetNames; // one table for signs, GPS and police radio
     placedMarks();
     if (!vehicleLib.load(*renderer)) return false;
     {

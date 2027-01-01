@@ -6,7 +6,8 @@
 // range such an engine really has: a heavy diesel is all done where a sports car is getting going.
 static float engineSpeed(const Vehicle& v) {
     const EngineVoice& e = ENGINE_VOICES[v.def.engine];
-    float r = v.engineRevs(); if (r < 50.f || v.def.ev) return 0;
+    float r = v.engineRevs(); if (r < 50.f || !v.def.combustion || (v.def.hybrid && !v.burning())) return 0; // on the motor alone there is no exhaust to hear
+    if (v.def.ecvt) r = lerpf(1250.f, v.def.maxRpm * 0.86f, std::pow(saturate(v.throttleAmount()), 1.3f)) * lerpf(0.8f, 1.f, saturate(v.speed() / 22.f)); // no gears: it turns as hard as it is asked to, whatever the speed
     return e.idle + clampf((r - 900.f) / (v.def.maxRpm - 900.f), 0.f, 1.02f) * (e.redline - e.idle);
 }
 
@@ -37,6 +38,7 @@ void Game::bulletHit(vec3 at, vec3 normal, bool metal) {
 }
 
 void Game::updateAudio(float dt) {
+    updateDispatch(dt); // it can be read without any sound
     if (!audioOk) return;
     const Actions& a = input->a;
     if (const char* status = audio.updateRadio(current && !current->wrecked, a.radioPressed, radioCar != 0))
@@ -88,6 +90,10 @@ void Game::updateAudio(float dt) {
         }
     }
 
+    // ---- which of GPT's rooms this is (data/acoustics.json)
+    if (const int room = interiorAt(ear); room >= 0) { const LandmarkType t = world.data.landmarks[room].type; s.zone = t == LandmarkType::Bar || t == LandmarkType::Nightclub || t == LandmarkType::Diner ? ZONE_BAR : t == LandmarkType::Bank || t == LandmarkType::Hospital || t == LandmarkType::Police ? ZONE_BANK : t == LandmarkType::Garage || t == LandmarkType::CarDealer ? ZONE_HANGAR : ZONE_MART; }
+    else if (tunnelDeep > 0.15f) s.zone = ZONE_TUNNEL;
+    else if (s.overhead > 0.72f) s.zone = world.data.districtAt(ear.x, ear.z) == District::Port && ear.y < 12.f && s.enclosure > 0.45f ? ZONE_HANGAR : ZONE_OVERPASS; // a roof over the whole sky: a hangar out at the airport, else a bridge
     // ---- the city, the marsh and the sea
     District d = world.data.districtAt(pp.x, pp.z);
     float bed = d == District::Downtown || d == District::Midtown || d == District::Meridian ? 1.f : d == District::Glades || d == District::Rock || d == District::Keys || d == District::Islet ? 0.08f : 0.45f;

@@ -1,5 +1,7 @@
 // The World Builder's road panel and the tools that came with it: what the line in the hand measures, turning one road into another
 // kind where it lies, whole intersections put down at once, grounds of any shape, and the two pictures laid over the map.
+#include "world/street_names.h"
+#include "builder/streets.h"
 #include "editor/editor.h"
 #include "builder/planning.h"
 #include <nlohmann/json.hpp>
@@ -67,6 +69,30 @@ void Editor::replaceTool() {
     changed(); say(flip ? "Runs the other way now" : std::string("Now: ") + K->name);
 }
 
+// ------------------------------------------------------------------ names
+// A name belongs to the whole street, however many pieces it has. It goes into the layer, so that undo, saving and the text for Claude
+// and GPT know it like everything else.
+void Editor::nameStreet(const std::string& id, std::string root, const std::string& suffix, bool lock) {
+    while (!root.empty() && root.front() == ' ') root.erase(0, 1); while (!root.empty() && root.back() == ' ') root.pop_back(); if (root.empty() || root.size() > 40) { say("A street needs a name of up to 40 letters"); return; }
+    remember(); builder::NameRow row{id, root, suffix, lock}; auto it = std::find_if(layer.names.begin(), layer.names.end(), [&](auto& n) { return n.id == id; }); if (it == layer.names.end()) layer.names.push_back(row); else *it = row; changed(); say("Named " + root + (suffix.empty() ? "" : " " + suffix) + (lock ? ", locked" : ""));
+}
+void Editor::streetBlock(const RoadEdge& e) {
+    const builder::Street* s = streetOf(game.world.data, e); ImGui::Separator(); if (!s) { ImGui::TextDisabled("This road has no name"); return; }
+    static const char* const ENDS[] = {"Street", "Avenue", "Boulevard", "Drive", "Road", "Lane", "Court", "Way", "Place", "Alley", "Trail", "Causeway", "Expressway", "Highway", "Ramp", ""};
+    const std::string key = s->id + s->display_name + (s->is_user_locked ? "1" : "0"); if (nameFor != key) { nameFor = key; nameRoot = s->root_name; nameEnd = s->suffix; nameLock = s->is_user_locked; }
+    ImGui::TextUnformatted("Street name"); ImGui::SetNextItemWidth(-112 * ui); bool done = ImGui::InputText("##root", &nameRoot, ImGuiInputTextFlags_EnterReturnsTrue); typing |= ImGui::IsItemActive(); ImGui::SameLine(0, 6 * ui); ImGui::SetNextItemWidth(-1);
+    if (ImGui::BeginCombo("##end", nameEnd.empty() ? "(none)" : nameEnd.c_str())) { for (auto* k : ENDS) if (ImGui::Selectable(*k ? k : "(none)", nameEnd == k)) nameEnd = k; ImGui::EndCombo(); }
+    const bool differs = nameRoot != s->root_name || nameEnd != s->suffix; const std::string id = s->id; bool lock = s->is_user_locked; if (ImGui::Checkbox("Locked", &lock)) { nameStreet(id, s->root_name, s->suffix, lock); return; } if (ImGui::IsItemHovered()) ImGui::SetTooltip("A locked name stays as it is when the road is changed or carried on");
+    ImGui::SameLine(); ImGui::BeginDisabled(!differs || nameRoot.empty()); done |= ImGui::Button("Name it"); ImGui::EndDisabled(); if (done && differs) { nameStreet(id, nameRoot, nameEnd, true); return; }
+    int pieces = 0; float metres = 0; for (auto& q : game.world.data.streetNames->spans) if (q.id == id) { pieces++; metres += std::hypot(q.a[0] - q.b[0], q.a[2] - q.b[2]); } ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%.1f mi in %d pieces. Signs, GPS and police radio use it.", metres / 1609.34f, pieces); ImGui::PopTextWrapPos();
+}
+void Editor::streetLabels() { // over the map: each name along its road, as often as there is room
+    const auto& D = game.world.data; if (!D.streetNames || dist > 900) return; auto* d = ImGui::GetBackgroundDrawList(); struct Put { vec2 at; const builder::Street* s; }; static std::vector<Put> put; put.clear(); static std::vector<const builder::Street*> of; static const void* was = nullptr; if (was != D.streetNames.get() || of.size() != D.edges.size()) { was = D.streetNames.get(); of.clear(); for (auto& e : D.edges) of.push_back(streetOf(D, e)); }
+    for (size_t i = 0; i < D.edges.size(); i++) { if (!of[i]) continue; const auto& e = D.edges[i]; const auto &a = D.nodes[e.a], &b = D.nodes[e.b]; const vec2 m = (a.pos + b.pos) * .5f; if (glm::length(m - vec2(target.x, target.z)) > dist * 1.6f + 60) continue; vec2 p, q0, q1; if (!onScreen({m.x, (a.y + b.y) * .5f + .5f, m.y}, p) || !onScreen({a.pos.x, a.y, a.pos.y}, q0) || !onScreen({b.pos.x, b.y, b.pos.y}, q1)) continue;
+        const ImVec2 z = ImGui::CalcTextSize(of[i]->display_name.c_str()); if (glm::length(q1 - q0) < z.x * .8f) continue; bool room = true; for (auto& o : put) { const float gap = glm::length(o.at - p); room &= gap > (o.s == of[i] ? 420.f : 70.f) * ui; } if (!room) continue; put.push_back({p, of[i]});
+        d->AddRectFilled({p.x - z.x * .5f - 5 * ui, p.y - z.y * .5f - 2 * ui}, {p.x + z.x * .5f + 5 * ui, p.y + z.y * .5f + 2 * ui}, of[i]->is_user_locked ? IM_COL32(20, 110, 96, 215) : IM_COL32(14, 70, 48, 190), 4 * ui); d->AddText({p.x - z.x * .5f, p.y - z.y * .5f}, IM_COL32_WHITE, of[i]->display_name.c_str()); }
+}
+
 // ------------------------------------------------------------------ whole intersections
 std::vector<builder::RoadRow> Editor::stamped(vec2 c, float turnBy, bool ownStreet) const {
     std::vector<builder::RoadRow> v; const float s = std::sin(turnBy), k = std::cos(turnBy); auto at = [&](float x, float z, float y = 0) { return V3{c.x + x * k + z * s, y, c.y - x * s + z * k}; }; auto road = [&](const char* kind_, std::vector<V3> p) { v.push_back({"", kind_, std::move(p), 0}); };
@@ -119,6 +145,7 @@ bool Editor::areaHandles() {
 
 // ------------------------------------------------------------------ pictures over the map
 void Editor::overlays() {
+    if (names && (mode == Mode::Roads || pick == Pick::Road || pick == Pick::Drawn)) streetLabels();
     const auto& D = game.world.data; auto* d = ImGui::GetBackgroundDrawList(); if (showUnder) { for (auto& e : D.edges) { if (!e.tunnel && !e.bridge) continue; const auto &a = D.nodes[e.a], &b = D.nodes[e.b]; const int n = std::max(1, (int)(glm::length(b.pos - a.pos) / 9)); const uint32_t c = e.tunnel ? IM_COL32(120, 190, 255, 255) : IM_COL32(255, 200, 90, 200); for (int i = 0; i < n; i++) { if (e.tunnel && i % 2) continue; const vec2 p = glm::mix(a.pos, b.pos, i / (float)n), q = glm::mix(a.pos, b.pos, (i + 1.f) / n); const vec2 w = glm::normalize(b.pos - a.pos), s = vec2(-w.y, w.x) * e.width * .5f; for (float k : {-1.f, 1.f}) line({p.x + s.x * k, lerpf(a.y, b.y, i / (float)n), p.y + s.y * k}, {q.x + s.x * k, lerpf(a.y, b.y, (i + 1.f) / n), q.y + s.y * k}, c, e.tunnel ? 4.f : 2.5f); } vec2 q; const vec2 m = (a.pos + b.pos) * .5f; if (glm::length(m - flat(eye)) < 900 && glm::length(b.pos - a.pos) > 60 && onScreen({m.x, (a.y + b.y) * .5f, m.y}, q)) { char t[40]; snprintf(t, sizeof t, e.tunnel ? "%.0f m under" : "%.0f m up", std::fabs(D.heightAt(m.x, m.y) - (a.y + b.y) * .5f)); d->AddText({q.x + 1, q.y + 1}, IM_COL32(0, 0, 0, 220), t); d->AddText({q.x, q.y}, c, t); } } }
     if (!showTraffic) return; struct F { float v = 0; int n = 0; }; static std::vector<F> flow; static const void* of = nullptr; if (flow.size() != D.edges.size() || of != D.edges.data()) { flow.assign(D.edges.size(), {}); of = D.edges.data(); } std::vector<F> now(D.edges.size()); for (auto& e : game.vehicles) if (e.ai && e.ai->enabled && e.ai->edge >= 0 && e.ai->edge < (int)now.size()) { now[e.ai->edge].v += e.v->speed(); now[e.ai->edge].n++; }
     int cars = 0, slow = 0; for (size_t i = 0; i < now.size(); i++) { if (!now[i].n) continue; cars += now[i].n; const float v = now[i].v / now[i].n; if (speed) { flow[i].v = flow[i].n ? flow[i].v + (v - flow[i].v) * .02f : v; flow[i].n = now[i].n; } else if (!flow[i].n) flow[i] = {v, now[i].n}; }

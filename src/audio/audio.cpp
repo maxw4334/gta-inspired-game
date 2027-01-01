@@ -6,9 +6,11 @@
 #include "audio/radio_chain.h"
 #include "core/settings.h"
 #include <SDL3/SDL.h>
+#include <nlohmann/json.hpp>
 #include <cstdlib>
 #include <filesystem>
 #include <vector>
+#include <set>
 
 namespace {
 constexpr float SOUND_SPEED = 343.f;
@@ -518,13 +520,12 @@ void Audio::playUI(Sfx s, float vol, float pitch, float pan) {
     if (mixer->queue.size() < 60) mixer->queue.push_back({s, vec3(0), vol, pitch, pan, true});
 }
 
-void Audio::dispatch(const std::vector<std::string>& words, float vol) {
-    if (!mixer || words.empty()) return;
-    std::vector<std::vector<float>> in; constexpr float RATE = 24000;
-    for (auto& w : words) { Sample t; if (!AudioMixer::loadOne(t, w)) continue; std::vector<float> x; const double inc = t.rate / RATE; for (double at = 0; at < t.frames - 1; at += inc) { float a, b; AudioMixer::read(t, at, false, a, b); x.push_back((a + b) * 0.5f * vol); } in.push_back(std::move(x)); }
-    if (in.empty()) return;
+float Audio::dispatch(const std::vector<std::string>& words, float vol) {
+    if (!mixer) return 0; std::vector<std::vector<float>> in; constexpr float RATE = 24000; bool all = !words.empty(); std::string there;
+    for (auto& w : words) if (!loadGameFile(("data/sounds/" + w + ".ogg").c_str(), there)) { all = false; static std::set<std::string> told; if (told.insert(w).second) LOGI("Police radio: no recording %s", w.c_str()); break; }
+    if (all) for (auto& w : words) { Sample t; if (!AudioMixer::loadOne(t, w)) continue; std::vector<float> x; const double inc = t.rate / RATE; for (double at = 0; at < t.frames - 1; at += inc) { float a, b; AudioMixer::read(t, at, false, a, b); x.push_back((a + b) * 0.5f * vol); } in.push_back(std::move(x)); }
     const auto out = RadioChain::message(in, RATE); auto s = std::make_shared<Sample>(); s->rate = RATE; s->frames = (int)out.size(); s->pcm.reserve(out.size()); for (float x : out) s->pcm.push_back((int16_t)(x * 32000.f));
-    std::lock_guard<std::mutex> g(mixer->lock); mixer->call = s; mixer->callAt = 0;
+    std::lock_guard<std::mutex> g(mixer->lock); mixer->call = s; mixer->callAt = 0; return all ? out.size() / RATE : 0.f;
 }
 bool Audio::spatialOn() const { return spatial != nullptr; }
 const char* Audio::hrtfStatus() const { return spatial ? spatial->status() : "needs OpenAL"; }
@@ -636,7 +637,8 @@ int Audio::soundTest(const char* outDir) {
         for (auto& w : W) { const auto b = rendered(w.n, 2.5f, [&](float, int, AudioScene& s) { siren(s, w.p); }); const auto [l, r] = ears(b, SR, SR * 2); std::printf("  siren %-7s L %6.1f R %6.1f dB\n", w.n, l, r); }
         for (float d : {10.f, 40.f, 160.f}) { const auto b = rendered(("far" + std::to_string((int)d)).c_str(), 2.5f, [&](float, int, AudioScene& s) { siren(s, vec3(0, 0, -d)); }); const auto [l, r] = ears(b, SR, SR * 2); std::printf("  siren at %3.0f m: %6.1f dB\n", d, (l + r) / 2); }
         for (float k : {0.f, 0.8f}) { const auto b = rendered(k > 0 ? "windows_up" : "windows_down", 2.5f, [&](float, int, AudioScene& s) { siren(s, vec3(0, 0, -15)); s.muffle = k; }); const auto [l, r] = ears(b, SR, SR * 2); std::printf("  siren, muffle %.1f: %6.1f dB\n", k, (l + r) / 2); }
-        for (float k : {0.f, 1.f}) { const auto b = rendered(k > 0 ? "shot_tunnel" : "shot_open", 5.f, [&](float, int f, AudioScene& s) { s.forward = vec3(0, 0, -1); s.tunnel = k; s.enclosure = k; if (f == 150) sp.play(Sfx::Pistol, vec3(0, 0, -3), 1, 1); }); const auto [l, r] = ears(b, (size_t)(SR * 3.5f), SR * 4); std::printf("  pistol %s, one second later: %6.1f dB\n", k > 0 ? "in the tunnel" : "in the open", (l + r) / 2); }
+        for (float k : {0.f, 1.f}) { const auto b = rendered(k > 0 ? "shot_tunnel" : "shot_open", 5.f, [&](float, int f, AudioScene& s) { s.forward = vec3(0, 0, -1); s.zone = k > 0 ? ZONE_TUNNEL : ZONE_OPEN; if (f == 150) sp.play(Sfx::Pistol, vec3(0, 0, -3), 1, 1); }); const auto [l, r] = ears(b, (size_t)(SR * 3.5f), SR * 4); std::printf("  pistol %s, one second later: %6.1f dB\n", k > 0 ? "in the tunnel" : "in the open", (l + r) / 2); }
+        for (int z = 0; z < ZONES; z++) { const auto b = rendered((std::string("zone_") + ZONE_NAMES[z]).c_str(), 4.f, [&](float, int f, AudioScene& s) { s.forward = vec3(0, 0, -1); s.zone = z; if (f == 90) sp.play(Sfx::Pistol, vec3(0, 0, -3), 1, 1); }); const auto [l, r] = ears(b, SR * 2, (size_t)(SR * 2.5f)); std::printf("  pistol, %-14s half a second later %6.1f dB\n", ZONE_NAMES[z], (l + r) / 2); }
         rendered("passby", 8.f, [&](float t, int, AudioScene& s) { siren(s, vec3(-120 + 30 * t, 0, -6), vec3(30, 0, 0)); CarSound& c = s.cars[1]; c.key = 9; c.kind = EngineKind::V8; c.pos = s.sirens[0].pos; c.vel = s.sirens[0].vel; c.rpm = 3800; c.load = .8f; c.speed = 30; });
         { std::error_code ec; const auto folder = std::filesystem::path(outDir) / "Radio"; std::filesystem::create_directories(folder, ec); const int N = SR * 20; std::vector<int16_t> tone((size_t)N * 2); for (int i = 0; i < N; i++) tone[i * 2] = tone[i * 2 + 1] = (int16_t)(9000 * std::sin(i * 0.0576f) + 6000 * std::sin(i * 0.31f));
           if (FILE* fp = std::fopen((folder / "tone.wav").string().c_str(), "wb")) { uint32_t bytes = N * 4, h[11] = {0x46464952, 36 + bytes, 0x45564157, 0x20746d66, 16, 1 | (2 << 16), (uint32_t)SR, (uint32_t)SR * 4, 4 | (16 << 16), 0x61746164, bytes}; std::fwrite(h, 4, 11, fp); std::fwrite(tone.data(), 4, N, fp); std::fclose(fp); }

@@ -149,23 +149,16 @@ void buildSigns(Gen& g) {
         if (std::fabs(d.x) < 1.f) line(cols, a.x); else if (std::fabs(d.y) < 1.f) line(rows, a.y);
     }
     std::sort(rows.begin(), rows.end()); std::sort(cols.begin(), cols.end());
-    auto nameOf = [&](const RoadEdge& e) -> std::string {
-        if (e.boulevard) return "CORAL WAY";
-        if (!named(e)) return "";
-        vec2 a = w.nodes[e.a].pos, d = w.nodes[e.b].pos - a;
-        if (std::fabs(d.x) < 1.f) { if (std::fabs(a.x - 1275.f) < 12.f) return "OCEAN DRIVE"; for (size_t i = 0; i < cols.size(); i++) if (std::fabs(cols[i] - a.x) < 12.f) return AVENUES[i % std::size(AVENUES)]; }
-        if (std::fabs(d.y) < 1.f) for (size_t i = 0; i < rows.size(); i++) if (std::fabs(rows[i] - a.y) < 12.f) {
-            int n = (int)i + 1; const char* th = n % 100 / 10 == 1 ? "TH" : n % 10 == 1 ? "ST" : n % 10 == 2 ? "ND" : n % 10 == 3 ? "RD" : "TH";
-            return std::to_string(n) + th + " ST"; }
-        return "";
-    };
+    w.streetNames = nameStreets(g.edits); if (g.edits) dropGone(*w.streetNames, w);
+    auto nameOf = [&](const RoadEdge& e) -> std::string { const auto* s = streetOf(w, e); return s ? shortName(*s) : ""; };
     int nNames = 0, nSpeed = 0, nCurve = 0, nOver = 0;
     for (size_t i = 0; i < w.nodes.size(); i++) { // street names on a corner of every junction
         const RoadNode& n = w.nodes[i];
-        if (n.bridge || inc[i].size() < 3 || !town(n.pos)) continue;
+        if (n.bridge || n.ring || inc[i].size() < 3) continue;
+        bool fields = false; for (int e : inc[i]) fields |= w.edges[e].type == RoadType::Dirt; if (fields && !town(n.pos)) continue;
         std::string ns, ew; bool odd = false;
         for (int e : inc[i]) { std::string s = nameOf(w.edges[e]); if (s.empty()) continue; vec2 d = away(e, (int)i); if (w.edges[e].boulevard) odd = true; (std::fabs(d.x) < std::fabs(d.y) ? ns : ew) = s; }
-        if (ns.empty() || ew.empty() || (odd && ns == ew)) continue;
+        if (ns.empty() || ew.empty() || ns == ew) continue;
         Rng q(hash2i((int)n.pos.x, (int)n.pos.y, 911)); int first = q.irange(0, 3);
         for (int k = 0; k < 4; k++) {
             int c = (first + k) & 3; vec2 at = n.pos + vec2(c & 1 ? 1.f : -1.f, c & 2 ? 1.f : -1.f) * (n.size * 0.5f + (odd ? 6.f : 0.8f));

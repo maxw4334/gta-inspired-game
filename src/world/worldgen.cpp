@@ -5,6 +5,8 @@
 #include "world/kit_weights.h"
 #include "world/terrain_edit.h"
 #include "world/edits.h"
+#include "world/street_names.h"
+#include "builder/streets.h"
 #include "builder/coupling.h"
 #include <memory>
 #include <functional>

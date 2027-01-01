@@ -60,15 +60,21 @@ class Spatial {
     }
     void glass(ALuint s, float shut, float extra = 0) { if (!efx) return; const float k = saturate(shut + extra); alFilterf(tone, AL_LOWPASS_GAIN, lerpf(1.f, 0.55f, k)); alFilterf(tone, AL_LOWPASS_GAINHF, lerpf(1.f, 0.10f, k)); alSourcei(s, AL_DIRECT_FILTER, tone); } // heard through a car's windows or a wall
 
-    void rooms(const AudioScene& s) {
-        //                           density diff  gain  hf    decay ratio early delay late  delay echo
-        static const Room OPEN   = {1.f, 0.30f, 0.16f, 0.35f, 1.6f, 0.40f, 0.10f, 0.12f, 0.16f, 0.10f, 0.25f}, STREET = {1.f, 0.65f, 0.30f, 0.60f, 1.5f, 0.65f, 0.35f, 0.035f, 0.55f, 0.030f, 0.20f},
-                          ALLEY  = {1.f, 0.80f, 0.34f, 0.75f, 1.2f, 0.75f, 0.70f, 0.012f, 0.90f, 0.014f, 0.12f}, INSIDE = {0.5f, 1.f, 0.30f, 0.70f, 0.55f, 0.70f, 0.80f, 0.005f, 0.90f, 0.008f, 0.f},
-                          TUNNEL = {1.f, 0.85f, 0.42f, 0.80f, 3.4f, 0.70f, 0.60f, 0.018f, 1.60f, 0.025f, 0.10f}, UNDER  = {1.f, 0.85f, 0.34f, 0.72f, 1.9f, 0.72f, 0.55f, 0.016f, 1.10f, 0.020f, 0.08f};
+    Room zones[ZONES]; float crossfade = 0.32f;
+    void loadZones() { // GPT's table: seconds, milliseconds, and shares from 0 to 1. What it does not say (how dense, how much comes first) is here
+        static const Room SHAPE[ZONES] = {{1.f, .30f, 0, .35f, 0, 0, .10f, 0, .16f, .010f, .25f}, {1.f, .85f, 0, .80f, 0, 0, .60f, 0, 1.60f, .025f, .10f}, {1.f, .85f, 0, .72f, 0, 0, .55f, 0, 1.10f, .020f, .08f}, {.6f, 1.f, 0, .45f, 0, 0, .60f, 0, .80f, .008f, 0}, {.5f, .9f, 0, .88f, 0, 0, .90f, 0, 1.00f, .008f, .05f}, {.9f, 1.f, 0, .72f, 0, 0, .60f, 0, 1.20f, .015f, 0}, {1.f, .9f, 0, .65f, 0, 0, .45f, 0, 1.40f, .030f, .12f}};
+        static const float TABLE[ZONES][4] = {{.25f, .015f, 5, .75f}, {2.7f, .48f, 33, .72f}, {.94f, .22f, 18, .76f}, {.62f, .16f, 9, .48f}, {1.15f, .29f, 11, .85f}, {1.75f, .32f, 17, .74f}, {3.3f, .46f, 49, .66f}}; // as it was, should the file be broken
+        nlohmann::json j; std::string text; try { if (loadGameFile("data/acoustics.json", text)) j = nlohmann::json::parse(text); } catch (const std::exception& e) { LOGE("data/acoustics.json: %s", e.what()); }
+        for (int i = 0; i < ZONES; i++) { Room& r = zones[i] = SHAPE[i]; float v[4] = {TABLE[i][0], TABLE[i][1], TABLE[i][2], TABLE[i][3]}; static const char* K[4] = {"decay_s", "wet", "pre_delay_ms", "hf_ratio"}; try { if (j.contains("zones") && j["zones"].contains(ZONE_NAMES[i])) for (int k = 0; k < 4; k++) v[k] = j["zones"][ZONE_NAMES[i]].value(K[k], v[k]); } catch (...) {}
+            r.decay = ok(v[0], .1f, 20, 1); r.gain = ok(v[1], 0, 1, .1f); r.earlyDelay = ok(v[2] * .001f, 0, .3f, .01f); r.hfRatio = ok(v[3], .1f, 2, .7f); }
+        try { crossfade = ok(j.value("zone_crossfade_s", crossfade), .02f, 5, .32f); } catch (...) {}
+    }
+    void rooms(const AudioScene& s, float dt) {
+        static const Room STREET = {1.f, .65f, .20f, .60f, 1.3f, .65f, .35f, .035f, .55f, .030f, .20f}, ALLEY = {1.f, .80f, .26f, .75f, 1.1f, .75f, .70f, .012f, .90f, .014f, .12f}; // between houses: how much depends on the walls the rays find
         auto mixed = [](const Room& a, const Room& b, float k) { Room r; for (int i = 0; i < 11; i++) ((float*)&r)[i] = lerpf(((const float*)&a)[i], ((const float*)&b)[i], k); return r; };
-        const float walls = ok(s.enclosure, 0, 1, 0), tight = saturate((30.f - ok(s.roomSize, 1, 200, 40)) / 24.f); Room want = mixed(OPEN, mixed(STREET, ALLEY, tight), walls);
-        want = mixed(want, UNDER, ok(s.overhead, 0, 1, 0) * 0.9f); want = mixed(want, TUNNEL, saturate(s.tunnel * 1.6f)); if (s.indoors) want = INSIDE;
-        room = mixed(room, want, 0.06f); static int turn = 0; if (++turn % 6) return; // ten times a second is plenty
+        const int z = s.zone >= 0 && s.zone < ZONES ? s.zone : 0; Room want = zones[z];
+        if (z == ZONE_OPEN) { const float walls = ok(s.enclosure, 0, 1, 0), tight = saturate((30.f - ok(s.roomSize, 1, 200, 40)) / 24.f); want = mixed(want, mixed(STREET, ALLEY, tight), walls); want = mixed(want, zones[ZONE_OVERPASS], ok(s.overhead, 0, 1, 0) * 0.8f); }
+        room = mixed(room, want, 1.f - std::exp(-dt * 3.f / crossfade)); static int turn = 0; if (++turn % 6) return; // ten times a second is plenty
         auto set = [&](ALenum e, float v, float lo, float hi) { alEffectf(effect, e, ok(v, lo, hi, lo)); };
         set(AL_EAXREVERB_DENSITY, room.density, 0, 1); set(AL_EAXREVERB_DIFFUSION, room.diffusion, 0, 1); set(AL_EAXREVERB_GAIN, room.gain, 0, 1); set(AL_EAXREVERB_GAINHF, room.hf, 0, 1); set(AL_EAXREVERB_DECAY_TIME, room.decay, .1f, 20);
         set(AL_EAXREVERB_DECAY_HFRATIO, room.hfRatio, .1f, 2); set(AL_EAXREVERB_REFLECTIONS_GAIN, room.early, 0, 3.16f); set(AL_EAXREVERB_REFLECTIONS_DELAY, room.earlyDelay, 0, .3f); set(AL_EAXREVERB_LATE_REVERB_GAIN, room.late, 0, 10);
@@ -116,7 +122,7 @@ public:
         if (!alBufferCallback) { LOGE("OpenAL: too old, it cannot pull sound"); return false; }
         if (alcIsExtensionPresent(dev, "ALC_EXT_EFX")) { ext(alGenEffects, "alGenEffects"); ext(alEffecti, "alEffecti"); ext(alEffectf, "alEffectf"); ext(alGenFilters, "alGenFilters"); ext(alFilteri, "alFilteri"); ext(alFilterf, "alFilterf"); ext(alGenSlots, "alGenAuxiliaryEffectSlots"); ext(alSloti, "alAuxiliaryEffectSloti"); ext(alSlotf, "alAuxiliaryEffectSlotf"); efx = alGenEffects && alGenFilters && alGenSlots && alSloti && alEffectf && alFilterf && alEffecti && alFilteri; }
         if (efx) { alGenEffects(1, &effect); alEffecti(effect, AL_EFFECT_TYPE, AL_EFFECT_EAXREVERB); alGenSlots(1, &slot); alGenFilters(1, &tone); alFilteri(tone, AL_FILTER_TYPE, AL_FILTER_LOWPASS); alGenFilters(1, &sendTone); alFilteri(sendTone, AL_FILTER_TYPE, AL_FILTER_LOWPASS); }
-        m.start((float)rate); m.spatial = true; alDistanceModel(AL_INVERSE_DISTANCE_CLAMPED); alSpeedOfSound(SOUND_SPEED); alDopplerFactor(1.f); alListenerf(AL_GAIN, 0.85f / HEAD);
+        loadZones(); m.start((float)rate); m.spatial = true; alDistanceModel(AL_INVERSE_DISTANCE_CLAMPED); alSpeedOfSound(SOUND_SPEED); alDopplerFactor(1.f); alListenerf(AL_GAIN, 0.85f / HEAD);
         for (auto& s : shots) alGenSources(1, &s.src); alGenSources(1, &bell);
         for (int i = 0; i < LIVE; i++) { Live& l = live[i]; l.me = this; l.id = i; alGenSources(1, &l.src); alGenBuffers(1, &l.buf); alBufferCallback(l.buf, i == BED ? AL_FORMAT_STEREO_FLOAT32 : AL_FORMAT_MONO_FLOAT32, (ALsizei)rate, pull, &l); alSourcei(l.src, AL_BUFFER, (ALint)l.buf);
             if (i == BED) { alSourcei(l.src, AL_DIRECT_CHANNELS_SOFT, AL_REMIX_UNMATCHED_SOFT); alSourcei(l.src, AL_SOURCE_RELATIVE, AL_TRUE); alSourcef(l.src, AL_ROLLOFF_FACTOR, 0); alSourcef(l.src, AL_GAIN, 1 / 0.85f); alSourcef(l.src, AL_MAX_GAIN, 1.f); }
@@ -135,7 +141,7 @@ public:
         for (int i = 0; i < AUDIO_SIRENS; i++) if (s.sirens[i].key) { at(live[SIREN + i].src, s.sirens[i].pos + vec3(0, 1.4f, 0), s.sirens[i].vel); const vec3 d = safe(s.sirens[i].vel, 90.f); if (glm::length(d) > 1.f) alSource3f(live[SIREN + i].src, AL_DIRECTION, d.x, d.y, d.z); glass(live[SIREN + i].src, shut); }
         if (s.plane > 0) { at(live[PLANE].src, s.planePos, s.planeVel); glass(live[PLANE].src, shut); } if (s.heli) { at(live[HELI].src, s.heliPos, vec3(0)); glass(live[HELI].src, shut); }
         if (s.radioOut > 0) { at(live[DOOR].src, s.radioPos, s.radioVel); glass(live[DOOR].src, shut, 0.55f); } // through its own doors
-        if (efx) rooms(s);
+        if (efx) rooms(s, std::max(dt, 1.f / 240));
         for (auto& q : shots) if (q.worth > 0) alSourcef(q.src, AL_GAIN, std::min(1.f, q.gain * AudioLevels::gain(q.vehicle ? g_settings.levels.cars : g_settings.levels.sfx)));
         for (size_t i = 0; i < waiting.size();) { if ((waiting[i].left -= dt) > 0) { i++; continue; } begin(waiting[i], shut); waiting[i] = waiting.back(); waiting.pop_back(); }
         alcProcessContext(ctx); tick();

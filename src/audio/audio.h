@@ -33,6 +33,8 @@ struct CarSound {              // one running car near the listener
 };
 struct SirenSound { uint64_t key = 0; vec3 pos{0}, vel{0}; bool yelp = false; };
 
+enum Zone { ZONE_OPEN, ZONE_TUNNEL, ZONE_OVERPASS, ZONE_BAR, ZONE_MART, ZONE_BANK, ZONE_HANGAR, ZONES };
+constexpr const char* ZONE_NAMES[ZONES] = {"open_exterior", "tunnel", "overpass", "bar", "tiled_gas_mart", "bank_lobby", "hangar"};
 constexpr int AUDIO_CARS = 6, AUDIO_SIRENS = 3;
 struct AudioScene {
     vec3 ear{0}, right{1, 0, 0}, vel{0};
@@ -47,6 +49,7 @@ struct AudioScene {
     float roomSize = 40;           // metres to those walls
     vec3 forward{0, 0, 1}; float overhead = 0, tunnel = 0; bool indoors = false; // overhead 0..1: how much of the sky is shut off
     vec3 radioPos{0}, radioVel{0}; float radioOut = 0; // 1: the music comes out of a car standing there, not from around the listener
+    int zone = 0;                  // of data/acoustics.json, see ZONES
     bool horn = false; float hornPitch = 1;
 };
 
@@ -67,7 +70,7 @@ public:
     void play(Sfx s, vec3 pos, float vol = 1.f, float pitch = 1.f);
     void playUI(Sfx s, float vol = 1.f, float pitch = 1.f, float pan = 0.f);
     // A message over the police radio: names of recordings under data/sounds without .ogg, spoken one after the other through one set.
-    void dispatch(const std::vector<std::string>& words, float vol = 1.f);
+    float dispatch(const std::vector<std::string>& words, float vol = 1.f); // how long it takes in seconds. One missing: nothing is said, only the set clicks, and it is 0
     bool spatialOn() const; const char* hrtfStatus() const; // what the device really does now
     void setHrtf(int mode);        // 0 off, 1 as the device says, 2 on whatever it says
     void testSpeakers(); const char* testing() const; // left, right, front, behind, above; which one sounds just now

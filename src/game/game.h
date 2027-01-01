@@ -418,6 +418,9 @@ private:
     std::shared_ptr<builder::StreetIndex> streetNames;
     builder::StreetIndex& streetIndex();
     std::string dispatchStreet(vec3 at);
+    std::string turnOnto(bool here) const; // game_nav.cpp
+    void updateDispatch(float dt); struct Line { float left = 0; bool on = false; dispatch::Call call; int count = 0; } radioLine; std::string lastStreet; // game_dispatch.cpp
+
     bool copsSeePlayer = false;
     vec3 lastSeenPos{0};
     void reportCrime(float heat, int minStars, vec3 at, bool copMustSee = false, float hearing = 1e6f);
