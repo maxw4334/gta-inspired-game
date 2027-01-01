@@ -747,7 +747,7 @@ private:
 #include "game/car_faces.inl"
 
     // ------------------------------------------------------------ lamps
-    MatParams HEAD{MAT_EMISSIVE, 4}, TAIL{MAT_EMISSIVE, 3}, REV{MAT_EMISSIVE, 5}, TURN{MAT_EMISSIVE, 6}, CHROMED{MAT_PAINT}, GLOSS{MAT_PAINT};
+    MatParams HEAD{MAT_EMISSIVE, 4}, TAIL{MAT_EMISSIVE, 3}, REV{MAT_EMISSIVE, 5}, TURN{MAT_EMISSIVE, 6}, CHROMED{MAT_PAINT, 0, 0, 3}, GLOSS{MAT_PAINT};
     // A headlamp: dark housing, bright lens elements inside, an amber turn signal at the outer end.
     void lamp(vec2 bl, vec2 br, vec2 tr, vec2 tl, int lenses, bool strip) {
         if (lowDetail) { lay(out.trim, bl, br, tr, tl, 0.006f, rgb(0xfff4e0), HEAD); return; }
