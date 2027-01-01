@@ -19,7 +19,20 @@ void Game::updateDispatch(float dt) {
         if (!policeRadio.replyDue(dt)) return; const int k = L.count % 3; static const char* OK[3] = {"Copy. Units responding.", "Ten-four, units on the way.", "Received. All units advised."};
         if (L.call.cue == dispatch::Cue::BreakOff) begin("Copy. Return to patrol.", {"reply_break"}); else if (L.call.cue == dispatch::Cue::Lost) begin("Copy. Holding the perimeter.", {"reply_lost"}); else begin(OK[k], {"reply_" + std::to_string(k + 1)}); return; }
     const dispatch::Call* c = beginDispatch(); if (!c) return; L.call = *c; const auto* s = street(); const std::string on = s ? " on " + s->display_name : "";
-    const Vehicle* car = current; const vec3 v = car ? car->velocity() : vec3(0); const char* way = !car || glm::length(v) < 4.f ? nullptr : std::fabs(v.x) > std::fabs(v.z) ? v.x > 0 ? "eastbound" : "westbound" : v.z > 0 ? "southbound" : "northbound"; std::vector<std::string> w; auto place = [&] { if (s) { w.push_back("on"); w.push_back(clip(s)); } };
+    const Vehicle* car = current; const vec3 v = car ? car->velocity() : vec3(0); const char* way = !car || glm::length(v) < 4.f ? nullptr : std::fabs(v.x) > std::fabs(v.z) ? v.x > 0 ? "eastbound" : "westbound" : v.z > 0 ? "southbound" : "northbound"; std::vector<std::string> w; auto place = [&] {
+        if(!s)return;
+#ifdef __ANDROID__
+        // Location clips are deliberately bounded on mobile. Subtitles keep the street.
+        auto token=s->id.starts_with("psia")?std::string("airport"):s->district_id;
+        if(token.empty()){
+            auto p=playerTargetPos();
+            token="d"+std::to_string(int(world.data.districtAt(p.x,p.z)));
+        }
+        w.push_back("near");w.push_back("locations/"+token);
+#else
+        w.push_back("on");w.push_back(clip(s));
+#endif
+    };
     switch (c->cue) {
     case dispatch::Cue::Sight: w = {"sight"}; if (way) w.push_back(way); place(); begin(std::string("Dispatch, suspect in sight") + (way ? std::string(", heading ") + way : "") + on + ".", w); break;
     case dispatch::Cue::Speed: w = {"speed_" + std::to_string(c->mph)}; if (way) w.push_back(way); place(); begin("Suspect exceeding " + std::to_string(c->mph) + (way ? std::string(", ") + way : "") + on + ".", w); break;

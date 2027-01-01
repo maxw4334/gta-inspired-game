@@ -1,0 +1,1058 @@
+{
+  "sample": {
+    "street_id": "psia0",
+    "agency": "port_authority",
+    "direction": "eastbound",
+    "destination": "Port Solace International Airport",
+    "cue": "sight"
+  },
+  "streets": {
+    "s1": {
+      "text": "Coral Boulevard",
+      "clip": "s1_Boulevard",
+      "district": "d4"
+    },
+    "s10": {
+      "text": "Mango Street",
+      "clip": "s10_Street",
+      "district": "d2"
+    },
+    "s100": {
+      "text": "Turtle Palm Street",
+      "clip": "s100_Street",
+      "district": "d6"
+    },
+    "s101": {
+      "text": "Coral Cove Street",
+      "clip": "s101_Street",
+      "district": "d6"
+    },
+    "s102": {
+      "text": "Egret Cove Avenue",
+      "clip": "s102_Avenue",
+      "district": "d6"
+    },
+    "s103": {
+      "text": "Heron Cove Street",
+      "clip": "s103_Street",
+      "district": "d6"
+    },
+    "s104": {
+      "text": "Pelican Cove Street",
+      "clip": "s104_Street",
+      "district": "d6"
+    },
+    "s105": {
+      "text": "Banyan Cove Avenue",
+      "clip": "s105_Avenue",
+      "district": "d6"
+    },
+    "s106": {
+      "text": "Marlin Cove Street",
+      "clip": "s106_Street",
+      "district": "d6"
+    },
+    "s107": {
+      "text": "Cedar Cove Boulevard",
+      "clip": "s107_Boulevard",
+      "district": "d6"
+    },
+    "s108": {
+      "text": "Gull Cove Street",
+      "clip": "s108_Street",
+      "district": "d6"
+    },
+    "s109": {
+      "text": "Cypress Cove Street",
+      "clip": "s109_Street",
+      "district": "d6"
+    },
+    "s11": {
+      "text": "Sunset Boulevard",
+      "clip": "s11_Boulevard",
+      "district": "d2"
+    },
+    "s110": {
+      "text": "Mango Cove Street",
+      "clip": "s110_Street",
+      "district": "d6"
+    },
+    "s111": {
+      "text": "Sunset Cove Street",
+      "clip": "s111_Street",
+      "district": "d6"
+    },
+    "s112": {
+      "text": "Dolphin Cove Street",
+      "clip": "s112_Street",
+      "district": "d6"
+    },
+    "s113": {
+      "text": "Seabird Cove Street",
+      "clip": "s113_Street",
+      "district": "d6"
+    },
+    "s114": {
+      "text": "Tarpon Cove Street",
+      "clip": "s114_Street",
+      "district": "d6"
+    },
+    "s115": {
+      "text": "Orchid Cove Street",
+      "clip": "s115_Street",
+      "district": "d6"
+    },
+    "s116": {
+      "text": "Royal Cove Street",
+      "clip": "s116_Street",
+      "district": "d6"
+    },
+    "s117": {
+      "text": "Windward Cove Street",
+      "clip": "s117_Street",
+      "district": "d6"
+    },
+    "s118": {
+      "text": "Ibis Cove Street",
+      "clip": "s118_Street",
+      "district": "d6"
+    },
+    "s119": {
+      "text": "Coconut Cove Street",
+      "clip": "s119_Street",
+      "district": "d6"
+    },
+    "s12": {
+      "text": "Dolphin Avenue",
+      "clip": "s12_Avenue",
+      "district": "d2"
+    },
+    "s120": {
+      "text": "Turtle Cove Avenue",
+      "clip": "s120_Avenue",
+      "district": "d6"
+    },
+    "s121": {
+      "text": "Coral Creek Boulevard",
+      "clip": "s121_Boulevard",
+      "district": "d2"
+    },
+    "s122": {
+      "text": "Egret Creek Expressway",
+      "clip": "s122_Expressway",
+      "district": "d3"
+    },
+    "s123": {
+      "text": "Heron Creek Expressway",
+      "clip": "s123_Expressway",
+      "district": "d2"
+    },
+    "s124": {
+      "text": "Pelican Creek Street",
+      "clip": "s124_Street",
+      "district": "d0"
+    },
+    "s125": {
+      "text": "Banyan Creek Expressway",
+      "clip": "s125_Expressway",
+      "district": "d3"
+    },
+    "s126": {
+      "text": "Marlin Creek Avenue",
+      "clip": "s126_Avenue",
+      "district": "d9"
+    },
+    "s127": {
+      "text": "Cedar Creek Avenue",
+      "clip": "s127_Avenue",
+      "district": "d9"
+    },
+    "s128": {
+      "text": "Gull Creek Avenue",
+      "clip": "s128_Avenue",
+      "district": "d9"
+    },
+    "s129": {
+      "text": "Cypress Creek Boulevard",
+      "clip": "s129_Boulevard",
+      "district": "d9"
+    },
+    "s13": {
+      "text": "Seabird Street",
+      "clip": "s13_Street",
+      "district": "d2"
+    },
+    "s130": {
+      "text": "Mango Creek Avenue",
+      "clip": "s130_Avenue",
+      "district": "d9"
+    },
+    "s131": {
+      "text": "Sunset Creek Avenue",
+      "clip": "s131_Avenue",
+      "district": "d9"
+    },
+    "s132": {
+      "text": "Dolphin Creek Avenue",
+      "clip": "s132_Avenue",
+      "district": "d9"
+    },
+    "s133": {
+      "text": "Seabird Creek Avenue",
+      "clip": "s133_Avenue",
+      "district": "d9"
+    },
+    "s134": {
+      "text": "Tarpon Creek Avenue",
+      "clip": "s134_Avenue",
+      "district": "d9"
+    },
+    "s135": {
+      "text": "Orchid Creek Boulevard",
+      "clip": "s135_Boulevard",
+      "district": "d9"
+    },
+    "s136": {
+      "text": "Royal Creek Avenue",
+      "clip": "s136_Avenue",
+      "district": "d9"
+    },
+    "s137": {
+      "text": "Windward Creek Avenue",
+      "clip": "s137_Avenue",
+      "district": "d10"
+    },
+    "s138": {
+      "text": "Ibis Creek Avenue",
+      "clip": "s138_Avenue",
+      "district": "d10"
+    },
+    "s139": {
+      "text": "Coconut Creek Avenue",
+      "clip": "s139_Avenue",
+      "district": "d10"
+    },
+    "s14": {
+      "text": "Tarpon Boulevard",
+      "clip": "s14_Boulevard",
+      "district": "d2"
+    },
+    "s140": {
+      "text": "Turtle Creek Avenue",
+      "clip": "s140_Avenue",
+      "district": "d10"
+    },
+    "s141": {
+      "text": "Coral Harbor Boulevard",
+      "clip": "s141_Boulevard",
+      "district": "d10"
+    },
+    "s142": {
+      "text": "Egret Harbor Avenue",
+      "clip": "s142_Avenue",
+      "district": "d11"
+    },
+    "s143": {
+      "text": "Heron Harbor Avenue",
+      "clip": "s143_Avenue",
+      "district": "d11"
+    },
+    "s144": {
+      "text": "Pelican Harbor Avenue",
+      "clip": "s144_Avenue",
+      "district": "d11"
+    },
+    "s145": {
+      "text": "Banyan Harbor Boulevard",
+      "clip": "s145_Boulevard",
+      "district": "d10"
+    },
+    "s146": {
+      "text": "Marlin Harbor Avenue",
+      "clip": "s146_Avenue",
+      "district": "d10"
+    },
+    "s147": {
+      "text": "Cedar Harbor Expressway",
+      "clip": "s147_Expressway",
+      "district": "d3"
+    },
+    "s148": {
+      "text": "Gull Harbor Street",
+      "clip": "s148_Street",
+      "district": "d9"
+    },
+    "s149": {
+      "text": "Cypress Harbor Street",
+      "clip": "s149_Street",
+      "district": "d9"
+    },
+    "s15": {
+      "text": "Orchid Avenue",
+      "clip": "s15_Avenue",
+      "district": "d2"
+    },
+    "s150": {
+      "text": "Mango Harbor Expressway",
+      "clip": "s150_Expressway",
+      "district": "d3"
+    },
+    "s151": {
+      "text": "Sunset Harbor Expressway",
+      "clip": "s151_Expressway",
+      "district": "d6"
+    },
+    "s152": {
+      "text": "Dolphin Harbor Expressway",
+      "clip": "s152_Expressway",
+      "district": "d7"
+    },
+    "s153": {
+      "text": "Seabird Harbor Expressway",
+      "clip": "s153_Expressway",
+      "district": "d9"
+    },
+    "s154": {
+      "text": "Tarpon Harbor Street",
+      "clip": "s154_Street",
+      "district": "d12"
+    },
+    "s155": {
+      "text": "Orchid Harbor Expressway",
+      "clip": "s155_Expressway",
+      "district": "d5"
+    },
+    "s156": {
+      "text": "Royal Harbor Street",
+      "clip": "s156_Street",
+      "district": "d5"
+    },
+    "s157": {
+      "text": "Windward Harbor Street",
+      "clip": "s157_Street",
+      "district": "d5"
+    },
+    "s158": {
+      "text": "Ibis Harbor Street",
+      "clip": "s158_Street",
+      "district": "d5"
+    },
+    "s159": {
+      "text": "Coconut Harbor Street",
+      "clip": "s159_Street",
+      "district": "d5"
+    },
+    "s16": {
+      "text": "Royal Street",
+      "clip": "s16_Street",
+      "district": "d3"
+    },
+    "s160": {
+      "text": "Turtle Harbor Street",
+      "clip": "s160_Street",
+      "district": "d5"
+    },
+    "s161": {
+      "text": "Coral Grove Street",
+      "clip": "s161_Street",
+      "district": "d5"
+    },
+    "s162": {
+      "text": "Egret Grove Street",
+      "clip": "s162_Street",
+      "district": "d5"
+    },
+    "s17": {
+      "text": "Windward Boulevard",
+      "clip": "s17_Boulevard",
+      "district": "d3"
+    },
+    "s18": {
+      "text": "Ibis Avenue",
+      "clip": "s18_Avenue",
+      "district": "d3"
+    },
+    "s19": {
+      "text": "Coconut Street",
+      "clip": "s19_Street",
+      "district": "d3"
+    },
+    "s2": {
+      "text": "Egret Boulevard",
+      "clip": "s2_Boulevard",
+      "district": "d4"
+    },
+    "s20": {
+      "text": "Turtle Boulevard",
+      "clip": "s20_Boulevard",
+      "district": "d3"
+    },
+    "s21": {
+      "text": "Coral Bay Avenue",
+      "clip": "s21_Avenue",
+      "district": "d4"
+    },
+    "s22": {
+      "text": "Egret Bay Avenue",
+      "clip": "s22_Avenue",
+      "district": "d2"
+    },
+    "s23": {
+      "text": "Heron Bay Street",
+      "clip": "s23_Street",
+      "district": "d4"
+    },
+    "s24": {
+      "text": "Pelican Bay Street",
+      "clip": "s24_Street",
+      "district": "d4"
+    },
+    "s25": {
+      "text": "Banyan Bay Street",
+      "clip": "s25_Street",
+      "district": "d4"
+    },
+    "s26": {
+      "text": "Marlin Bay Street",
+      "clip": "s26_Street",
+      "district": "d2"
+    },
+    "s27": {
+      "text": "Cedar Bay Street",
+      "clip": "s27_Street",
+      "district": "d2"
+    },
+    "s28": {
+      "text": "Gull Bay Street",
+      "clip": "s28_Street",
+      "district": "d2"
+    },
+    "s29": {
+      "text": "Cypress Bay Street",
+      "clip": "s29_Street",
+      "district": "d2"
+    },
+    "s3": {
+      "text": "Heron Avenue",
+      "clip": "s3_Avenue",
+      "district": "d4"
+    },
+    "s30": {
+      "text": "Mango Bay Street",
+      "clip": "s30_Street",
+      "district": "d3"
+    },
+    "s31": {
+      "text": "Sunset Bay Boulevard",
+      "clip": "s31_Boulevard",
+      "district": "d4"
+    },
+    "s32": {
+      "text": "Dolphin Bay Street",
+      "clip": "s32_Street",
+      "district": "d4"
+    },
+    "s33": {
+      "text": "Seabird Bay Street",
+      "clip": "s33_Street",
+      "district": "d2"
+    },
+    "s34": {
+      "text": "Tarpon Bay Street",
+      "clip": "s34_Street",
+      "district": "d1"
+    },
+    "s35": {
+      "text": "Orchid Bay Street",
+      "clip": "s35_Street",
+      "district": "d1"
+    },
+    "s36": {
+      "text": "Royal Bay Street",
+      "clip": "s36_Street",
+      "district": "d3"
+    },
+    "s37": {
+      "text": "Windward Bay Avenue",
+      "clip": "s37_Avenue",
+      "district": "d4"
+    },
+    "s38": {
+      "text": "Ibis Bay Avenue",
+      "clip": "s38_Avenue",
+      "district": "d1"
+    },
+    "s39": {
+      "text": "Coconut Bay Boulevard",
+      "clip": "s39_Boulevard",
+      "district": "d4"
+    },
+    "s4": {
+      "text": "Pelican Street",
+      "clip": "s4_Street",
+      "district": "d4"
+    },
+    "s40": {
+      "text": "Turtle Bay Street",
+      "clip": "s40_Street",
+      "district": "d4"
+    },
+    "s41": {
+      "text": "Coral Point Street",
+      "clip": "s41_Street",
+      "district": "d4"
+    },
+    "s42": {
+      "text": "Egret Point Street",
+      "clip": "s42_Street",
+      "district": "d2"
+    },
+    "s43": {
+      "text": "Heron Point Street",
+      "clip": "s43_Street",
+      "district": "d1"
+    },
+    "s44": {
+      "text": "Pelican Point Street",
+      "clip": "s44_Street",
+      "district": "d1"
+    },
+    "s45": {
+      "text": "Banyan Point Avenue",
+      "clip": "s45_Avenue",
+      "district": "d1"
+    },
+    "s46": {
+      "text": "Marlin Point Street",
+      "clip": "s46_Street",
+      "district": "d2"
+    },
+    "s47": {
+      "text": "Cedar Point Boulevard",
+      "clip": "s47_Boulevard",
+      "district": "d3"
+    },
+    "s48": {
+      "text": "Gull Point Street",
+      "clip": "s48_Street",
+      "district": "d3"
+    },
+    "s49": {
+      "text": "Cypress Point Street",
+      "clip": "s49_Street",
+      "district": "d2"
+    },
+    "s5": {
+      "text": "Banyan Boulevard",
+      "clip": "s5_Boulevard",
+      "district": "d4"
+    },
+    "s50": {
+      "text": "Mango Point Street",
+      "clip": "s50_Street",
+      "district": "d1"
+    },
+    "s51": {
+      "text": "Sunset Point Street",
+      "clip": "s51_Street",
+      "district": "d1"
+    },
+    "s52": {
+      "text": "Dolphin Point Street",
+      "clip": "s52_Street",
+      "district": "d2"
+    },
+    "s53": {
+      "text": "Seabird Point Street",
+      "clip": "s53_Street",
+      "district": "d3"
+    },
+    "s54": {
+      "text": "Tarpon Point Avenue",
+      "clip": "s54_Avenue",
+      "district": "d3"
+    },
+    "s55": {
+      "text": "Orchid Point Street",
+      "clip": "s55_Street",
+      "district": "d3"
+    },
+    "s56": {
+      "text": "Royal Point Boulevard",
+      "clip": "s56_Boulevard",
+      "district": "d3"
+    },
+    "s57": {
+      "text": "Windward Point Avenue",
+      "clip": "s57_Avenue",
+      "district": "d3"
+    },
+    "s58": {
+      "text": "Ibis Point Street",
+      "clip": "s58_Street",
+      "district": "d3"
+    },
+    "s59": {
+      "text": "Coconut Point Avenue",
+      "clip": "s59_Avenue",
+      "district": "d3"
+    },
+    "s6": {
+      "text": "Marlin Avenue",
+      "clip": "s6_Avenue",
+      "district": "d4"
+    },
+    "s60": {
+      "text": "Turtle Point Avenue",
+      "clip": "s60_Avenue",
+      "district": "d1"
+    },
+    "s61": {
+      "text": "Coral Ridge Avenue",
+      "clip": "s61_Avenue",
+      "district": "d1"
+    },
+    "s62": {
+      "text": "Egret Ridge Avenue",
+      "clip": "s62_Avenue",
+      "district": "d3"
+    },
+    "s63": {
+      "text": "Heron Ridge Street",
+      "clip": "s63_Street",
+      "district": "d3"
+    },
+    "s64": {
+      "text": "Pelican Ridge Street",
+      "clip": "s64_Street",
+      "district": "d2"
+    },
+    "s65": {
+      "text": "Banyan Ridge Street",
+      "clip": "s65_Street",
+      "district": "d2"
+    },
+    "s66": {
+      "text": "Marlin Ridge Street",
+      "clip": "s66_Street",
+      "district": "d1"
+    },
+    "s67": {
+      "text": "Cedar Ridge Street",
+      "clip": "s67_Street",
+      "district": "d1"
+    },
+    "s68": {
+      "text": "Gull Ridge Street",
+      "clip": "s68_Street",
+      "district": "d2"
+    },
+    "s69": {
+      "text": "Cypress Ridge Street",
+      "clip": "s69_Street",
+      "district": "d3"
+    },
+    "s7": {
+      "text": "Cedar Street",
+      "clip": "s7_Street",
+      "district": "d3"
+    },
+    "s70": {
+      "text": "Mango Ridge Street",
+      "clip": "s70_Street",
+      "district": "d3"
+    },
+    "s71": {
+      "text": "Sunset Ridge Boulevard",
+      "clip": "s71_Boulevard",
+      "district": "d3"
+    },
+    "s72": {
+      "text": "Dolphin Ridge Street",
+      "clip": "s72_Street",
+      "district": "d3"
+    },
+    "s73": {
+      "text": "Seabird Ridge Street",
+      "clip": "s73_Street",
+      "district": "d2"
+    },
+    "s74": {
+      "text": "Tarpon Ridge Street",
+      "clip": "s74_Street",
+      "district": "d2"
+    },
+    "s75": {
+      "text": "Orchid Ridge Street",
+      "clip": "s75_Street",
+      "district": "d1"
+    },
+    "s76": {
+      "text": "Royal Ridge Street",
+      "clip": "s76_Street",
+      "district": "d2"
+    },
+    "s77": {
+      "text": "Windward Ridge Street",
+      "clip": "s77_Street",
+      "district": "d3"
+    },
+    "s78": {
+      "text": "Ibis Ridge Avenue",
+      "clip": "s78_Avenue",
+      "district": "d3"
+    },
+    "s79": {
+      "text": "Coconut Ridge Avenue",
+      "clip": "s79_Avenue",
+      "district": "d2"
+    },
+    "s8": {
+      "text": "Gull Boulevard",
+      "clip": "s8_Boulevard",
+      "district": "d3"
+    },
+    "s80": {
+      "text": "Turtle Ridge Avenue",
+      "clip": "s80_Avenue",
+      "district": "d3"
+    },
+    "s81": {
+      "text": "Coral Palm Street",
+      "clip": "s81_Street",
+      "district": "d3"
+    },
+    "s82": {
+      "text": "Egret Palm Avenue",
+      "clip": "s82_Avenue",
+      "district": "d3"
+    },
+    "s83": {
+      "text": "Heron Palm Street",
+      "clip": "s83_Street",
+      "district": "d3"
+    },
+    "s84": {
+      "text": "Pelican Palm Street",
+      "clip": "s84_Street",
+      "district": "d2"
+    },
+    "s85": {
+      "text": "Banyan Palm Street",
+      "clip": "s85_Street",
+      "district": "d2"
+    },
+    "s86": {
+      "text": "Marlin Palm Street",
+      "clip": "s86_Street",
+      "district": "d2"
+    },
+    "s87": {
+      "text": "Cedar Palm Street",
+      "clip": "s87_Street",
+      "district": "d3"
+    },
+    "s88": {
+      "text": "Gull Palm Boulevard",
+      "clip": "s88_Boulevard",
+      "district": "d3"
+    },
+    "s89": {
+      "text": "Cypress Palm Avenue",
+      "clip": "s89_Avenue",
+      "district": "d6"
+    },
+    "s9": {
+      "text": "Cypress Avenue",
+      "clip": "s9_Avenue",
+      "district": "d2"
+    },
+    "s90": {
+      "text": "Mango Palm Avenue",
+      "clip": "s90_Avenue",
+      "district": "d6"
+    },
+    "s91": {
+      "text": "Sunset Palm Street",
+      "clip": "s91_Street",
+      "district": "d6"
+    },
+    "s92": {
+      "text": "Dolphin Palm Street",
+      "clip": "s92_Street",
+      "district": "d6"
+    },
+    "s93": {
+      "text": "Seabird Palm Avenue",
+      "clip": "s93_Avenue",
+      "district": "d6"
+    },
+    "s94": {
+      "text": "Tarpon Palm Street",
+      "clip": "s94_Street",
+      "district": "d6"
+    },
+    "s95": {
+      "text": "Orchid Palm Street",
+      "clip": "s95_Street",
+      "district": "d6"
+    },
+    "s96": {
+      "text": "Royal Palm Avenue",
+      "clip": "s96_Avenue",
+      "district": "d6"
+    },
+    "s97": {
+      "text": "Windward Palm Street",
+      "clip": "s97_Street",
+      "district": "d6"
+    },
+    "s98": {
+      "text": "Ibis Palm Street",
+      "clip": "s98_Street",
+      "district": "d6"
+    },
+    "s99": {
+      "text": "Coconut Palm Avenue",
+      "clip": "s99_Avenue",
+      "district": "d6"
+    },
+    "psia0": {
+      "text": "Solace Airport Expressway",
+      "clip": "psia0",
+      "district": "d11"
+    },
+    "psia1": {
+      "text": "North Terminal Ramp",
+      "clip": "psia1",
+      "district": "d11"
+    },
+    "psia2": {
+      "text": "South Terminal Ramp",
+      "clip": "psia2",
+      "district": "d11"
+    },
+    "psia3": {
+      "text": "Rental Car Drive",
+      "clip": "psia3",
+      "district": "d11"
+    },
+    "psia4": {
+      "text": "Arrivals Road",
+      "clip": "psia4",
+      "district": "d11"
+    },
+    "psia5": {
+      "text": "Departures Road",
+      "clip": "psia5",
+      "district": "d11"
+    },
+    "psia6": {
+      "text": "Terminal Loop",
+      "clip": "psia6",
+      "district": "d11"
+    },
+    "psia7": {
+      "text": "Long Stay Lane",
+      "clip": "psia7",
+      "district": "d11"
+    },
+    "psia8": {
+      "text": "Executive Aviation Drive",
+      "clip": "psia8",
+      "district": "d11"
+    }
+  },
+  "tokens": {
+    "locations/d0": "Open Water",
+    "locations/d1": "Downtown Port Solace",
+    "locations/d2": "Midtown",
+    "locations/d3": "Palmetto Heights",
+    "locations/d4": "Harbor District",
+    "locations/d5": "Sawgrass Glades",
+    "locations/d6": "Neon Beach",
+    "locations/d7": "Coral Keys",
+    "locations/d8": "Palm Isle",
+    "locations/d9": "Isla Brava",
+    "locations/d10": "Meridian Key",
+    "locations/d11": "Gantry Point",
+    "locations/d12": "Beacon Rock",
+    "locations/airport": "Port Solace International Airport",
+    "models/sedan": "Solace Cruiser",
+    "types/sedan": "sedan",
+    "models/sports": "Vantage GT",
+    "types/sports": "sports",
+    "models/muscle": "Thunderbolt",
+    "types/muscle": "muscle",
+    "models/suv": "Everglade 4x4",
+    "types/suv": "suv",
+    "models/pickup": "Bayou Hauler",
+    "types/pickup": "pickup",
+    "models/van": "Coastline Van",
+    "types/van": "van",
+    "models/hatch": "Pronto",
+    "models/wagon": "Solace Estate",
+    "models/coupe": "Meridian S2",
+    "models/exec": "Regent V8",
+    "models/crossover": "Coral",
+    "models/minivan": "Harbor Family",
+    "models/dune": "Glades Runner",
+    "models/classic": "Bel Mar '61",
+    "models/super": "Falcone V12",
+    "models/boxtruck": "Cargo 40",
+    "models/taxi": "Solace Cab",
+    "types/taxi": "taxi",
+    "models/police": "Interceptor",
+    "types/police": "police",
+    "models/swat": "Bulwark",
+    "models/rally": "Pronto RS",
+    "models/estate": "Meridian Touring R",
+    "models/trail": "Highland Trail",
+    "models/ridge": "Ridgeback 4X",
+    "models/lift": "Selene",
+    "models/boxy": "Mangrove 4x4",
+    "models/slope": "Ravello SX",
+    "models/grand": "Sovereign XL",
+    "models/micro": "Pip",
+    "models/pony": "Nightjar 5.7",
+    "models/mid": "Kestrel M",
+    "models/long": "Carrizo 9",
+    "models/three": "Tamarind",
+    "models/pixel": "Quill",
+    "models/sweep": "Cirro E",
+    "models/hybrid": "Osprey Hybrid",
+    "models/nordic": "Fjell T8",
+    "models/regal": "Aurelian 400",
+    "models/barge": "Fontaine Brougham",
+    "models/boxer": "Kitami Crosswind",
+    "models/boxst": "Kitami Storm",
+    "models/quat": "Reinhardt 60 Quadra",
+    "models/quatw": "Reinhardt 60 Kombi",
+    "models/rover": "Harrow Station 110",
+    "models/ix": "Falkner E3",
+    "models/tower": "Fjell 70 Wagon",
+    "models/towerx": "Fjell 70 Backroad",
+    "models/facet": "Facet XT",
+    "models/concord": "Kaito Concord",
+    "models/sora": "Aster Sora",
+    "models/dew": "Aster Dew 08",
+    "models/dew2": "Aster Dew 25",
+    "models/meridian_ev": "Lakeland Meridian EV",
+    "colors/black": "black",
+    "colors/white": "white",
+    "colors/gray": "gray",
+    "colors/silver": "silver",
+    "colors/red": "red",
+    "colors/blue": "blue",
+    "colors/green": "green",
+    "colors/yellow": "yellow",
+    "colors/orange": "orange",
+    "colors/brown": "brown",
+    "colors/purple": "purple",
+    "colors/pink": "pink",
+    "colors/gold": "gold",
+    "colors/tan": "tan"
+  },
+  "agencies": {
+    "solace_pd": {
+      "officer": "rms",
+      "dispatcher": "slt",
+      "words": {
+        "sight": "Dispatch, suspect in sight.",
+        "lost": "Lost visual.",
+        "block": "Roadblock going up.",
+        "breakoff": "Suspect is gone. Breaking off.",
+        "on": "on",
+        "near": "near",
+        "reply_1": "Copy. Units responding.",
+        "reply_2": "Ten four, units on the way.",
+        "reply_3": "Received. All units advised.",
+        "reply_lost": "Copy. Holding the perimeter.",
+        "reply_break": "Copy. Return to patrol.",
+        "speed_60": "Suspect exceeding 60.",
+        "speed_80": "Suspect exceeding 80.",
+        "speed_100": "Suspect exceeding 100.",
+        "speed_120": "Suspect exceeding 120.",
+        "northbound": "northbound",
+        "southbound": "southbound",
+        "eastbound": "eastbound",
+        "westbound": "westbound"
+      }
+    },
+    "port_authority": {
+      "officer": "slt",
+      "dispatcher": "awb",
+      "words": {
+        "sight": "Dispatch, suspect in sight.",
+        "lost": "Lost visual.",
+        "block": "Roadblock going up.",
+        "breakoff": "Suspect is gone. Breaking off.",
+        "on": "on",
+        "near": "near",
+        "reply_1": "Copy. Units responding.",
+        "reply_2": "Ten four, units on the way.",
+        "reply_3": "Received. All units advised.",
+        "reply_lost": "Copy. Holding the perimeter.",
+        "reply_break": "Copy. Return to patrol.",
+        "speed_60": "Suspect exceeding 60.",
+        "speed_80": "Suspect exceeding 80.",
+        "speed_100": "Suspect exceeding 100.",
+        "speed_120": "Suspect exceeding 120.",
+        "northbound": "northbound",
+        "southbound": "southbound",
+        "eastbound": "eastbound",
+        "westbound": "westbound"
+      }
+    },
+    "county_sheriff": {
+      "officer": "awb",
+      "dispatcher": "kal16",
+      "words": {
+        "sight": "Dispatch, suspect in sight.",
+        "lost": "Lost visual.",
+        "block": "Roadblock going up.",
+        "breakoff": "Suspect is gone. Breaking off.",
+        "on": "on",
+        "near": "near",
+        "reply_1": "Copy. Units responding.",
+        "reply_2": "Ten four, units on the way.",
+        "reply_3": "Received. All units advised.",
+        "reply_lost": "Copy. Holding the perimeter.",
+        "reply_break": "Copy. Return to patrol.",
+        "speed_60": "Suspect exceeding 60.",
+        "speed_80": "Suspect exceeding 80.",
+        "speed_100": "Suspect exceeding 100.",
+        "speed_120": "Suspect exceeding 120.",
+        "northbound": "northbound",
+        "southbound": "southbound",
+        "eastbound": "eastbound",
+        "westbound": "westbound"
+      }
+    },
+    "keys_sheriff": {
+      "officer": "kal16",
+      "dispatcher": "rms",
+      "words": {
+        "sight": "Dispatch, suspect in sight.",
+        "lost": "Lost visual.",
+        "block": "Roadblock going up.",
+        "breakoff": "Suspect is gone. Breaking off.",
+        "on": "on",
+        "near": "near",
+        "reply_1": "Copy. Units responding.",
+        "reply_2": "Ten four, units on the way.",
+        "reply_3": "Received. All units advised.",
+        "reply_lost": "Copy. Holding the perimeter.",
+        "reply_break": "Copy. Return to patrol.",
+        "speed_60": "Suspect exceeding 60.",
+        "speed_80": "Suspect exceeding 80.",
+        "speed_100": "Suspect exceeding 100.",
+        "speed_120": "Suspect exceeding 120.",
+        "northbound": "northbound",
+        "southbound": "southbound",
+        "eastbound": "eastbound",
+        "westbound": "westbound"
+      }
+    }
+  }
+}
