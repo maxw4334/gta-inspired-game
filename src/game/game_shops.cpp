@@ -4,7 +4,7 @@
 #include <algorithm>
 
 namespace {
-enum ShopKind { K_WEAPON, K_AMMO, K_ARMOR, K_HEAL, K_DRINK, K_OUTFIT, K_CAR, K_HAIR, K_BEARD, K_DYE, K_SHOES, K_HAT, K_GLASSES, K_INK, K_FETCH, K_CLONER, K_CIRCUIT, K_SCANNER, K_LASER, K_RADIO, K_TAG, K_JAMMER, K_MARKED, K_FENCE, K_PAPERS, K_HOME, K_LEAVE };
+enum ShopKind { K_WEAPON, K_AMMO, K_ARMOR, K_HEAL, K_DRINK, K_OUTFIT, K_CAR, K_HAIR, K_BEARD, K_DYE, K_SHOES, K_HAT, K_GLASSES, K_INK, K_FETCH, K_CLONER, K_CIRCUIT, K_SCANNER, K_LASER, K_RADIO, K_TAG, K_JAMMER, K_MARKED, K_FENCE, K_PAPERS, K_HOME, K_REFILL, K_MOD, K_LEAVE };
 
 struct OutfitDef { const char* name; int price; uint32_t shirt, pants, shoes, shirt2; uint8_t top, bottom, shoe; uint8_t pattern = PAT_NONE; float loose = 0; };
 const OutfitDef OUTFITS[] = {
@@ -149,14 +149,25 @@ void Game::buildShopItems() {
     char buf[96];
     switch (l.type) {
     case LandmarkType::GunShop:
-        for (int w = W_PISTOL; w < W_COUNT; w++) {
-            const WeaponDef& d = WEAPONS[w];
-            if (!arsenal.owned[w]) shopItems.push_back({d.name, "comes with a starting supply", d.price, K_WEAPON, w});
-            else {
-                snprintf(buf, sizeof(buf), "%s ammo  (+%d)", d.name, d.ammoPack);
-                std::string note = std::to_string(arsenal.total(w)) + " carried";
-                if (w == W_GRENADE) { snprintf(buf, sizeof(buf), "Grenades  (+%d)", d.ammoPack); }
-                shopItems.push_back({buf, note, d.ammoPrice, K_AMMO, w});
+        if(int cost=arsenal.refillPrice(-1);cost>0)
+            shopItems.push_back({"Refill All Ammo","All owned weapons",cost,K_REFILL,-1});
+        for(auto stock:gunShopStock()){
+            int w=stock.id;
+            const auto& d=WEAPONS[w];
+            std::string desc=std::string(stock.category)+" / Tier "+std::to_string(stock.tier)+" / "+d.caliber;
+            if(stock.exclusive)desc+=" / Shop exclusive";
+            if(!arsenal.owned[w]){shopItems.push_back({d.name,desc,d.price,K_WEAPON,w});continue;}
+            shopItems.push_back({std::string("Equip ")+d.name,desc,0,K_WEAPON,w});
+            if(auto cost=arsenal.refillPrice(w);cost>0){
+                shopItems.push_back({"Refill Ammo",d.name,cost,K_REFILL,w});
+                if(WEAPONS[w].maxReserve-arsenal.reserve[w]>=d.ammoPack)
+                    shopItems.push_back({"Ammo pack",std::string(d.name)+" +"+std::to_string(d.ammoPack),d.ammoPrice,K_AMMO,w});
+            }
+            for(auto bit:{armory::Suppressor,armory::Extended,armory::Optic}){
+                int price=arsenal.modPrice(w,bit); if(price<0)continue;
+                const char* part=bit==armory::Suppressor?"Suppressor":bit==armory::Extended?"Extended Mag":d.zoom>2?"Scope":"Red Dot";
+                std::string action=(arsenal.mods[w]&bit)?"Remove ":price?"Buy ":"Fit ";
+                shopItems.push_back({action+part,d.name,price,K_MOD,w*8+int(bit)});
             }
         }
         shopItems.push_back({"Body armor", playerArmor >= 99.f ? "fully armored" : "absorbs most damage", 250, K_ARMOR, 0});
@@ -247,6 +258,18 @@ void Game::buildShopItems() {
 void Game::shopBuy(int i) {
     if (shopOpen<0 || shopOpen>=int(world.data.landmarks.size()) || i < 0 || i >= (int)shopItems.size()) return;
     const ShopItem it = shopItems[i];
+    if(it.kind==K_REFILL || it.kind==K_MOD){
+        int cost=it.kind==K_REFILL?arsenal.refillPrice(it.arg):arsenal.modPrice(it.arg/8,it.arg%8);
+        if(cost<0 || cost!=it.price){buildShopItems();return;}
+        if(money<cost){showToast("Not enough cash",1.5f);return;}
+        bool ok=it.kind==K_REFILL?arsenal.refill(it.arg,money):arsenal.toggle(it.arg/8,it.arg%8,money);
+        if(!ok){showToast("Finish reloading or make room in reserve",2.f);return;}
+        showToast(it.kind==K_REFILL?"Ammo refilled":"Attachment updated",1.5f);
+        saveProgress();buildShopItems();return;
+    }
+    if(it.kind==K_WEAPON && arsenal.owned[it.arg]){
+        arsenal.equip(it.arg,false);showToast(WEAPONS[it.arg].name,1.5f);saveProgress();return;
+    }
     if(it.kind==K_HOME) {
         auto why=whySaveNot(); if(!why.empty()){showToast(why,2.f);return;}
         if(it.arg==1) hour=std::fmod(hour+6.f,24.f);
@@ -343,7 +366,7 @@ void Game::shopBuy(int i) {
     case K_JAMMER: gadgets.jammers++; showToast("Used by itself at your next robbery", 2.f); break;
     case K_WEAPON: {
         const WeaponDef& d = WEAPONS[it.arg];
-        arsenal.give(it.arg, it.arg == W_GRENADE ? d.ammoPack : d.mag * 3);
+        arsenal.give(it.arg, d.slot==armory::Slot::Throwable?d.ammoPack:d.mag*3);
         arsenal.select(it.arg);
         showToast(std::string("Bought ") + d.name, 2.f);
         break;
