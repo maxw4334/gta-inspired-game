@@ -249,7 +249,7 @@ private:
     std::vector<Touch> touches;
     double lastGlass = -1;
     void updateCrashes(float dt);
-    void hitLamps(float dt);      // cars about to run into street lamps
+    void hitLamps(float dt); void hitFences(float dt);      // cars about to run into street lamps
     void crashEvents(Vehicle& v, const std::vector<struct DamageEvent>& ev);
     void renderDebris();
     void hurtPlayer(float dmg, vec3 kick = vec3(0), bool armoured = true);

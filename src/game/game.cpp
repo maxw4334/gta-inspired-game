@@ -756,7 +756,7 @@ void Game::fixedStep(float dt) {
             else if (away < 30.f) peds.damage((int)i, i % 4 == 0 ? 500.f : 40.f, glm::angleAxis((float)i, vec3(0, 1, 0)) * vec3(0, 2.f, 7.f));
     }
     double tp = nowMs();
-    hitLamps(dt);
+    hitLamps(dt); hitFences(dt);
     if (recorder.active) {
         recorder.beginTick();
         for (auto& e : vehicles) e.v->traceBefore = e.v->velocity();

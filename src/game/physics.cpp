@@ -123,7 +123,7 @@ BodyID Physics::addStaticBoxes(const std::vector<CollisionBox>& boxes) {
     StaticCompoundShapeSettings cs;
     int n = 0;
     for (auto& b : boxes) {
-        if (b.post) continue;
+        if (b.post || b.fence) continue; // those have bodies of their own
         n++;
         vec3 hh = glm::max(b.half, vec3(0.06f));
         cs.AddShape(toJ(b.center), toJ(b.rot), new BoxShape(toJ(hh), 0.05f));

@@ -32,7 +32,7 @@ void build(Gen& g,uint32_t seed){
     for(auto b:psia::boxes){
         auto& ch=w.chunkAt(b.x,b.z);
         vec3 h(b.w/2,b.h/2,b.d/2), c(b.x,2+h.y,b.z);
-        addCollisionBox(ch,c,h);
+        if(strcmp(b.id,"psia_fence"))addCollisionBox(ch,c,h); // those stand bay by bay
         psia_look::stand(g,b);
     }
     for(float x:{1573.f,1607.f})for(float z:{-970.f,-816.f})

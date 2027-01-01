@@ -249,6 +249,28 @@ struct BuildCtx {
 
 void addCollisionBox(ChunkData& c, vec3 center, vec3 half) { c.boxes.push_back({center, half}); }
 
+struct Bay { // round whatever draws one bay
+    ChunkData& c; uint32_t at[2]; Bay(ChunkData& ch) : c(ch), at{(uint32_t)ch.fence[0].verts.size(), (uint32_t)ch.fence[1].verts.size()} {}
+    void done(vec3 a, vec3 b, float tall, FenceBay::Kind kind, float thick = 0.06f) {
+        FenceBay f; f.a = a; f.b = b; f.height = tall; f.kind = kind; for (int k = 0; k < 2; k++) { f.from[k] = at[k]; f.to[k] = (uint32_t)c.fence[k].verts.size(); }
+        const vec3 d = b - a; f.box = {(a + b) * 0.5f + vec3(0, tall * 0.5f, 0), {glm::length(vec2(d.x, d.z)) * 0.5f, tall * 0.5f, thick}, glm::angleAxis(std::atan2(-d.z, d.x), vec3(0, 1, 0))}; if (std::fabs(d.x) < 0.01f || std::fabs(d.z) < 0.01f) { f.box.rot = quat(1, 0, 0, 0); if (std::fabs(d.x) < 0.01f) std::swap(f.box.half.x, f.box.half.z); } f.box.fence = true;
+        c.boxes.push_back(f.box); c.bays.push_back(f);
+    }
+};
+// Chain link between two posts, strands of wire on top. The post at the far end belongs to the next bay, or to last.
+void chainBay(ChunkData& ch, vec3 a, vec3 b, float h, vec3 zinc, bool last) {
+    Bay bay(ch); const MatParams P(MAT_PAINT); const float len = std::max(glm::length(b - a), 0.1f), mesh = h * 0.88f, run = mesh / len; auto at = [&](float t, float y) { return glm::mix(a, b, t) + vec3(0, y, 0); };
+    for (int e = 0; e < (last ? 2 : 1); e++) ch.fence[0].addTube(at((float)e, -0.1f), at((float)e, h), 0.035f, 0.035f, 5, zinc, P);
+    ch.fence[0].addTube(at(0, mesh + 0.02f), at(1, mesh + 0.02f), 0.022f, 0.022f, 4, zinc, P); for (float y : {0.94f, 0.99f}) ch.fence[1].addTube(at(0, y * h), at(1, y * h), 0.008f, 0.008f, 3, zinc, P);
+    const float step = 0.40f / len; for (float q = -run; q < 1.f; q += step) for (int s = 0; s < 2; s++) { float t0 = q, t1 = q + run, y0 = 0.05f, y1 = mesh; if (t0 < 0) { y0 += (y1 - y0) * (-t0 / run); t0 = 0; } if (t1 > 1) { y1 -= (mesh - 0.05f) * ((t1 - 1) / run); t1 = 1; } if (y1 <= y0 + 0.02f) continue; if (s) { t0 = 1 - t0; t1 = 1 - t1; } ch.fence[1].addTube(at(t0, y0), at(t1, y1), 0.007f, 0.007f, 3, zinc, P); }
+    bay.done(a, b, h, FenceBay::Chain);
+}
+void chainRun(Gen* g, ChunkData* own, vec3 a, vec3 b, float h, vec3 zinc) { const int n = std::max(1, (int)std::lround(glm::length(b - a) / 3.f)); for (int i = 0; i < n; i++) { const vec3 p = glm::mix(a, b, i / (float)n), q = glm::mix(a, b, (i + 1) / (float)n); chainBay(own ? *own : g->chunk({(p.x + q.x) * 0.5f, (p.z + q.z) * 0.5f}), p, q, h, zinc, i == n - 1); } }
+void hoarding(ChunkData& ch, vec3 a, vec3 b, float h, vec3 col) { // painted boards round a building site
+    const int n = std::max(1, (int)std::lround(glm::length(b - a) / 2.6f)); const vec3 d = (b - a) / (float)n; const float yaw = std::atan2(-d.z, d.x), half = glm::length(d) * 0.5f;
+    for (int i = 0; i < n; i++) { Bay bay(ch); const vec3 p = a + d * (float)i, m = p + d * 0.5f; ch.fence[0].addBox(m + vec3(0, h * 0.5f, 0), vec3(half - 0.01f, h * 0.5f, 0.04f), col * (i % 3 == 1 ? 0.93f : 1.f), MatParams(MAT_PAINT), yaw); ch.fence[0].addBox(p + vec3(0, h * 0.5f, 0), vec3(0.05f, h * 0.5f + 0.03f, 0.07f), col * 0.7f, MatParams(MAT_PAINT), yaw); bay.done(p, p + d, h, FenceBay::Hoarding, 0.08f); }
+}
+
 void rooftopClutter(BuildCtx& b, vec2 mn, vec2 mx, float roofY) {
     int n = b.r.irange(1, 4);
     for (int i = 0; i < n; i++) {
@@ -1043,12 +1065,9 @@ void placeConstruction(BuildCtx& b, vec2 a, vec2 z, Landmark& lm) {
     // hoarding round the site with a gate on the street side
     vec2 c = (a + z) * 0.5f;
     vec3 fence = rgb(0x2a5a8a);
-    solid(b, vec3(c.x, y0 + 1.2f, a.y), vec3((z.x - a.x) * 0.5f, 1.2f, 0.08f), fence, MatParams(MAT_PAINT));
-    solid(b, vec3(a.x, y0 + 1.2f, c.y), vec3(0.08f, 1.2f, (z.y - a.y) * 0.5f), fence, MatParams(MAT_PAINT));
-    solid(b, vec3(z.x, y0 + 1.2f, c.y), vec3(0.08f, 1.2f, (z.y - a.y) * 0.5f), fence, MatParams(MAT_PAINT));
-    float gate = 5.f;
-    solid(b, vec3((a.x + c.x - gate) * 0.5f, y0 + 1.2f, z.y), vec3((c.x - gate - a.x) * 0.5f, 1.2f, 0.08f), fence, MatParams(MAT_PAINT));
-    solid(b, vec3((z.x + c.x + gate) * 0.5f, y0 + 1.2f, z.y), vec3((z.x - c.x - gate) * 0.5f, 1.2f, 0.08f), fence, MatParams(MAT_PAINT));
+    float gate = 5.f; const auto at = [&](float x, float q) { return vec3(x, y0, q); };
+    hoarding(b.c, at(a.x, a.y), at(z.x, a.y), 2.4f, fence); hoarding(b.c, at(a.x, a.y), at(a.x, z.y), 2.4f, fence); hoarding(b.c, at(z.x, a.y), at(z.x, z.y), 2.4f, fence);
+    hoarding(b.c, at(a.x, z.y), at(c.x - gate, z.y), 2.4f, fence); hoarding(b.c, at(c.x + gate, z.y), at(z.x, z.y), 2.4f, fence);
     // concrete skeleton: columns and floor slabs, the top storeys unfinished
     vec2 sa(a.x + 3, a.y + 3), sz(std::min(z.x - 3.f, a.x + 27.f), std::min(c.y + 2.f, a.y + 21.f));
     int floors = 7;
