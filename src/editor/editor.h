@@ -51,14 +51,14 @@ private:
     vec3 target{0}; float yaw = PI, pitch = -0.9f, dist = 120; vec2 mouse{0}; bool flying = false; float fov = 0.9f; mat4 view{1.f}, proj{1.f}; vec3 eye{0};
     int speed = 0;                 // 0: time stands still
     // what is chosen, what is in the hand
-    Pick pick = Pick::None; std::string picked; int pickedAt = -1; std::string holding; bool noting = false; float turn = 0; bool dragging = false, typing = false; builder::Layer beforeDrag; int tool = 0; bool snapRoad = true, snapGrid = false, tilt = false; char filter[64] = {}; bool names = true, tried = false;
+    Pick pick = Pick::None; std::string picked; int pickedAt = -1; std::string holding; bool noting = false; float turn = 0; std::string turnedFor; bool dragging = false, typing = false; builder::Layer beforeDrag; int tool = 0; bool snapRoad = true, snapGrid = false, tilt = false; char filter[64] = {}; bool names = true, tried = false;
     std::vector<std::string> warnings; std::string warnedFor;
     uint64_t sheet = 0; Image img; VkSampler smp = VK_NULL_HANDLE; std::vector<int> cells; bool playCar = false; std::string playModel = "sedan"; vec3 keepTarget{0};
 
     void camera(float dt); void windows(); void toolbar(); void shelf(); void inspector(); void notes(); void look(); void help(); void overlay(); void shortcuts(); void order();
     void rebuild(); void settle(); bool cityDiffers(const builder::Layer& a, const builder::Layer& b) const; Target aim(const Ray& r, bool fixedToo = false) const; std::vector<Target> inBox(vec2 a, vec2 b) const; void raze(const std::vector<Target>& t); void outline(const Target& t, uint32_t col) const; void bulldozer(); void roadTool(); void roadPanel(); vec3 snapRoad_(vec3 p, std::string& say) const; std::vector<vec3> sampled(const std::vector<vec3>& c) const; bool vet(const std::vector<vec3>& p, float width, std::vector<int>& lost, std::string& why) const; void commitRoad(); void setMode(Mode m); const WorldData::Lot* lotAt() const; float groundAt(vec2 p);
     Ray ray(vec2 at) const; Hit ground(const Ray& r); bool onScreen(vec3 p, vec2& at) const;
-    void click(vec2 at); void put(vec3 at); Placed ghost(vec3 at); void sites(const std::string& model, float slope); void toRoad(Placed& p) const;
+    void click(vec2 at); void put(vec3 at); Placed ghost(vec3 at); void sites(const std::string& model, float slope); bool toRoad(Placed& p, float by, bool move) const; void spin(float degrees); void facing(const Placed& p, uint32_t col) const;
     void remember(); void changed(); void undo(); void redo(); bool save(); bool dirty() const; void say(const std::string& s) { toast = s; toastT = 3.5f; }
     builder::Object* chosen(); builder::Note* chosenNote(); void go(vec3 to, float d = 0); void remove(); void twin(); void drop();
     std::vector<std::string> check(const builder::Object& o) const; std::string newId(const char* kind) const;

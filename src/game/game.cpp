@@ -2354,7 +2354,7 @@ void Game::drawPerfGraph(float x, float y, float w, float h) {
 }
 
 void Game::shutdown() {
-    airport={};
+    std::destroy_at(&airport); std::construct_at(&airport); // parts of it cannot be assigned
     flight={};
     saveProgress();
     audio.shutdown();

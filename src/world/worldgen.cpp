@@ -2830,6 +2830,7 @@ void learn(const builder::Prefab& p) {
     }
     if (p.collision == "box") m->boxes.push_back({c, h}); m->far_ = m->near_; m->mn = lo; m->mx = hi; learned()[p.id] = std::move(m);
 }
+float frontOf(const std::string& id) { const Info* i = find(id); return i ? i->front * PI / 180 : 0.f; }
 vec3 bay(const Placed& p, int i) { const Model* m = model(p.model); return p.pos + p.rot * ((m && i < (int)m->bays.size() ? m->bays[i] : vec3(0)) * p.scale); }
 bool blocks(const Placed& p, vec3 q, float pad, bool any) { // any: a small thing counts as well
     const Model* m = model(p.model); if (!m) return false; const vec3 lo = m->mn * p.scale, hi = m->mx * p.scale; if (!any && hi.x - lo.x < 3.f && hi.z - lo.z < 3.f) return false; const vec3 l = glm::conjugate(p.rot) * (q - p.pos); if (l.y < -4.f || l.y > hi.y + 1.f) return false;

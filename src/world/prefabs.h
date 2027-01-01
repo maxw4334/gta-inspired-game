@@ -10,7 +10,7 @@ namespace prefabs {
 // Where a thing belongs: what the World Builder's shelf can be narrowed down to.
 enum Tag : unsigned { Beachfront = 1, Canal = 2, Industrial = 4, Suburb = 8, DowntownTag = 16, Hero = 32 };
 inline constexpr struct { unsigned bit; const char* name; } TAGS[] = {{Beachfront, "Beachfront"}, {Canal, "Canal"}, {Industrial, "Industrial"}, {Suburb, "Suburb"}, {DowntownTag, "Downtown"}, {Hero, "Hero POI"}};
-struct Info { const char *id, *category, *name; unsigned tags = 0; };
+struct Info { const char *id, *category, *name; unsigned tags = 0; int front = 0; }; // front: which way its door or driveway looks, in degrees from +z (0, 90 is +x, 180, 270)
 struct Model {
     MeshBuilder near_, far_;           // all of it; what is left of it in the distance
     std::vector<CollisionBox> boxes;
@@ -23,6 +23,7 @@ struct Model {
 };
 const std::vector<Info>& all();
 const Info* find(const std::string& id);
+float frontOf(const std::string& id);        // the same in radians; 0 for what is not in the list
 const Model* model(const std::string& id);   // made the first time it is asked for; null if there is none
 void learn(const builder::Prefab& p);        // one that comes from a file (data/prefabs), or from one of the simple recipes
 void settle(WorldData& w, const Placed& p);  // onto the map: its solid parts, its plants, no parked cars or trees inside it. Drawn by World::submit

@@ -80,7 +80,7 @@ void Editor::remove() {
 }
 void Editor::twin() { if (Object* o = chosen()) { Object c = *o; const prefabs::Model* m = prefabs::model(c.prefab); remember(); c.id = newId("p"); c.tag.clear(); const vec3 s = turnOf(c.rotation) * vec3((m ? m->mx.x - m->mn.x : 4) * c.scale[0] + 1.f, 0, 0); for (int i = 0; i < 3; i++) c.position[i] += s[i]; layer.objects.push_back(c); picked = c.id; changed(); } }
 void Editor::drop() { // onto whatever is under it, but not onto itself
-    Object* o = chosen(); if (!o) return; Layer without = layer; std::erase_if(without.objects, [&](auto& a) { return a.id == o->id; }); game.world.setPlaced(*renderer, game.physics, builder::placedOf(without)); const RayHit h = game.physics.castRay(v3(o->position) + vec3(0, 40, 0), vec3(0, -1, 0), 200, true); remember(); o = chosen(); if (h.hit) o->position[1] = h.point.y; changed(); }
+    Object* o = chosen(); if (!o) return; Layer without = layer; std::erase_if(without.objects, [&](auto& a) { return a.id == o->id; }); game.world.setPlaced(*renderer, game.physics, builder::placedOf(without)); const RayHit h = game.physics.castRay(vec3(o->position[0], std::max(o->position[1] + 40.f, 260.f), o->position[2]), vec3(0, -1, 0), 700, true); remember(); o = chosen(); if (h.hit) o->position[1] = h.point.y; changed(); }
 
 bool Editor::cityDiffers(const Layer& a, const Layer& b) const { if (a.roads.size() != b.roads.size() || a.gone.size() != b.gone.size()) return true; for (size_t i = 0; i < a.roads.size(); i++) if (!builder::same(a.roads[i], b.roads[i])) return true; for (size_t i = 0; i < a.gone.size(); i++) if (!builder::same(a.gone[i], b.gone[i])) return true; if (a.ground.size() != b.ground.size()) return true; for (size_t i = 0; i < a.ground.size(); i++) if (!builder::same(a.ground[i], b.ground[i])) return true; return false; }
 void Editor::rebuild() { // starts one if the city that stands is not the one asked for, and none is on its way
@@ -107,12 +107,12 @@ std::vector<std::string> Editor::check(const Object& o) const {
 void Editor::go(vec3 to, float d) { target = to; if (d > 0) dist = d; }
 void Editor::camera(float dt) {
     ImGuiIO& io = ImGui::GetIO(); const bool keys = !io.WantTextInput && !io.KeyCtrl; const vec3 f0(std::sin(yaw), 0, std::cos(yaw)), r0 = glm::cross(f0, vec3(0, 1, 0)); vec2 mv(0);
-    if (keys) { if (ImGui::IsKeyDown(ImGuiKey_W)) mv.y += 1; if (ImGui::IsKeyDown(ImGuiKey_S)) mv.y -= 1; if (ImGui::IsKeyDown(ImGuiKey_D)) mv.x += 1; if (ImGui::IsKeyDown(ImGuiKey_A)) mv.x -= 1; if (ImGui::IsKeyDown(ImGuiKey_Q)) yaw += 1.4f * dt; if (ImGui::IsKeyDown(ImGuiKey_E)) yaw -= 1.4f * dt; }
+    if (keys) { if (ImGui::IsKeyDown(ImGuiKey_W)) mv.y += 1; if (ImGui::IsKeyDown(ImGuiKey_S)) mv.y -= 1; if (ImGui::IsKeyDown(ImGuiKey_D)) mv.x += 1; if (ImGui::IsKeyDown(ImGuiKey_A)) mv.x -= 1; const bool mine = holding.empty() && !chosen(); if (mine && ImGui::IsKeyDown(ImGuiKey_Q)) yaw += 1.4f * dt; if (mine && ImGui::IsKeyDown(ImGuiKey_E)) yaw -= 1.4f * dt; }
     if (glm::length(mv) > 0) { mv = glm::normalize(mv) * std::max(dist, 12.f) * 0.75f * dt * (io.KeyShift ? 3.f : 1.f); target += f0 * mv.y + r0 * mv.x; }
     const bool over = !io.WantCaptureMouse; static bool orbit = false, pan = false; if (over && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) orbit = true; if (over && ImGui::IsMouseClicked(ImGuiMouseButton_Middle)) pan = true; if (!ImGui::IsMouseDown(ImGuiMouseButton_Right)) orbit = false; if (!ImGui::IsMouseDown(ImGuiMouseButton_Middle)) pan = false;
     if (orbit) { yaw -= io.MouseDelta.x * 0.0045f / ui * 1.2f; pitch = std::clamp(pitch - io.MouseDelta.y * 0.0040f / ui * 1.2f, -1.55f, -0.03f); }
     if (pan) { const float k = dist * 2 * std::tan(fov * 0.5f) / io.DisplaySize.y; target += (r0 * -io.MouseDelta.x + f0 * io.MouseDelta.y / std::max(0.35f, -std::sin(pitch))) * k; }
-    if (over && io.MouseWheel != 0 && !io.KeyCtrl && !io.KeyAlt) dist = std::clamp(dist * std::pow(0.86f, io.MouseWheel), 4.f, 1900.f);
+    if (over && io.KeyShift && (io.MouseWheel != 0 || io.MouseWheelH != 0) && (!holding.empty() || chosen())) spin((io.MouseWheel + io.MouseWheelH) * 3); else if (over && io.MouseWheel != 0 && !io.KeyCtrl && !io.KeyAlt) dist = std::clamp(dist * std::pow(0.86f, io.MouseWheel), 4.f, 1900.f);
     target.x = std::clamp(target.x, -2000.f, 2000.f); target.z = std::clamp(target.z, -2000.f, 2000.f); const float gy = std::max(game.world.data.heightAt(target.x, target.z), WATER_LEVEL); target.y += (gy - target.y) * std::min(1.f, dt * 6); if (dt <= 0) target.y = gy;
     const vec3 f(std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch)); eye = target + vec3(0, 1.5f, 0) - f * dist; eye.y = std::max(eye.y, std::max(game.world.data.heightAt(eye.x, eye.z), WATER_LEVEL) + 1.2f);
     const vec3 look = glm::normalize(target + vec3(0, 1.5f, 0) - eye); game.cam.pos = dvec3(eye); game.cam.forward = look; game.cam.up = vec3(0, 1, 0); fov = clampf(1.0f + g_settings.fovOffset * PI / 180.f, 0.5f, 2.2f); game.cam.fovY = 1.0f;
@@ -128,14 +128,24 @@ void Editor::line(vec3 a, vec3 b, uint32_t col, float w) const {
 void Editor::frameBox(vec3 c, vec3 h, quat q, uint32_t col, float w) const { vec3 v[8]; for (int i = 0; i < 8; i++) v[i] = c + q * (h * vec3(i & 1 ? 1 : -1, i & 2 ? 1 : -1, i & 4 ? 1 : -1)); for (int i = 0; i < 8; i++) for (int b : {1, 2, 4}) if (!(i & b)) line(v[i], v[i | b], col, w); }
 
 // ------------------------------------------------------------------ choosing and placing
-void Editor::toRoad(Placed& p) const { // its front to the nearest street, just behind the sidewalk
-    const auto& D = game.world.data; const prefabs::Model* m = prefabs::model(p.model); if (!m) return; float best = 60; vec2 at(0), way(0); float half = 0;
-    for (auto& e : D.edges) { if (e.bridge || e.tunnel) continue; const vec2 a = D.nodes[e.a].pos, d = D.nodes[e.b].pos - a, r = vec2(p.pos.x, p.pos.z) - a; const float t = saturate(glm::dot(r, d) / std::max(glm::dot(d, d), 0.01f)); const vec2 c = a + d * t; const float l = glm::length(vec2(p.pos.x, p.pos.z) - c) - e.width * 0.5f; if (l < best && t > 0.02f && t < 0.98f) { best = l; at = c; way = glm::normalize(d); half = e.width * 0.5f; } }
-    if (best >= 60) return; vec2 n(-way.y, way.x); if (glm::dot(n, vec2(p.pos.x, p.pos.z) - at) < 0) n = -n; const float back = half + ((m->mx.x - m->mn.x) > 5 ? 4.2f : 1.6f) + m->mx.z * p.scale.z; if (glm::dot(n, vec2(p.pos.x, p.pos.z) - at) > back + 14) return;
-    p.pos.x = at.x + n.x * back; p.pos.z = at.y + n.y * back; p.rot = glm::angleAxis(std::atan2(-n.x, -n.y) + turn, vec3(0, 1, 0));
+// Turns its front square to the nearest street, by so much more as it was turned by hand; and, if it is close enough, stands it just
+// behind the sidewalk. The side that is then toward the street is the one that is measured.
+bool Editor::toRoad(Placed& p, float by, bool move) const {
+    const auto& D = game.world.data; const prefabs::Model* m = prefabs::model(p.model); if (!m) return false; float best = 90; vec2 at(0); float half = 0; const vec2 me(p.pos.x, p.pos.z);
+    for (auto& e : D.edges) { if (e.bridge || e.tunnel) continue; const vec2 a = D.nodes[e.a].pos, d = D.nodes[e.b].pos - a; const vec2 c = a + d * saturate(glm::dot(me - a, d) / std::max(glm::dot(d, d), 0.01f)); const float l = glm::length(me - c) - e.width * 0.5f; if (l < best - 0.05f) { best = l; at = c; half = e.width * 0.5f; } }
+    vec2 n = me - at; if (best >= 90 || glm::length(n) < 0.3f) return false; n = glm::normalize(n); p.rot = glm::angleAxis(std::atan2(-n.x, -n.y) - prefabs::frontOf(p.model) + by, vec3(0, 1, 0)); if (!move) return true;
+    float out = 0; for (float x : {m->mn.x, m->mx.x}) for (float z : {m->mn.z, m->mx.z}) { const vec3 k = p.rot * (vec3(x, 0, z) * p.scale); out = std::max(out, -(k.x * n.x + k.z * n.y)); } const float back = half + ((m->mx.x - m->mn.x) > 5 ? 4.2f : 1.6f) + out; if (glm::length(me - at) > back + 14) return true;
+    p.pos.x = at.x + n.x * back; p.pos.z = at.y + n.y * back; return true;
 }
+void Editor::facing(const Placed& p, uint32_t col) const { // an arrow on the ground out of its front
+    const prefabs::Model* m = prefabs::model(p.model); if (!m) return; const quat q = p.rot * glm::angleAxis(prefabs::frontOf(p.model), vec3(0, 1, 0)); const vec3 f = q * vec3(0, 0, 1), s = q * vec3(1, 0, 0), mid = p.pos + p.rot * ((m->mn + m->mx) * 0.5f * p.scale * vec3(1, 0, 1)); float out = 0; for (float x : {m->mn.x, m->mx.x}) for (float z : {m->mn.z, m->mx.z}) out = std::max(out, glm::dot(p.pos + p.rot * (vec3(x, 0, z) * p.scale) - mid, f));
+    const float l = clampf(out * 0.55f, 1.2f, 9.f), w = l * 0.32f; const vec3 a = mid + f * out + vec3(0, 0.35f, 0), b = a + f * l; for (float k : {-0.5f, 0.5f}) line(a + s * (w * k), b - f * (l * 0.42f) + s * (w * k), col, 2.5f); line(a - s * (w * 0.5f), a + s * (w * 0.5f), col, 2.5f); for (float k : {-1.f, 1.f}) { line(b, b - f * (l * 0.42f) + s * (w * 1.25f * k), col, 2.5f); line(b - f * (l * 0.42f) + s * (w * 0.5f * k), b - f * (l * 0.42f) + s * (w * 1.25f * k), col, 2.5f); }
+    if (vec2 t; onScreen(b + f * (l * 0.25f), t)) { const char* n = "FRONT"; const ImVec2 z = ImGui::CalcTextSize(n); auto* d = ImGui::GetBackgroundDrawList(); d->AddRectFilled({t.x - z.x * 0.5f - 5 * ui, t.y - z.y * 0.5f - 2 * ui}, {t.x + z.x * 0.5f + 5 * ui, t.y + z.y * 0.5f + 2 * ui}, IM_COL32(10, 14, 20, 190), 4 * ui); d->AddText({t.x - z.x * 0.5f, t.y - z.y * 0.5f}, col, n); }
+}
+void Editor::spin(float degrees) { // what is in the hand, or what is chosen
+    if (!holding.empty()) { turn = wrapAngle(turn + degrees * PI / 180); return; } if (!chosen()) return; static double last = -9; static std::string whose; const double now = ImGui::GetTime(); if (now - last > 0.8 || whose != picked) remember(); last = now; whose = picked; Object* o = chosen(); o->rotation[1] = std::remainder(o->rotation[1] + degrees, 360.f); changed(); } // a run of small turns is one step to undo
 Placed Editor::ghost(vec3 at) {
-    Placed p; p.id = "ghost"; p.model = holding; if (snapGrid) { at.x = std::round(at.x); at.z = std::round(at.z); } p.pos = at; p.rot = glm::angleAxis(turn, vec3(0, 1, 0)); if (const auto* q = prefabs::model(p.model); snapRoad && q && q->mx.x - q->mn.x > 5) { const vec3 was = p.pos; toRoad(p); if (was.x != p.pos.x) { const RayHit h = game.physics.castRay(p.pos + vec3(0, 6, 0), vec3(0, -1, 0), 14, true); if (h.hit) p.pos.y = h.point.y; } }
+    if (turnedFor != holding) { turnedFor = holding; turn = 0; } Placed p; p.id = "ghost"; p.model = holding; if (snapGrid) { at.x = std::round(at.x); at.z = std::round(at.z); } p.pos = at; p.rot = glm::angleAxis(turn, vec3(0, 1, 0)); if (const auto* q = prefabs::model(p.model); snapRoad && q && q->mx.x - q->mn.x > 5) { const vec3 was = p.pos; toRoad(p, turn, true); if (was.x != p.pos.x) { const RayHit h = game.physics.castRay(p.pos + vec3(0, 6, 0), vec3(0, -1, 0), 14, true); if (h.hit) p.pos.y = h.point.y; } }
     return p;
 }
 void Editor::put(vec3 at) {
@@ -202,6 +212,6 @@ void Editor::frame(float dt) {
         });
         if(!label.empty())ImGui::SetTooltip("%s",label.c_str());
     }
-    bool shown = false; if (!holding.empty() && !io.WantCaptureMouse) if (const Hit g = ground(ray(m)); g.on) { game.world.shapeOf(*renderer, holding); const Placed p = ghost(g.at); game.world.data.placed.push_back(p); shown = true; if (auto* q = prefabs::model(holding)) frameBox(p.pos + p.rot * ((q->mn + q->mx) * 0.5f), (q->mx - q->mn) * 0.5f, p.rot, TEAL, 1.5f); }
+    bool shown = false; if (!holding.empty() && !io.WantCaptureMouse) if (const Hit g = ground(ray(m)); g.on) { game.world.shapeOf(*renderer, holding); const Placed p = ghost(g.at); game.world.data.placed.push_back(p); shown = true; if (auto* q = prefabs::model(holding)) frameBox(p.pos + p.rot * ((q->mn + q->mx) * 0.5f), (q->mx - q->mn) * 0.5f, p.rot, TEAL, 1.5f); facing(p, TEAL); }
     ImGui::Render(); game.render(); if (shown) game.world.data.placed.pop_back();
 }
