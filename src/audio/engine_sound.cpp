@@ -41,7 +41,8 @@ void EngineSound::setKind(EngineKind k, uint64_t key) {
     for (Play* p : {&skid[0], &skid[1], &dirt, &grind}) *p = Play{};
 }
 
-void EngineSound::control(float r, float l, float v, float s, float br, float w, bool off, float scr, float dop, float dt, float mot) {
+void EngineSound::control(float r, float l, float v, float s, float br, float w, bool off, float scr, float dop, float dt, float mot, int surface) {
+    { const auto& M = AudioMaterials::get(); const auto& q = M.road[surface >= 0 && surface < SURFACES ? surface : 0]; const float k = 1.f - std::exp(-dt * 3.f / M.fade); roll += (q.roll - roll) * k; hiss += (q.hiss - hiss) * k; gritW += (q.grit - gritW) * k; squeal += (q.squeal - squeal) * k; joints += ((surface == SURF_CONCRETE ? 1.f : 0.f) - joints) * k; }
     const Spec& sp = SPECS[kind];
     auto ease = [&](float& a, float b, float rate) { a += (b - a) * (1.f - std::exp(-dt * rate)); };
     ease(motorOn, mot >= 0.f ? 1.f : 0.f, 5.f); ease(motorLoad, std::max(mot, 0.f), 9.f);
@@ -147,13 +148,16 @@ float EngineSound::tick() {
         float v = saturate(speed / 45.f), w = rng.n();
         road1 += (w - road1) * (0.035f + 0.10f * v); road2 += (road1 - road2) * 0.010f; road3 += (w - road3) * 0.35f;
         roadLp += (road1 - road2 - roadLp) * (0.05f + 0.10f * v + 0.3f * rough); // a hum on tarmac; the hiss only comes with dirt
-        out += roadLp * v * std::sqrt(v) * 1.05f * (1.f + rough * 0.8f) * (1.f + 0.35f * motorOn * (1.f - on)); // with no engine running there is nothing to cover the tyres
-        if (wet > 0.05f) out += (w - road3) * wet * v * 0.10f; // spray
-        if (rough > 0.02f) { // stones and dirt flicked up
-            if (rng.f() < (40.f + 900.f * v) / sr) grit = rng.range(0.2f, 1.f) * (rng.f() < 0.5f ? 1.f : -1.f);
+        out += roadLp * v * std::sqrt(v) * 1.05f * roll * (1.f + rough * 0.8f) * (1.f + 0.35f * motorOn * (1.f - on)); // with no engine running there is nothing to cover the tyres
+        out += (w - road3) * (hiss - 0.15f * (1.f - wet)) * v * (0.018f + 0.085f * wet); // the tread on the grain of the road; on a wet one, spray
+        if (joints > 0.02f && speed > 3.f) { // slabs: a knock from the front wheels and one from the back at every seam
+            const float was = jointAt; jointAt += speed / (sr * 5.2f); if (jointAt >= 1.f) jointAt -= 1.f; const float back = 2.8f / 5.2f; if (jointAt < was || (was < back && jointAt >= back)) joint = 1.f;
+            if (joint > 0.002f) { joint *= 1.f - 70.f / sr; jLp += (w * joint - jLp) * 0.035f; out += jLp * joints * std::min(1.f, 0.25f + v) * 0.9f; } }
+        if (const float stones = std::max(rough * 0.35f, gritW); stones > 0.03f) { // stones and dirt flicked up
+            if (rng.f() < (40.f + 900.f * v) * std::min(1.f, 0.15f + stones) / sr) grit = rng.range(0.2f, 1.f) * (rng.f() < 0.5f ? 1.f : -1.f);
             svf(grit * (0.5f + 0.5f * w), grit1, grit2, 2.f * std::sin(PI * 1700.f / sr), 0.9f);
             grit *= 0.985f;
-            out += grit2 * rough * (0.12f + v) * 0.55f;
+            out += grit2 * stones * (0.12f + v) * 0.55f;
         }
     }
     // ---- tyres sliding: two recorded squeals at slightly different speeds, over the rush of rubber being rubbed away
@@ -161,7 +165,7 @@ float EngineSound::tick() {
         float s = saturate((slip - 0.10f) / 0.7f);
         float rub = svf(rng.n(), scrub1, scrub2, 2.f * std::sin(PI * (420.f + 380.f * s) / sr), 1.0f);
         rubLp += (rub - rubLp) * 0.12f;
-        out += play(skid[0]) + play(skid[1]) + play(dirt) + rubLp * s * lerpf(0.26f, 0.22f, wet) * (0.4f + saturate(speed / 20.f));
+        out += (play(skid[0]) + play(skid[1])) * squeal + play(dirt) + rubLp * s * lerpf(0.26f, 0.22f, wet) * (0.4f + saturate(speed / 20.f));
     }
     // ---- brakes: no squeal. Blocks of rubber gripping and letting go some twelve times a second as the anti-lock works,
     // a growl through the body, and the pads rubbing as it comes to rest.

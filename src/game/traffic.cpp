@@ -265,6 +265,12 @@ static bool sweepFree(const WorldData* world,const Vehicle& v,vec3 p,const std::
                     vec3 axis=box.rot*vec3(1,0,0);
                     float c=std::abs(axis.x*facing.x+axis.z*facing.y),sn=std::abs(axis.x*facing.y-axis.z*facing.x);
                     vec2 r(box.center.x-origin.x,box.center.z-origin.y);
+                    { // seen along the walls of the box as well: a long house at a slant is not as wide as it is long
+                        const vec2 u=-facing,mid=r-u*((half+extra)*.5f);const float reach=(half+extra)*.5f,wide=v.def.size.x*.5f+.42f;bool apart=false;
+                        for(vec2 n:{vec2(axis.x,axis.z),vec2(-axis.z,axis.x)}){const float own=std::abs(n.x*axis.x+n.y*axis.z)>.7f?box.half.x:box.half.z;
+                            apart|=std::abs(glm::dot(mid,n))>own+reach*std::abs(glm::dot(u,n))+wide*std::abs(u.x*n.y-u.y*n.x);}
+                        if(apart)continue;
+                    }
                     if(commute::swept(-glm::dot(r,facing),r.x*facing.y-r.y*facing.x,half,v.def.size.x*.5f,
                         c*box.half.x+sn*box.half.z,sn*box.half.x+c*box.half.z,extra))return false;
                 }
@@ -301,11 +307,14 @@ static bool turnaround(const WorldData* world,Vehicle& v,const std::vector<Traff
             float endRoom=(along>0?glm::length(world->nodes[e.b].pos-world->nodes[e.a].pos)-run:run)
                 -half*std::abs(along)-.5f*v.def.size.x*std::abs(glm::dot(f,side));
             bool change=(toward&&room<gap)||(std::abs(along)>.2f&&endRoom<gap)||(reverse&&glm::dot(f,direction)>.85f);
+            // Something that does not go away, a wall or a parked car, is as good as the curb: the other gear. Somebody walking by is not.
+            a.stuck=!clear&&std::abs(speed)<.1f?a.stuck+dt:0;if(a.stuck>1.4f)change=true;
+            if(static const bool tell=getenv("BK_TURNROUND")!=nullptr;tell){static float t=0;if((t+=dt)>.5f){t=0;LOGI("turnround legs %d reverse %d clear %d room %.2f gap %.2f toward %d along %.2f endRoom %.2f speed %.2f facing %.2f",a.legs,reverse,clear,room,gap,toward,along,endRoom,speed,glm::dot(f,direction));}} // debug
             if(!clear||change||speed*sign<-.08f||a.settle>0||speed*sign>(reverse?1.38f:2.1f)){
                 handbrake=true;
                 if(change&&std::abs(speed)<.08f&&a.settle<=0){
                     if(++a.legs>6){a.stop("no_passable_route");a.recovery=-1;}
-                    a.settle=.32f;
+                    a.settle=.32f;a.stuck=0;
                 }else a.settle=std::max(0.f,a.settle-dt);
             }else if(reverse)brake=commute::reversePedal(speed);
             else throttle=std::clamp((1.8f-speed)*.14f,0.f,.2f);
@@ -1043,8 +1052,22 @@ void TrafficSystem::pilot(Vehicle& v, const std::vector<TrafficBody>& bodies, fl
     float along = glm::dot(p - path[at], direction);
     float off = glm::length(p - path[at] - direction * clampf(along, 0.f, len));
     // Only the planner may authorize a start recovery.
+    float endSpeed=100.f;
     const bool away = glm::dot(direction, vec2(v.forward().x, v.forward().z)) < -0.4f;
+    // A dead end: the way leads to its end and back. The sweep has to begin while there is road left for it, and may take a few goes,
+    // so it is handed to the same hands that turn round at the start.
+    if(at+2<path.size()&&at<gpsEdges.size()){
+        const vec2 back=path[at+2]-path[at+1];const int road=gpsEdges[at]/2;
+        if(glm::length(back)>1.f&&glm::dot(glm::normalize(back),direction)<-.94f&&size_t(road)<world->edges.size()&&
+           glm::dot(direction,vec2(v.forward().x,v.forward().z))>.3f){
+            const float room=v.def.wheelbase/std::tan(std::max(v.def.maxSteer,.2f))+v.def.size.z*.5f+3.f,left=len-along;
+            if(a.recovery<0&&left<room){a.recovery=road;a.legs=0;a.settle=a.stuck=0;a.back=true;a.backX=-direction.x;a.backZ=-direction.y;}
+            else if(a.recovery<0&&left<room+22.f)endSpeed=std::sqrt(std::max(2.2f,(left-room)*3.5f)); // and slowly enough to do it
+        }
+    }
+    if(a.recovery<0)a.back=false; else if(a.back)direction=vec2(a.backX,a.backZ);
     if(turnaround(world,v,bodies,dt,direction,a,throttle,brake,steer,handbrake))return;
+    if(a.back&&a.recovery<0){a.back=false;a.replan=true;handbrake=true;throttle=brake=0;return;} // it faces out of the dead end: the way from here, not the old line into it
     a.strayed = off > 23.f && !away ? a.strayed + dt : 0.f; // a new route is usually there within a moment; a tunnel or a bridge has to be driven to its end first
     if (a.strayed > 30.f) { a.stop("Off route"); return; }
     if (a.joining) {
@@ -1062,7 +1085,7 @@ void TrafficSystem::pilot(Vehicle& v, const std::vector<TrafficBody>& bodies, fl
     gpsDriver.cruise = a.cruise();
     drive(gpsDriver, v, bodies, dt, rng, throttle, brake, steer, &path, at);
     // A velocity envelope follows the GPS polyline beyond the immediate lane.
-    float distance=std::max(0.f,len-along),cap=100.f;
+    float distance=std::max(0.f,len-along),cap=endSpeed;
     for(size_t i=at+1;i+1<path.size()&&distance<175.f;++i){
         auto u=path[i]-path[i-1],w=path[i+1]-path[i];
         if(glm::length(u)<.1f||glm::length(w)<.1f)continue;

@@ -46,7 +46,7 @@ android {
     }
     sourceSets {
         main {
-            assets.srcDirs = ['../../data']
+            assets.srcDirs = ['../../data', '../../out/android-assets/data'] // the second: police speech, made by tools/bake_dispatch.py --android --output out/android-assets
             jniLibs.srcDirs = ['../../third_party/openal-soft/android'] // libopenal.so, by ABI
         }
     }

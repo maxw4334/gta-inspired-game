@@ -418,7 +418,7 @@ void Game::checkRoadRoute(float dt){
         return;
     }
     bool changed=nav.checkedCar!=current||glm::length(goal-nav.checkedGoal)>1.f;
-    bool replanned=nav.timer>=.9999f;
+    bool replanned=nav.timer>=.9999f||drive.replan; drive.replan=false;
     if(!changed&&!replanned&&drive.recovery>=0&&drive.active)return;
     if(!changed&&!replanned&&(nav.checkIn-=dt)>0)return;
     nav.checkedCar=current;nav.checkedGoal=goal;nav.checkIn=.8f;

@@ -106,6 +106,13 @@ struct Echo {
 };
 } // namespace
 
+const AudioMaterials& AudioMaterials::get() {
+    static const AudioMaterials all = [] { AudioMaterials m; static const float W[WALLS][2] = {{1, 1}, {.76f, .42f}, {.51f, .22f}, {.55f, .31f}, {.58f, .27f}, {.23f, .065f}, {.29f, .09f}}; for (int i = 0; i < WALLS; i++) m.through[i] = {W[i][0], W[i][1]}; static const Road R[SURFACES] = {{1, .25f, .02f, 1}, {1.07f, .35f, .04f, .93f}, {1.15f, .10f, .95f, .14f}, {.82f, .18f, .55f, .03f}, {1.1f, 1, .05f, .52f}}; for (int i = 0; i < SURFACES; i++) m.road[i] = R[i]; // as it was, should the file be broken
+        try { std::string t; if (!loadGameFile("data/audio_materials.json", t)) return m; const auto j = nlohmann::json::parse(t); for (int i = 1; i < WALLS; i++) if (j.at("barriers").contains(WALL_NAMES[i])) { const auto& g = j["barriers"][WALL_NAMES[i]].at("gain"); m.through[i] = {clampf(g.at(0).get<float>(), 0, 1), clampf(g.at(1).get<float>(), 0, 1)}; }
+            for (int i = 0; i < SURFACES; i++) if (j.at("surfaces").contains(SURFACE_NAMES[i])) { const auto& q = j["surfaces"][SURFACE_NAMES[i]]; m.road[i] = {clampf(q.value("roll", 1.f), 0, 3), clampf(q.value("hiss", .25f), 0, 2), clampf(q.value("grit", 0.f), 0, 2), clampf(q.value("squeal", 1.f), 0, 2)}; } m.fade = clampf(j.value("crossfade_s", .15f), .02f, 2); } catch (const std::exception& e) { LOGE("data/audio_materials.json: %s", e.what()); } return m; }();
+    return all;
+}
+
 class AudioMixer {
 public:
     CarRadio radio;
@@ -248,7 +255,7 @@ private:
             if (live) { s.c = c; s.to = place(c.pos, i == 0 ? 7.f : 4.5f); s.doppler = i == 0 ? 1.f : (spatial ? 1.f : dopplerFor(c.pos, c.vel)); }
             s.fade += ((live ? 1.f : 0.f) - s.fade) * (1.f - std::exp(-bt * 9.f));
             if (s.fade < 0.002f && !live) s.fade = 0;
-            s.synth.control(s.c.engineOn ? s.c.rpm : 0.f, s.c.load, s.c.speed, s.c.slip, s.c.brake, s.c.wet, s.c.offRoad, s.c.scrape, s.doppler, bt, s.c.engineOn ? s.c.motor : -1.f);
+            s.synth.control(s.c.engineOn ? s.c.rpm : 0.f, s.c.load, s.c.speed, s.c.slip, s.c.brake, s.c.wet, s.c.offRoad, s.c.scrape, s.doppler, bt, s.c.engineOn ? s.c.motor : -1.f, s.c.surface);
     }
     void sirenControl(int i, float bt) {
             SirenSlot& s = sirens[i]; const SirenSound& c = sc.sirens[i];
@@ -422,7 +429,7 @@ bool Audio::init() {
     mixer = std::make_unique<AudioMixer>();
     unsigned rate = 0;
     static const bool plain = getenv("BK_NO_OPENAL") || getenv("BK_AUDIO_DUMP");
-    if (auto s = std::make_unique<Spatial>(*mixer); !plain && s->open(false)) { rate = s->rate; spatial = std::move(s); }
+    if (auto s = std::make_unique<Spatial>(*mixer); !plain && s->open(false)) { rate = s->rate; s->wallTo = &wallTo; spatial = std::move(s); }
     else { mixer->spatial = false;
     auto* dev = new ma_device;
     ma_device_config cfg = ma_device_config_init(ma_device_type_playback);
@@ -527,6 +534,7 @@ float Audio::dispatch(const std::vector<std::string>& words, float vol) {
     const auto out = RadioChain::message(in, RATE); auto s = std::make_shared<Sample>(); s->rate = RATE; s->frames = (int)out.size(); s->pcm.reserve(out.size()); for (float x : out) s->pcm.push_back((int16_t)(x * 32000.f));
     std::lock_guard<std::mutex> g(mixer->lock); mixer->call = s; mixer->callAt = 0; return all ? out.size() / RATE : 0.f;
 }
+Barrier Spatial::ask(vec3 p) const { return wallTo && *wallTo ? (*wallTo)(p) : WALL_NONE; }
 bool Audio::spatialOn() const { return spatial != nullptr; }
 const char* Audio::hrtfStatus() const { return spatial ? spatial->status() : "needs OpenAL"; }
 void Audio::setHrtf(int mode) { if (spatial) spatial->reset(mode); }
@@ -638,6 +646,8 @@ int Audio::soundTest(const char* outDir) {
         for (float d : {10.f, 40.f, 160.f}) { const auto b = rendered(("far" + std::to_string((int)d)).c_str(), 2.5f, [&](float, int, AudioScene& s) { siren(s, vec3(0, 0, -d)); }); const auto [l, r] = ears(b, SR, SR * 2); std::printf("  siren at %3.0f m: %6.1f dB\n", d, (l + r) / 2); }
         for (float k : {0.f, 0.8f}) { const auto b = rendered(k > 0 ? "windows_up" : "windows_down", 2.5f, [&](float, int, AudioScene& s) { siren(s, vec3(0, 0, -15)); s.muffle = k; }); const auto [l, r] = ears(b, SR, SR * 2); std::printf("  siren, muffle %.1f: %6.1f dB\n", k, (l + r) / 2); }
         for (float k : {0.f, 1.f}) { const auto b = rendered(k > 0 ? "shot_tunnel" : "shot_open", 5.f, [&](float, int f, AudioScene& s) { s.forward = vec3(0, 0, -1); s.zone = k > 0 ? ZONE_TUNNEL : ZONE_OPEN; if (f == 150) sp.play(Sfx::Pistol, vec3(0, 0, -3), 1, 1); }); const auto [l, r] = ears(b, (size_t)(SR * 3.5f), SR * 4); std::printf("  pistol %s, one second later: %6.1f dB\n", k > 0 ? "in the tunnel" : "in the open", (l + r) / 2); }
+        for (int k = 0; k < WALLS; k++) { const auto b = rendered((std::string("wall_") + (k ? WALL_NAMES[k] : "none")).c_str(), 2.5f, [&](float, int, AudioScene& s) { siren(s, vec3(0, 0, -15)); s.sirens[0].wall = (Barrier)k; }); const auto [l, r] = ears(b, SR, SR * 2); std::printf("  siren behind %-9s %6.1f dB\n", k ? WALL_NAMES[k] : "nothing", (l + r) / 2); }
+        for (int k = 0; k < SURFACES; k++) { const auto b = rendered((std::string("ev_on_") + SURFACE_NAMES[k]).c_str(), 3.f, [&](float, int, AudioScene& s) { s.forward = vec3(0, 0, -1); CarSound& c = s.cars[0]; c.key = 77; c.pos = vec3(0, -1, -4.5f); c.speed = 18; c.motor = .3f; c.load = .3f; c.engineOn = true; c.rpm = 0; c.surface = (Surface)k; c.wet = k == SURF_WET ? .9f : 0.f; c.offRoad = k == SURF_GRAVEL || k == SURF_SAND; }); double lo = 0, hi = 0; float p = 0; for (size_t i = SR * 2; i < SR * 3; i++) { const float x = (b[i * 2] + b[i * 2 + 1]) * .5f; p += (x - p) * .2f; lo += p * p; hi += (x - p) * (x - p); } std::printf("  EV at 40 mph on %-11s low %6.1f dB, high %6.1f dB\n", SURFACE_NAMES[k], 10 * std::log10(lo / SR + 1e-12), 10 * std::log10(hi / SR + 1e-12)); }
         for (int in_ = 0; in_ < 2; in_++) { const auto b = rendered(in_ ? "ev_tunnel" : "ev_open", 5.f, [&](float, int, AudioScene& s) { s.forward = vec3(0, 0, -1); s.zone = in_ ? ZONE_TUNNEL : ZONE_OPEN; s.tunnel = (float)in_; s.enclosure = (float)in_; s.roomSize = in_ ? 34.f : 60.f; const float v = 36.f; s.airSpeed = v * (in_ ? .58f : 1.f); s.vel = vec3(0, 0, -v); CarSound& c = s.cars[0]; c.key = 77; c.pos = vec3(0, -1, -4.5f); c.vel = s.vel; c.speed = v; c.motor = .7f; c.load = .7f; });
             double tone = 0, all = 0; const size_t A = SR * 3, B = SR * 4; for (size_t i = A; i < B; i++) { const double x = (b[i * 2] + b[i * 2 + 1]) * .5; all += x * x; } for (int hz = 1000; hz < 1500; hz += 5) { double re = 0, im = 0; for (size_t i = A; i < B; i++) { const double x = (b[i * 2] + b[i * 2 + 1]) * .5, w = 6.283185307 * hz * i / SR; re += x * std::cos(w); im += x * std::sin(w); } tone = std::max(tone, 2 * (re * re + im * im) / double(B - A)); } // the strongest line of its motor against everything
             std::printf("  EV at 80 mph %-13s all %6.1f dB, motor %6.1f dB\n", in_ ? "in the tunnel" : "in the open", 10 * std::log10(all / (B - A) + 1e-12), 10 * std::log10(tone / (B - A) + 1e-12)); }

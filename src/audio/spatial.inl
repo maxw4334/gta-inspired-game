@@ -58,9 +58,15 @@ class Spatial {
         if (!efx) return; alSourcef(s, AL_AIR_ABSORPTION_FACTOR, air); alSourcef(s, AL_ROOM_ROLLOFF_FACTOR, 0.25f);
         alFilterf(sendTone, AL_LOWPASS_GAIN, ok(send, 0, 1, 0)); alFilterf(sendTone, AL_LOWPASS_GAINHF, 0.85f); alSource3i(s, AL_AUXILIARY_SEND_FILTER, slot, 0, sendTone);
     }
-    void glass(ALuint s, float shut, float extra = 0) { if (!efx) return; const float k = saturate(shut + extra); alFilterf(tone, AL_LOWPASS_GAIN, lerpf(1.f, 0.55f, k)); alFilterf(tone, AL_LOWPASS_GAINHF, lerpf(1.f, 0.10f, k)); alSourcei(s, AL_DIRECT_FILTER, tone); } // heard through a car's windows or a wall
+    // What is heard through walls and through the car one sits in (shut 0..1): the direct way by what they let by, the echo by half as much,
+    // for that comes in from everywhere. kept: eased, so that nothing jumps when somebody drives past a corner.
+    struct Through { vec2 is{1, 1}; }; Through liveWall[LIVE];
+    void muffled(ALuint s, Barrier wall, float shut, float send, Through* kept = nullptr, float dt = 0) {
+        if (!efx) return; const auto& M = AudioMaterials::get(); vec2 g = M.through[wall] * glm::mix(vec2(1), M.through[WALL_CAR], saturate(shut / 0.8f)); if (kept) { kept->is += (g - kept->is) * (1.f - std::exp(-dt * 3.f / M.fade)); g = kept->is; }
+        alFilterf(tone, AL_LOWPASS_GAIN, ok(g.x, 0, 1, 1)); alFilterf(tone, AL_LOWPASS_GAINHF, ok(g.y, 0, 1, 1)); alSourcei(s, AL_DIRECT_FILTER, tone);
+        alFilterf(sendTone, AL_LOWPASS_GAIN, ok(send * lerpf(1.f, g.x, 0.5f), 0, 1, 0)); alFilterf(sendTone, AL_LOWPASS_GAINHF, ok(lerpf(0.85f, 0.14f, kept ? shutIn : 0.f) * lerpf(1.f, g.y, 0.6f), 0, 1, 0)); alSource3i(s, AL_AUXILIARY_SEND_FILTER, slot, 0, sendTone); }
 
-    Room zones[ZONES]; float crossfade = 0.32f, shutIn = 0;
+    static constexpr float loudIn = 0.55f; /* between walls a shot and its first echoes come on top of each other: room for both, or the limiter would press down everything else */ Room zones[ZONES]; float crossfade = 0.32f, shutIn = 0;
     void loadZones() { // GPT's table: seconds, milliseconds, and shares from 0 to 1. What it does not say (how dense, how much comes first) is here
         static const Room SHAPE[ZONES] = {{1.f, .30f, 0, .35f, 0, 0, .10f, 0, .16f, .010f, .25f}, {1.f, .85f, 0, .42f, 0, 0, .34f, 0, .85f, .025f, .10f}, {1.f, .85f, 0, .50f, 0, 0, .55f, 0, .75f, .020f, .08f}, {.6f, 1.f, 0, .45f, 0, 0, .60f, 0, .80f, .008f, 0}, {.5f, .9f, 0, .88f, 0, 0, .90f, 0, 1.00f, .008f, .05f}, {.9f, 1.f, 0, .72f, 0, 0, .60f, 0, 1.20f, .015f, 0}, {1.f, .9f, 0, .45f, 0, 0, .45f, 0, .85f, .030f, .12f}};
         static const float TABLE[ZONES][4] = {{.25f, .015f, 5, .75f}, {2.7f, .48f, 33, .72f}, {.94f, .22f, 18, .76f}, {.62f, .16f, 9, .48f}, {1.15f, .29f, 11, .85f}, {1.75f, .32f, 17, .74f}, {3.3f, .46f, 49, .66f}}; // as it was, should the file be broken
@@ -87,15 +93,16 @@ class Spatial {
         const SfxDef& d = DEFS[(int)w.s]; const ALuint b = bufferOf(w.s); if (!b) return; const float dist = glm::length(w.pos - ear), worth = d.vol * w.vol * d.ref / (d.ref + std::max(0.f, dist - d.ref));
         Shot* best = nullptr; for (auto& s : shots) { ALint st = 0; alGetSourcei(s.src, AL_SOURCE_STATE, &st); if (st != AL_PLAYING && st != AL_PAUSED) { best = &s; break; } if (!best || s.worth < best->worth) best = &s; }
         if (best->worth > worth * 4) { ALint st = 0; alGetSourcei(best->src, AL_SOURCE_STATE, &st); if (st == AL_PLAYING) return; }
-        alSourceStop(best->src); best->worth = worth; best->pos = w.pos; best->vehicle = (w.s >= Sfx::DoorOpen && w.s <= Sfx::Bump) || w.s == Sfx::Honk || w.s == Sfx::HonkLong; best->gain = d.vol * w.vol * LOUD * HEAD;
+        alSourceStop(best->src); best->worth = worth; best->pos = w.pos; best->vehicle = (w.s >= Sfx::DoorOpen && w.s <= Sfx::Bump) || w.s == Sfx::Honk || w.s == Sfx::HonkLong; best->gain = d.vol * w.vol * LOUD * HEAD * lerpf(1.f, 0.74f, shutIn * saturate(d.duck * 2.f));
         alSourcei(best->src, AL_BUFFER, (ALint)b); alSourcei(best->src, AL_SOURCE_RELATIVE, AL_FALSE); at(best->src, w.pos, vec3(0)); alSourcef(best->src, AL_PITCH, ok(w.pitch * rng.range(1.f - d.jitter, 1.f + d.jitter), 0.3f, 3.f, 1.f));
-        alSourcef(best->src, AL_GAIN, std::min(1.f, best->gain * AudioLevels::gain(best->vehicle ? g_settings.levels.cars : g_settings.levels.sfx))); nature(best->src, d.ref, d.send, 1.6f); glass(best->src, dist < 2.5f ? 0.f : shut); alSourcePlay(best->src);
+        alSourcef(best->src, AL_GAIN, std::min(1.f, best->gain * AudioLevels::gain(best->vehicle ? g_settings.levels.cars : g_settings.levels.sfx))); nature(best->src, d.ref, d.send, 1.6f); muffled(best->src, dist < 2.5f || dist > 140.f ? WALL_NONE : ask(w.pos), dist < 2.5f ? 0.f : shut, d.send * lerpf(1.f, loudIn, shutIn)); alSourcePlay(best->src);
         if (d.duck > 0) { float was = m.duckAsk.load(), ask = std::max(was, d.duck * std::min(1.f, worth * 1.6f)); m.duckAsk.store(ask); }
     }
-    std::vector<ALCint> wanted(int mode) const { std::vector<ALCint> a{ALC_FREQUENCY, 48000, ALC_MONO_SOURCES, LIVE + SHOTS + 2, ALC_MAX_AUXILIARY_SENDS, 1, ALC_OUTPUT_LIMITER_SOFT, ALC_TRUE, ALC_HRTF_SOFT, mode == 0 ? ALC_FALSE : mode == 2 ? ALC_TRUE : ALC_DONT_CARE_SOFT}; if (loop) for (int v : {ALC_FORMAT_CHANNELS_SOFT, ALC_STEREO_SOFT, ALC_FORMAT_TYPE_SOFT, ALC_FLOAT_SOFT}) a.push_back(v); a.push_back(0); return a; }
+    std::vector<ALCint> wanted(int mode) const { std::vector<ALCint> a{ALC_FREQUENCY, 48000, ALC_MONO_SOURCES, LIVE + SHOTS + 2, ALC_MAX_AUXILIARY_SENDS, 1, ALC_OUTPUT_LIMITER_SOFT, loop && getenv("BK_NOLIMIT") ? ALC_FALSE : ALC_TRUE, ALC_HRTF_SOFT, mode == 0 ? ALC_FALSE : mode == 2 ? ALC_TRUE : ALC_DONT_CARE_SOFT}; if (loop) for (int v : {ALC_FORMAT_CHANNELS_SOFT, ALC_STEREO_SOFT, ALC_FORMAT_TYPE_SOFT, ALC_FLOAT_SOFT}) a.push_back(v); a.push_back(0); return a; }
     bool loop = false; std::string told;
 
 public:
+    const std::function<Barrier(vec3)>* wallTo = nullptr; Barrier ask(vec3 p) const;
     unsigned rate = 48000;
     explicit Spatial(AudioMixer& mix) : m(mix) {}
     ~Spatial() {
@@ -136,13 +143,11 @@ public:
         if (!ctx) return; const double now = nowMs() * 0.001; const float dt = (float)clampf((float)(now - lastSeen), 0.f, 0.1f); lastSeen = now;
         if (static double look = 0; !loop && now > look) { look = now + 1; ALCint there = 1; if (alcIsExtensionPresent(dev, "ALC_EXT_disconnect")) alcGetIntegerv(dev, ALC_CONNECTED, 1, &there); if (!there && alcReopen) { const auto a = wanted(g_settings.hrtf); LOGI("OpenAL: the device is gone, opening another: %s", alcReopen(dev, nullptr, a.data()) ? "done" : "none"); } }
         alcSuspendContext(ctx); ear = safe(s.ear); vec3 f = safe(s.forward, 1.f), up(0, 1, 0); if (glm::length(f) < 0.1f) f = vec3(0, 0, 1); if (std::fabs(glm::normalize(f).y) > 0.99f) up = vec3(0, 0, 1); const vec3 v = safe(s.vel, 90.f); const float o[6] = {f.x, f.y, f.z, up.x, up.y, up.z};
-        alListener3f(AL_POSITION, ear.x, ear.y, ear.z); alListener3f(AL_VELOCITY, v.x, v.y, v.z); alListenerfv(AL_ORIENTATION, o); const float shut = ok(s.muffle, 0, 1, 0);
-        for (int i = 0; i < AUDIO_CARS; i++) if (s.cars[i].key) { at(live[CAR + i].src, s.cars[i].pos, s.cars[i].vel); glass(live[CAR + i].src, i ? shut : shut * 0.45f); } // one's own engine comes through the floor, not the window
-        for (int i = 0; i < AUDIO_SIRENS; i++) if (s.sirens[i].key) { at(live[SIREN + i].src, s.sirens[i].pos + vec3(0, 1.4f, 0), s.sirens[i].vel); const vec3 d = safe(s.sirens[i].vel, 90.f); if (glm::length(d) > 1.f) alSource3f(live[SIREN + i].src, AL_DIRECTION, d.x, d.y, d.z); glass(live[SIREN + i].src, shut); }
-        if (s.plane > 0) { at(live[PLANE].src, s.planePos, s.planeVel); glass(live[PLANE].src, shut); } if (s.heli) { at(live[HELI].src, s.heliPos, vec3(0)); glass(live[HELI].src, shut); }
-        if (s.radioOut > 0) { at(live[DOOR].src, s.radioPos, s.radioVel); glass(live[DOOR].src, shut, 0.55f); } // through its own doors
-        if (efx) { // tyres and wind hiss without end: in a closed place only their low part goes into the echo, or it fills it up
-            const float in_ = s.zone == ZONE_OPEN ? 0.f : 1.f; shutIn += (in_ - shutIn) * std::min(1.f, dt * 4.f); alFilterf(sendTone, AL_LOWPASS_GAIN, lerpf(0.3f, 0.16f, shutIn)); alFilterf(sendTone, AL_LOWPASS_GAINHF, lerpf(0.85f, 0.14f, shutIn)); for (int i = 0; i < AUDIO_CARS; i++) alSource3i(live[CAR + i].src, AL_AUXILIARY_SEND_FILTER, slot, 0, sendTone); }
+        alListener3f(AL_POSITION, ear.x, ear.y, ear.z); alListener3f(AL_VELOCITY, v.x, v.y, v.z); alListenerfv(AL_ORIENTATION, o); const float shut = ok(s.muffle, 0, 1, 0); shutIn += ((s.zone == ZONE_OPEN ? 0.f : 1.f) - shutIn) * std::min(1.f, dt * 4.f); // tyres and wind hiss without end: in a closed place only their low part goes into the echo, or it fills it up
+        for (int i = 0; i < AUDIO_CARS; i++) if (s.cars[i].key) { at(live[CAR + i].src, s.cars[i].pos, s.cars[i].vel); muffled(live[CAR + i].src, i ? s.cars[i].wall : WALL_NONE, i ? shut : shut * 0.3f, lerpf(0.3f, 0.16f, shutIn), &liveWall[CAR + i], dt); } // one's own engine comes through the floor, not the window
+        for (int i = 0; i < AUDIO_SIRENS; i++) if (s.sirens[i].key) { at(live[SIREN + i].src, s.sirens[i].pos + vec3(0, 1.4f, 0), s.sirens[i].vel); const vec3 d = safe(s.sirens[i].vel, 90.f); if (glm::length(d) > 1.f) alSource3f(live[SIREN + i].src, AL_DIRECTION, d.x, d.y, d.z); muffled(live[SIREN + i].src, s.sirens[i].wall, shut, 0.5f, &liveWall[SIREN + i], dt); }
+        if (s.plane > 0) { at(live[PLANE].src, s.planePos, s.planeVel); muffled(live[PLANE].src, WALL_NONE, shut, 0.25f, &liveWall[PLANE], dt); } if (s.heli) { at(live[HELI].src, s.heliPos, vec3(0)); muffled(live[HELI].src, s.heliWall, shut, 0.25f, &liveWall[HELI], dt); }
+        if (s.radioOut > 0) { at(live[DOOR].src, s.radioPos, s.radioVel); muffled(live[DOOR].src, WALL_CAR, shut, 0.2f, &liveWall[DOOR], dt); } // through its own doors
         if (efx) rooms(s, std::max(dt, 1.f / 240));
         for (auto& q : shots) if (q.worth > 0) alSourcef(q.src, AL_GAIN, std::min(1.f, q.gain * AudioLevels::gain(q.vehicle ? g_settings.levels.cars : g_settings.levels.sfx)));
         for (size_t i = 0; i < waiting.size();) { if ((waiting[i].left -= dt) > 0) { i++; continue; } begin(waiting[i], shut); waiting[i] = waiting.back(); waiting.pop_back(); }

@@ -11,7 +11,8 @@ struct autoDriveState {
     float grace=0, overrideAge=0, launch=0, speedGoal=0;
     bool card=false;
     int recovery=-1, legs=0;
-    float settle=0;
+    float settle=0, stuck=0;       // stuck: seconds stood before something in the middle of turning round
+    bool back=false, replan=false; float backX=0, backZ=0; // turning round at a dead end, and which way it has to face in the end
     void setCard(bool open){
         if(open||card) { grace=.5f; overrideAge=0; }
         card=open;
