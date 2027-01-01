@@ -1552,7 +1552,11 @@ void buildBlock(Gen& g, Gen::Block& blk, int landmark) {
             else (what = "Tower"), buildTower(b, a, z, b.r.range(55, 150) * lerpf(0.6f, 1.f, saturate((800.f - c.y) / 350.f)));
             break;
         case District::Industrial: case District::Port:
-            if (b.r.chance(blk.d == District::Port ? 0.55f : 0.35f)) (what = "Container yard"), buildContainerYard(b, a, z);
+            if (b.r.chance(blk.d == District::Port ? 0.55f : 0.35f)) {
+                Rng keep(hash2i((int)c.x, (int)c.y, 2207)); // a good half of the yards gave way to sheds and truck parking: too many crates for one harbor
+                if (blk.d != District::Port || keep.chance(0.4f)) (what = "Container yard"), buildContainerYard(b, a, z);
+                else if (keep.chance(0.3f)) (what = "Parking lot", buildParkingLot(b, a, z)); else (what = "Warehouse"), buildWarehouse(b, a, z);
+            }
             else if (b.r.chance(0.2f)) (what = "Parking lot", buildParkingLot(b, a, z));
             else (what = "Warehouse"), buildWarehouse(b, a, z);
             break;

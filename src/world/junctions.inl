@@ -54,7 +54,7 @@ void planJunctions(Gen& g) {
             end.halt = !major;
             end.crossing = town && !e.bridge && !e.rural && !e.boulevard && !coral && n.control != RoadNode::Yield && back + 6.f < len * 0.45f;
             end.back = back;
-            end.stop = std::min(back + (end.crossing ? 4.1f : end.halt && (e.bridge || n.ring) ? 2.9f : 1.4f), len * 0.45f); // on a deck the road across begins right at the line: no nose in it
+            end.stop = std::min(back + (end.crossing ? 4.85f : end.halt && (e.bridge || n.ring) ? 2.9f : 1.4f), len * 0.45f); // on a deck the road across begins right at the line: no nose in it
         }
     }
     LOGI("Junctions: %d with lights, %d where the smaller road stops, %d all-way", count[RoadNode::Lights], count[RoadNode::Yield], count[RoadNode::AllWay]);
@@ -110,8 +110,10 @@ int mastMesh(Gen& g, float half, bool two, bool walk, vec3 light) {
     });
 }
 
-int stopSign(Gen& g, bool allWay) {
-    return signMesh(g, allWay ? "stop4" : "stop", [&](MeshBuilder& m) {
+// kind 0: STOP alone, 1: everybody stops, 2: the road across does not. The plaques follow the American manual (R1-3P, W4-4aP).
+int stopSign(Gen& g, int kind) {
+    static const char* KEY[] = {"stop", "stop4", "stop2"};
+    return signMesh(g, KEY[kind], [&](MeshBuilder& m) {
         post(m, 2.75f); Wall w = signFace(2.4f); const vec3 red = rgb(0xb3141c);
         auto octagon = [&](float r, float out, vec3 col, MatParams p, bool back) {
             for (int i = 0; i < 8; i += 2) {
@@ -122,7 +124,16 @@ int stopSign(Gen& g, bool allWay) {
         octagon(0.42f, 0.f, SIGN_WHITE, SIGN, false); octagon(0.385f, 0.006f, red, SIGN, false); octagon(0.42f, -0.012f, SIGN_POST, MatParams(MAT_PAINT), true);
         Wall narrow = w; narrow.u *= 0.62f; // tall, narrow capitals: as wide as the red allows
         letters(m, narrow, "STOP", 0, -0.125f, 0.012f, 0.25f, SIGN_WHITE, SIGN);
-        if (allWay) { w.o0.y = 1.86f; plate(m, w, 0.26f, 0.09f, red, SIGN_WHITE); letters(m, w, "ALL WAY", 0, -0.045f, 0.014f, 0.10f, SIGN_WHITE, SIGN); }
+        if (kind == 1) { w.o0.y = 1.84f; plate(m, w, 0.36f, 0.12f, red, SIGN_WHITE); letters(m, w, "ALL-WAY", 0, -0.065f, 0.014f, 0.13f, SIGN_WHITE, SIGN); }
+        if (kind == 2) { w.o0.y = 1.72f; plate(m, w, 0.42f, 0.24f, SIGN_YELLOW, SIGN_BLACK); letters(m, w, "CROSS TRAFFIC", 0, 0.085f, 0.014f, 0.085f, SIGN_BLACK, SIGN); letters(m, w, "DOES NOT", 0, -0.045f, 0.014f, 0.085f, SIGN_BLACK, SIGN); letters(m, w, "STOP", 0, -0.175f, 0.014f, 0.085f, SIGN_BLACK, SIGN); }
+    });
+}
+int yieldSign(Gen& g) { // on the way into a roundabout, and where a road joins another on a bridge
+    return signMesh(g, "yield", [&](MeshBuilder& m) {
+        post(m, 2.6f); Wall w = signFace(2.3f);
+        auto tri = [&](float r, float out, vec3 col, MatParams p, bool back) { const vec3 a = w.at(-r, r * 0.58f, out), b = w.at(0, -r * 1.15f, out), c = w.at(r, r * 0.58f, out), t = w.at(0, r * 0.58f, out); if (back) m.addQuad(a, t, c, b, col, p); else m.addQuad(a, b, c, t, col, p); };
+        tri(0.50f, 0.f, SIGN_WHITE, SIGN, false); tri(0.455f, 0.006f, rgb(0xb3141c), SIGN, false); tri(0.27f, 0.011f, SIGN_WHITE, SIGN, false); tri(0.50f, -0.012f, SIGN_POST, MatParams(MAT_PAINT), true);
+        letters(m, w, "YIELD", 0, 0.03f, 0.015f, 0.085f, rgb(0xb3141c), SIGN);
     });
 }
 
@@ -136,7 +147,7 @@ int noEntrySign(Gen& g) { // for whoever would come in at the wrong end
 void buildJunctions(Gen& g) {
     WorldData& w = g.w;
     const MatParams paint(MAT_ROAD, 0, 4);
-    int masts = 0, stops = 0, missed = 0;
+    int masts = 0, stops = 0, missed = 0, yieldsUp = 0;
     std::vector<std::vector<int>> inc(w.nodes.size());
     for (size_t i = 0; i < w.edges.size(); i++) { inc[w.edges[i].a].push_back((int)i); inc[w.edges[i].b].push_back((int)i); }
     for (size_t i = 0; i < w.nodes.size(); i++) {
@@ -171,14 +182,16 @@ void buildJunctions(Gen& g) {
                     placed = true; masts++; break;
                 }
                 missed += !placed;
-            } else if (end.halt && e.type != RoadType::Dirt && !n.bridge && !n.ring) {
+            } else if (end.halt && e.type != RoadType::Dirt) {
+                const bool yields = n.ring || n.bridge;
                 for (float more : {0.f, 1.5f, 3.f}) {
                     vec2 at = n.pos + u * (end.stop + 0.3f + more) + right * (hw + 0.75f);
-                    if (onRoad(g, at, 0.3f)) continue;
-                    placeSign(g, at, std::max(ground(end.stop) + 0.08f, w.heightAt(at.x, at.y)), u, stopSign(g, n.control == RoadNode::AllWay)); stops++; break;
+                    if (yields && e.bridge) at = n.pos + u * (end.stop + 0.3f + more) + right * (hw - 0.25f); // on the deck, against the rail
+                    else if (onRoad(g, at, 0.3f)) continue;
+                    placeSign(g, at, std::max(ground(end.stop) + (e.bridge ? 0.f : 0.08f), w.heightAt(at.x, at.y)), u, yields ? yieldSign(g) : stopSign(g, n.control == RoadNode::AllWay ? 1 : inc[i].size() >= 4 ? 2 : 0)); (yields ? yieldsUp : stops)++; break;
                 }
             }
         }
     }
-    LOGI("Junctions: %d sets of lights (%d without room), %d stop signs", masts, missed, stops);
+    LOGI("Junctions: %d sets of lights (%d without room), %d stop signs, %d yield signs", masts, missed, stops, yieldsUp);
 }

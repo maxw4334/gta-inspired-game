@@ -93,6 +93,7 @@ struct WorldData {
     std::vector<RoadEdge> edges;
     std::vector<Landmark> landmarks;
     std::vector<ParkingSpot> parking;
+    struct Bather { vec3 pos; float yaw; enum Kind : uint8_t { Lounger, Flat, Towel, Sat, Shore } kind; }; std::vector<Bather> bathers; // where people lie, sit and stand about on the beach (game_beach.cpp)
     std::vector<vec3> chargers;      // foot of each charging post for electric cars
     std::vector<MeshBuilder> signs;  // every kind of road sign on a post, looking along +x
     std::vector<SidewalkLoop> sidewalks;

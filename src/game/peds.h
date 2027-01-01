@@ -122,7 +122,7 @@ public:
     void update(float dt, vec3 playerPos, vec3 playerVel, vec3 camPos, vec3 camFwd, bool playerOnFoot, const std::vector<PedObstacle>& obstacles);
     void render(Renderer& r, GpuMesh* cube, dvec3 cam, float alpha) const;
     // Something scary happened (gunshot, explosion, crash): nearby peds flee.
-    void alarm(vec3 at, float radius);
+    void alarm(vec3 at, float radius); struct Noise { vec3 at; float radius; }; std::vector<Noise> noises; // what has been heard since somebody last asked
     void alarmOne(Ped& p, vec3 at) { startFlee(p, at); }
     void cower(Ped& p, vec3 from, float time);   // hands up, down on their heels
     std::vector<uint32_t> hurtNow;               // people hurt since the last look who are still on their feet
@@ -178,6 +178,9 @@ private:
     float groundAt(const Ped& p) const;
     void spawnAround(vec3 playerPos, vec3 camPos, vec3 camFwd);
     Outfit cast(Rng& r, const Outfit* also = nullptr) const;
+public:
+    Outfit someone(Rng& r) const { return cast(r); } // anybody from the town
+private:
     void dressCop(Ped& p);
     void startFlee(Ped& p, vec3 from);
     void nextTarget(Ped& p);

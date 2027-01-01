@@ -211,6 +211,8 @@ private:
     neighborhood::Player hood; struct Wheel { bool open = false; float show = 0; int tab = 0, pick = -1, item = 0; vec2 point{0}; int gun[7] = {-1, -1, -1, -1, -1, -1, -1}; } wheel; struct Closet { bool ready = false; Outfit other; uint8_t hat = 0; vec3 hatColor{.1f}; int glasses = 0; float armor = 0; } closet;
     float updateWheel(float dt); void wheelTake(); void drawWheel(float W, float H, float s) const; void consume(const std::string& id); float focus() const; std::vector<std::string> pockets() const; static std::string itemName(const std::string& id);
     void gymPose(HumanPose& p, mat4& root); void renderGym(); struct GymLook { float swing = 0, rate = 0, turn = 0; int blow = 0, station = 0; double at = 0; GpuMesh* bag = nullptr; } gymLook; // game_gym.cpp
+    void renderBeach(); std::vector<uint8_t> bathers; std::vector<double> bathersBack; int bathersHour = -1; // game_beach.cpp: 0 nobody, 1 somebody; until when the place stays empty after a fright
+
     float foodTrip=-1,foodDelay=25,foodWait=0;
     struct AirportState {
         psia::Security security;
