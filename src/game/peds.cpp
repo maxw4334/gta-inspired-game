@@ -3,6 +3,7 @@
 #include <map>
 #include "game/street_awareness.h"
 #include "game/peds.h"
+#include "game/city.h"
 #include "game/district_life.h"
 #include "game/pace.h"
 #include "game/ped_recovery.h"
@@ -125,7 +126,7 @@ void PedSystem::nextTarget(Ped& p) {
                 // keep walking the same way: pick the direction whose next corner continues along v
                 int nd = glm::dot(cornerPos(L, best + 1) - cornerPos(L, best), v) > 0 ? 1 : -1;
                 p.originLoop=p.loop; p.originCorner=p.corner; p.originDir=p.dir;
-                p.crossStart={p.pos.x,p.pos.z}; p.rushing=p.crossing=false;
+                p.scan=.65f;p.crossStart={p.pos.x,p.pos.z}; p.rushing=p.crossing=false;
                 p.loop = nl; p.corner = best; p.dir = nd;
                 p.target = cornerPos(L, best, p.laneOff);
                 p.state = Ped::Cross; p.waitNode = -1;
@@ -414,6 +415,23 @@ void PedSystem::alarm(vec3 at, float radius) {
         if (float d = glm::length(p.pos - at); d < radius) {
             // A distant burst should not restart a call on every shot.
             if (p.calling >= 0 && d > 9.f) continue;
+            // Probe a short, sidewalk-only path to a position occluded from the shot.
+            if(p.state==Ped::Walk && !p.staff && !p.cop && !p.gang && d>5 &&
+               p.loop>=0 && p.loop<int(world->sidewalks.size())){
+                auto& loop=world->sidewalks[p.loop];
+                vec2 feet(p.pos.x,p.pos.z);
+                for(vec2 axis:{vec2(1,0),vec2(-1,0),vec2(0,1),vec2(0,-1)}){
+                    vec2 q=feet+axis*2.6f;
+                    if(glm::any(glm::lessThan(q,loop.mn)) || glm::any(glm::greaterThan(q,loop.mx)))continue;
+                    vec3 eye=p.pos+vec3(0,.8f,0),move(axis.x,0,axis.y);
+                    vec3 shot=at+vec3(0,1.f,0)-eye-move*2.6f;
+                    if(!phys->castRay(eye,move,2.95f,true).hit &&
+                       phys->castRay(eye+move*2.6f,glm::normalize(shot),glm::length(shot)-.4f,true).hit){
+                        cower(p,at,5);p.shelter=q;p.coverTime=1.25f;break;
+                    }
+                }
+                if(p.coverTime>0)continue;
+            }
             // too scared to run: down behind their hands until it stops
             if (p.temper == Ped::Timid && (p.state == Ped::Walk || p.state == Ped::Cross) && d > 6.f && rng.chance(0.45f)) cower(p, at, rng.range(4.f, 8.f));
             else if (p.state == Ped::Cower && p.calling < 0 && rng.chance(0.7f)) p.panic = std::max(p.panic, rng.range(3.f, 6.f));
@@ -753,6 +771,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
         wounded(p, dt);
         // ---- vehicles hitting peds
         if (!p.hung) for (auto& o : obs) {
+            if(glm::length(o.vel)<2.5f)continue; // slow cues are perception only
             float relSpeed = glm::length(o.vel - p.vel);
             if (relSpeed < 2.5f) continue;
             vec3 rel = p.pos + vec3(0, 0.9f, 0) - o.pos;
@@ -918,9 +937,21 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
         bool sheltered=sidewalk && !sidewalk->sand && std::abs(sidewalk->y-p.pos.y)<2 &&
             glm::all(glm::greaterThanEqual(feet,sidewalk->mn-vec2(.9f))) &&
             glm::all(glm::lessThanEqual(feet,sidewalk->mx+vec2(.9f)));
-        if(p.state==Ped::Walk && danger.active() && sheltered){
+        bool notice=false;
+        if(sheltered && p.state==Ped::Walk && !p.staff && !p.cop){
+            for(auto& o:obs){
+                vec3 delta=p.pos-o.pos;
+                float dist=glm::length(delta);
+                if(dist<.05f || dist>13 || std::abs(delta.y)>2.6f)continue;
+                vec3 dir=delta/dist;
+                if(city::notice(dist,glm::dot(dir,o.rot*vec3(0,0,1)),glm::dot(dir,o.vel),o.light,o.horn,o.rev)){
+                    notice=true;break;
+                }
+            }
+        }
+        if(p.state==Ped::Walk && (danger.active() || notice) && sheltered){
             vec2 inward=curb::wall(feet,sidewalk->mn,sidewalk->mx);
-            vec2 dir=curb::dodge(danger.side,inward);
+            vec2 dir=danger.active()?curb::dodge(danger.side,inward):inward;
             vec2 step=curb::confine(feet+dir*(hurtPace(p,4.f)*dt),feet,sidewalk->mn,sidewalk->mx);
             // A shop wall, bench or bollard can occupy the otherwise safe sidewalk.
             auto clearStep=[&](vec2 delta){
@@ -940,6 +971,16 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
             p.vel=(p.pos-prev)/std::max(dt,.0001f);
             p.companion=0; buddy=nullptr;
         } else if (p.state == Ped::Cower) {
+            if(p.coverTime>0 && sheltered){
+                vec2 off=p.shelter-feet;
+                float dist=glm::length(off);
+                if(dist>.05f){
+                    vec3 dir(off.x/dist,0,off.y/dist);
+                    if(!phys->castRay(p.pos+vec3(0,.8f,0),dir,.48f,true).hit)
+                        p.pos+=dir*std::min(dist,dt*3.6f);
+                }
+                p.coverTime-=dt;
+            }
             // rooted to the spot: hands up facing the gun, or down low if it's further off; on the phone if they're calling it in
             p.panic -= dt;
             vec3 to = p.threat - p.pos;
@@ -1139,6 +1180,18 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
                     }
                     if (chatting || p.social.phone) pace = 0;
                 }
+                if(p.state==Ped::Walk){
+                    pace*=1.f+.16f*rain+(afterDark?.05f:0.f);
+                    p.revisit-=dt;
+                    if(p.revisit<=0 && sheltered && rain<.45f && !afterDark){
+                        p.revisit=9;
+                        for(auto& l:world->landmarks)if(l.enterable && isShop(l.type) && glm::length(l.pos-p.pos)<6){
+                            p.browse=2.f+(p.id%3);
+                            p.yaw=std::atan2(l.pos.x-p.pos.x,l.pos.z-p.pos.z);break;
+                        }
+                    }
+                    if(p.browse>0){p.browse-=dt;pace=0;}
+                }
                 bool held = false;
                 if (p.state == Ped::Cross && p.waitNode >= 0) {
                     Signal s = world->signalAt(p.waitNode, p.waitDir, clock);
@@ -1148,6 +1201,10 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
                 if (p.state != Ped::Cross) p.crossing = false;
                 if (p.crossing) pace = clampf(pace * 1.12f, 1.35f, std::max(1.6f, pace)); // the lights won't wait
                 if(p.state==Ped::Cross){
+                    if(p.scan>0 && glm::length(here-p.crossStart)<.65f){
+                        p.scan-=dt;held=true;p.crossing=false;pace=p.going=0;
+                        p.yaw=std::atan2(to.x,to.y)+(p.scan>.32f?1.f:-1.f);
+                    }
                     if(danger.active() && !p.rushing){
                         if(glm::length(here-p.crossStart)<.65f){
                             held=true; p.crossing=false; p.going=pace=0;

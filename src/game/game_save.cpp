@@ -45,6 +45,7 @@ bool Game::saveProgress(int slot) {
     json j;
     j["version"] = 1;
     j["money"] = money;
+    j["cardio"]=gym.cardio; j["boxing"]=gym.boxing;
     j["storeScanner"] = storeScanner;
     j["circuitKit"] = circuitKit;
     j["gadgets"] = {{"laser", gadgets.laser}, {"scanner", gadgets.scanner}, {"tag", gadgets.tag}, {"jammers", gadgets.jammers}};
@@ -138,6 +139,7 @@ bool Game::loadProgress(int slot) {
     const bool goBack = !stay && j.contains("here") && j["here"].is_object();
     try {
         money = std::max(0, j.value("money", money));
+        gym={};gym.cardio=std::clamp(j.value("cardio",0),0,10);gym.boxing=std::clamp(j.value("boxing",0),0,10);
         traffic.autoDrive = {}; traffic.security = {};
         fists = {};
         storeScanner = j.value("storeScanner", false);
@@ -261,7 +263,7 @@ void Game::resetGame() {
     showMap = false; shopOpen = -1; closeStation(); closePayday(); closeCounter(); take = marked = 0; shopRest.clear();
     traffic.security = {}; traffic.autoDrive = {};
     lessonsDone=0; lessonSample=false; fenceBag={};
-    money = 2500; playerHealth = 100; playerArmor = 0; missionsPassed = missionsFailed = 0;
+    gym={};meal={};money = 2500; playerHealth = 100; playerArmor = 0; missionsPassed = missionsFailed = 0;
     for (auto& e : vehicles) e.v->kept = 0;
     home={}; myCars.clear(); garage = {};
     fists = {};

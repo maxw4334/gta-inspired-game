@@ -23,7 +23,7 @@ struct WeaponDef {
     bool twoHanded;
 };
 
-extern const WeaponDef WEAPONS[W_COUNT];
+extern WeaponDef WEAPONS[W_COUNT];
 
 // What is left of a round's damage that far out: shot loses its bite quickly, a rifle round hardly at all.
 inline float carry(int w, float d) {

@@ -5,6 +5,7 @@
 
 class Player {
 public:
+    float conditioning=0, endurance=1;
     void init(Physics& phys, vec3 pos, float yaw);
     void shutdown();
     // moveDir: world-space desired direction (xz), magnitude 0..1

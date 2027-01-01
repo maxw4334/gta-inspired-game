@@ -2,6 +2,7 @@
 #include "game/road_guidance.h"
 #include <cstring>
 #include "game/game.h"
+#include "game/city_config.h"
 #include "game/district_life.h"
 #include "game/street_awareness.h"
 #include "game/pace.h"
@@ -22,6 +23,11 @@ static constexpr float HOURS_PER_SECOND = 24.f / (48.f * 60.f); // one in-game d
 bool Game::init(Renderer* r, Input* in, SDL_Window* w, const GameStartOptions& opt) {
     renderer = r; input = in; window = w; opts = opt;
     hour = opt.hour; bindFlight();
+    std::string carsDoc,sitesDoc,armsDoc;
+    if(loadGameFile("data/vehicles.json",carsDoc) && loadGameFile("data/venues.json",sitesDoc) && loadGameFile("data/weapons.json",armsDoc)){
+        try{ cityData=city::load(carsDoc,sitesDoc,armsDoc); }
+        catch(const std::exception& ex){LOGE("City config rejected: %s",ex.what());}
+    }else LOGE("City data missing - using stock tables");
     showMap = opt.showMap;
     if (const char* e = getenv("BK_OVERLAY")) g_settings.perfOverlay = std::clamp(atoi(e), 0, 2); // debug
     if (const char* e = getenv("BK_MAPSORT")) nav.sort = std::clamp(atoi(e), 0, 9);
@@ -280,6 +286,11 @@ void Game::spawnTraffic(vec3 pp) {
     if (g.hit) pos.y = g.point.y;
     const auto area = district_life::area(world.data.districtAt(pos.x,pos.z),pos.x,pos.z);
     auto choose = [&]() -> const VehicleDef* {
+        const auto zone=world.data.districtAt(pos.x,pos.z);
+        int district=zone==District::Beach?1:zone==District::Residential?2:
+            zone==District::Industrial || zone==District::Port?3:zone==District::Glades?4:
+            zone==District::Downtown || zone==District::Midtown?0:5;
+        if(auto id=cityData.choose(district,aiRng.next()))if(auto car=vehicleLib.get(id))return car;
         if (area != district_life::Area::Other)
             if (const char* id = district_life::model(area,aiRng.next()))
                 if (auto* car = vehicleLib.get(id)) return car;
@@ -946,7 +957,8 @@ void Game::update(float dt) {
     }
     if (!afloat() && a.coverPressed && !current && wastedTimer < 0 && bustedTimer < 0 && transfer.remaining <= 0 && !tumble.down) { takeCover(); if (getenv("BK_COVER")) LOGI("cover %d kind high=%d car=%d at %.1f %.1f", cover.on, cover.high, cover.car != nullptr, cover.home.x, cover.home.z); }
     if (a.jumpPressed) jumpQueued = true;
-    if (a.enterExitPressed && !flight.active && wastedTimer < 0) {
+    const bool usedVenue=visitVenue(dt,a.enterExitPressed && !flight.active && wastedTimer<0);
+    if (!usedVenue && a.enterExitPressed && !flight.active && wastedTimer < 0) {
         int shop = current ? -1 : counterNear(player.position());
         Vehicle* v = current ? current : nearestEnterable(4.5f);
         if (!current && shop >= 0) openShop(shop);
@@ -990,6 +1002,7 @@ void Game::update(float dt) {
     updateHolster(dt);
     updateBlasts(dt);
     updateAir(dt);
+    updateAirport(dt);
     updateCombat(dt);
     updateCover(dt);
     updateGarage(dt);
@@ -1025,11 +1038,16 @@ void Game::update(float dt) {
     // pedestrians
     {
         pedObstacles.clear();
+        peds.afterDark=hour<6 || hour>=19;
+        peds.rain=weather.wetnessAt(vec2(pp.x,pp.z));
         for (auto& e : vehicles) {
             Vehicle* v = e.v.get();
             vec3 vel = v->velocity();
-            if (glm::length(vel) < 2.5f || glm::length(v->position() - pp) > 180.f) continue;
-            pedObstacles.push_back({v->position(), v->rotation(), v->def.size * 0.5f, vel, v == current});
+            bool horn=e.ai && e.ai->honk>0;
+            bool rev=v->throttleAmount()>.68f && v->engineRevs()>2700;
+            bool light=peds.afterDark && (v->occupied || current==v);
+            if ((!horn && !rev && glm::length(vel)<.25f) || glm::length(v->position()-pp)>180.f)continue;
+            pedObstacles.push_back({v->position(), v->rotation(), v->def.size * 0.5f, vel, v == current,horn,rev,light});
         }
         for (auto& p : air.fleet) if (p.v->speed() > 2.5f && p.v->position().y < 7.f && glm::length(p.v->position() - pp) < 180.f) pedObstacles.push_back({p.v->position(), p.v->rotation(), vec3(2.6f, 1.2f, p.v->def.size.z * .5f), p.v->velocity(), p.v.get() == current});
         peds.cars.clear();
@@ -2336,6 +2354,7 @@ void Game::drawPerfGraph(float x, float y, float w, float h) {
 }
 
 void Game::shutdown() {
+    airport={};
     flight={};
     saveProgress();
     audio.shutdown();
@@ -2352,3 +2371,5 @@ void Game::shutdown() {
     world.destroy(*renderer);
     physics.shutdown();
 }
+
+#include "airport/runtime.inl"
