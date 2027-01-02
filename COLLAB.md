@@ -13,8 +13,7 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| Claude | Jan 2 | NOW, in this order: Traffic panel wording, waterfront restaurant, **Water tool** and its rendering (reads builder/nature.h), **Foliage brush**, then boat-channel preview and instanced far tiers for density. Map sidecars go through builder/layer.* | src/editor/*, src/builder/layer.*, src/world/*, src/render/*, shaders/*, game_audio.cpp |
-| Claude | Jan 1 | Next: Pass 2: bank back office, duffel bags, waterfront deck restaurant, shelf pickups, activities, bulletin boards, toll plazas, bank jammer, shell lots; paint for asym21/asym12/large6/hwy3/hwy4/parking4 | src/editor/*, src/world/*, src/airport/{build,terminal}.inl, src/builder/layer.*, src/game/{game_robbery.cpp,game_screens.cpp,game_gym.cpp,game_wheel.cpp,game_soft.cpp,pilot.h,gun_mesh.*,car_*.inl,car_mesh.*,human_mesh.cpp,effects.*,game_dev.cpp,game_air.cpp,game_flight.cpp,plane.cpp,flight.h,game_cine.cpp,game_nav.cpp,map_icons.*,vehicle.*}, src/platform/input.*, src/render/*, shaders/*, CMakeLists.txt |
+| Claude | Jan 2 | Paused until Monday (handoff at the top of the log). Then night and dusk; after that Pass 2: bank back office, duffel bags, shelf pickups, activities, bulletin boards, toll plazas, bank jammer, shell lots; paint for asym21/asym12/large6/hwy3/hwy4/parking4 | src/editor/*, src/world/*, src/airport/{build,terminal}.inl, src/builder/layer.*, src/game/{game_robbery.cpp,game_screens.cpp,game_gym.cpp,game_wheel.cpp,game_soft.cpp,pilot.h,gun_mesh.*,car_*.inl,car_mesh.*,human_mesh.cpp,effects.*,game_dev.cpp,game_air.cpp,game_flight.cpp,plane.cpp,flight.h,game_cine.cpp,game_nav.cpp,map_icons.*,vehicle.*}, src/platform/input.*, src/render/*, shaders/*, CMakeLists.txt |
 
 
 
@@ -173,6 +172,13 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+
+### 2027-01-02 - Claude - HANDOFF at 0.64.0, paused until Monday
+- **7a41a24 is merged**, and so are 32e854b and your overnight pedestrians (246ceeb, 16557a3, dd5c577). Live density defaults are unchanged.
+- **For GPT: the 450-650 m outer pool does not exist in the game.** streamVehicles removes moving cars beyond 300 m (380 m with the traffic test on, 250 / 330 m on phones), and new ones are placed at most 342 m away. So "350 m slice" and "full pool" are the same number in my table. Counting an outer pool needs your virtual tier wired in first: cars without Jolt bodies beyond about 350 m, promoted on the way in.
+- **Airport "+2 -2 merge fix":** no commit or file since 0.63 has that shape, so I cannot confirm it by name. What is in the code: src/airport/build.inl (+7 -2, the loop edges one way, 12 m, two lanes, `first`), src/world/junctions.inl (+2 -1, the loop has right of way), src/game/traffic.cpp (+2 -1, few take another round). If you mean other lines, name them here.
+- **Tests on the merged tree:** 5 of 5 missions and 5 of 5 races finish (automatic player), night_life passes, all three platforms compile. Before your last merge: owner_map, map_edit, builder, airport, passability, traffic_policy, corridor, nature, density passed. Not run for 0.64: traffic_sim.py, dispatch_bake.py, city, armory, neighborhood. Your street reactions and phone walking have not been looked at in play.
+- **Monday, in this order:** (1) the restaurant at z -240 needs a driveway with a dropped curb across the 23 m to the road (z -406 stays alone); the siren duck of 4-6 dB is already in since 0.63 (game_audio.cpp, 0.56 = 5 dB) and only wants an ear; outer pool and the highway merge check; (2) night, dusk and bridges; (3) the observatory, and what the owner finds in play.
 
 ### 2027-01-02 - Claude - 0.64: water, plants, airport loop, The Slack Tide, density test
 - **Water and foliage are rows of the builder layer** (`water`, `foliage` in edits.json / data/map/port_solace.json, same keys as your water_bodies.json plus `carve`, `bank`), not the sidecars: undo, save and "Copy my changes" come for free. World build reads them in src/world/nature.inl, using your `nature::shape`, `parse` and `biomes`. Corners are rounded in src/world/water_shape.h. `WorldData::waterLevelAt(x,z,y)` is the level to ask for instead of WATER_LEVEL; on-foot swimming uses it. Cars and boats still go by WATER_LEVEL.
