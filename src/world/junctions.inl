@@ -42,6 +42,7 @@ void planJunctions(Gen& g) {
             bool through = false; for (size_t a = 0; a < first.size(); a++) for (size_t b = a + 1; b < first.size(); b++) through |= glm::dot(first[a], first[b]) < -0.5f;
             if (!through) { n.control = RoadNode::AllWay; lone++; }
         }
+        bool loop = false; for (int ei : inc[i]) if (w.edges[ei].first) { if (!loop) n.main = away(w.edges[ei]); loop = true; } if (loop) n.control = RoadNode::Yield;
         if (g.edits && !n.ring) for (auto& o : g.edits->rules) if (glm::length(o.at - n.pos) < 6.f) n.control = (RoadNode::Control)o.control; // somebody has decided it
         count[n.control]++;
         for (int ei : inc[i]) {
@@ -57,7 +58,7 @@ void planJunctions(Gen& g) {
             if (const auto* c = g.seam((int)i, e)) back = c->back;
             float len = glm::length(w.nodes[e.a == (int)i ? e.b : e.a].pos - n.pos);
             RoadEdge::End& end = e.a == (int)i ? e.endA : e.endB;
-            bool major = n.ring ? e.ring : n.control == RoadNode::Yield && (coral ? e.boulevard : (widest > narrowest + 1.f ? e.width >= widest - 1.f : e.tier == best));
+            bool major = n.ring ? e.ring : loop && n.control == RoadNode::Yield ? e.first : n.control == RoadNode::Yield && (coral ? e.boulevard : (widest > narrowest + 1.f ? e.width >= widest - 1.f : e.tier == best));
             end.halt = !major;
             end.crossing = town && !e.bridge && !e.rural && !e.boulevard && !coral && n.control != RoadNode::Yield && back + 6.f < len * 0.45f;
             end.back = back;
