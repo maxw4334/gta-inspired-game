@@ -1,4 +1,5 @@
 #pragma once
+#include "game/hit_feedback.h"
 // Which part of somebody a bullet meets, and what that does to them. The parts are capsules along the bones of the pose they
 // are in at that moment, so a crouching, running or fallen body is hit where it is seen.
 #include "game/human.h"
@@ -14,6 +15,7 @@ struct Hit {
     Bone bone = B_CHEST;     // the one that carries the part
     vec3 at{0};              // world
     vec3 lever{0};           // from the joint the part turns about to where it was hit, body frame
+    hit_feedback::Impact impact{};
 };
 
 struct Limb { Part part; Bone bone; vec3 a, b; float r; Bone joint; };
@@ -91,6 +93,7 @@ inline bool cast(const Skeleton& sk, const BonePose& bp, vec3 o, vec3 d, float s
     h.dist = in >= 0 ? tin : tby; h.part = l[i].part; h.bone = l[i].bone;
     const vec3 p = o + d * h.dist;
     h.lever = p - bp.b[l[i].joint].p;
+    h.impact.bind(int(h.bone),bp.b[h.bone].p,bp.b[h.bone].q,p,d);
     const bool left = h.bone >= B_CLAV_L && h.bone < B_CLAV_R || h.bone >= B_THIGH_L && h.bone < B_THIGH_R;
     const bool mid = h.bone < B_CLAV_L;
     if (mid) { const Xf& c = bp.b[h.bone]; float s = (glm::conjugate(c.q) * (p - c.p)).x / 0.15f; h.side = s < -1.f ? -1.f : s > 1.f ? 1.f : s; }

@@ -1,4 +1,5 @@
 #pragma once
+#include "game/hit_feedback.h"
 #include <functional>
 #include "game/night_life.h"
 // Pedestrians: walk the sidewalk loops around blocks, cross at corners, flee from danger,
@@ -17,6 +18,7 @@ struct PedObstacle { vec3 pos; quat rot; vec3 half; vec3 vel; bool driven; bool 
 struct Pickup { vec3 pos; int amount; float age = 0; };
 
 struct Ped {
+    hit_feedback::History woundStamps;
     enum State : uint8_t { Walk, Cross, Flee, Down, Dead, Police, Cower };
     enum Temper : uint8_t { Runner, Timid, Brave, Armed };
     vec3 pos{0}, vel{0};

@@ -58,6 +58,7 @@ void Game::respawnAtHospital() {
     playerRag = 0;
     player.setEnabled(true);
     player.teleport(at, 0);
+    player.woundStamps.clear();
     playerHealth = 100; playerArmor = 0; arsenal.sidearm();
     int bill = std::min(money, 250);
     money -= bill;
@@ -241,12 +242,16 @@ void Game::fireWeapon() {
             point = rayStart + dir * pd;
             bool cop = peds.peds[pi].cop;
             if (vec3 dp, dn; doorRay(rayStart, dir, pd, dp, dn) && !aiRng.chance(0.3f)) { bulletHit(dp, dn, true); if (k == 0) firstPoint = dp; effects.tracer(muzzle, dp); continue; } // into the car door they are behind
+            hitAt.impact.attackerPos=muzzle;
+            const auto& stamps=peds.peds[pi].woundStamps;
+            const auto prior=stamps.size()?stamps.newest()->sequence:0;
             peds.damage(pi, d.damage * carry(w, pd), dir * street_motion::bullet(d.impulse), &hitAt);
             if (d.pellets>1) { const uint32_t id = peds.peds[pi].id; auto it = std::find_if(struckBy.begin(), struckBy.end(), [&](auto& q) { return q.first == id; }); if (it == struckBy.end()) struckBy.push_back({id, pd < 20.f ? 1 : 0}); else if (pd < 20.f) it->second++; }
             bool killed = peds.peds[pi].state == Ped::Dead;
             if (cop) reportCrime(killed ? 140.f : 60.f, killed ? 3 : 2, ppos);
             else if (!peds.peds[pi].gang) { reportCrime(killed ? 45.f : 15.f, 1, ppos); peds.peds[pi].witness = true; }
-            effects.blood(point, dir);
+            if(auto h=stamps.newest();h&&h->sequence!=prior&&h->blood(g_settings.blood_gore_level))
+                effects.blood(point, dir);
             hitMarker = 0.2f;
         } else if (int tyre = -1; [&] { // a tyre, before whatever is behind it
                        float best = hd + 0.4f; Vehicle* on = nullptr;

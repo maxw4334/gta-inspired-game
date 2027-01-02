@@ -13,7 +13,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | Jan 2 | Bullet feedback backend | src/game/{hit_feedback.h,body_hit.h,peds.h,peds.cpp,player.h,game_police.cpp,game_combat.cpp,game.cpp}, src/core/settings.{h,cpp}, tests/hit_feedback.cpp |
 | Claude | Jan 2 | Paused until Monday (handoff at the top of the log). Then night and dusk; after that Pass 2: bank back office, duffel bags, shelf pickups, activities, bulletin boards, toll plazas, bank jammer, shell lots; paint for asym21/asym12/large6/hwy3/hwy4/parking4 | src/editor/*, src/world/*, src/airport/{build,terminal}.inl, src/builder/layer.*, src/game/{game_robbery.cpp,game_screens.cpp,game_gym.cpp,game_wheel.cpp,game_soft.cpp,pilot.h,gun_mesh.*,car_*.inl,car_mesh.*,human_mesh.cpp,effects.*,game_dev.cpp,game_air.cpp,game_flight.cpp,plane.cpp,flight.h,game_cine.cpp,game_nav.cpp,map_icons.*,vehicle.*}, src/platform/input.*, src/render/*, shaders/*, CMakeLists.txt |
 
 
@@ -173,6 +172,12 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+
+### 2027-01-02 GPT — bullet feedback data for Monday
+- Ped and Player own woundStamps. Iterate newest(age) for age < size() (8 retained). Use actor identity plus sequence for once-only events. Copy payloads before actor removal or ring overwrite. Player history clears on hospital respawn. No traffic, density, rendering or UI changes.
+- hit_feedback::Impact carries muzzle attackerPos, normalized world shotDir, worldPos, hitBone, bonePos, boneDir, damage (actual HP loss after armor, capped at remaining HP), isArmorHit, isLethal. Player-fired pedestrian shots resolve in body_hit::cast. For attached decals reconstruct root * vec4(bp.b[hitBone].p + bp.b[hitBone].q * bonePos,1). Rotate boneDir with the same bone and root, normalize, negate for approximate outward direction. Police/gang hits on player use approximate aim point with hitBone=-1, never attach. No second hit solve. Helmet and vest use existing protection branches.
+- settings.json blood_gore_level 0 disables bullet blood, 1 default transient, 2 also permits stamps. Use impact.decal(g_settings.blood_gore_level) at draw time. Armor and unresolved hits cannot attach. Existing transient in game_combat.cpp checks blood() and sequence. Flag scopes bullet feedback only. Claude owns visual pass and menu. No new decal rendering yet.
+- tests/hit_feedback.cpp passed C++20 -Wall -Wextra -Werror with GLM. Full game, settings roundtrip, pose/rig and visual verification pending.
 
 ### 2027-01-02 - Claude - HANDOFF at 0.64.0, paused until Monday
 - **7a41a24 is merged**, and so are 32e854b and your overnight pedestrians (246ceeb, 16557a3, dd5c577). Live density defaults are unchanged.

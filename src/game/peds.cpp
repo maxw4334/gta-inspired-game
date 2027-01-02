@@ -460,6 +460,7 @@ void PedSystem::shootAt(int idx, int part, int side, vec3 from, float amount, fl
     body_hit::Hit h; const mat4 inv = glm::inverse(root);
     if (!body_hit::cast(sk, bp, vec3(inv * vec4(from, 1)), glm::normalize(vec3(inv * vec4(dir, 0))), 0.085f, h)) return;
     h.ped = idx; h.dist *= glm::length(vec3(root[0])); h.at = from + dir * h.dist;
+    h.impact.attackerPos=from; h.impact.shotDir=dir; h.impact.worldPos=h.at;
     damage(idx, amount, dir * push, &h);
 }
 
@@ -490,6 +491,7 @@ void PedSystem::damage(int idx, float amount, vec3 impulse, const body_hit::Hit*
     const vec3 flat(impulse.x, 0, impulse.z);
     const quat inv = glm::angleAxis(-p.yaw, vec3(0, 1, 0));
     const Part part = shot ? shot->part : Chest;
+    const float beforeHit=p.health;
     const bool head = shot && part <= Neck;
     const float force = std::min(amount / 38.f, 1.6f); // against a pistol round
     const float vest = shot && p.swat && (part == Chest || part == Belly || part == Shoulder) ? 0.36f : 1.f; // plates in front, behind and over the shoulders; arms, legs and hips have nothing
@@ -501,6 +503,7 @@ void PedSystem::damage(int idx, float amount, vec3 impulse, const body_hit::Hit*
             p.unsteady = std::min(0.95f, p.unsteady + 0.35f); p.pose.jolts.knock(Jolts::Head, glm::cross(shot->lever, inv * impulse / std::max(glm::length(impulse), 0.01f)) * 90.f); stagger(p, flat * 1.2f);
             p.fireTimer = std::max(p.fireTimer, 0.9f); p.health -= 10.f; if (p.health <= 0) p.health = 1.f;
         }
+        p.woundStamps.record(shot->impact,beforeHit,p.health,true);
         return;
     }
     if (shot) amount *= harm(part) * vest;
@@ -551,6 +554,7 @@ void PedSystem::damage(int idx, float amount, vec3 impulse, const body_hit::Hit*
         return;
     }
     p.health -= amount;
+    if(shot)p.woundStamps.record(shot->impact,beforeHit,p.health,vest<1.f);
     p.fireTimer = std::max(p.fireTimer, p.swat ? 0.08f : shot ? 0.35f : 0.15f); // staggered: the next shot has to wait
     auto struck = [&] { if (shot) { p.struck = true; p.struckBone = shot->bone; p.struckAt = shot->at; p.struckBy = glm::normalize(impulse) * (2.6f * force); } };
     if (p.state == Ped::Down && p.health > 0) {
@@ -738,6 +742,7 @@ int PedSystem::raycast(vec3 from, vec3 dir, float maxDist, body_hit::Hit& hit) c
         h.dist *= s;
         if (h.dist >= hit.dist) continue;
         hit = h; hit.ped = best = (int)i; hit.at = from + dir * h.dist;
+        hit.impact.attackerPos=from; hit.impact.shotDir=dir; hit.impact.worldPos=hit.at;
     }
     return best;
 }

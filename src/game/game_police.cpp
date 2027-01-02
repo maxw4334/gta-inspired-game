@@ -1017,11 +1017,17 @@ void Game::copShoot(Ped& c, float dist, float dt) {
     else if (!hit) point += vec3(aiRng.range(-1.5f, 1.5f), aiRng.range(-0.8f, 1.2f), aiRng.range(-1.5f, 1.5f)) * (1.f + drift);
     vec3 dir = glm::normalize(point - muzzle);
     if (hit) {
+        auto bulletDamage=[&](float amount,vec3 kick){
+            const float hpBefore=playerHealth,armorBefore=playerArmor;
+            hurtPlayer(amount,kick);
+            if(playerHealth<hpBefore)
+                player.woundStamps.record({muzzle,dir,point},hpBefore,playerHealth,playerArmor<armorBefore);
+        };
         if (current) {
             damageVehicle(current, rifle ? 26.f : (smg ? 18.f : 28.f), point, dir);
-            if (aiRng.chance(0.2f)) hurtPlayer(smg ? 4.f : 6.f);
+            if (aiRng.chance(0.2f)) bulletDamage(smg ? 4.f : 6.f,vec3(0));
         } else {
-            hurtPlayer(rifle ? aiRng.range(5.f, 9.f) : smg ? aiRng.range(4.f, 7.f) : aiRng.range(6.f, 10.f), dir * 0.85f);
+            bulletDamage(rifle ? aiRng.range(5.f, 9.f) : smg ? aiRng.range(4.f, 7.f) : aiRng.range(6.f, 10.f), dir * 0.85f);
         }
     } else {
         RayHit h = physics.castRay(muzzle, dir, glm::length(point - muzzle) + 25.f, false, player.innerBody());

@@ -12,6 +12,7 @@ struct Settings {
     lighting::Options lighting;
 #endif
     AudioLevels levels;
+    int blood_gore_level=1; // 0 off, 1 transient, 2 also allow attached decals
     bool radioEnabled = true;
     int hrtf = 1; // sound made for headphones: 0 off, 1 as the device says, 2 on
     int perfOverlay = 2;    // 0 off, 1 FPS counter, 2 FPS + frame-time graph

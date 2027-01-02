@@ -1,4 +1,5 @@
 #pragma once
+#include "game/hit_feedback.h"
 #include "game/physics.h"
 #include "game/mocap.h"
 #include <Jolt/Physics/Character/CharacterVirtual.h>
@@ -21,6 +22,7 @@ public:
     float interpYaw(float a) const;
     float yaw = 0;
     HumanPose pose;
+    hit_feedback::History woundStamps;
     HumanPose poseAt(float a) const; // legs and lean matched to interpPosition(a): stepping them at 60 Hz under a body drawn faster drags the feet
     Outfit outfit, ownLook; // the second: what they start the story in
     bool enabled = true;
