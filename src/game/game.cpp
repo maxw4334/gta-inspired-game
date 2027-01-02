@@ -296,6 +296,13 @@ void Game::spawnTraffic(vec3 pp) {
         int district=zone==District::Beach?1:zone==District::Residential?2:
             zone==District::Industrial || zone==District::Port?3:zone==District::Glades?4:
             zone==District::Downtown || zone==District::Midtown?0:5;
+        const auto region=zone==District::Brava||zone==District::Beach||zone==District::Keys?nightlife::Zone::Coast:
+                          zone==District::Industrial||zone==District::Port?nightlife::Zone::Harbor:nightlife::Zone::Town;
+        const bool commercial=region==nightlife::Zone::Harbor||zone==District::Downtown||zone==District::Midtown;
+        if(!racing()&&(commercial||region!=nightlife::Zone::Town)){
+            if(auto id=nightlife::model(region,commercial,hour,false,aiRng.next()))
+                if(auto car=vehicleLib.get(id))return car;
+        }
         if(auto id=cityData.choose(district,aiRng.next()))if(auto car=vehicleLib.get(id))return car;
         if (area != district_life::Area::Other)
             if (const char* id = district_life::model(area,aiRng.next()))
@@ -1233,6 +1240,8 @@ void Game::update(float dt) {
         peds.cars.insert(peds.cars.end(), openDoors.begin(), openDoors.end());
         peds.clock = world.clock;
         peds.update(dt, current ? current->position() : player.position(), player.velocity, vec3(cam.pos), cam.forward, !current, pedObstacles);
+        if(peds.streetVoice.line && speechTimer<=0 && !talk.who && !mission.active && !wantedStars)
+            say(peds.streetVoice.who,peds.streetVoice.line,peds.streetSpeaker,2.f);
         if (!current) {
             int cash = peds.collectPickups(player.position());
             if (cash > 0) { money += cash; showToast("+$" + std::to_string(cash), 1.5f); }

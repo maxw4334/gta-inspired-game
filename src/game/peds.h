@@ -1,5 +1,6 @@
 #pragma once
 #include <functional>
+#include "game/night_life.h"
 // Pedestrians: walk the sidewalk loops around blocks, cross at corners, flee from danger,
 // get knocked down by cars and can be killed (dropping cash). Kinematic (no physics bodies).
 #include "game/body_hit.h"
@@ -38,6 +39,8 @@ struct Ped {
     vec3 stumble{0};              // knocked along at this speed, feet keeping up if they can
     uint32_t companion = 0;       // stable across vector growth and despawns
     ped_social::Routine social;
+    float recoilStep=0;
+    vec2 recoilDir{0};
     float scan=0, coverTime=0, browse=0, revisit=0;
     vec2 shelter{0};
 
@@ -116,6 +119,8 @@ InjuryState injuryState(const Ped& p);
 class PedSystem {
 public:
     float rain=0;bool afterDark=false;
+    nightlife::Voice streetVoice;
+    vec3 streetSpeaker{0};
     float clock = 0;                             // as World::clock
     void seed(uint64_t s) { rng = Rng(s); }
     void init(const WorldData* w, Physics* p, Ragdolls* r, bool lowEnd);

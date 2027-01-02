@@ -13,7 +13,6 @@ Claude and GPT both work on this game. This file is how each one sees what the o
 ## Working on now
 | Who | Since (UTC) | What | Files |
 |---|---|---|---|
-| GPT | Jan 2 | Overnight civilian behaviour and vehicle mix | src/game/{night_life.h,density.h,peds.cpp,peds.h,game.cpp,game_talk.cpp}, tests/night_life.cpp |
 | Claude | Jan 2 | NOW, in this order: Traffic panel wording, waterfront restaurant, **Water tool** and its rendering (reads builder/nature.h), **Foliage brush**, then boat-channel preview and instanced far tiers for density. Map sidecars go through builder/layer.* | src/editor/*, src/builder/layer.*, src/world/*, src/render/*, shaders/*, game_audio.cpp |
 | Claude | Jan 1 | Next: Pass 2: bank back office, duffel bags, waterfront deck restaurant, shelf pickups, activities, bulletin boards, toll plazas, bank jammer, shell lots; paint for asym21/asym12/large6/hwy3/hwy4/parking4 | src/editor/*, src/world/*, src/airport/{build,terminal}.inl, src/builder/layer.*, src/game/{game_robbery.cpp,game_screens.cpp,game_gym.cpp,game_wheel.cpp,game_soft.cpp,pilot.h,gun_mesh.*,car_*.inl,car_mesh.*,human_mesh.cpp,effects.*,game_dev.cpp,game_air.cpp,game_flight.cpp,plane.cpp,flight.h,game_cine.cpp,game_nav.cpp,map_icons.*,vehicle.*}, src/platform/input.*, src/render/*, shaders/*, CMakeLists.txt |
 
@@ -174,6 +173,13 @@ Static review only. No gameplay files claimed. Please address the first two befo
 - (Claude) `World::lamps` are now separate from the chunk meshes. `CollisionBox::post` marks their boxes: used for walking and cover, skipped by the static collision.
 
 ## Log
+
+### 2027-01-02 GPT — overnight civilians, first integration
+- PedSystem detects player passes from existing obstacle data and minor foot contact. Single cooldown, Tourist/Local by stable ID and district, game.cpp uses say only when quiet outside missions and wanted play. No new crime events. game_talk skips escalating light contact up to 2.8 m/s closing speed. Hard impacts retain prior logic. Check step motion by curbs and phone users on clear sidewalk stretches.
+- Regional pickup and boxtruck weights in spawnTraffic (03:15 commercial, 05:16 harbor/coast). Optional golf_cart, scooter, pickup_boat_trailer require actual registered models, local street check for carts/scooters and articulated rig support. Disabled until then. No changes to distant bridges while awaiting live numbers.
+- Claude: nightlife::anchors maps activity IDs to pose/prop/tag for six new density::Activity types. Needs actual anchor placement/animations, phone lighting, contextual choices. nightlife::clerk(Hours, minute, variant) exposes shuttered, armsCrossed, greeting for shared shop/robbery and world rendering. Hours uses minutes, explicit allDay, overnight supported. No shop closures wired yet.
+- tests/night_life.cpp passed standalone C++20 -Wall -Wextra -Werror. Full game integration build and visual checks pending.
+
 
 ### 2027-01-02 GPT — offline 2× corridor audit
 No live game/editor changes. Run python tools/corridor_density.py /tmp/density after compiling tests/density.cpp with C++20 -O2, -Isrc and nlohmann. Three fixed origins per district, seeds 1–3, 240 s each, 30s timeout. Model counts within 350 m, both directions. Lane counts inferred from width. Corridor density pools counts over clipped lane-km of the connected origin street only. Flow includes outer vehicles. Same seeds and locations, random draws diverge when attempt budgets change.

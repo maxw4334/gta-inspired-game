@@ -127,7 +127,7 @@ inline Mix mix(int district,unsigned roll,bool channel){
     if(district==4||district==11)return roll<38?Mix::BoxTruck:roll<65?Mix::Pickup:Mix::Daily;
     return roll<16?Mix::Pickup:Mix::Daily;
 }
-enum class Activity {Sit,Lean,DockFish,GasPump,GarageWrench,PatioTable,Porch};
+enum class Activity {Sit,Lean,DockFish,GasPump,GarageWrench,PatioTable,Porch,PhoneCheckWalk,PhoneCallWalk,PhoneCallLean,LoiterPanhandle,GroundSleep,StoopHangout};
 struct Slot {
     Activity action;
     float x,y,z,yaw;
