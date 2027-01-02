@@ -753,6 +753,15 @@ int PedSystem::collectPickups(vec3 pp) {
 }
 
 void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, bool onFoot, const std::vector<PedObstacle>& obs) {
+    streetVoice.line=nullptr;
+    streetVoice.cooldown=std::max(0.f,streetVoice.cooldown-dt);
+    auto respond=[&](const Ped& p,nightlife::Incident event){
+        if(streetVoice.cooldown>0)return;
+        auto district=world->districtAt(p.pos.x,p.pos.z);
+        auto zone=district==District::Brava||district==District::Beach||district==District::Keys?nightlife::Zone::Coast:
+                  district==District::Industrial||district==District::Port?nightlife::Zone::Harbor:nightlife::Zone::Town;
+        if(streetVoice.react(p.id,zone,event))streetSpeaker=p.pos;
+    };
     killedThisFrame = 0;
     runOverByPlayer = runOverKilled = copsRunOver = 0;
     spawnTimer -= dt;
@@ -779,6 +788,9 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
             if (p.state != Ped::Down && p.state != Ped::Dead && p.diveT < 0 && !p.balance.on) { // about to be hit: turn to it, hands out
                 vec2 ov(o.vel.x, o.vel.z), r2(rel.x, rel.z); float os = glm::length(ov); ov /= std::max(os, 0.1f);
                 float gap = glm::dot(r2, ov) - o.half.z, lat = r2.x * ov.y - r2.y * ov.x;
+                if(o.driven && !p.staff && !p.actor && ped_social::calm(p) &&
+                   nightlife::closePass(os,gap,std::abs(lat)-o.half.x,rel.y))
+                    respond(p,nightlife::Incident::ClosePass);
                 if (os > 2.5f && gap > -0.3f && gap < 0.4f + os * 0.40f && std::fabs(lat) < o.half.x + 0.2f && std::fabs(rel.y) < 2.f) {
                     p.wallK = std::min(1.f, p.wallK + dt * 6.f);
                     p.wall = p.pos - vec3(ov.x, 0, ov.y) * clampf(gap, 0.30f, 0.55f) + vec3(0, 0.90f, 0);
@@ -1179,7 +1191,10 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
                         if (chatting && p.going < 0.2f)
                             p.yaw += wrapAngle(std::atan2(delta.x, delta.y) - p.yaw) * expDecay(5.f, dt);
                     }
-                    if (chatting || p.social.phone) pace = 0;
+                    // Keep normal phone users moving on clear stretches. Only
+                    // pause for paired chat or a short sheltered call.
+                    if (chatting || (p.social.phone && sheltered && p.id%5==0)) pace = 0;
+                    else if(p.social.phone)pace*=.85f;
                 }
                 if(p.state==Ped::Walk){
                     pace*=1.f+.16f*rain+(afterDark?.05f:0.f);
@@ -1235,12 +1250,27 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
         // out of any car he has ended up inside
         const bool heeds = !p.staff; // indoors the routes are laid by hand
         keepOut(p, prev, heeds);
+        if(p.recoilStep>0){
+            if(sheltered&&ped_social::calm(p)&&!p.crossing&&!p.actor&&!p.staff){
+                vec2 delta=p.recoilDir*(std::min(p.recoilStep,dt)*.85f);
+                vec2 q=vec2(p.pos.x,p.pos.z)+delta;
+                if(glm::all(glm::greaterThanEqual(q,sidewalk->mn))&&glm::all(glm::lessThanEqual(q,sidewalk->mx))){
+                    p.pos.x=q.x;p.pos.z=q.y;
+                }
+                p.recoilStep=std::max(0.f,p.recoilStep-dt);
+            }else p.recoilStep=0;
+        }
         // separation from other peds and the player
         if (onFoot && ped_recovery::sameLevel(p.pos.y, pp.y)) {
             vec2 d(p.pos.x - pp.x, p.pos.z - pp.z);
             float l = glm::length(d);
             if (l < 0.72f && l > 0.01f && glm::dot(p.stumble, p.stumble) < 0.3f) { // barged into: a stumble, or flat on their back if he was sprinting
                 float in = (d.x * ppVel.x + d.y * ppVel.z) / l;
+                if(nightlife::soft(in)&&ped_social::calm(p)&&!p.actor&&!p.staff&&!p.crossing&&p.recoilStep<=0&&streetVoice.cooldown<=0){
+                    respond(p,nightlife::Incident::Brush);
+                    p.recoilStep=.28f;p.recoilDir=d/l;
+                    p.social.phone=false;
+                }
                 if (in > 2.8f) {
                     vec3 away = vec3(d.x / l, 0, d.y / l) * (in * 0.42f);
                     if (in > 5.f && !p.swat && rng.chance(0.4f)) { p.threat = pp; topple(p, away); continue; }
@@ -1289,6 +1319,7 @@ void PedSystem::update(float dt, vec3 pp, vec3 ppVel, vec3 camPos, vec3 camFwd, 
                 wantP = 0.10f * std::sin(p.social.phase * 9.f);
         }
         p.pose.heed += ((p.state == Ped::Police && p.actor && !p.staff ? 1.f : 0.f) - p.pose.heed) * expDecay(5.f, dt);
+        if(p.social.phone&&ped_social::calm(p)&&p.id%2==0&&td>1.8f)wantP=-.36f;
         p.pose.lookYaw += (want - p.pose.lookYaw) * expDecay(3.5f, dt);
         p.pose.lookPitch += (wantP - p.pose.lookPitch) * expDecay(5.f, dt);
     }

@@ -129,6 +129,9 @@ void Game::updateTalk(float dt) {
         if (!ped_social::calm(q) || q.staff || q.actor) continue;
         const vec3 to = q.pos - pp; const float d = glm::length(to); if (d > 3.1f || std::fabs(to.y) > 1.2f) continue;
         if (d < 0.72f && pace_ > 1.5f && talk.quiet <= 0 && q.social.memory.canBump(gameTime)) { // walked into them
+            // Minor contact is handled in PedSystem. Never feed shoulder
+            // brushes into StreetMemory's repeat-offender fight branch.
+            if(glm::dot(vec2(to.x,to.z),vec2(player.velocity.x,player.velocity.z))<=2.8f*std::max(d,.01f))continue;
             const int level = q.social.memory.bump(gameTime);
             talk.quiet = 1.25f; peds.stagger(q, glm::normalize(vec3(player.velocity.x, 0, player.velocity.z)) * std::min(pace_ * 0.35f, 1.1f));
             const bool cross = (q.temper == Ped::Brave || q.temper == Ped::Armed) && (level > 1 || aiRng.chance(0.75f));
