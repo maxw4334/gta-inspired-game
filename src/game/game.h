@@ -62,7 +62,7 @@ struct GameStartOptions {
     int testWeapon = -1;                        // --weapon n: give everything, hold weapon n, aim and fire after 2 s (testing)                     // --crowd: spawn pedestrians close by (testing)
 };
 
-constexpr int PAUSE_ITEMS = 18, SAVE_SLOTS = 4, GRAPHICS_ITEMS = 14;
+constexpr int PAUSE_ITEMS = 18, SAVE_SLOTS = 4, GRAPHICS_ITEMS = 15;
 // Quality settings from the saved graphics options (mobile picks lighter defaults for "auto").
 QualitySettings qualityFromSettings(bool mobile);
 extern bool rayTracingReady;

@@ -174,7 +174,7 @@ Vehicle* Game::spawnVehicle(const VehicleDef& d, vec3 pos, float yaw, vec3 color
 
 void Game::streamVehicles() {
     vec3 pp = current ? current->position() : player.position();
-    const float spawnR = 210.f, despawnR = 300.f;
+    const float spawnR = 210.f, despawnR = 300.f; { static const char* b = getenv("BK_BUSY"); traffic.busy = racing() ? 0 : b ? std::clamp(atoi(b), 0, 3) : g_settings.busy; }
     // despawn far, unused vehicles
     for (size_t i = 0; i < vehicles.size();) {
         Vehicle* v = vehicles[i].v.get();
@@ -183,7 +183,7 @@ void Game::streamVehicles() {
         bool unseen = cd > 45.f && glm::dot(rel / std::max(cd, 0.1f), cam.forward) < 0.35f;
         // hopelessly stuck or abandoned traffic is quietly tidied away once nobody is looking
         bool stale = vehicles[i].ai && unseen && (!vehicles[i].ai->enabled || vehicles[i].ai->blocked > 40.f);
-        if (v != current && !vehicles[i].police && !vehicles[i].mission && (stale || glm::length(v->position() - pp) > (vehicles[i].ai ? (mobileDevice?250.f:300.f) : despawnR))) { // moving traffic is kept close, where it can be seen
+        if (v != current && !vehicles[i].police && !vehicles[i].mission && (stale || glm::length(v->position() - pp) > (vehicles[i].ai ? (mobileDevice?250.f:300.f) + (traffic.busy ? 80.f : 0.f) : despawnR))) { // moving traffic is kept close, where it can be seen
             if(!stale&&vehicles[i].ai&&vehicles[i].ai->enabled){
                 auto& ai=*vehicles[i].ai;
                 if(ai.destination>=0&&ai.destination<int(world.data.parking.size())){
@@ -199,7 +199,7 @@ void Game::streamVehicles() {
     // parked cars, the nearest first; the first time all at once, then a few at a time
     int movingCount = 0;
     for (const auto& e : vehicles) if (e.ai && e.ai->enabled) ++movingCount;
-    const size_t most = renderer->quality.streets == 0 ? traffic.maxCars + 10 : traffic.maxCars < 24 ? 52 : 140;
+    const size_t most = renderer->quality.streets == 0 ? traffic.maxCars + 10 : (traffic.maxCars < 24 ? 52 : 140) * (traffic.busy ? traffic.more() * 1.1f : 1.f);
     int budget = vehicles.size() < 3 ? 60 : 6;
     std::vector<std::pair<float, size_t>> open;
     for (size_t s = 0; s < world.data.parking.size(); s++) {
@@ -235,7 +235,7 @@ void Game::streamVehicles() {
             eraseVehicle(vehicles[far_].v.get());
         }
         Rng rr(s * 7919 + 13);
-        if (!ps.import && !rr.chance(0.75f)) { slots[s].spawned = true; continue; } // leave some spots empty (stay empty until streamed out)
+        if (!ps.import && !rr.chance(traffic.busy ? (ps.lot ? 0.83f : 0.68f) : 0.75f)) { slots[s].spawned = true; continue; } // leave some spots empty (stay empty until streamed out)
         const VehicleDef* d = vehicleLib.randomCivilian(rr);
         if (ps.district == District::Downtown && rr.chance(0.25f)) d = vehicleLib.get("taxi");
         if (ps.import) { static const char* NEW[] = {"exec", "coupe", "mid", "slope", "grand", "nordic", "regal", "boxst", "quat", "ix", "sports", "boxer", "rover", "sweep", "hybrid", "ix"}; if (auto* in = vehicleLib.get(NEW[rr.next() % 16])) d = in; } // fresh off the ship
@@ -272,22 +272,26 @@ void Game::streamVehicles() {
 void Game::fillTraffic(vec3 pp) {
     traffic.focus = vec2(pp.x, pp.z);
     if (static vec3 last(1e9f); true) { traffic.filling = !racing() && glm::length(pp - last) > 120.f; last = pp; } // a new place, all at once: the streets are already full
-    for (int i = 0; i < (racing() ? 1 : traffic.filling ? 260 : traffic.maxCars < 24 ? 2 : 4); i++) spawnTraffic(pp);
+    for (int i = 0; i < (racing() ? 1 : traffic.filling ? 260 : traffic.maxCars < 24 ? 2 : 4) * (traffic.busy ? 3 : 1); i++) spawnTraffic(pp);
     traffic.filling = false;
 
 }
 
+static int lastDraws = 0; // as the corner of the screen had it
 void Game::spawnTraffic(vec3 pp) {
     int n = 0;
     for (auto& e : vehicles) if (e.ai && e.ai->enabled) n++;
     const auto here = district_life::area(world.data.districtAt(pp.x,pp.z),pp.x,pp.z);
-    const int localCap = int(traffic.maxCars*(dev.density*.01f)*district_life::at(here,hour).traffic+.5f);
-    if (static const bool tell = getenv("BK_DENSITY") != nullptr; tell) if (static double next = 0; gameTime > next) { next = gameTime + 2.0; int c80 = 0, parked = 0; for (auto& e : vehicles) { const bool on = e.ai && e.ai->enabled; c80 += on && glm::length(e.v->position() - pp) < 90.f; parked += !on; } LOGI("density %.0f: %d moving of %d, %d within 90 m, %d standing", gameTime, n, localCap, c80, parked); }
+    const int localCap = int(traffic.maxCars*(dev.density*.01f)*(traffic.busy ? std::max(.9f, district_life::at(here,hour).traffic)*traffic.more() : district_life::at(here,hour).traffic)+.5f);
+    if (static const bool tell = getenv("BK_DENSITY") != nullptr; tell) if (static double next = 0; gameTime > next) { next = gameTime + 2.0; int near_ = 0, in = 0, parked = 0, stuck = 0; float pace = 0; for (auto& e : vehicles) { const bool on = e.ai && e.ai->enabled; const float d = glm::length(e.v->position() - pp); near_ += on && d < 90.f; in += on && d < 350.f; parked += !on; if (on) { pace += e.v->speed(); stuck += e.ai->blocked > 10.f; } }
+        FrameProfile mean; for (auto& f : profHistory) { mean.update += f.update / 240.f; mean.physics += f.physics / 240.f; mean.stream += f.stream / 240.f; }
+        LOGI("density %.0f: %d moving of %d, %d within 350 m, %d within 90 m, %d standing, %.1f m/s, %d stuck, sim %.2f ms, physics %.2f ms, stream %.2f ms, %d draws", gameTime, n, localCap, in, near_, parked, pace / std::max(1, n), stuck, mean.update, mean.physics, mean.stream, lastDraws); }
     if (n >= (racing() ? (traffic.maxCars < 24 ? 8 : 15) : localCap)) return;
     vec3 pos; float yaw; DriverAI ai;
     if (!traffic.pickSpawn(pp, vec3(cam.pos), cam.forward, traffic.filling ? 22.f : 50.f, traffic.maxCars < 24 ? 150.f : 180.f, aiRng, pos, yaw, ai)) return;
     if (racing() && raceRoad(vec2(pos.x, pos.z), 3.f)) return; // closed for the race
-    for (auto& e : vehicles) if (glm::length(e.v->position() - pos) < 14.f) return;
+    const bool open = traffic.busy && TrafficSystem::openRoad(world.data.edges[ai.edge]); const float pace = open ? 11.f : 0.f; const vec3 way(std::sin(yaw), 0, std::cos(yaw)); // busy: on an open road he comes in at speed, so nobody behind has to brake for him
+    for (auto& e : vehicles) { const vec3 r = e.v->position() - pos; if (glm::length(r) < 14.f) return; if (open && std::fabs(r.y) < 4.f && std::fabs(r.x * way.z - r.z * way.x) < 2.2f) { const float along = glm::dot(r, way), his = e.v->speed(); if (along > 0 ? along < 9.f + 1.25f * pace + std::max(0.f, pace * pace - his * his) / 10.f : -along < 9.f + 1.25f * his + std::max(0.f, his * his - pace * pace) / 10.f) return; } }
     RayHit g = physics.castRay(pos + vec3(0, 3.5f, 0), vec3(0, -1, 0), 10, true); // low enough to start under a tunnel roof
     if (g.hit) pos.y = g.point.y;
     const auto area = district_life::area(world.data.districtAt(pos.x,pos.z),pos.x,pos.z);
@@ -313,6 +317,7 @@ void Game::spawnTraffic(vec3 pp) {
         col = VehicleLibrary::randomPaint(*d, aiRng);
     }
     Vehicle* v = spawnVehicle(*d, pos + vec3(0, 0.15f, 0), yaw, col, -1);
+    if (pace > 0) { physics.bodies().ActivateBody(v->bodyId()); physics.bodies().SetLinearVelocity(v->bodyId(), toJ(way * pace)); }
     v->dress(aiRng);
     v->occupied = true; // someone is driving it (headlights at night, steering assist)
     traffic.assignTrip(ai,v->bodyId().GetIndexAndSequenceNumber());
@@ -2279,7 +2284,8 @@ std::string Game::pauseItemText(int i) const {
         case 9: snprintf(buf, sizeof(buf), "HDR white level: %d nits", g_settings.hdrPaper); return buf;
         case 10: return std::string("Trees and parked cars: ") + (g_settings.streets == 0 ? "Light" : "Full");
         case 11: { static const char* N[] = {"Close", "Medium", "Far"}; return std::string("Driving camera: ") + N[std::clamp(g_settings.carCamera, 0, 2)]; }
-        case 12: return "Reset to defaults";
+        case 12: { static const char* N[] = {"Normal", "Medium", "High", "Dense"}; return std::string("Traffic (test): ") + N[std::clamp(g_settings.busy, 0, 3)]; }
+        case 13: return "Reset to defaults";
         default: return "Back";
         }
     }
@@ -2365,7 +2371,8 @@ void Game::pauseActivate(int i, int dir) {
         case 9: g_settings.hdrPaper = std::clamp(g_settings.hdrPaper + dir * 20, 100, 400); break;
         case 10: g_settings.streets = g_settings.streets == 0 ? -1 : 0; break;
         case 11: g_settings.carCamera = cycle(std::clamp(g_settings.carCamera, 0, 2), 3, dir); break;
-        case 12: { // back to this device's defaults
+        case 12: g_settings.busy = cycle(std::clamp(g_settings.busy, 0, 3), 4, dir); break;
+        case 13: { // back to this device's defaults
             if (dir <= 0) return;
             Settings d;
             g_settings.antiAliasing = d.antiAliasing; g_settings.sharpness = d.sharpness;
@@ -2374,7 +2381,7 @@ void Game::pauseActivate(int i, int dir) {
 #endif
             g_settings.renderScale = d.renderScale; g_settings.shadows = d.shadows;
             g_settings.viewDistance = d.viewDistance; g_settings.fovOffset = d.fovOffset; g_settings.bloom = d.bloom; g_settings.vignette = d.vignette;
-            g_settings.streets = d.streets; g_settings.hdr = d.hdr; g_settings.hdrPeak = d.hdrPeak; g_settings.hdrPaper = d.hdrPaper;
+            g_settings.streets = d.streets; g_settings.busy = d.busy; g_settings.hdr = d.hdr; g_settings.hdrPeak = d.hdrPeak; g_settings.hdrPaper = d.hdrPaper;
             break;
         }
         default: if (dir > 0) openMenuPage(0); return;
@@ -2510,6 +2517,7 @@ void Game::drawPerfOverlay(float x, float y) {
     }
     const float n = 1.f / 240.f; const FrameProfile& gp = gpuShown; const VkExtent2D full = renderer->screenSize(); const float rs = renderer->currentScale();
     char t[5][160];
+    lastDraws = renderer->drawCalls;
     snprintf(t[0], sizeof t[0], "%.0f FPS   %d draws   %.1fM tris   %dx%d (%d%%)", fps, renderer->drawCalls, renderer->trianglesDrawn / 1e6, (int)(full.width * rs), (int)(full.height * rs), (int)std::lround(rs * 100));
     snprintf(t[1], sizeof t[1], "frame %.1f ms, worst %.1f", avg * n, worst);
     if (g_heat >= 0) snprintf(t[1] + strlen(t[1]), sizeof t[1] - strlen(t[1]), "   heat %d%%", (int)std::lround(g_heat * 100));

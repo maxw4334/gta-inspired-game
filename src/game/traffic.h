@@ -101,7 +101,9 @@ public:
     // Take up the lane closest to where the car is, going the way it points.
     void join(const Vehicle& v, DriverAI& ai) const;
     float localHour = 18.2f;
-    int maxCars = 20;
+    int maxCars = 20; int busy = 0; // busy: Settings::busy, or BK_BUSY
+    float more() const { static constexpr float PC[] = {1, 1.25f, 1.6f, 2}, PHONE[] = {1, 1.1f, 1.25f, 1.4f}; return (maxCars < 24 ? PHONE : PC)[busy]; }
+    static bool openRoad(const RoadEdge& e) { return e.type == RoadType::Highway || e.bridge || e.rural || e.tunnel; }
     // police cars running with sirens this frame (traffic pulls over for them)
     std::vector<TrafficBody> sirens;
     commute::View view,collect;

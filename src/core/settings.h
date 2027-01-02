@@ -30,6 +30,7 @@ struct Settings {
     int shadows = -1;       // 0 off, 1 low, 2 medium, 3 high, 4 ultra
     int viewDistance = -1;  // 0 near, 1 medium, 2 far, 3 max
     int streets = -1;       // 0 light, 1 full: how detailed the trees are and how many cars are parked
+    int busy = 0;           // a test: 0 the traffic as it is, 1 to 3 fuller roads and car parks
     int carCamera = 0;      // 0 close, 1 medium, 2 far
     int minimap = 0;        // 0 always, 1 only when there is something to find, 2 a compass instead
     bool cineBars = true;   // black bars while the car drives itself

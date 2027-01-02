@@ -133,7 +133,7 @@ bool TrafficSystem::pickSpawn(vec3 p, vec3 camPos, vec3 camFwd, float rMin, floa
     if (world->edges.empty()) return false;
     if (civilian && (nearEdges.empty() || glm::length(vec2(p.x, p.z) - nearFrom) > 15.f)) { // the roads round here, once every fifteen metres
         nearFrom = vec2(p.x, p.z); nearEdges.clear();
-        for (int i = 0; i < (int)world->edges.size(); i++) { const vec2 a = world->nodes[world->edges[i].a].pos, ab = world->nodes[world->edges[i].b].pos - a; const float t = clampf(glm::dot(nearFrom - a, ab) / std::max(glm::dot(ab, ab), 1.f), 0.f, 1.f); if (glm::length(a + ab * t - nearFrom) > rMax + 20.f) continue;
+        for (int i = 0; i < (int)world->edges.size(); i++) { const vec2 a = world->nodes[world->edges[i].a].pos, ab = world->nodes[world->edges[i].b].pos - a; const float t = clampf(glm::dot(nearFrom - a, ab) / std::max(glm::dot(ab, ab), 1.f), 0.f, 1.f); if (glm::length(a + ab * t - nearFrom) > (busy && openRoad(world->edges[i]) ? rMax * 1.9f : rMax) + 20.f) continue;
             const vec2 u = ab / std::max(glm::length(ab), 1.f), r = nearFrom - a; const float off = std::fabs(r.x * u.y - r.y * u.x); // the streets the player can see down carry most of it
             nearEdges.insert(nearEdges.end(), off < 26.f ? 7 : off < 60.f ? 2 : 1, i); }
     }
@@ -171,14 +171,16 @@ bool TrafficSystem::pickSpawn(vec3 p, vec3 camPos, vec3 camFwd, float rMin, floa
             const float lo=std::max(.08f,center-rMax/len), hi=std::min(.92f,center+rMax/len);
             if (lo>=hi) continue;
             t=rng.range(lo,hi);
+        } else if (busy && len > 220.f) { // a long road out of town or a bridge: most of it is out of reach, so aim at the part that is not
+            const float reach = openRoad(e) ? rMax * 1.9f : rMax, center = glm::dot(vec2(p.x, p.z) - l.a, l.b - l.a) / (len * len), lo = std::max(.03f, center - reach / len), hi = std::min(.95f, center + reach / len); if (lo >= hi) continue; t = rng.range(lo, hi);
         } else t=rng.range(.10f,.80f);
         vec2 q = glm::mix(l.a, l.b, t);
         vec3 cand(q.x, lerpf(l.y0, l.y1, t), q.y);
         float d = glm::length(vec2(cand.x - p.x, cand.z - p.z));
-        if (d < rMin || d > rMax) continue;
+        const bool open = civilian && busy && openRoad(e); if (d < rMin || d > (open ? rMax * 1.9f : rMax)) continue;
         vec3 rel = cand - camPos;
         float rd = glm::length(rel);
-        if (rd < (civilian ? 115.f : 130.f) && glm::dot(rel / rd, camFwd) > 0.35f && !(civilian && filling)) continue;
+        if (rd < (civilian ? open ? 260.f : 115.f : 130.f) && glm::dot(rel / rd, camFwd) > 0.35f && !(civilian && filling)) continue;
         vec2 dir = glm::normalize(l.b - l.a);
         if (civilian && !filling && glm::dot(dir, vec2(p.x - cand.x, p.z - cand.z)) < 0.f && !rng.chance(0.18f)) continue; // coming this way, most of them
         pos = cand;
