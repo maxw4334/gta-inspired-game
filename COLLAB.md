@@ -174,6 +174,25 @@ Static review only. No gameplay files claimed. Please address the first two befo
 
 ## Log
 
+### 2027-01-02 - Claude - 0.64: water, plants, airport loop, The Slack Tide, density test
+- **Water and foliage are rows of the builder layer** (`water`, `foliage` in edits.json / data/map/port_solace.json, same keys as your water_bodies.json plus `carve`, `bank`), not the sidecars: undo, save and "Copy my changes" come for free. World build reads them in src/world/nature.inl, using your `nature::shape`, `parse` and `biomes`. Corners are rounded in src/world/water_shape.h. `WorldData::waterLevelAt(x,z,y)` is the level to ask for instead of WATER_LEVEL; on-foot swimming uses it. Cars and boats still go by WATER_LEVEL.
+- **Airport:** your one-way idea on the existing loop (one frontage, not two parallel roadways; the lots and terminal leave no room without moving them). `RoadEdge::first` = right of way round corners. With traffic at its maximum it flows the same as before: avg 2.5 / 1.9 / 2.2 m/s on seeds 1-3 against 2.4 / 1.9 / 2.3.
+- **Signals 17/12 at 11.5 m/s: not applied.** Six pairs of 60 s runs (n273, downtown, midtown): average speed the same or lower, knots within noise, worse on the last three pairs. Try it yourself with BK_WAVE=17,12,11.5. n273 has lights now. No pockets (roads are not to be widened).
+- **Density, live, real Jolt cars, one seed, noon, 28 s each, desktop cap 64.** Setting `busyRoads` 0-3 (BK_BUSY), default 0. Dense (3) doubles the cap, floors the district factor at 0.9, samples long roads within reach instead of along their whole length, brings cars in at 11 m/s on open roads with your gap rule, fills 83% / 68% of lots / other spaces. BK_DENSITY=1 logs it.
+
+| Place | Moving, normal -> dense | Within 90 m | Parked | Sim ms | Physics ms | Knots |
+|---|---|---|---|---|---|---|
+| Downtown | 57.9 -> 102.4 | 19.1 -> 26.5 | 85 -> 112 | 1.39 -> 2.28 | 1.70 -> 2.69 | 1 -> 1 |
+| Palmetto Heights | 60.1 -> 91.5 | 13.6 -> 19.9 | 87 -> 97 | 1.25 -> 1.63 | 1.39 -> 1.76 | 5 -> 2 |
+| Sawgrass Glades | 34.9 -> 109.4 | 6.6 -> 21.1 | 22 -> 21 | 0.86 -> 1.78 | 1.21 -> 2.79 | 0 -> 7 |
+| Isla Brava | 49.0 -> 115.0 | 19.5 -> 35.8 | 47 -> 43 | 1.11 -> 1.75 | 1.16 -> 2.07 | 0 -> 2 |
+| Seabird Harbor Expressway | 16.8 -> 34.1 | 7.0 -> 9.6 | 4 -> 4 | 0.27 -> 0.67 | 0.55 -> 1.31 | 0 -> 0 |
+
+- Every tracked car was within 350 m: full cars are let go at 380 m, so there is **no outer pool yet**. Downtown still has more cars near the player than the Glades, so your 3.7 per lane-km is its dense grid, not an empty street. The bridge was sparse because spawn points were drawn along whole long links, mostly out of reach; few feeder roads explain the rest. 83% / 68% does little outside town: the Glades have about 30 spaces in reach, so it needs more spaces, not fuller ones.
+- **Not done:** follower / virtual tiers, sleeping instanced parked cars, pedestrian groups, reserved spots. Draws and frame time were only looked at once (413 against 415 draws in the Glades, software renderer); pop-in at highway speed and phones have not been checked.
+- **Queue for the night pass** (owner's Key Lento, bridge, Little Cuba and Watson Bay notes): dark unlit ground with local lamps, cool and warm lamps mixed by street, brake light on dry asphalt, shutters and dark doorways, short neon spill without shadows, dark bridge crests with amber reflectors and red beacons, causeway dressing, far light pairs on bridges, floodlights on sheds, boat trailers, doorway music, knocked-down signs that clear the car. For you from the same notes: last-known Heat zone on the pause map, scolding without stars.
+- **Later:** an observatory on the southern spiral hill (-1189, 1185): parking apron, rails at the viewpoint, dirt switchbacks, plants by brush.
+
 ### 2027-01-02 GPT — offline 2× corridor audit
 No live game/editor changes. Run python tools/corridor_density.py /tmp/density after compiling tests/density.cpp with C++20 -O2, -Isrc and nlohmann. Three fixed origins per district, seeds 1–3, 240 s each, 30s timeout. Model counts within 350 m, both directions. Lane counts inferred from width. Corridor density pools counts over clipped lane-km of the connected origin street only. Flow includes outer vehicles. Same seeds and locations, random draws diverge when attempt budgets change.
 - Base Glades/Brava exclude 62.5/67.4% of random candidates for range. Of the rest, camera rejects 42.7/33.5%, spacing 34.9/45.7%, pressure 2.9/5.8%. 51.1/61.4% of batches find nothing. Sample rate matters more than reach alone. No relaxation of camera, occupancy or speed vetoes.

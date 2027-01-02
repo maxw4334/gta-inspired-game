@@ -9,9 +9,10 @@ This is a personal test project and is not distributed.
 | ![Aerial](docs/aerial.jpg) | ![Night](docs/night.jpg) |
 | ![Coral Keys](docs/keys.jpg) | ![Touch controls](docs/touchcar.jpg) |
 
-## Status: version 0.63.0
+## Status: version 0.64.0
 
 Latest changes:
+- **0.64:** the World Builder draws water (lakes, creeks, canals and marsh patches with rounded edges, each at a height of its own, with the basin dug for it and a boat lane that turns red where a bridge is too low) and brushes on plants (marsh, coast, city and hills, with new mangroves, pines and sawgrass); one can swim in a lake that lies above the sea; the western marsh is brown and still instead of white with surf; The Slack Tide, a bar and grill on a deck over the water at Neon Beach; one way round the airport terminal; lights at a busy all-way stop; fuller roads and car parks as a test, off unless chosen.
 - **0.63:** fences that give way (chain link, wood, railings, site boards: some speed and a dent, and they lie flat where they stood); ways in from the road with the curb dropped for motels, gas stations, parking lots, workshops and yards; police who keep up outside the city, coming from ahead as well as from behind; Auto Drive that goes round what stands in its lane instead of giving up; calmer chrome and dashboards; sirens that step back while the dispatcher talks; no more wheels sinking into the Glades.
 - **0.62:** the Traffic view of the World Builder (flow and volume painted on every lane, the five worst jams, what holds them and what would help, where each car is going, which roads are too tight for which car); police who speak on the radio, four agencies with voices of their own; walls, houses and car bodies that muffle, five kinds of road under the tires; Auto Drive that slows for corners, goes round the block, turns round in dead ends and lets go only when one means it; readable gas station, diner and club signs; a calmer tunnel; getting out of a car without a stop.
 - **0.61:** sound that comes from where it is made (OpenAL Soft: distance, air, passing by, echoes of seven kinds of place, windows that muffle), an HRTF setting for headphones and a speaker test; the radio stays with the car one gets out of; every street has a name, on signs, GPS, dashboards and the police radio, and can be renamed in the World Builder; traffic that keeps right of way, stops for signs, backs up gently and has somewhere to go; fewer jams; yield, ALL-WAY and CROSS TRAFFIC signs; people on the beach; Y or Triangle in every prompt, tap for the car, hold for the rest.
@@ -50,7 +51,7 @@ Latest changes:
 - **0.31:** saves where you are, cover, bailing out of moving cars, locks, alarms and trackers on parked cars.
 - **0.30:** Fresh Coat Auto workshop: performance parts, paint, wheels, tint, owned cars.
 
-Next: the bank's back office and duffel bags, a waterfront deck restaurant, car windows that open.
+Next: night and dusk (darker unlit streets, lamps of two colors, brake lights on the asphalt, shutters, bridges led by the skyline), an observatory on the southern hill, the bank's back office and duffel bags.
 
 Working now:
 - **World:** a procedural 4×4 km map (seed 1337).
