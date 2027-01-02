@@ -61,28 +61,62 @@ struct Candidate {
     int edge,lane;
     float distance,forwardDot,occupancy,flow,limit,headway,rearGap;
     bool visible,blocked;
+    bool corridor=false;
+    float leaderSpeed=0,rearSpeed=0;
+};
+enum class Reject {Accepted,Range,Visible,Blocked,Pressure,Spacing};
+inline Reject check(const Candidate& c,bool extend,bool tune){
+    float dot=std::clamp(c.forwardDot,-1.f,1.f);
+    float reach=extend&&c.corridor?550+100*dot:250+100*dot;
+    if(c.distance<25||c.distance>reach)return Reject::Range;
+    if(c.visible)return Reject::Visible;
+    if(c.blocked)return Reject::Blocked;
+    if(c.occupancy>.60f||c.flow<.30f||c.limit<=0)return Reject::Pressure;
+    float front=3+1.5f*c.limit,rear=3+c.limit;
+    if(tune&&c.corridor){
+        // Match speed before inserting. Include differential stopping distance
+        // on both sides at 5 m/s², never shorten approach to a stationary stop.
+        float v=c.limit*std::clamp(c.flow,.55f,1.f);
+        front=4+1.25f*v+std::max(0.f,v*v-c.leaderSpeed*c.leaderSpeed)/10;
+        rear=4+1.25f*c.rearSpeed+std::max(0.f,c.rearSpeed*c.rearSpeed-v*v)/10;
+    }
+    return c.headway<front||c.rearGap<rear?Reject::Spacing:Reject::Accepted;
+}
+struct Audit {
+    unsigned counts[6]={};
+    unsigned batches=0,empty=0;
+
 };
 struct Bubble {
     float multiplier=1;
+    bool extend=false,tune=false;
+    int attempts(int active,float laneKm)const{
+        if(laneKm>=12||active>=target())return 2;
+        return std::clamp(2+(target()-active)/10,2,16);
+    }
     int target()const{return int(std::round(80*std::clamp(multiplier,1.f,3.f)));}
     // Input includes projected segment occupancy after this spawn and measured speed fraction
     // (empty = 1). Supply adjacent roads in the same batch, including offscreen at load.
-    int choose(const std::vector<Candidate>& candidates,int active)const{
+    int choose(const std::vector<Candidate>& candidates,int active,Audit* audit=nullptr)const{
         if(active>=target())return -1;
         int chosen=-1;
         float best=-std::numeric_limits<float>::infinity();
         for(int i=0;i<int(candidates.size());i++){
             auto& c=candidates[i];
             float dot=std::clamp(c.forwardDot,-1.f,1.f);
-            if(c.visible||c.blocked||c.distance<25||c.distance>250+100*dot||
-               c.occupancy>.60f||c.flow<.30f||c.limit<=0||c.headway<3+1.5f*c.limit||c.rearGap<3+c.limit)continue;
+            auto reason=check(c,extend,tune);
+            if(audit)++audit->counts[int(reason)];
+            if(reason!=Reject::Accepted)continue;
             float score=dot+.8f*c.flow-2*c.occupancy-.001f*c.distance;
             if(score>best){best=score;chosen=i;}
         }
+        if(audit){++audit->batches;audit->empty+=chosen<0;}
         return chosen;
     }
     Transform spawn(const Candidate& c,float along)const{
-        return {along,c.limit*std::clamp(c.flow,.55f,1.f),tier(c.distance,false,false,false)};
+        auto level=tier(c.distance,false,false,false);
+        if(extend&&c.corridor&&level==Tier::Dormant)level=Tier::Virtual;
+        return {along,c.limit*std::clamp(c.flow,.55f,1.f),level};
     }
 };
 enum class Mix {Daily,Pickup,BoxTruck,BoatTrailer,Airboat};
