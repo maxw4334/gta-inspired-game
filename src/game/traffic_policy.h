@@ -51,12 +51,14 @@ inline bool precedes(Arrival a,Arrival b){
     return std::abs(cross)>.3f?cross>0:a.serial<b.serial;
 }
 struct Stats {
+    bool is_bottleneck=false; // Snapshot vehicle count, not vehicles per hour.
     float flow_ratio=0,avg_wait=0;
     int volume=0,queued=0;
     std::string top_reason;
     std::map<std::string,int> reasons;
     void sample(float speed,float freeSpeed,float wait,const char* reason){
         ++volume;flow_ratio+=(std::clamp(speed/std::max(1.f,freeSpeed),0.f,1.f)-flow_ratio)/volume;
+        is_bottleneck=volume>=6&&flow_ratio<.45f;
         if(wait<=0)return;
         ++queued;avg_wait+=(wait-avg_wait)/queued;
         int count=++reasons[reason];
