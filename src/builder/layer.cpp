@@ -3,6 +3,7 @@
 #include "core/common.h"
 #include "world/prefabs.h"
 #include "world/terrain_edit.h"
+#include "builder/nature.h"
 #include <SDL3/SDL.h>
 #include <nlohmann/json.hpp>
 #include <algorithm>
@@ -16,6 +17,15 @@ static J row(const Note& n){J j{{"id",n.id},{"position",neat(n.position)},{"text
 static J row(const RoadRow& r){J p=J::array();for(auto& a:r.points)p.push_back(neat(a));J j{{"id",r.id},{"kind",r.kind},{"points",p}};if(r.radius>0)j["radius"]=r.radius;return j;}
 static J row(const GoneRow& g){J j{{"id",g.id},{"what",g.what},{"at",neat(g.at)}};if(!g.fill.empty())j["fill"]=g.fill;return j;}
 static J row(const GroundRow& r){J p=J::array();for(auto& a:r.path)p.push_back(neat(a));return {{"id",r.id},{"kind",r.kind},{"path",p},{"radius",std::round(double(r.radius)*100)/100},{"value",std::round(double(r.value)*1000)/1000}};}
+static J row(const WaterRow& w){J n=J::array();for(auto& a:w.nodes){if(w.spline)n.push_back({{"x",a[0]},{"z",a[1]},{"width",a[2]},{"depth",a[3]},{"surface_y",a[4]},{"flow_speed",a[5]}});else n.push_back({a[0],a[1]});}
+    J j{{"id",w.id},{"type",w.spline?"spline":"polygon"},{"preset",w.preset},{"carve",w.carve},{"bank",w.bank},{"nodes",n}};if(!w.spline&&!w.nodes.empty()){j["max_depth"]=w.nodes[0][3];j["surface_y"]=w.nodes[0][4];}if(w.channel)j["boat_channel"]=true;if(w.over)j["override_exclusions"]=true;return j;} // a row of GPT's water_bodies.json, and how it was dug
+static J row(const FoliageRow& f){return {{"id",f.id},{"biome",f.biome},{"path",f.path},{"radius",f.radius},{"density",f.density},{"scale",{f.smallest,f.biggest}},{"spacing",f.spacing},{"slope",f.slope},{"shoreline_hug",f.hug},{"erase",f.erase}};}
+static void get(const J& j,WaterRow& w){const auto b=nature::parse(j);w.id=b.id;w.preset=b.preset;w.spline=b.spline;w.channel=b.channel;w.over=b.overrideDry;w.carve=j.value("carve",true);w.bank=j.value("bank",.35f);for(auto& n:b.nodes)w.nodes.push_back({n.p.x,n.p.z,n.width,n.depth,n.y,n.speed});}
+static void get(const J& j,FoliageRow& f){j.at("id").get_to(f.id);j.at("biome").get_to(f.biome);j.at("path").get_to(f.path);j.at("radius").get_to(f.radius);f.density=j.value("density",.6f);if(j.contains("scale")){f.smallest=j["scale"].at(0);f.biggest=j["scale"].at(1);}f.spacing=j.value("spacing",3.f);f.slope=j.value("slope",30.f);f.hug=j.value("shoreline_hug",false);f.erase=j.value("erase",false);}
+static bool good(const WaterRow& w){for(auto& n:w.nodes){for(float f:n)if(!std::isfinite(f))return false;if(std::fabs(n[0])>2000||std::fabs(n[1])>2000||n[3]<.2f||n[3]>20||n[4]<-2||n[4]>60||(w.spline&&(n[2]<2||n[2]>120))||std::fabs(n[5])>6)return false;}return !w.id.empty()&&w.nodes.size()>=(w.spline?2u:3u)&&w.nodes.size()<=200&&w.bank>=.05f&&w.bank<=3;}
+static bool good(const FoliageRow& f){for(auto& p:f.path)if(!std::isfinite(p[0])||!std::isfinite(p[1])||std::fabs(p[0])>2040||std::fabs(p[1])>2040)return false;return !f.id.empty()&&!f.path.empty()&&f.path.size()<2000&&nature::biomes.count(f.biome)&&f.radius>=2&&f.radius<=150&&f.density>0&&f.density<=1&&f.spacing>=.5f&&f.spacing<=40&&f.slope>0&&f.slope<=80&&f.smallest>=.2f&&f.biggest<=3&&f.smallest<=f.biggest;}
+bool same(const WaterRow& a,const WaterRow& b){return a.id==b.id&&a.preset==b.preset&&a.spline==b.spline&&a.channel==b.channel&&a.over==b.over&&a.carve==b.carve&&a.bank==b.bank&&a.nodes==b.nodes;}
+bool same(const FoliageRow& a,const FoliageRow& b){return a.id==b.id&&a.biome==b.biome&&a.path==b.path&&a.radius==b.radius&&a.density==b.density&&a.smallest==b.smallest&&a.biggest==b.biggest&&a.spacing==b.spacing&&a.slope==b.slope&&a.hug==b.hug&&a.erase==b.erase;}
 static J row(const NameRow& n){return {{"id",n.id},{"root",n.root},{"suffix",n.suffix},{"locked",n.locked}};}
 static void get(const J& j,NameRow& n){j.at("id").get_to(n.id);j.at("root").get_to(n.root);n.suffix=j.value("suffix",std::string());n.locked=j.value("locked",true);}
 static bool good(const NameRow& n){return !n.id.empty()&&n.root.size()<=40&&n.suffix.size()<=20&&std::none_of(n.root.begin(),n.root.end(),[](char c){return (unsigned char)c<32;});}
@@ -45,7 +55,7 @@ template<class T> static void over(std::vector<T>& v,const J& j,const char* key,
     }
 }
 static void read(Layer& l,const std::string& text,const char* what){
-    try{J j=J::parse(text);over(l.objects,j,"placed","removed");over(l.notes,j,"notes","removedNotes");over(l.roads,j,"roads","removedRoads");over(l.gone,j,"gone","notGone");over(l.ground,j,"ground","removedGround");over(l.names,j,"streets","unnamedStreets");}catch(const std::exception& e){LOGE("%s: %s",what,e.what());}
+    try{J j=J::parse(text);over(l.objects,j,"placed","removed");over(l.notes,j,"notes","removedNotes");over(l.roads,j,"roads","removedRoads");over(l.gone,j,"gone","notGone");over(l.ground,j,"ground","removedGround");over(l.names,j,"streets","unnamedStreets");over(l.waters,j,"water","removedWater");over(l.foliage,j,"foliage","removedFoliage");}catch(const std::exception& e){LOGE("%s: %s",what,e.what());}
 }
 Layer shipped(){Layer l;std::string s;if(loadGameFile("data/map/port_solace.json",s))read(l,s,"port_solace.json");return l;}
 std::string editsPath(){return userDataPath("maps/port_solace/edits.json");}
@@ -62,7 +72,7 @@ template<class T> static void differ(J& j,const std::vector<T>& was,const std::v
     for(auto& a:was)if(std::none_of(now.begin(),now.end(),[&](auto& b){return b.id==a.id;}))del.push_back(a.id);
     j[key]=add;j[gone]=del;
 }
-std::string changesJson(const Layer& l){const Layer was=shipped();J j;j["version"]=2;j["map"]="port_solace";differ(j,was.objects,l.objects,"placed","removed");differ(j,was.notes,l.notes,"notes","removedNotes");differ(j,was.roads,l.roads,"roads","removedRoads");differ(j,was.gone,l.gone,"gone","notGone");differ(j,was.ground,l.ground,"ground","removedGround");differ(j,was.names,l.names,"streets","unnamedStreets");return j.dump(1);}
+std::string changesJson(const Layer& l){const Layer was=shipped();J j;j["version"]=2;j["map"]="port_solace";differ(j,was.objects,l.objects,"placed","removed");differ(j,was.notes,l.notes,"notes","removedNotes");differ(j,was.roads,l.roads,"roads","removedRoads");differ(j,was.gone,l.gone,"gone","notGone");differ(j,was.ground,l.ground,"ground","removedGround");differ(j,was.names,l.names,"streets","unnamedStreets");differ(j,was.waters,l.waters,"water","removedWater");differ(j,was.foliage,l.foliage,"foliage","removedFoliage");return j.dump(1);}
 bool saveEdits(const Layer& l,std::string& why){
     const std::string path=editsPath(),next=path+".new",text=changesJson(l);
     SDL_CreateDirectory(userDataPath("maps").c_str());SDL_CreateDirectory(userDataPath("maps/port_solace").c_str());
@@ -80,6 +90,8 @@ std::string describe(const Layer& l){
     if(!n)s+="- nothing placed or moved\n";
     if(!l.roads.empty()){s+="Roads\n";for(auto& r:l.roads){auto* k=roadKind(r.kind);auto& a=r.points.front();auto& z=r.points.back();if(const int q=groundKind(r.kind);q>=0&&r.points.size()>2)snprintf(b,sizeof b,"- %s with %zu corners, at %.0f, %.0f\n",GROUND_KINDS[q].name,r.points.size(),a[0],a[2]);else if(q>=0)snprintf(b,sizeof b,"- %s, %.0f x %.0f m, at %.0f, %.0f\n",GROUND_KINDS[q].name,std::fabs(a[0]-z[0]),std::fabs(a[2]-z[2]),(a[0]+z[0])/2,(a[2]+z[2])/2);else if(r.kind=="roundabout")snprintf(b,sizeof b,"- roundabout, radius %.0f m, at %.0f, %.0f\n",r.radius,a[0],a[2]);else{float d=0;for(size_t i=1;i<r.points.size();i++)d+=std::hypot(r.points[i][0]-r.points[i-1][0],r.points[i][2]-r.points[i-1][2]);snprintf(b,sizeof b,"- %s, %.0f m, from %.0f, %.0f to %.0f, %.0f\n",k?k->name:r.kind.c_str(),d,a[0],a[2],z[0],z[2]);}s+=b;}}
     if(!l.gone.empty()){int m[3]{};for(auto& g:l.gone)if(g.what=="kind"){snprintf(b,sizeof b,"Road at %.0f, %.0f made into: %s\n",g.at[0],g.at[2],roadKind(g.fill)?roadKind(g.fill)->name:"");s+=b;}else if(g.what=="height"){snprintf(b,sizeof b,"Bridge at %.0f, %.0f: %.1f m high\n",g.at[0],g.at[2],g.at[1]);s+=b;}else if(g.what=="junction"){snprintf(b,sizeof b,"Junction at %.0f, %.0f: %s\n",g.at[0],g.at[2],ruleKind(g.fill)?ruleKind(g.fill)->name:"");s+=b;}else m[g.what=="road"?1:g.what=="prop"?2:0]++;snprintf(b,sizeof b,"Bulldozed: %d buildings and lots, %d stretches of road, %d small things\n",m[0],m[1],m[2]);s+=b;}
+    if(!l.waters.empty()){s+="Water\n";for(auto& w:l.waters){snprintf(b,sizeof b,"- %s, %s, %zu points from %.0f, %.0f, surface at %.1f m, %.1f m deep%s\n",w.spline?"creek or canal":"lake",w.preset.c_str(),w.nodes.size(),w.nodes[0][0],w.nodes[0][1],w.nodes[0][4],w.nodes[0][3],w.channel?", for boats":"");s+=b;}}
+    if(!l.foliage.empty()){s+="Plants\n";for(auto& f:l.foliage){snprintf(b,sizeof b,"- %s at %.0f, %.0f, brush %.0f m\n",f.erase?"thinned out":f.biome.c_str(),f.path[0][0],f.path[0][1],f.radius);s+=b;}}
     if(!l.ground.empty()){s+="Ground\n";for(auto& g:l.ground){snprintf(b,sizeof b,"- %s at %.0f, %.0f, brush %.0f m, %.1f m\n",terrain::KINDS[std::max(0,terrain::kindOf(g.kind))].name,g.path[0][0],g.path[0][2],g.radius,g.value);s+=b;}}
     if(!l.names.empty()){s+="Street names\n";for(auto& q:l.names){snprintf(b,sizeof b,"- %s: %s %s%s\n",q.id.c_str(),q.root.c_str(),q.suffix.c_str(),q.locked?" (locked)":"");s+=b;}}
     s+="Notes\n";n=0;for(auto& a:l.notes)if(!a.done){n++;snprintf(b,sizeof b,"%d. at %.0f, %.0f: ",n,a.position[0],a.position[2]);s+=b+a.text+"\n";}
@@ -103,6 +115,8 @@ MapEdits editsOf(const Layer& l){
     for(auto& g:l.gone)if(g.what=="kind")e.upgrades.push_back({{g.at[0],g.at[2]},g.fill,g.at[1]>.5f});else if(g.what=="height")e.levels.push_back({{g.at[0],g.at[2]},g.at[1]});else if(g.what=="junction"){if(auto* k=ruleKind(g.fill))e.rules.push_back({{g.at[0],g.at[2]},k->control});}else e.gone.push_back({g.what=="road"?MapEdits::Gone::Road:g.what=="prop"?MapEdits::Gone::Prop:MapEdits::Gone::Building,{g.at[0],g.at[2]},groundKind(g.fill)});
     for(auto& q:l.names)e.names.push_back({q.id,q.root,q.suffix,q.locked});
     for(auto& g:l.ground){MapEdits::Stroke s{g.id,g.kind,{},g.radius,g.value};for(auto& p:g.path)s.path.push_back({p[0],p[2]});e.ground.push_back(s);}
+    for(auto& w:l.waters){MapEdits::Water o{w.id,w.preset,w.spline,w.channel,w.over,w.carve,w.bank,{}};for(auto& n:w.nodes)o.nodes.push_back({{n[0],n[1]},n[2],n[3],n[4],n[5]});e.waters.push_back(o);}
+    for(auto& f:l.foliage){MapEdits::Foliage o{f.id,f.biome,{},f.radius,f.density,f.smallest,f.biggest,f.spacing,f.slope,f.hug,f.erase};for(auto& p:f.path)o.path.push_back({p[0],p[1]});e.foliage.push_back(o);}
     return e;
 }
 std::vector<Placed> placedOf(const Layer& l){

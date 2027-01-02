@@ -1,4 +1,5 @@
 #pragma once
+#include "builder/nature.h"
 #include "game/swimming.h"
 // Deterministic generation of the map: a Florida-style state with a mainland city,
 // a barrier-island beach strip, glades to the west and a chain of keys to the south-east.
@@ -94,6 +95,8 @@ struct WorldData {
     struct Street { vec2 a, b; float y, width; bool fixed; }; std::vector<Street> streets; // the city's own roads before any edit: what the bulldozer goes by
     std::vector<Placed> placed;
     std::vector<swimming::Pool> pools;
+    struct Water { builder::nature::Body body; vec2 mn{0}, mx{0}; bool carve = true, over = false; float bank = 0.35f; }; std::vector<Water> waters; MeshBuilder waterMesh[4]; // drawn by hand: nature.inl
+    float waterLevelAt(float x, float z, float y) const; // how high the water stands here: the sea, or a lake of its own; y: how high the one who asks is
     std::vector<float> height;       // HM_N*HM_N, final (roads flattened)
     std::vector<uint8_t> district;   // HM_N*HM_N
     std::vector<RoadNode> nodes;

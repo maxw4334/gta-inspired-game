@@ -9,6 +9,7 @@
 #include "builder/streets.h"
 #include "builder/coupling.h"
 #include "builder/lot_access.h"
+#include "world/water_shape.h"
 #include <memory>
 #include <functional>
 #include "world/aircraft.h"
@@ -1946,6 +1947,7 @@ void buildRoadEdge(Gen& g, const RoadEdge& e) {
 #include "world/junctions.inl"
 #include "world/airfield.inl"
 #include "airport/build.inl"
+#include "world/nature.inl"
 
 void buildIntersection(Gen& g, const RoadNode& n) {
     if (n.bridge || n.through || n.degree < 3 || n.ring) return;
@@ -2225,6 +2227,11 @@ void buildMinimap(Gen& g) {
 } // namespace
 
 // ------------------------------------------------------------------ WorldData
+float WorldData::waterLevelAt(float x, float z, float y) const {
+    float best = WATER_LEVEL; if (waters.empty()) return best; const float h = heightAt(x, z);
+    for (auto& w : waters) { if (x < w.mn.x || x > w.mx.x || z < w.mn.y || z > w.mx.y) continue; const auto s = builder::nature::shape(w.body, {x, z}); if (s.inset > 0 && s.surface > h && s.surface > best && y < s.surface + 3.f) best = s.surface; }
+    return best;
+}
 float WorldData::heightAt(float x, float z) const {
     float fx = (x - HM_ORIGIN) / HM_STEP, fz = (z - HM_ORIGIN) / HM_STEP;
     int i = (int)std::floor(fx), j = (int)std::floor(fz);
@@ -2796,7 +2803,7 @@ void generateWorld(WorldData& w, uint32_t seed, const MapEdits* edits) {
             for (int k = 0; k <= 8; k++) { vec2 q = glm::mix(A->pos, B->pos, k / 8.f); hs += " " + std::to_string(w.heightAt(q.x, q.y) - lerpf(A->y, B->y, k / 8.f)).substr(0, 5); }
             LOGI("after: ramp %.0f,%.0f terrain-road:%s", A->pos.x, A->pos.y, hs.c_str());
         }
-    g.scatter = false; layAreas(g); clearProps(g);
+    g.scatter = false; layAreas(g); clearProps(g); plantBrushed(g); surfaceWaters(g);
     buildTerrain(g);
     if (getenv("BK_RAMP_TRACE")) {
         vec2 q(620, -1125);

@@ -31,7 +31,7 @@ private:
     struct Ray { vec3 from, dir; };
     struct Hit { bool on = false; vec3 at{0}, normal{0, 1, 0}; };
     enum class Pick { None, Placed, Note, Building, Road, Mark, Drawn, Junction };
-    enum class Mode { Select, Bulldoze, Roads, Ground };
+    enum class Mode { Select, Bulldoze, Roads, Ground, Water, Foliage };
     map_authoring::Panel author; // GPT's mission editor
     Game game; Renderer* renderer = nullptr; Input* input = nullptr; SDL_Window* window = nullptr;
     builder::Layer layer, saved; std::vector<builder::Layer> past, ahead;
@@ -52,6 +52,9 @@ private:
     int liftNode = -1; float liftFrom = 0, liftTo = 0; vec2 liftMouse{0}; std::vector<int> bridgeNodes() const; bool bridgeHandles(); void setHeight(vec2 at, float y);
     // the brush for the ground
     int brush = 0; float brushSize = 24, brushForce = 2; std::vector<vec3> stroke; std::vector<float> coming; void groundTool(); void groundPanel();
+    // lakes, creeks and trees (nature_tool.cpp)
+    builder::WaterRow pond; int waterShape = 0; float stampR = 14, surfaceWish = 2, wish[3] = {12, 1.8f, .3f}; /* width, depth, flow */ bool waterAuto = true; std::string waterPicked; int waterNode = -1; builder::Layer waterBefore; void waterTool(); void waterPanel(); void waterDraw(const builder::WaterRow& w, uint32_t col, bool closed, bool boats); builder::WaterRow* water(); void waterDone();
+    builder::FoliageRow plants; std::vector<vec2> brushing; void foliageTool(); void foliagePanel();
     std::string toast; float toastT = 0; float ui = 1;
     // the view
     vec3 target{0}; float yaw = PI, pitch = -0.9f, dist = 120; vec2 mouse{0}; bool flying = false; float fov = 0.9f; mat4 view{1.f}, proj{1.f}; vec3 eye{0};

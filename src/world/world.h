@@ -62,7 +62,7 @@ private:
     std::vector<std::vector<int>> lampCells; // by chunk
     Voxels voxels;                           // for bounced light on desktops
     GpuMesh* lampMesh = nullptr;
-    std::vector<GpuMesh*> signMesh;
+    std::vector<GpuMesh*> signMesh; GpuMesh* waterMesh[4]{}; void raiseWaters(Renderer& r) { for (int k = 0; k < 4; k++) { r.destroyMesh(waterMesh[k]); waterMesh[k] = data.waterMesh[k].empty() ? nullptr : r.createMesh(data.waterMesh[k]); data.waterMesh[k] = {}; } }
     JPH::BodyID standPost(Physics& p, const Lamp& l) const;
     GpuMesh* plantMesh[(int)PlantKind::COUNT][PLANT_SHAPES][PLANT_LODS]{};
     GpuMesh* grassMesh[GRASS_SHAPES]{};

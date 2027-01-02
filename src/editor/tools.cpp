@@ -18,7 +18,7 @@ bool pressed(const char* s, bool on, ImVec2 size = {0, 0}) { if (on) ImGui::Push
 void soft(const char* s) { ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.66f, 0.72f, 0.80f, 1)); ImGui::TextWrapped("%s", s); ImGui::PopStyleColor(); }
 }
 
-void Editor::setMode(Mode m) { mode = m; holding.clear(); noting = false; bends.clear(); stroke.clear(); coming.clear(); boxing = false; aimed.clear(); if (m != Mode::Select) pick = Pick::None; }
+void Editor::setMode(Mode m) { mode = m; holding.clear(); noting = false; bends.clear(); stroke.clear(); coming.clear(); pond.nodes.clear(); brushing.clear(); waterPicked.clear(); waterNode = -1; boxing = false; aimed.clear(); if (m != Mode::Select) pick = Pick::None; }
 float Editor::groundAt(vec2 p) { const RayHit h = game.physics.castRay(vec3(p.x, 90, p.y), vec3(0, -1, 0), 140, true); return std::max(h.hit ? h.point.y : 0.f, WATER_LEVEL); }
 
 // ------------------------------------------------------------------ bridges, up and down

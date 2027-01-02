@@ -691,13 +691,14 @@ void Game::fixedStep(float dt) {
         const vec3 here = player.position();
         if (player.enabled && wastedTimer < 0 && bustedTimer < 0 && !tumble.down && transfer.remaining <= 0) {
             const swimming::Pool* basin = nullptr;
+            const float level = world.data.waterLevelAt(here.x,here.z,here.y); // the sea, or a lake with a level of its own
             if (here.y > WATER_LEVEL) for (const auto& pool : world.data.pools)
                 if (pool.contains(here.x,here.y,here.z)) { basin = &pool; break; }
-            const float depth = WATER_LEVEL-world.data.heightAt(here.x,here.z);
+            const float depth = level-world.data.heightAt(here.x,here.z);
             const float along = world.data.tunnel.along({here.x,here.z},0.8f);
             // A swimmer can cross the roofed section on the surface.
             const bool tunnel = along >= 0 && (here.y < -3.f || !world.data.tunnel.covered(here));
-            swim.update(dt,here.y-WATER_LEVEL,depth,basin,tunnel,mv.x,mv.y,sprint,here.x,here.z);
+            swim.update(dt,here.y-level,depth,basin,tunnel,mv.x,mv.y,sprint,here.x,here.z);
             if (swim.climb > 0) { // out over the side: facing it, hands on the rim
                 const float dx = basin ? basin->halfX - std::fabs(here.x - basin->x) : 0.f, dz = basin ? basin->halfZ - std::fabs(here.z - basin->z) : 0.f;
                 swimRim = std::max(0.f, swim.nx != 0 ? dx : dz);
@@ -716,9 +717,9 @@ void Game::fixedStep(float dt) {
         player.pose.swim = swim.blend; player.fixedUpdate(dt, mv, sprint, jumpQueued && wastedTimer < 0, strafe, face);
         if (swim.active && !swim.pool && !swim.wading) {
             vec3 p = player.position();
-            float depth = WATER_LEVEL-world.data.heightAt(p.x,p.z);
+            const float level = world.data.waterLevelAt(p.x,p.z,p.y); float depth = level-world.data.heightAt(p.x,p.z);
             if (depth >= 0.68f) {
-                float y = WATER_LEVEL + swim.floatHeight(depth);
+                float y = level + swim.floatHeight(depth);
                 if (p.y < y-0.016f) {
                     // Keep horizontal contacts resolved by the normal character sweep.
                     vec3 velocity = player.velocity;
@@ -1196,10 +1197,10 @@ void Game::update(float dt) {
         swim = {};
         player.teleport(world.nearestRoadPoint(pp), player.yaw);
         showToast("Back on shore");
-    } else if (!underground && pp.y < WATER_LEVEL-2.f && wastedTimer < 0 && !tumble.down) {
+    } else if (const float level = world.data.waterLevelAt(pp.x,pp.z,pp.y); !underground && pp.y < level-2.f && wastedTimer < 0 && !tumble.down) {
         if (current) { exitVehicle(); transfer.remaining = 0; }
         vec3 surface = player.position();
-        surface.y = std::max(WATER_LEVEL-1.26f,world.data.heightAt(surface.x,surface.z)+0.05f);
+        surface.y = std::max(level-1.26f,world.data.heightAt(surface.x,surface.z)+0.05f);
         player.teleport(surface,player.yaw);
     }
 
