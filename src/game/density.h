@@ -64,10 +64,25 @@ struct Candidate {
     bool corridor=false;
     float leaderSpeed=0,rearSpeed=0;
 };
+// Corridor distances in metres from player. Use travel heading, not camera yaw.
+struct CorridorRange {
+    static constexpr float spawn_ahead=650, spawn_behind=450;
+    static constexpr float despawn_ahead=750, despawn_behind=550;
+    static constexpr float promote=350, demote=375;
+    static constexpr float protection_s=2, hidden_s=1;
+    static constexpr float radius(float dot,float behind,float ahead){
+        return behind+(ahead-behind)*(.5f+.5f*std::clamp(dot,-1.f,1.f));
+    }
+    static constexpr float spawn(float dot){return radius(dot,spawn_behind,spawn_ahead);}
+    static constexpr float despawn(float dot){return radius(dot,despawn_behind,despawn_ahead);}
+};
+static_assert(CorridorRange::demote<CorridorRange::spawn_behind);
+static_assert(CorridorRange::despawn_ahead>CorridorRange::spawn_ahead &&
+              CorridorRange::despawn_behind>CorridorRange::spawn_behind);
 enum class Reject {Accepted,Range,Visible,Blocked,Pressure,Spacing};
 inline Reject check(const Candidate& c,bool extend,bool tune){
     float dot=std::clamp(c.forwardDot,-1.f,1.f);
-    float reach=extend&&c.corridor?550+100*dot:250+100*dot;
+    float reach=extend&&c.corridor?CorridorRange::spawn(dot):250+100*dot;
     if(c.distance<25||c.distance>reach)return Reject::Range;
     if(c.visible)return Reject::Visible;
     if(c.blocked)return Reject::Blocked;
@@ -117,6 +132,53 @@ struct Bubble {
         auto level=tier(c.distance,false,false,false);
         if(extend&&c.corridor&&level==Tier::Dormant)level=Tier::Virtual;
         return {along,c.limit*std::clamp(c.flow,.55f,1.f),level};
+    }
+};
+// Opt-in ONLY for accepted extended corridor candidates. Never run the legacy
+// 380 m erase, generic tier(), or a second integration pass on a managed ID.
+// One owner updates the same route cursor, transform and longitudinal speed.
+// Active -> Outer is an ownership transfer, not a new spawn or new trip.
+enum class Pool {Active,Outer,Released};
+enum class Lamps {None,HeadPair,TailPair};
+struct CorridorTrack {
+    std::uint64_t id;
+    Follower motion;
+    Pool pool;
+    float age=0,outsideHidden=0;
+
+    // Precondition: Bubble::choose accepted c with extend && c.corridor.
+    static CorridorTrack begin(std::uint64_t key,const Bubble& b,const Candidate& c,float along){
+        return {key,{b.spawn(c,along)},c.distance<=CorridorRange::promote?Pool::Active:Pool::Outer};
+    }
+    // Call once per simulation tick BEFORE culling. Visibility includes lamps
+    // and trailing rig. Keep a held/mission vehicle in full simulation.
+    Pool update(float dt,float distance,float forwardDot,bool visible,bool pinned=false){
+        if(pool==Pool::Released)return pool;
+        float elapsed=std::max(0.f,dt);
+        age+=elapsed;
+        if(pinned||distance<=CorridorRange::promote)pool=Pool::Active;
+        else if(distance>=CorridorRange::demote)pool=Pool::Outer;
+        bool outside=pool==Pool::Outer&&!visible&&distance>CorridorRange::despawn(forwardDot);
+        outsideHidden=outside?outsideHidden+elapsed:0;
+        if(age>=CorridorRange::protection_s&&outsideHidden>=CorridorRange::hidden_s){
+            pool=Pool::Released;
+            motion.pose.level=Tier::Dormant;
+        }else{
+            motion.pose.level=pool==Pool::Outer?Tier::Virtual:
+                tier(std::min(distance,CorridorRange::promote),visible,pinned,false,motion.pose.level);
+        }
+        return pool;
+    }
+    // One continuous lane-distance cursor across all bridge spans. Sample
+    // geometry at pose.along. Gap includes downstream stop/queue, not tile seams.
+    void advanceOuter(float dt,float limit,float gap){
+        if(pool==Pool::Outer)motion.step(dt,limit,gap);
+    }
+    // Pass dot(vehicle forward, unit vector toward eye). Renderer anchors
+    // rear pair at the last trailer axle/tail and suppresses duplicate lamps.
+    Lamps bridgeLights(bool trial,bool night,bool onSpan,bool inView,bool occluded,float facingEye)const{
+        if(pool!=Pool::Outer||!trial||!night||!onSpan||!inView||occluded)return Lamps::None;
+        return facingEye>=0?Lamps::HeadPair:Lamps::TailPair;
     }
 };
 enum class Mix {Daily,Pickup,BoxTruck,BoatTrailer,Airboat};
