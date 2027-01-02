@@ -1,0 +1,19 @@
+{
+  "version":1,"enabled":false,"units":"metres XZ, +Z south",
+  "psia":{
+    "tie_in":[1480,-893],"reuse":"psia0","replace_after_bridge":true,
+    "one_way":[
+      {"id":"south","street_id":"psia2","lanes":2,"points":[[1480,-893],[1500,-885],[1508,-865],[1508,-765],[1516,-745],[1536,-735],[1575,-735]]},
+      {"id":"arrivals","street_id":"psia4","lanes":2,"points":[[1575,-735],[1608,-735],[1624,-749],[1628,-766],[1628,-778],[1628,-1008],[1628,-1022],[1618,-1043],[1592,-1050],[1575,-1050]],"curb":"right","loading_z":[-990,-795],"through_lane":0},
+      {"id":"departures","street_id":"psia5","lanes":2,"points":[[1575,-735],[1594,-751],[1606,-768],[1606,-778],[1606,-1008],[1606,-1022],[1595,-1038],[1575,-1050]],"curb":"right","loading_z":[-990,-795],"through_lane":0,"pedestrian_overpass_z":-893},
+      {"id":"north","street_id":"psia1","lanes":2,"points":[[1575,-1050],[1536,-1050],[1516,-1040],[1508,-1020],[1508,-921],[1500,-901],[1480,-893]]},
+      {"id":"parking","street_id":"psia7","lanes":1,"points":[[1575,-735],[1575,-1050]],"serves":["rental","long_stay"]},
+      {"id":"recirculate","street_id":"psia6","lanes":1,"points":[[1536,-1050],[1548,-1035],[1548,-750],[1536,-735]]}
+    ],
+    "service":{"two_way":true,"street_id":"psia8","points":[[1575,-735],[1592,-700],[1625,-670],[1686,-670],[1700,-670],[1700,-765]],"gate":[1686,-670],"restricted_after_gate":true,"apron_only":true,"aircraft_on_existing_taxiways":true},
+    "merge_rule":"yield_to_occupied_lane","loading_dwell_s":[8,18]
+  },
+  "signals":{"cycle":38.2,"amber":3.2,"all_red":1.4,"wave_mps":11.5,"main_green":17,"cross_green":12,"corridors":["s11","s121","s22","s47"],"pocket_m":32,"candidate_control":{"n273":"lights"}},
+  "spillback":{"bridge_node":"n343","exit_buffer_m":3,"min_receiving_slots":2,"flush_below_slots":2,"max_extension_s":4,"meter_entries_only":true},
+  "stress":{"seconds":240,"seeds":[1,2,3],"multipliers":[1,1.5,2,3]}
+}

@@ -53,7 +53,7 @@ void Settings::load() {
 #endif
     phoneShadows = 1;
     viewDistance = j.value("viewDistance", viewDistance);
-    streets = j.value("streets", streets);
+    streets = j.value("streets", streets); busy = std::max(0, std::min(3, j.value("busyRoads", busy)));
     fovOffset = j.value("fovOffset", fovOffset); carCamera = j.value("carCamera", carCamera); minimap = j.value("minimap", minimap); aimAssist = j.value("aimAssist", aimAssist); fuel = j.value("fuel", fuel); cineBars = j.value("cineBars", cineBars); esc = std::min(2, std::max(0, j.value("esc", esc)));
     bloom = j.value("bloom", bloom);
     vignette = j.value("vignette", vignette);
@@ -64,7 +64,7 @@ void Settings::save() const {
     nlohmann::json j = {{"sfxVolume", levels.sfx}, {"musicVolume", levels.music}, {"carVolume", levels.cars},
                        {"radioEnabled", radioEnabled}, {"hrtf", hrtf}, {"perfOverlay", perfOverlay}, {"vsync", vsync}, {"pacing", pacing}, {"fpsLimit", fpsLimit},
                        {"antiAliasing", antiAliasing}, {"sharpness", sharpness}, {"renderScale", renderScale}, {"shadows", shadows}, {"phoneShadows", 1},
-                       {"viewDistance", viewDistance}, {"streets", streets}, {"fovOffset", fovOffset}, {"carCamera", carCamera}, {"minimap", minimap}, {"aimAssist", aimAssist}, {"fuel", fuel}, {"cineBars", cineBars}, {"esc", esc}, {"bloom", bloom}, {"vignette", vignette},
+                       {"viewDistance", viewDistance}, {"streets", streets}, {"busyRoads", busy}, {"fovOffset", fovOffset}, {"carCamera", carCamera}, {"minimap", minimap}, {"aimAssist", aimAssist}, {"fuel", fuel}, {"cineBars", cineBars}, {"esc", esc}, {"bloom", bloom}, {"vignette", vignette},
                        {"hdr", hdr}, {"hdrPeak", hdrPeak}, {"hdrPaper", hdrPaper}};
 #if !defined(__ANDROID__)
     j["lighting"]={{"ssr",lighting.ssr},{"gi",lighting.gi},{"rtReflections",lighting.rtReflections},

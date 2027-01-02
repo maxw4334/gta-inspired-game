@@ -43,7 +43,7 @@ void World::replace(Renderer& r, Physics& p, Next& n) {
     while (!flat.empty()) dropFlat(r, flat.size() - 1); for (int i = 0; i < CHUNKS * CHUNKS; i++) if (n.sums[i].mesh[7] != sums[i].mesh[7] || n.sums[i].mesh[8] != sums[i].mesh[8]) takeFences(data.chunks[i / CHUNKS][i % CHUNKS], i); for (int i = 0; i < CHUNKS * CHUNKS; i++) { auto& f = fences[i]; if (!f.down.empty()) { std::fill(f.down.begin(), f.down.end(), 0); } raiseFences(r, p, i); data.chunks[i / CHUNKS][i % CHUNKS].fence[0] = {}; data.chunks[i / CHUNKS][i % CHUNKS].fence[1] = {}; } mapFences();
     for (auto& row : data.chunks) for (auto& c : row) { c.terrain[0] = {}; c.terrain[1] = {}; c.main = {}; c.farMesh = {}; c.detail = {}; c.front = {}; c.trim = {}; }
     p.removeBody(ground); ground = p.addHeightfield(data.height, HM_N, HM_ORIGIN, HM_STEP); std::vector<uint16_t> half(data.height.size()); for (size_t i = 0; i < half.size(); i++) half[i] = toHalf(data.height[i]); r.setHeightmap(half, HM_N, HM_ORIGIN, HM_N * HM_STEP, WATER_LEVEL);
-    buildRoadCells(); for (auto& g : grassCells) g.x = INT_MIN; sums = std::move(n.sums); before.clear(); parkingBefore.clear(); setPlaced(r, p, keep); drawPlaced(); r.setMapImage(data.mapImage, WorldData::MAP_RES, WorldData::MAP_RES); LOGI("World replaced in %.0f ms, %d blocks changed", nowMs() - t, changed);
+    buildRoadCells(); for (auto& g : grassCells) g.x = INT_MIN; sums = std::move(n.sums); before.clear(); parkingBefore.clear(); setPlaced(r, p, keep); raiseWaters(r); drawPlaced(); r.setMapImage(data.mapImage, WorldData::MAP_RES, WorldData::MAP_RES); LOGI("World replaced in %.0f ms, %d blocks changed", nowMs() - t, changed);
 }
 
 bool World::init(Renderer& r, Physics& p, uint32_t seed) {
@@ -100,7 +100,7 @@ bool World::init(Renderer& r, Physics& p, uint32_t seed) {
     r.setHeightmap(half, HM_N, HM_ORIGIN, HM_N * HM_STEP, WATER_LEVEL);
     buildRoadCells();
     r.setTunnel(data.tunnel.a, data.tunnel.b, data.tunnel.half, data.tunnel.cut);
-    drawPlaced(); r.setMapImage(data.mapImage, WorldData::MAP_RES, WorldData::MAP_RES);
+    raiseWaters(r); drawPlaced(); r.setMapImage(data.mapImage, WorldData::MAP_RES, WorldData::MAP_RES);
     LOGI("World generated in %llu ms, uploaded in %llu ms, %zu full-detail triangles",
          (unsigned long long)(t1 - t0), (unsigned long long)(SDL_GetTicks() - t1), tris);
     return true;
@@ -141,6 +141,7 @@ GpuMesh* World::shapeOf(Renderer& r, const std::string& model) {
 void World::destroy(Renderer& r) {
     while (!flat.empty()) dropFlat(r, flat.size() - 1); for (auto& f : fences) for (auto*& m : f.mesh) { r.destroyMesh(m); m = nullptr; }
     for (auto& [id, s] : shapes) { r.destroyMesh(s.whole); r.destroyMesh(s.plain); } shapes.clear(); placedBodies.clear();
+    for (auto*& m : waterMesh) { r.destroyMesh(m); m = nullptr; }
     r.destroyMesh(lampMesh); lampMesh = nullptr;
     for (auto m : signMesh) r.destroyMesh(m);
     signMesh.clear();
@@ -192,15 +193,15 @@ void World::submit(Renderer& r, dvec3 cam, const QualitySettings& q, bool tight,
             const float ts = std::max(scale, 0.55f), wood = 720.f * ts;
             if (d < wood) for (auto& p : data.chunks[&row - gpu][&g - row].plants) {
                 float pd = glm::length(vec2(p.pos.x, p.pos.z) - c2);
-                if (pd > (p.kind == PlantKind::Bush ? wood * 0.13f : p.kind == PlantKind::Banana ? wood * 0.40f : wood)) continue;
+                if (pd > (p.kind == PlantKind::Bush ? wood * 0.13f : p.kind == PlantKind::Reed ? wood * 0.17f : p.kind == PlantKind::Banana ? wood * 0.40f : wood)) continue;
                 float s = p.height / PLANT_H, cs = std::cos(p.yaw) * s, sn = std::sin(p.yaw) * s; vec3 o = p.pos + t;
                 InstanceData pi;
                 pi.row0 = vec4(cs, 0, sn, o.x); pi.row1 = vec4(0, s, 0, o.y); pi.row2 = vec4(-sn, 0, cs, o.z); pi.color = vec4(p.tint, 1);
                 // broad-leaved trees are the heavy ones, and streets are full of them: phones keep every leaf only right beside the
                 // camera. The shadow keeps one leafy shape to where only the coarse shadow map is left: swapped any nearer, it would jump as the camera moves
-                const bool light = q.streets < 2 && (p.kind == PlantKind::Street || p.kind == PlantKind::Flame || p.kind == PlantKind::Bush);
+                const bool light = q.streets < 2 && (p.kind == PlantKind::Street || p.kind == PlantKind::Flame || p.kind == PlantKind::Bush || p.kind == PlantKind::Mangrove || p.kind == PlantKind::Reed);
                 const int lod = light ? (q.streets == 0 ? (pd < 22.f ? 1 : 2) : pd < 11.f ? 0 : pd < 48.f ? 1 : 2) : pd < 44.f * ts ? 0 : pd < 150.f * ts ? 1 : 2;
-                const bool casts = pd < q.shadowDistance * 0.8f && (q.streets > 0 || !light || pd < 45.f), plain = light;
+                const bool casts = pd < q.shadowDistance * (p.kind == PlantKind::Reed ? 0.12f : 0.8f) && (q.streets > 0 || !light || pd < 45.f), plain = light;
                 r.draw(plantMesh[(int)p.kind][p.shape][lod], pi, casts && !plain, pd < 7.f, pd);
                 if (pd < 62.f) r.castsInLamplight(plantMesh[(int)p.kind][p.shape][light ? 2 : 1]);
                 if (casts && plain) r.drawShadow(plantMesh[(int)p.kind][p.shape][q.streets == 1 && pd < treeSwap ? 1 : 2], pi); // a low sun throws a crown's shadow a long way: swapped at 34 m, it jumped in plain sight whenever the camera swung round
@@ -245,6 +246,7 @@ void World::submit(Renderer& r, dvec3 cam, const QualitySettings& q, bool tight,
         stand("moving.trolley", at({0, 26.4f, -k.out}), o.rot, vec3(1)); stand("moving.spreader", at({0, hook, -k.out}), o.rot, vec3(1)); if (k.loaded) stand(BOX[k.color], at({0, hook - 2.78f, -k.out}), o.rot, vec3(1)); else if (k.onQuay) stand(BOX[k.color], at({0, 0.02f, 0}), o.rot, vec3(1));
         for (float x : {-0.6f, 0.6f}) stand("moving.rope", at({x, hook + 0.4f, -k.out}), o.rot, vec3(1, std::max(0.05f, 26.2f - hook - 0.4f), 1));
     }
+    for (auto* m : waterMesh) if (m) { InstanceData li; li.row0 = vec4(1, 0, 0, t.x); li.row1 = vec4(0, 1, 0, t.y); li.row2 = vec4(0, 0, 1, t.z); li.color = vec4(1); r.drawTrans(m, li); } // one for each kind of water, however many lakes there are
     if (q.grass > 0) submitGrass(r, cam, q.grass);
     for (auto& f : flat) { // it goes over slowly at first and then all at once, and rocks once
         const float k = saturate(f.age / 0.42f), turn = f.to * (k < 1 ? k * k : 1.f - 0.07f * std::max(0.f, std::sin((f.age - 0.42f) * 14.f)) * std::exp(-(f.age - 0.42f) * 7.f)); const vec3 at = f.foot + t; const float far_ = glm::length(at); if (far_ > 380.f * std::max(scale, 0.6f)) continue;

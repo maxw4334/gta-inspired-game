@@ -33,6 +33,10 @@ void main() {
     vec3 shallow = vec3(0.30, 0.65, 0.60);
     vec3 water = mix(shallow, mid, smoothstep(0.0, 3.5, depth));
     water = mix(water, deep, smoothstep(3.0, 22.0, depth));
+    // The marsh in the west: brown, still, hardly ankle deep over wide flats. No surf on it.
+    float marsh = (1.0 - smoothstep(-960.0, -820.0, p.x)) * (1.0 - smoothstep(300.0, 420.0, p.y)) * (1.0 - smoothstep(1.2, 4.0, depth));
+    water = mix(water, mix(vec3(0.17, 0.155, 0.075), vec3(0.055, 0.060, 0.032), smoothstep(0.0, 1.3, depth)), marsh);
+    n = normalize(mix(n, vec3(0.0, 1.0, 0.0), marsh * 0.75));
     // lighting of the water body
     float daylight = g.sunDir.w * max(g.sunDir.y, 0.0);
     vec3 bodyLight = g.ambientSky.rgb * 0.9 + g.sunColor.rgb * daylight * 0.25 + vec3(0.02, 0.03, 0.05) * g.moonDir.w;
@@ -67,7 +71,7 @@ void main() {
     col += vec3(0.6, 0.7, 1.0) * pow(max(dot(n, Hm), 0.0), 400.0) * 8.0 * g.moonDir.w;
     // shoreline foam
     float foamN = noise2(p * 1.5 + vec2(t * 0.4, 0.0)) * 0.6 + noise2(p * 4.0 - vec2(0.0, t * 0.5)) * 0.4;
-    float foam = (1.0 - smoothstep(0.0, 0.9, depth)) * smoothstep(0.35, 0.65, foamN + sin(depth * 6.0 - t * 2.0) * 0.2);
+    float foam = (1.0 - smoothstep(0.0, 0.9, depth)) * smoothstep(0.35, 0.65, foamN + sin(depth * 6.0 - t * 2.0) * 0.2) * (1.0 - marsh);
     vec3 foamCol = (g.ambientSky.rgb * 1.5 + g.sunColor.rgb * daylight * 0.8);
     // whitecaps once the wind picks up
     float ws = g.wind.z;

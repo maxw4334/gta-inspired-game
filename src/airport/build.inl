@@ -12,9 +12,14 @@ void reserve(Gen& g){
     }
     std::vector<int> ids;
     for(auto p:psia::nodes)ids.push_back(g.node({p.x,p.z},p.x==1275?1.8f:2.f));
-    for(auto e:psia::edges){
+    for(auto& e:psia::edges){
         auto type=e.type>=2?RoadType::Highway:e.type==1?RoadType::Avenue:RoadType::Street;
-        g.edge(ids[e.a],ids[e.b],float(e.width),type,e.type==3);
+        // Round the terminal it goes one way, as at any airport: south past the car park, then north along the doors with the building
+        // on the right, where people are set down; the link in the middle leads back for another round. The list has those the other way about.
+        const bool loop=&e-psia::edges>=12&&&e-psia::edges<=19, back=&e-psia::edges==20;
+        const size_t was=g.w.edges.size();
+        g.edge(ids[loop?e.b:e.a],ids[loop?e.a:e.b],loop?12.f:float(e.width),type,e.type==3);
+        if(loop||back)for(size_t i=was;i<g.w.edges.size();i++){auto& m=g.w.edges[i];m.oneWay=true;m.lanes=loop?2:1;m.first=loop;m.tier=loop?2:3;}
     }
 }
 void build(Gen& g,uint32_t seed){

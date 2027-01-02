@@ -15,7 +15,7 @@ layout(location = 0) out vec4 outColor;
 layout(location = 1) out float outFresh; // added up: how little the last picture is worth here
 #endif
 
-const uint MAT_WINDOW = 20u, MAT_SKID = 21u, MAT_PUFF = 22u, MAT_GLOW = 23u;
+const uint MAT_WINDOW = 20u, MAT_SKID = 21u, MAT_PUFF = 22u, MAT_GLOW = 23u, MAT_POND = 24u;
 
 void main() {
     vec3 V = normalize(-vRel);
@@ -64,6 +64,26 @@ void main() {
         outFresh = 0.0;
 #endif
         return;
+    } else if (vParams.x == MAT_POND) { // water drawn by hand. uv: meters in from the edge, and its depth in the middle; the normal leans the way it flows
+        vec2 flow = vNormal.xz / max(vNormal.y, 0.2) * 4.0, p = world.xz; float t = g.camPos.w, dist = length(vRel), rf = 1.0 - smoothstep(15.0, 150.0, dist), calm = vParams.z == 1u ? 0.45 : vParams.z == 3u ? 0.6 : 0.8;
+        vec2 q = p - flow * t; vec2 r1 = vec2(noise2(q * 0.9 + vec2(t * 0.22, t * 0.1)), noise2(q * 0.9 + vec2(-t * 0.15, t * 0.2) + 17.0)) - 0.5, r2 = vec2(noise2(q * 2.9 + t * 0.35), noise2(q * 2.9 - t * 0.3 + 41.0)) - 0.5;
+        n = normalize(vec3((r1.x * 0.16 + r2.x * 0.10) * rf * calm, 1.0, (r1.y * 0.16 + r2.y * 0.10) * rf * calm));
+        float ground = terrainHeightAt(p), deep = max(world.y - ground, 0.0), in_ = vUV.x;
+        vec3 shallow, mid, far_; float clear_; // what it is like a hand deep, waist deep and over one's head, and how soon the bottom is gone
+        if (vParams.z == 0u) { shallow = vec3(0.30, 0.65, 0.60); mid = vec3(0.02, 0.32, 0.42); far_ = vec3(0.01, 0.07, 0.16); clear_ = 1.6; }
+        else if (vParams.z == 1u) { shallow = vec3(0.19, 0.16, 0.070); mid = vec3(0.085, 0.080, 0.035); far_ = vec3(0.022, 0.026, 0.016); clear_ = 0.75; }
+        else if (vParams.z == 2u) { shallow = vec3(0.19, 0.23, 0.15); mid = vec3(0.085, 0.13, 0.095); far_ = vec3(0.03, 0.055, 0.045); clear_ = 0.55; }
+        else { shallow = vec3(0.36, 0.72, 0.74); mid = vec3(0.10, 0.50, 0.60); far_ = vec3(0.03, 0.28, 0.42); clear_ = 3.5; }
+        vec3 body = mix(mix(shallow, mid, smoothstep(0.0, 1.4, deep)), far_, smoothstep(1.2, 5.0, deep));
+        float sh = sampleShadow(vRel, vec3(0.0, 1.0, 0.0)) * cloudShade(world), day = g.sunDir.w * max(L.y, 0.0) * sh; vec3 light = g.ambientSky.rgb * 0.9 + g.sunColor.rgb * day * 0.25 + vec3(0.02, 0.03, 0.05) * g.moonDir.w + pointLightAt(vRel, n) * 0.3;
+        float fres = 0.02 + 0.98 * pow(1.0 - max(dot(n, V), 0.0), 5.0); vec3 R = reflect(-V, n); R.y = abs(R.y); vec3 refl = skyWithClouds(R) * mix(0.35, 1.0, smoothstep(0.0, 0.30, R.y));
+        float sheen = L.y <= 0.0 ? 0.0 : pow(clamp(dot(n, normalize(L + V)), 0.01, 1.0), mix(90.0, 420.0, rf)) * mix(0.10, 9.0, rf * rf) * g.sunDir.w * sh;
+        float edge = smoothstep(0.0, 1.1, in_ + (noise2(p * 1.7) - 0.5) * 0.5) * smoothstep(0.0, 0.10, deep); // thins out over the last step to the bank
+        a = clamp(1.0 - exp(-deep / clear_), 0.0, 1.0); if (world.y > g.worldInfo.z + 0.05) a = max(a, 1.0 - smoothstep(g.worldInfo.z - 0.02, g.worldInfo.z + 0.12, ground)); // dug below the sea: that must not show through
+        a = mix(a, 1.0, fres) * edge; col = (body * light * (1.0 - fres) + refl * fres) * a + g.sunColor.rgb * sheen * edge;
+        float speed = min(abs(flow.x) + abs(flow.y), 1.5), reach = 0.9 + speed * 0.5; // a little foam where it licks the bank
+        if (in_ < reach) { float lace = clamp((noise2(q * 2.1) * 0.6 + noise2(q * 5.3) * 0.4 - 0.5) * 4.5, 0.0, 1.0) * clamp(1.0 - in_ / reach, 0.0, 1.0) * (vParams.z == 0u ? 0.55 : 0.10 + 0.25 * speed) * edge; col = mix(col, light * 0.9, lace); a = max(a, lace); }
+        float damp = (1.0 - edge) * smoothstep(-0.2, 0.5, in_) * 0.35; a = max(a, damp); // and dark wet ground behind it
     } else if (vParams.x == MAT_SKID) {
         float across = 1.0 - smoothstep(0.55, 1.0, abs(vUV.x));
         float tread = 0.9 + 0.1 * step(0.5, fract(vUV.x * 2.5 + 0.25));

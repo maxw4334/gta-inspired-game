@@ -1,4 +1,5 @@
 #pragma once
+#include "builder/nature.h"
 #include "game/swimming.h"
 // Deterministic generation of the map: a Florida-style state with a mainland city,
 // a barrier-island beach strip, glades to the west and a chain of keys to the south-east.
@@ -27,7 +28,7 @@ struct RoadEdge { int a, b; float width; RoadType type; bool bridge; bool boulev
     // each end: how far from the node the roads across begin, where to stop, whether to, and whether people cross there
     struct End { float back = 0, stop = 0; bool halt = false, crossing = false; } endA, endB;
     // for roads somebody drew (edits.h). oneWay: from a to b only; ring: part of a roundabout; run: metres from where the road began
-    bool oneWay = false, drawn = false, median = false, walk = false, ring = false; uint8_t lanes = 0; const char* kind = nullptr; float run = 0; // lanes: of a one-way road; kind: of builder/coupling.h
+    bool oneWay = false, drawn = false, median = false, walk = false, ring = false; uint8_t lanes = 0; const char* kind = nullptr; float run = 0; bool first = false; /* whoever is on it goes first, round its corners too: the airport's loop */ // lanes: of a one-way road; kind: of builder/coupling.h
     const End& end(int node) const { return node == a ? endA : endB; } };
 struct Signal { enum Light : uint8_t { Red, Amber, Green } light = Red; bool walk = false, hurry = false; float left = 0, since = 0; }; // hurry: finish crossing, do not start // rural: no pavement beside it; hung: carried by cables, no piers
 
@@ -94,6 +95,8 @@ struct WorldData {
     struct Street { vec2 a, b; float y, width; bool fixed; }; std::vector<Street> streets; // the city's own roads before any edit: what the bulldozer goes by
     std::vector<Placed> placed;
     std::vector<swimming::Pool> pools;
+    struct Water { builder::nature::Body body; vec2 mn{0}, mx{0}; bool carve = true, over = false; float bank = 0.35f; }; std::vector<Water> waters; MeshBuilder waterMesh[4]; // drawn by hand: nature.inl
+    float waterLevelAt(float x, float z, float y) const; // how high the water stands here: the sea, or a lake of its own; y: how high the one who asks is
     std::vector<float> height;       // HM_N*HM_N, final (roads flattened)
     std::vector<uint8_t> district;   // HM_N*HM_N
     std::vector<RoadNode> nodes;

@@ -329,12 +329,14 @@ void keepUnderRoads(Gen& g) {
     LOGI("Ground kept under the roads: %d spots moved", moved);
 }
 // The strokes of the brush, before any road is drawn. Under the city's blocks the ground stays.
+template <class Free> void digWaters(Gen& g, Free&& free); // nature.inl
 void workGround(Gen& g) {
-    if (!g.edits || g.edits->ground.empty()) return; const std::vector<float> was = g.w.height; auto block = [&](vec2 p) { float f = 1; for (auto& b : g.blocks) if (p.x > b.mn.x - 15 && p.x < b.mx.x + 15 && p.y > b.mn.y - 15 && p.y < b.mx.y + 15) f = std::min(f, terrain::keepOff(p, b.mn, b.mx)); if (glades_homes::reserved(p)) f = 0; return f; };
+    if (!g.edits || (g.edits->ground.empty() && g.edits->waters.empty())) return; const std::vector<float> was = g.w.height; auto block = [&](vec2 p) { float f = 1; for (auto& b : g.blocks) if (p.x > b.mn.x - 15 && p.x < b.mx.x + 15 && p.y > b.mn.y - 15 && p.y < b.mx.y + 15) f = std::min(f, terrain::keepOff(p, b.mn, b.mx)); if (glades_homes::reserved(p)) f = 0; return f; };
     // The city's own roads stay as they were laid, shoulders and all; those drawn by hand are laid anew on whatever comes of this.
     std::vector<float> kept(HM_N * HM_N, 1.f); for (auto& e : g.w.edges) { if (e.tunnel || e.bridge) continue; const vec2 a = g.w.nodes[e.a].pos, d = g.w.nodes[e.b].pos - a; const float l2 = std::max(glm::dot(d, d), 0.01f), hw = e.width * 0.5f; overCells(glm::min(a, a + d), glm::max(a, a + d), hw + 16, [&](size_t k, vec2 p) { kept[k] = std::min(kept[k], smoothstepf(4.f, 14.f, glm::length(p - a - d * saturate(glm::dot(p - a, d) / l2)) - hw)); }); }
     auto free = [&](vec2 p) { const int i = (int)std::lround((p.x - HM_ORIGIN) / HM_STEP), j = (int)std::lround((p.y - HM_ORIGIN) / HM_STEP); return std::min(block(p), kept[(size_t)std::clamp(j, 0, HM_N - 1) * HM_N + std::clamp(i, 0, HM_N - 1)]); };
     for (auto& s : g.edits->ground) terrain::apply(g.w.height, {s.id, s.kind, s.path, s.radius, s.value}, free);
+    digWaters(g, free);
     // New land belongs to whatever it was joined to, not to the sea.
     for (int j = 0; j < HM_N; j++) for (int i = 0; i < HM_N; i++) { const size_t k = (size_t)j * HM_N + i; if (g.w.height[k] < 0.2f || was[k] >= 0.2f || (District)g.w.district[k] != District::Ocean) continue; for (int r = 4; r < 80; r += 4) { bool done = false; for (int q = 0; q < 12 && !done; q++) { const int x = std::clamp(i + (int)(std::cos(q * PI / 6) * r), 0, HM_N - 1), y = std::clamp(j + (int)(std::sin(q * PI / 6) * r), 0, HM_N - 1); const size_t o = (size_t)y * HM_N + x; if ((District)g.w.district[o] != District::Ocean && was[o] > 0.2f) { g.w.district[k] = g.w.district[o]; done = true; } } if (done) break; } }
 }
