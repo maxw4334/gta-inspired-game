@@ -698,6 +698,25 @@
    "tag": ""
   },
   {
+   "id": "rest-4",
+   "model": "pier.slack",
+   "position": [
+    1048,
+    0,
+    -240
+   ],
+   "rotation": [
+    0.0,
+    90.0,
+    0.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
    "id": "rest-1",
    "model": "pier.tide",
    "position": [
